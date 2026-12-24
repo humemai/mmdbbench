@@ -984,7 +984,7 @@ def _run_qualify(tmp_path, exits):
     return r.returncode, len(log.read_text().split())
 
 
-def _qualify(tmp_path, monkeypatch, cap_s, script, want=0, cname=None):
+def _qualify(tmp_path, monkeypatch, cap_s, script, want=0, cname=None, backend="fake", right=lambda n: True):
     """`cmd_qualify` with an engine whose queries are `script(n)`; every other query is on file already. Returns the forms file after the call."""
     import types
 
@@ -992,7 +992,7 @@ def _qualify(tmp_path, monkeypatch, cap_s, script, want=0, cname=None):
 
     work = tmp_path / "work"
     work.mkdir(parents=True)
-    fpath = work / "forms_fake.json"
+    fpath = work / f"forms_{backend}.json"
     fpath.write_text(json.dumps({f"q{n:02d}": {"outcome": "answered"} for n in range(1, 23) if n not in (9, 10)}))
 
     class Eng:
@@ -1018,12 +1018,19 @@ def _qualify(tmp_path, monkeypatch, cap_s, script, want=0, cname=None):
     monkeypatch.setattr(table_cli.tpch, "load_queries", lambda d: {n: {"stmts": []} for n in range(1, 23)})
     monkeypatch.setattr(table_cli.tpch, "apply_form", lambda stmts, form: stmts)
     monkeypatch.setattr(table_cli.cells, "reference", lambda n, a, r: ([], "kit"))
-    monkeypatch.setattr(table_cli.cells, "check_answer", lambda rows, ref, n=None, full=None: (True, ""))
+    monkeypatch.setattr(table_cli.cells, "check_answer", lambda rows, ref, n=None, full=None: (right(n), ""))
     monkeypatch.setattr(table_cli.core, "CAP_S", cap_s)
-    a = types.SimpleNamespace(backend="fake", data_root=str(tmp_path), work=str(work))
+    a = types.SimpleNamespace(backend=backend, data_root=str(tmp_path), work=str(work))
     assert table_cli.cmd_qualify(a) == want
     assert sorted(x.name for x in work.iterdir() if "cap" in x.name or x.suffix == ".tmp") == []
     return json.loads(fpath.read_text())
+
+
+def test_an_answer_of_duckdb_that_fails_the_official_file_never_becomes_a_reference(tmp_path, monkeypatch):
+    forms = _qualify(tmp_path, monkeypatch, 5, lambda n: [[n]], backend="duckdb", right=lambda n: n == 10)
+    assert forms["q09"]["outcome"] == "wrong" and forms["q10"]["form"] == "f"
+    assert [p.name for p in (tmp_path / "work" / "ref").iterdir()] == ["q10.json"]
+    assert json.loads((tmp_path / "work" / "ref" / "q10.json").read_text()) == [["10"]]
 
 
 def test_a_query_that_never_gives_the_interpreter_back_is_ended_from_outside(tmp_path, monkeypatch):

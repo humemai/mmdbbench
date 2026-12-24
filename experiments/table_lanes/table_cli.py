@@ -275,16 +275,18 @@ def _qualify_once(a):
                     break
                 continue
             full = cells.full_reference(n, ref_dir)
+            unchecked = None
             if a.backend == "duckdb" and full is None:
-                # DuckDB's answer at full precision is the reference of the ratio and average columns (the kit prints them rounded); it is the only answer written here, whatever the kit holds
-                full = [[str(v) if v is not None else None for v in r] for r in rows]
-                json.dump(full, open(os.path.join(ref_dir, f"q{n}.json"), "w"))
+                # DuckDB's answer at full precision is the reference of the ratio and average columns (the kit prints them rounded); it is the only answer written here. Where the kit
+                # has an answer, DuckDB's is checked against that first and kept only when it is right. `full` stays None: its ratio columns are not checked against themselves.
+                unchecked = [[str(v) if v is not None else None for v in r] for r in rows]
                 if ref is None:
+                    json.dump(unchecked, open(os.path.join(ref_dir, f"q{n}.json"), "w"))
+                    unchecked = None
                     ref, src = cells.reference(n, answers_dir, ref_dir)
-                full = (
-                    None  # DuckDB's own ratio columns are checked against the printed reference, not against themselves
-                )
             ok, note = cells.check_answer(rows, ref, n, full)
+            if ok and unchecked is not None:
+                json.dump(unchecked, open(os.path.join(ref_dir, f"q{n}.json"), "w"))
             tried.append(
                 {
                     "form": form,

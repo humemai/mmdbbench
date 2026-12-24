@@ -42,4 +42,4 @@ The next timed pass runs 4 multi-model databases on all seven models (ArcadeDB, 
 - [Durability audit](durability-audit.md): for each engine, the strict and `bounded` settings and the durability system calls per commit, counted at its pinned version.
 - [Decisions](decisions.md): why the method is what it is, with the date of each decision.
 - [Contribute](contribute.md): corrections, new engines, new queries.
-- [Changelog](changelog.md): changes to the protocol.
+- [Changelog](changelog.md): changes to the protocol and corrected results.

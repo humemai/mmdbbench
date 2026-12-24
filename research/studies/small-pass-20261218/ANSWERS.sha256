@@ -1,3 +1,5 @@
+# The expected answers of run 26.12.1, by path below the work folder.
+# A golden.json is stored packed: check it with `zcat golden.json.gz | sha256sum`.
 6bbd3ed1621e1d7fc68eef923d802f9ff6d5a94b6c06d410bf0a8ac88ad8c78f  cross_model/work/golden.json
 693036c0596c13c37038b92bf1be3eca3c4597825ac3ca7becbecd1b143fa440  cross_model/work/params.json
 a93343e5389b9792fc59df31e82501b29e1aa5f5954f5c5d7836acacf6859dfd  document/work/golden.json

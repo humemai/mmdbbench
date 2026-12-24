@@ -37,7 +37,7 @@ SAMPLE_SHA = text_search_data.sample_sha256(SAMPLE_IDS)
 
 def write_fields(lane, engine, klass):
     """The durability fields of a write row, made by the functions the lanes call: key-value and lifecycle name them their own way."""
-    back = {"mode": f"{engine} as asked"}
+    back = {"journal_mode": f"{engine} as asked"}
     if lane == "key_value":
         return rp.key_value_cells.kd.row_fields(engine, klass, back)
     if lane == "lifecycle":
@@ -237,15 +237,39 @@ def test_a_verdict_carries_what_its_rows_say_about_durability():
     # DuckDB pins no key, so its read-back is empty; a value that was only asked for is not shown
     duck = {**bc.row_fields("duckdb", "bounded", {}), "durability_flag": "stricter"}
     assert bc.durability_of([duck])["setting"] == "no setting to read back"
-    assert bc.durability_of([{"durability_readback": {"w": 1, "w_asked": 1}}])["setting"] == "w=1"
+    assert bc.durability_of([{"durability_readback": {"appendfsync": "always", "appendfsync_asked": "no"}}])[
+        "setting"
+    ] == ("appendfsync=always")
     # memory, threads and build identity are on the same read-back and are not the setting
     back = {"txWalFlush": 0, "heap": "4g", "arcadedb_form": "server", "wal": {"sync": "1s", "threads": 2}}
     assert bc.durability_of([{"durability_readback": back}])["setting"] == "txWalFlush=0, wal=(sync=1s)"
     neo4j = {"durability_readback": {"heap": "4g", "pagecache": "2g"}, "durability_flag": "stricter"}
     assert bc.durability_of([neo4j])["setting"] == "no setting to read back"
+    postgres = {
+        "synchronous_commit": "off",
+        "shared_buffers": "2GB",
+        "effective_cache_size": "6GB",
+    }  # the lifecycle lane
+    assert bc.durability_of([{"durability_readback": postgres}])["setting"] == "synchronous_commit=off"
+    surreal = {"sync": "1s", "core": "4.0.0", "read_back_from": "the `sync` option of the store path"}  # the graph lane
+    assert bc.durability_of([{"durability_readback": surreal}])["setting"] == "sync=1s"
+    stack = {"sqlite_synchronous": "NORMAL", "members": "x", "member_settings": {"vectors": "no setting changed"}}
+    assert bc.durability_of([{"durability_readback": stack}])["setting"] == "sqlite_synchronous=NORMAL"
     rows = [tl._row("q01", "parallel", 1.0, t1=1.0, **kit)]
     cell = next(iter(analyze.verdicts(rows, None, {"needed_spread": 5})["cells"].values()))
     assert cell["durability"]["flag"] == "stricter than the class"
+
+
+def test_every_registered_class_setting_is_shown():
+    """A setting that a durability class pins is a durability setting, so the page shows it when it is read back."""
+    keys = set()
+    for path in Path(bc.__file__).parent.glob("*_lane*/**/*.py"):
+        for node in ast.walk(ast.parse(path.read_text())):
+            if isinstance(node, ast.Assign) and any(getattr(t, "id", "") == "CLASS_SETTINGS" for t in node.targets):
+                for cls in node.value.values if isinstance(node.value, ast.Dict) else ():
+                    keys |= {k.value for k in getattr(cls, "keys", ()) if isinstance(k, ast.Constant)}
+    assert {"synchronous", "txWalFlush", "waitForSync"} <= keys
+    assert [k for k in sorted(keys) if not bc.DURABILITY_KEY.search(k)] == []
 
 
 def test_every_write_lane_has_the_settings_and_the_cost_of_strict(built):
@@ -270,7 +294,7 @@ def test_every_write_lane_has_the_settings_and_the_cost_of_strict(built):
             assert not any("strict" in e["backend"] or "@strict" in e["workload"] for e in table["entries"])
     table, rows = cells_of(payload, "table-oltp-durability")
     assert table["columns"] == ["setting as read back", "loss window", "window within 1 s", "durability flag"]
-    assert rows["SQLite"]["setting as read back"] == {"text": "mode=sqlite as asked"}
+    assert rows["SQLite"]["setting as read back"] == {"text": "journal_mode=sqlite as asked"}
     assert rows["SQLite"]["durability flag"] == {"text": "none"}
     assert rows["DuckDB"]["durability flag"] == {"text": "stricter than the class"}
     table, rows = cells_of(payload, "table-oltp-strict-cost")

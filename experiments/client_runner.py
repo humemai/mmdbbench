@@ -234,6 +234,8 @@ class _Window:
         self.clients, self.go, self.release = clients, go, release
         meter = memory_peak.METER
         self.marked = meter is not None and (mode == "threads" or bool(meter.client_dir))
+        if self.marked and mode != "threads":
+            meter.live_children = True
         self.ready, self.done, self.ops, self.failed = 0, 0, 0, False
 
     def note(self, kind, value):

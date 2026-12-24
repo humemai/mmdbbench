@@ -682,6 +682,7 @@ def balance_report(queue, top=3):
         f"the queue file records score {queue['score']:g}"
         + ("" if abs(score - queue["score"]) <= 1e-6 * max(1.0, abs(score)) else " (they differ)")
     ]
+    alone = queue["n_workers"] == 1
     needed, timed = queue["needed"], [c for c in cells if c in durations]
     hours = sum(needed[c] * durations[c] for c in timed) / 3600
     untimed = [(mods or {}).get(c, "?") for c in cells if c not in durations]
@@ -708,6 +709,9 @@ def balance_report(queue, top=3):
             f"  {len(queue['unlogged_walls'])} vector cells have a saved peak and no logged calibration run: delete their entries from the lane's "
             f"peaks.json and calibrate again: {', '.join(queue['unlogged_walls'])}"
         )
+    if alone:
+        lines.append("  no neighbours to balance: one cell runs at a time")
+        return lines
     names = sorted(set(mods.values()))
     for m in names:
         mine = [c for c in cells if mods[c] == m]
@@ -728,6 +732,33 @@ def balance_report(queue, top=3):
     lines.append("  most met: " + "; ".join(f"{a} + {b} {v:.1f}" for (a, b), v in reversed(ranked[-top:])))
     lines.append("  least met: " + "; ".join(f"{a} + {b} {v:.1f}" for (a, b), v in ranked[:top]))
     return lines
+
+
+def over_share_report(rows_by_part):
+    """Lines that say how many runs of each part used more CPU than their cell's share (`cpu_cores_used_mean` above `cell_cores`), with their cells and
+    values (2026-12-24). `rows_by_part` is {part name: [(cell, row)]}. Information only: nothing is voided for it."""
+    lines = []
+    for part, rows in rows_by_part.items():
+        read = [(c, r) for c, r in rows if r.get("cpu_cores_used_mean") is not None and r.get("cell_cores")]
+        over = [(c, r) for c, r in read if r["cpu_cores_used_mean"] > r["cell_cores"]]
+        lines.append(
+            f"cpu use, {part}: {len(over)} of {len(read)} rows with a reading used more than the share ({len(rows) - len(read)} rows have none)"
+            + ("" if not over else ":")
+        )
+        lines += [f"  {c}: {r['cpu_cores_used_mean']:.2f} cores, share {r['cell_cores']}" for c, r in over]
+    return lines
+
+
+def rows_by_part(lanes, pass_id):
+    """{part name: [(lane|cell, row)]} of the data rows of the pass."""
+    out = {"one-client rows": [], "8-client rows": []}
+    for ln in lanes:
+        ln.setup()
+        for r in ln.resume_rows(pass_id):
+            cid = f"{r['backend']}/{r['dataset']}" if isinstance(ln, VectorLane) else core.row_key(r)
+            part = "8-client rows" if core.is_client_cell(cid) else "one-client rows"
+            out[part].append((key(ln.name, cid), r))
+    return out
 
 
 def write_queue(work, queue, cfg, solo_only, lanes, part=None):
@@ -1014,6 +1045,7 @@ def main(argv=None):
                 if ln.analyze is None:
                     raise sq.QueueError(f"lane {ln.name}: give its arguments starting with `parallel`")
                 ln.analyze()
+            print("\n".join(over_share_report(rows_by_part(lanes, pid))))
             return 0
         cores = worker_sets.EIGHT_CLIENT_CORES if a.part == "clients" else worker_sets.ONE_CLIENT_CORES
         cfg = worker_sets.queue_config(a.budget_gb, a.margin_mb, cores)

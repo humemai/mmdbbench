@@ -377,7 +377,7 @@ def _fill(out, engine, ds, spec, data_root, smoke, cap_s):
         out.update(meter.cpu_fields())
     finally:
         stopped = meter.stop()
-        out.update({k: stopped[k] for k in memory_peak.QUOTA_KEYS})
+        out.update({k: stopped[k] for k in (*memory_peak.QUOTA_KEYS, "cpu_cores_used_mean")})
         if "server_swap_max_bytes" in stopped:  # this row records the server's memory, so also the swap it could use
             out["server_swap_max_bytes"] = stopped["server_swap_max_bytes"]
     out.update({"ops_run": done, "stopped_by": "the end of the list" if done == len(ops) else "the time cap"})

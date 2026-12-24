@@ -1529,10 +1529,7 @@ class ArangoDB(ServedEngine):
                 f"ARANGO_ROOT_PASSWORD={self.PASSWORD}",
                 # the memory and the cores of the cell, told to the server as in every other lane (a container limit is not detected by the server: it sized a 9.1 GB block cache and 12.2 GB
                 # of write buffers inside a 3 GB container); read back below
-                "-e",
-                f"ARANGODB_OVERRIDE_DETECTED_TOTAL_MEMORY={int(self.cfg.mem_gib) * 1024**3}",
-                "-e",
-                f"ARANGODB_OVERRIDE_DETECTED_NUMBER_OF_CORES={cores_of(self.cfg.cpuset) if self.cfg.cpuset else self.cfg.n_cpus}",
+                *arango_common.env_flags(self.cores(), self.cfg.mem_gib),
                 *self.volume_args(),
             ],
             command=[
@@ -1541,7 +1538,7 @@ class ArangoDB(ServedEngine):
                 "true",
                 "--server.options-api",
                 "admin",
-                *arango_common.pool_flags(cores_of(self.cfg.cpuset) if self.cfg.cpuset else self.cfg.n_cpus),
+                *arango_common.pool_flags(self.cores()),
             ],
         )  # the second option only lets the root user read /_admin/options (the read-back)
         self.port = ports[8529]
@@ -1555,6 +1552,9 @@ class ArangoDB(ServedEngine):
         self.check_memory_pools()
 
     MEMORY_KEYS = ("rocksdb.block-cache-size", "rocksdb.total-write-buffer-size", "cache.size")
+
+    def cores(self):
+        return cores_of(self.cfg.cpuset) if self.cfg.cpuset else self.cfg.n_cpus
 
     def check_memory_pools(self):
         """Read the server's own memory pools back from `/_admin/options` and fail the run when they sum to more than the cell's memory: that is what an override that did not take
@@ -1574,6 +1574,7 @@ class ArangoDB(ServedEngine):
         pools = sum(int(got.get(k) or 0) for k in self.MEMORY_KEYS)
         budget = int(self.cfg.mem_gib) * 1024**3
         self.extra["arangodb_memory_pools_read_back"] = {**got, "sum": pools, "budget": budget}
+        self.extra["arangodb_omp_num_threads"] = self.cores()
         if not pools or pools > budget:
             raise RuntimeError(
                 f"arangodb memory pools read back as {got}: the sum {pools} is not inside the budget {budget} (the memory override did not take)"

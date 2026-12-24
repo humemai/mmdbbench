@@ -455,13 +455,24 @@ The queue gives the share to the cell in `MMDB_CELL_CORES`, in calibration runs 
 
 What guards it:
 
-- The quota period is 10 ms instead of 100 ms, in every scope and container of a timed or calibration cell, so a held-back cell waits some milliseconds.
-- Every result row of a lane that marks its timed part records what the quota did there: `cpu_nr_periods`, `cpu_nr_throttled`, and `cpu_throttled_ms`, summed over the client scope and the server containers. A cell without a readable cgroup records none. The key-value, lifecycle, and ingest cells mark no timed part and record none.
-- The thread audit (`experiments/audit_cell_cores.py`, `--share`) starts an engine with a placement wider than its quota. The audit of 2026-12-17 ran every engine pinned, so it does not show what an engine does now. It has to run again this way before the first timed run.
+- The quota period is 10 ms instead of 100 ms, so a held-back cell waits some milliseconds. The period is fixed and the same for every engine, in every scope and container of a timed or calibration cell.
+- Every result row of a lane that marks its timed part records what the quota did there: `cpu_nr_periods`, `cpu_nr_throttled`, and `cpu_throttled_ms`, summed over the client scope and the server containers. A cell without a readable cgroup records none.
+- Every such row also records `cpu_cores_used_mean`, the CPU seconds of client and server over the timed part divided by its wall time, and `mixed_pass.py analyze` lists the runs that used more than the share. It is information and never makes a run invalid. The key-value lane now marks its timed part, after the warm-up of its clients, so its rows have these fields and a CPU figure. This replaces the sentence of 2026-12-22 that the 8-client key-value cells have none. Lifecycle and ingest cells mark no timed part and record none.
+- The thread audit (`experiments/audit_cell_cores.py`) has to run again with a placement wider than the quota before the first timed run. The audit of 2026-12-17 ran every engine pinned, so it does not show what an engine does now.
 
-Known costs:
+The client processes of a served cell and each of its server containers have a quota of the share each. Pinned, they had to share the same cpus. There is no common quota, because one over a scope of a user and a container of the Docker daemon needs root. So the server of a served cell is allowed what an embedded engine is allowed, as when an application runs beside a database. A one-client cell waits for its server, so the two together stay near one share. Eight clients and their server are busy at once, so the 8-client part has as many slots as two shares fit into the placement, at least one: on 12 cpus one cell runs at a time, its clients on a quota of 6 and its server on a quota of 6. That part has no neighbours and nothing to balance.
 
-- Two cells can run on the two threads of one core for a moment. The changing neighbours and the 3 to 5 runs of a cell cover this.
-- The client processes of a served cell and each of its server containers have a quota of the share each. Pinned, they had to share the same cpus. So a served cell can now use up to its share twice, and an embedded cell once. Linux offers no common quota over a scope of a user and a container of the Docker daemon without root.
+The other known cost: two one-client cells can run on the two threads of one core for a moment. The changing neighbours and the 3 to 5 runs of a cell cover this.
+
+How each engine of the pass sizes itself when it is placed on more cpus than its share (thread audit, share 2, on placements of 4 and 12 cpus). The audit is `experiments/audit_cell_cores.py --share` and is repeated on the benchmark host before the calibration.
+
+| How it sizes itself | Engines |
+| --- | --- |
+| Follows the quota | ArcadeDB in all four forms, Neo4j, Elasticsearch, Qdrant |
+| Set by the harness from the share | DuckDB, LadybugDB, ArangoDB (server cores, thread pools, and `OMP_NUM_THREADS`) |
+| Fixed number | PostgreSQL (defaults), SurrealDB (16-thread pool), Redis (no thread setting in the pass), SQLite and HumemDB (one thread) |
+| Sees all cpus of the placement | MongoDB (no setting for it, its thread count did not change with the placement), TimescaleDB (writes its settings when the store is first created, so they come from the load and are the same for every run) |
+
+ArangoDB started 8 more threads on 12 cpus than on 4 until `OMP_NUM_THREADS` was set to the share, in every lane.
 
 No timed row existed when this was decided.

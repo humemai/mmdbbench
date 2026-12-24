@@ -188,3 +188,285 @@ def test_an_unreadable_cgroup_records_none_never_zero(tmp_path, broken):
         m.mark("start")
         m.mark("end", 1)
     assert m.quota_fields() == {"cpu_nr_periods": None, "cpu_nr_throttled": None, "cpu_throttled_ms": None}
+
+
+# ---------------------------------------------------------------- one slot, the CPU use, and the key-value window
+
+
+def _mp():
+    sys.path.insert(0, os.path.join(HERE, "table_lanes"))
+    import mixed_pass
+
+    return mixed_pass
+
+
+def test_one_slot_queues_every_run_and_the_balance_says_there_are_no_neighbours():
+    mixed = _mp()
+    q = sq.build_queue(
+        ["t|a.8clients", "t|b.8clients", "k|c.8clients"],
+        1,
+        needed=3,
+        modalities={"t|a.8clients": "t", "t|b.8clients": "t", "k|c.8clients": "k"},
+    )
+    assert not sq.check_queue(q) and q["score"] == 0 and len(q["jobs"]) == 12
+    text = "\n".join(mixed.balance_report(q))
+    assert "no neighbours to balance: one cell runs at a time" in text
+    assert "most met" not in text and "ratio" not in text and "never met" not in text
+
+
+def test_the_runs_above_the_share_are_listed_per_part_and_none_is_no_reading():
+    mixed = _mp()
+    row = lambda used: {"cell_cores": 2, "cpu_cores_used_mean": used}  # noqa: E731
+    lines = mixed.over_share_report(
+        {"one-client rows": [("t|a", row(2.5)), ("t|b", row(1.0)), ("t|c", row(None))], "8-client rows": []}
+    )
+    assert (
+        lines[0] == "cpu use, one-client rows: 1 of 2 rows with a reading used more than the share (1 rows have none):"
+    )
+    assert lines[1] == "  t|a: 2.50 cores, share 2" and "0 of 0" in lines[2]
+
+
+def _usage(d, usec):
+    d.mkdir(parents=True, exist_ok=True)
+    (d / "cpu.stat").write_text(f"usage_usec {usec}\nnr_periods 1\nnr_throttled 0\nthrottled_usec 0\n")
+
+
+@pytest.mark.parametrize("server_readable", [True, False])
+def test_cores_used_is_client_and_server_over_the_wall_and_none_when_unreadable(tmp_path, monkeypatch, server_readable):
+    m, client, server = _meter(tmp_path)
+    m.live_children = True  # the scope's counter, however short the part
+    clock = iter([10.0, 10.05])
+    monkeypatch.setattr(mp.time, "perf_counter", lambda: next(clock, 10.05))
+    _usage(client, 0)
+    if server_readable:
+        _usage(server, 0)
+    m.mark("start")
+    _usage(client, 50_000)
+    if server_readable:
+        _usage(server, 75_000)
+    m.mark("end", 1)
+    got = m.stop()["cpu_cores_used_mean"]
+    assert got == pytest.approx(2.5) if server_readable else got is None
+
+
+@pytest.mark.parametrize("clients", [1, 8])
+def test_the_key_value_clients_mark_the_meter_from_the_end_of_the_warm_up(monkeypatch, clients):
+    sys.path.insert(0, os.path.join(HERE, "key_value_lane"))
+    sys.path.insert(0, os.path.join(HERE, "table_lanes"))
+    import key_value_cells as kv
+
+    events = []
+
+    class Meter:
+        client_dir = None
+
+        def mark(self, name, ops=0):
+            events.append((name, ops))
+
+    class Session:
+        def read(self, *a):
+            events.append(("op", 0))
+
+        def close(self):
+            pass
+
+    class Eng:
+        def session(self):
+            return Session()
+
+    def replay(ops, call, acked, seed, lat, keep, stop, deadline, done, info, settled_below=None):
+        for _ in ops:
+            call["r"]()
+            if lat is not None:
+                lat[next(iter(lat))].append(0.001)
+        info["n"] = len(ops)
+        return 0.001
+
+    monkeypatch.setattr(mp, "METER", Meter())
+    monkeypatch.setattr(kv, "replay", replay)
+    plans = [{"warm": [1], "timed": [1, 2]} for _ in range(clients)]
+    kv.run_clients(Eng(), plans, 3 * clients, {"r": "read"}, 0, False, "threads")
+    names = [e[0] for e in events]
+    start, end = names.index("start"), names.index("end")
+    assert names[:start] == ["op"] * clients and names[start + 1 : end] == ["op"] * 2 * clients
+    assert events[end] == ("end", 2 * clients)
+
+
+# ---------------------------------------------------------------- the engines told the share on a wider placement
+
+
+class _Started(Exception):
+    pass
+
+
+def _share_2_on_12(monkeypatch):
+    for d in (
+        "table_lanes",
+        "document_lanes",
+        "graph_lanes",
+        "key_value_lane",
+        "vector_lane",
+        "lifecycle_lane",
+        "time_series_lane",
+        "text_search_lane",
+        "cross_model_lane",
+    ):
+        sys.path.append(os.path.join(HERE, d))
+    monkeypatch.setenv(hostjob.CELL_CORES_ENV, "2")
+
+
+def _env_of(argv):
+    return dict(a.split("=", 1) for flag, a in zip(argv, argv[1:]) if flag == "-e")
+
+
+@pytest.mark.parametrize(
+    "lane",
+    [
+        "table_engine_arangodb",
+        "document_engine_arangodb",
+        "graph_engine_arangodb",
+        "key_value_engines",
+        "vector",
+        "lifecycle",
+    ],
+)
+def test_every_arangodb_start_of_the_pass_has_omp_num_threads_equal_to_the_share(lane, monkeypatch, tmp_path):
+    _share_2_on_12(monkeypatch)
+    argv = []
+
+    def fake(*a, **kw):
+        cmd = list(a[0]) if a and isinstance(a[0], list) else [str(x) for x in a]
+        if "run" in cmd:
+            argv.extend(cmd)
+            raise _Started
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    import subprocess
+
+    if lane == "lifecycle":
+        import lifecycle_engines as le
+        import lifecycle_served
+
+        cls = next(c for n, c in vars(le).items() if "Arango" in n and hasattr(c, "settings_of_cpus"))
+        box = lifecycle_served.ServedContainer("arangodb", cls.container("bounded", 4), str(tmp_path), "0-11", 4)
+        argv = [str(x) for x in box.run_args()]
+        assert cls.settings_of_cpus("0-11") == {"OMP_NUM_THREADS": "2"}
+    elif lane == "vector":
+        import types
+
+        from vector_lane import engines
+
+        monkeypatch.setitem(sys.modules, "arango", types.SimpleNamespace(ArangoClient=None))  # not installed here
+
+        def start(cfg, image, ports, args=(), command=(), **kw):
+            argv.extend([*args, *command])
+            raise _Started
+
+        monkeypatch.setattr(engines, "start_container", start)
+        eng = object.__new__(engines.ArangoDB)
+        eng.cfg = types.SimpleNamespace(cpuset="0-11", n_cpus=12, mem_gib=4)
+        monkeypatch.setattr(engines.ArangoDB, "volume_args", lambda self: [])
+        with pytest.raises(_Started):
+            eng.open()
+    else:
+        import types
+
+        monkeypatch.setitem(sys.modules, "arango", types.SimpleNamespace(ArangoClient=None))
+        import table_engines  # noqa: F401  the ArangoDB modules and this one import each other
+
+        mod = __import__(lane)
+        cls = {
+            "table_engine_arangodb": "ArangoEngine",
+            "document_engine_arangodb": "DocArango",
+            "graph_engine_arangodb": None,
+            "key_value_engines": "KVArangoDB",
+        }[lane]
+        cls = (
+            getattr(mod, cls)
+            if cls
+            else next(
+                c for n, c in vars(mod).items() if "Arango" in n and hasattr(c, "_start") and c.__module__ == lane
+            )
+        )
+        eng = object.__new__(cls)
+        eng.cpus, eng.mem_gb = "0-11", 4
+        monkeypatch.setattr(subprocess, "run", fake)
+        if hasattr(mod, "_sh"):
+            monkeypatch.setattr(mod, "_sh", fake)
+        with pytest.raises(_Started):
+            eng._start("vol")
+    env = _env_of(argv)
+    assert env["OMP_NUM_THREADS"] == env["ARANGODB_OVERRIDE_DETECTED_NUMBER_OF_CORES"] == "2"
+    assert (
+        argv[argv.index("--server.maximal-threads") + 1] == "32" and argv[argv.index("--server.io-threads") + 1] == "1"
+    )
+
+
+def test_no_pass_lane_starts_arangodb_with_an_environment_of_its_own_and_the_inherited_starts_stay_inherited(
+    monkeypatch,
+):
+    _share_2_on_12(monkeypatch)
+    import time_series_engines as ts
+    import text_search_engines as tx
+    import table_engine_arangodb as tar
+
+    for m in (ts, tx):
+        for name, c in vars(m).items():
+            if isinstance(c, type) and issubclass(c, tar.ArangoEngine) and c is not tar.ArangoEngine:
+                assert c._start is tar.ArangoEngine._start and c._env is tar.ArangoEngine._env, name
+    for d in (
+        "table_lanes",
+        "document_lanes",
+        "graph_lanes",
+        "key_value_lane",
+        "vector_lane",
+        "lifecycle_lane",
+        "time_series_lane",
+        "text_search_lane",
+        "cross_model_lane",
+    ):
+        for n in os.listdir(os.path.join(HERE, d)):
+            if n.endswith(".py"):
+                with open(os.path.join(HERE, d, n)) as fh:
+                    assert "ARANGODB_OVERRIDE_DETECTED_NUMBER_OF_CORES=" not in fh.read(), n
+
+
+def test_duckdb_and_ladybug_are_told_the_share_and_no_pass_lane_sets_redis_threads(monkeypatch):
+    _share_2_on_12(monkeypatch)
+    monkeypatch.setattr(os, "sched_getaffinity", lambda pid: set(range(12)))
+    import graph_engine_embedded as ge
+    import table_engines as tl
+
+    duck = object.__new__(next(c for n, c in vars(tl).items() if isinstance(c, type) and "duckdb_config" in vars(c)))
+    duck.mem_gb = 4
+    assert duck.duckdb_config()["threads"] == 2
+    lady = object.__new__(next(c for n, c in vars(ge).items() if isinstance(c, type) and "_threads" in vars(c)))
+    lady.cpus = "0-11"
+    assert (
+        lady._threads() == 2 and hostjob.cell_cores() == 2
+    )  # LadybugDB of the lifecycle and cross-model lanes reads these two
+    for f in (
+        "key_value_lane/key_value_engines.py",
+        "time_series_lane/time_series_engine_redis.py",
+        "lifecycle_lane/lifecycle_engines.py",
+    ):
+        with open(os.path.join(HERE, f)) as fh:
+            assert 'io-threads",' not in fh.read().replace("server.io-threads", ""), f
+
+
+def test_the_rows_of_the_lanes_are_split_into_one_client_and_8_client_parts():
+    mixed = _mp()
+
+    class Lane:
+        name = "kv"
+
+        def setup(self):
+            pass
+
+        def resume_rows(self, pass_id):
+            base = {"backend": "sqlite", "lane": "key_value", "scale": "s", "durability_class": "-"}
+            return [{**base, "workload": "C.1clients"}, {**base, "workload": "C.8clients"}]
+
+    got = mixed.rows_by_part([Lane()], "p")
+    assert [len(got["one-client rows"]), len(got["8-client rows"])] == [1, 1]
+    assert "8clients" in got["8-client rows"][0][0]

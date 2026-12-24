@@ -49,6 +49,7 @@ import arcadedb_build as ab  # noqa: E402
 import key_value_data as data  # noqa: E402
 import key_value_durability as kd  # noqa: E402
 import table_engines as tl  # noqa: E402
+import arango_common  # noqa: E402
 import hostjob  # noqa: E402
 import humemdb_pin  # noqa: E402
 import surreal_common  # noqa: E402
@@ -2441,10 +2442,7 @@ class KVArangoDB(KVMixin, tl.Engine):
             *tl.memory_flags(tl.docker_memory(self.mem_gb)),
             "-e",
             f"ARANGO_ROOT_PASSWORD={ARANGO_PASSWORD}",
-            "-e",
-            f"ARANGODB_OVERRIDE_DETECTED_TOTAL_MEMORY={int(self.mem_gb) * 1024**3}",
-            "-e",
-            f"ARANGODB_OVERRIDE_DETECTED_NUMBER_OF_CORES={arango_cpu_count(self.cpus)}",
+            *arango_common.env_flags(arango_cpu_count(self.cpus), self.mem_gb),
             "-v",
             f"{volume}:/var/lib/arangodb3",
             "-p",
@@ -2453,6 +2451,7 @@ class KVArangoDB(KVMixin, tl.Engine):
             "arangod",
             "--server.options-api",
             "admin",
+            *arango_common.pool_flags(arango_cpu_count(self.cpus)),
         ]
         r = subprocess.run(args, capture_output=True, text=True)
         if r.returncode:
@@ -2586,6 +2585,7 @@ class KVArangoDB(KVMixin, tl.Engine):
         return {
             "waitForSync": bool(self.col.properties().get("sync")),
             "rocksdb.sync-interval": o.get("rocksdb.sync-interval"),
+            "OMP_NUM_THREADS": arango_common.server_env(arango_cpu_count(self.cpus))["OMP_NUM_THREADS"],
         }
 
     def expected_settings(self):

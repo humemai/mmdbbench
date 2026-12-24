@@ -11,7 +11,6 @@ Stdlib only; run on the bench host (needs docker). Every engine is started the w
 Embedded engines run in a container of the same image with the same pin and quota; the thread count is the process's own (`/proc/self/status`).
 Rows with `variant` "default" start the engine WITHOUT the harness's pool setting; "harness" with it, where the harness sets one.
 
-    (a cell of a pass since 2026-12-24: add `--cpus 0-11 --share 2`, so that an engine that reads affinity and not the quota shows)
     uv run python experiments/audit_cell_cores.py run --cpus 10-11 --out experiments/results/audit_cell_cores_20261217.jsonl
     uv run python experiments/audit_cell_cores.py table experiments/results/audit_cell_cores_20261217.jsonl
 
@@ -73,12 +72,7 @@ def dx(c, *a, **k):
     return sh("docker", "exec", c, *a, **k)
 
 
-SHARE = None  # `--share`: the cores of the quota when the placement `--cpus` is wider, as a cell of a pass is started since 2026-12-24
-
-
 def cores_of(cpus):
-    if SHARE:
-        return SHARE
     n = 0
     for part in cpus.split(","):
         lo, _, hi = part.partition("-")
@@ -867,9 +861,6 @@ def main():
     sub = ap.add_subparsers(dest="cmd", required=True)
     rp = sub.add_parser("run")
     rp.add_argument("--cpus", default="10-11")
-    rp.add_argument(
-        "--share", type=int, help="cores of the quota, when --cpus is the wider placement of a cell of a pass"
-    )
     rp.add_argument("--out", required=True)
     rp.add_argument("--only", default="")
     rp.add_argument("--settle", type=int, default=10)
@@ -879,8 +870,6 @@ def main():
     if a.cmd == "table":
         print(table(a.path))
         return 0
-    global SHARE
-    SHARE = a.share
     only = set(filter(None, a.only.split(",")))
     with open(a.out, "a") as f:
         for sp in served_specs(a.cpus):

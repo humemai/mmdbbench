@@ -116,10 +116,7 @@ class GraphArangoDB(graph_base.GraphBase, tl.Engine):
         env = [
             "-e",
             f"ARANGO_ROOT_PASSWORD={PASSWORD}",
-            "-e",
-            f"ARANGODB_OVERRIDE_DETECTED_TOTAL_MEMORY={int(self.mem_gb) * 1024**3}",
-            "-e",
-            f"ARANGODB_OVERRIDE_DETECTED_NUMBER_OF_CORES={cpu_count(self.cpus)}",
+            *arango_common.env_flags(cpu_count(self.cpus), self.mem_gb),
         ]
         _sh(
             "docker",
@@ -285,6 +282,7 @@ class GraphArangoDB(graph_base.GraphBase, tl.Engine):
 
     def settings(self):
         out = {"waitForSync": {c: self.db.collection(c).properties().get("sync") for c in WRITTEN}}
+        out["OMP_NUM_THREADS"] = arango_common.server_env(cpu_count(self.cpus))["OMP_NUM_THREADS"]
         try:
             opts = self.sysdb.options() if hasattr(self.sysdb, "options") else {}
             out["rocksdb.sync-interval"] = opts.get("rocksdb.sync-interval")

@@ -113,9 +113,16 @@ class ServedContainer:
         if sp.get("host_user"):
             args += ["--user", f"{os.getuid()}:{os.getgid()}", "-v", "/etc/passwd:/etc/passwd:ro"]
         args += list(sp.get("extra", ()))
-        for k, v in sp.get("env", {}).items():
+        env, server_args = dict(sp.get("env", {})), list(sp.get("args", ()))
+        if (
+            sp.get("of_cpus") and self.cpus
+        ):  # what follows the cores of the placement: more environment and server flags
+            more_env, more_args = sp["of_cpus"](self.cpus)
+            env.update(more_env)
+            server_args += more_args
+        for k, v in env.items():
             args += ["-e", f"{k}={v}"]
-        return args + [sp["image"], *sp.get("args", ())]
+        return args + [sp["image"], *server_args]
 
     def start(self):
         """Create the container and start it (the first start of a life)."""

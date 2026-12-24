@@ -33,6 +33,7 @@ import lifecycle_data as data  # noqa: E402
 
 if EXPERIMENTS not in sys.path:
     sys.path.insert(0, EXPERIMENTS)
+import hostjob  # noqa: E402
 from hostjob import cell_cores  # noqa: E402
 import arcadedb_build as ab  # noqa: E402
 import humemdb_pin  # noqa: E402
@@ -2128,6 +2129,14 @@ class ArangoLife(ServedLife):
         env = {"ARANGO_NO_AUTH": "1"}
         if mem_gb:
             env["ARANGODB_OVERRIDE_DETECTED_TOTAL_MEMORY"] = str(int(mem_gb) * 1024**3)
+
+        def of_cpus(cpus):
+            """(environment, server flags) that follow the cores of the container placed on `cpus` (the share, under the queue)."""
+            import arango_common
+
+            n = hostjob.cores_of(cpus)
+            return arango_common.server_env(n, mem_gb), arango_common.pool_flags(n)
+
         return {
             "image": cls.IMAGE,
             "port": 8529,
@@ -2135,11 +2144,17 @@ class ArangoLife(ServedLife):
             "env": env,
             "world_writable": True,  # the image runs as its own user: the entrypoint did not finish its database initialisation under the harness user
             "args": ["arangod", "--server.options-api", "admin"],
+            "of_cpus": of_cpus,
         }
 
     @classmethod
     def expected_settings(cls, durability=DEFAULT_CLASS):
         return dict(cls.CLASS_SETTINGS[require_class(durability)])
+
+    @staticmethod
+    def settings_of_cpus(cpus):
+        """What the row records beside the settings read back from the server: the variable only the container's start knows."""
+        return {"OMP_NUM_THREADS": str(hostjob.cores_of(cpus))}
 
     def server_state(self):
         """The base text, and the log of the image's initialisation server (`/tmp/init-log`), which the entrypoint writes while it starts a temporary `arangod` before the real one."""

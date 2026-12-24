@@ -3,7 +3,8 @@
 
 * The cores given are `HUMEM_HOST_CPUS`, else the affinity of this process.
 * A worker is a slot, not a set of cpus. Its share is the threads of whole physical cores (`thread_siblings_list`): one core for a one-client cell, three
-  for the 8-client cells. There are as many slots as whole cores fill.
+  for the 8-client cells. There are as many one-client slots as whole cores fill. An 8-client slot needs two shares of the placement (its clients and its
+  server are busy at once), at least one slot: on 12 cpus one 8-client cell runs at a time.
 * One kind of core, read as Linux shows it (`cpu_core` and `cpu_atom` on a hybrid x86 machine, neither on a machine with one kind): the performance cores
   when the job holds any.
 * Every slot is placed on all whole cores of that kind. The cores of the other kind, and a core of which the job holds only some threads, stay idle, and
@@ -72,6 +73,11 @@ def worker_sets(cores_per_worker):
     if len(threads) != 1:
         raise sq.QueueError(f"the {kind} have different numbers of threads {sorted(threads)}: no one share fits them")
     placement = sorted(c for t in cores for c in t)
+    share = cores_per_worker * threads.pop()
+    if (
+        cores_per_worker == EIGHT_CLIENT_CORES
+    ):  # the clients and the server of an 8-client cell each have a quota of the share, and both are busy at once: the two together fill the placement
+        n = max(1, len(placement) // (2 * share))
     idle = {}
     for c in given:
         if c in placement:
@@ -79,7 +85,7 @@ def worker_sets(cores_per_worker):
         core, k = topo[c]
         why = "only part of the core given" if not core <= set(given) else k
         idle.setdefault(why, []).append(c)
-    return n, cores_per_worker * threads.pop(), placement, kind, idle
+    return n, share, placement, kind, idle
 
 
 def describe(cores_per_worker, slots, share, placement, kind, idle):

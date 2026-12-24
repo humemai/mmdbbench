@@ -114,10 +114,7 @@ class DocArango(de.DocBase, tl.Engine):
         return [
             "-e",
             f"ARANGO_ROOT_PASSWORD={PASSWORD}",
-            "-e",
-            f"ARANGODB_OVERRIDE_DETECTED_TOTAL_MEMORY={int(self.mem_gb) * 1024**3}",
-            "-e",
-            f"ARANGODB_OVERRIDE_DETECTED_NUMBER_OF_CORES={cpu_count(self.cpus)}",
+            *arango_common.env_flags(cpu_count(self.cpus), self.mem_gb),
         ]
 
     def _start(self, volume, flags=()):
@@ -331,6 +328,7 @@ class DocArango(de.DocBase, tl.Engine):
             "server.io-threads",
         ):
             out[k] = o.get(k)
+        out["OMP_NUM_THREADS"] = arango_common.server_env(cpu_count(self.cpus))["OMP_NUM_THREADS"]
         return out
 
     MEMORY_KEYS = ("rocksdb.block-cache-size", "rocksdb.total-write-buffer-size", "cache.size")

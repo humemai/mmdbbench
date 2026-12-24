@@ -283,6 +283,9 @@ class Watch:
 #   disk_bytes     the blocks allocated on disk after a clean close (`disk_bytes`), one helper for every engine; the apparent size stays beside it where an engine had one.
 #   cpu            client plus server CPU seconds over the timed window, cores used and CPU per operation.
 #   cpu_nr_periods, cpu_nr_throttled, cpu_throttled_ms  what the CPU quotas did over the same window (None without a window or a readable cgroup).
+#   cpu_cores_used_mean  client plus server CPU seconds over the window, divided by its wall time (`cores_used`); None without a window or a readable
+#                  `cpu.stat`. Above `cell_cores` the client and the server together used more than one share. Lifecycle and ingest cells mark no window,
+#                  so these four fields are None on their rows.
 # The limits and the queue keep reading `memory.peak` (cache included), because that is what the kernel enforces: `cgroup_peak_mib` and `run_peak_mib` above are not these.
 
 
@@ -492,6 +495,8 @@ class Meter:
         self.samples, self.cost_s = 0, 0.0
         self._open, self.acc, self._stop, self._t = None, [0.0, 0.0, 0.0, 0.0, 0, 0], threading.Event(), None
         self.quota, self.quota_parts, self.quota_lost, self._quota_open = [0, 0, 0], 0, False, None
+        self.cpu_lost = False  # a server's `cpu.stat` could not be read at a mark: the CPU sum lacks it
+        self.live_children = False  # client processes run during the timed part: only the scope's counter sees them
 
     def add_container(self, cid):
         with self.lock:
@@ -575,6 +580,13 @@ class Meter:
     def _server_cpu_s(self):
         return sum((_cpu_usec(_read(d + "/cpu.stat")) or 0) for d in self._dirs()) / 1e6
 
+    def _check_server_cpu(self):
+        with self.lock:
+            expected = len(self.cids) + len(self.names)
+        dirs = self._dirs()
+        if len(dirs) != expected or any(_cpu_usec(_read(d + "/cpu.stat")) is None for d in dirs):
+            self.cpu_lost = True
+
     def _quota_now(self):
         """{cgroup directory: `_quota_stat`} of the client scope and of every container, or None when one of them cannot be read."""
         with self.lock:
@@ -620,6 +632,7 @@ class Meter:
         `ops` on an end mark is the number of operations the part timed. The client clocks are read last in a start mark and first in an end mark, so that our own reads of the server are not
         in the client's CPU."""
         if name == "start":
+            self._check_server_cpu()
             self._quota_open = self._quota_now()
             srv = self._server_cpu_s()
             self._open = (srv,) + self._client_clocks(False) + (time.perf_counter(),)
@@ -628,6 +641,7 @@ class Meter:
             cg1, ru1 = self._client_clocks(True)
             srv1 = self._server_cpu_s()
             self._quota_add(self._quota_open, self._quota_now())
+            self._check_server_cpu()
             srv0, cg0, ru0, t0 = self._open
             self._open = None
             self.acc[0] += t1 - t0
@@ -646,7 +660,7 @@ class Meter:
         wall, sv, ru, cg, ops, parts = self.acc
         if wall <= 0:
             return {}
-        use_scope = cg is not None and self.client_dir and wall / parts >= self.SCOPE_MIN_PART_S
+        use_scope = cg is not None and self.client_dir and (self.live_children or wall / parts >= self.SCOPE_MIN_PART_S)
         cl = cg if use_scope else ru
         out = {
             "cpu_window_client_s": cl,
@@ -675,6 +689,7 @@ class Meter:
             "mem_sampler_samples": self.samples,
             "mem_sampler_cost_s": round(self.cost_s, 4),
             **self.quota_fields(),
+            "cpu_cores_used_mean": None if self.cpu_lost else self.cpu_fields().get("cores_used"),
         }
 
 

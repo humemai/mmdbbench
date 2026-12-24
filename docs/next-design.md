@@ -200,7 +200,7 @@ Evidence: `measured` for rows 2 and 4; `designed` for rows 1, 3 and 5. No produc
 
 Evidence: `measured` for rows 1, 2 and 4 to 7; `designed` for row 3. A repeated-parameter case for TPC-H Q1 and Q6 is a proposal for row 6, not a decision.
 
-**Who runs what.** As in [3.1](#31-table-oltp). **Answers.** At SF1 with validation parameters, the TPC answer set under the specification's precision rule (counts exact, ratios within 1%). At SF10 and for the other bindings, the agreed result of two independent implementations, PostgreSQL and DuckDB (run 26.12.1 has neither: it is SF1 with the validation parameters). **Cannot run.** An engine whose language has no ad hoc join gets `cannot express` for the join queries, or `rewrite` where one of its forms returns the same answer (ArcadeDB's forms are in [6.2](#62-join-forms-where-sql-has-no-ad-hoc-join)). A time to answer over the cap is `>cap`.
+**Who runs what.** As in [3.1](#31-table-oltp). **Answers.** At SF1 with validation parameters, the TPC answer set under the specification's precision rule (counts exact, ratios within 1%). At SF10 and for the other bindings, the agreed result of two independent implementations, PostgreSQL and DuckDB (not used in run 26.12.1, which is SF1 with the validation parameters). **Cannot run.** An engine whose language has no ad hoc join gets `cannot express` for the join queries, or `rewrite` where one of its forms returns the same answer (ArcadeDB's forms are in [6.2](#62-join-forms-where-sql-has-no-ad-hoc-join)). A time to answer over the cap is `>cap`.
 
 ### 3.3 Document OLTP
 

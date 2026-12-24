@@ -245,10 +245,10 @@ def load_cap_s(scale=None, size=None):
     return LOAD_CAP_S_BY_SIZE.get(size or size_of_scale(scale))
 
 
-def write_json_atomic(path, obj):
+def write_json_atomic(path, obj, indent=1):
     """The file is replaced in one step: a process ended while it writes leaves the old file whole."""
     with open(path + ".tmp", "w") as f:
-        json.dump(obj, f, indent=1, default=str)
+        json.dump(obj, f, indent=indent, default=str)
     os.replace(path + ".tmp", path)
 
 

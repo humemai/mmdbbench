@@ -510,7 +510,7 @@ def test_schedule_and_verdicts_over_document_cells(lanes):
     every = dc.cell_list(["sqlite", "duckdb"], "s")
     cells = [
         c for c in every if c["durability_class"] != "strict"
-    ]  # the check cell has solo rows only and is not part of the parallel pass
+    ]  # this test reads the figures of the `bounded` cells; the mixed pass runs the check cell too
     assert len(every) == len(cells) + 1
     stats = [
         {

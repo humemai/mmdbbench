@@ -21,6 +21,7 @@ This page is the entry point to the rules of the next run, the next small pass (
 - One-client cells have a quota of 2 CPUs. On the benchmark host six run side by side. The client and each server container of a served database have that quota each.
 - The 8-client cells run as a second part, one cell at a time, with 6 CPUs for the clients and 6 for the server.
 - Every database in a lane has the same full memory cap. A timed run gets 1.2 times its calibrated peak plus a fixed margin, never more than the full cap. If it ends for memory below the full cap, it runs again at the full cap. A served database has no swap, as an embedded one has none.
+- Inside that cap, Neo4j and Elasticsearch get the heap their makers recommend, by the same tables as in the 26.12 run ([Neo4j](#neo4j-heap-and-page-cache), [Elasticsearch](#elasticsearch-heap)). ArcadeDB gets a maximum heap of three quarters of the cap, with no pinned initial heap and its default page cache.
 
 ## Time limits
 
@@ -53,7 +54,7 @@ Each rule file starts from the lane's first registration and adds dated amendmen
 | cross-model | [PREREG-cross-model-lane.md](https://github.com/humemai/mmdbbench/blob/main/experiments/cross_model_lane/PREREG-cross-model-lane.md) |
 | lifecycle | [PREREG-lifecycle-lane.md](https://github.com/humemai/mmdbbench/blob/main/experiments/lifecycle_lane/PREREG-lifecycle-lane.md) |
 
-The databases of each lane are in [The next design, 6.1](next-design.md#61-roster-per-lane), and what is tested in [coverage](coverage.md). Embedded and server databases are ranked apart ([deployment classes](preregistration-draft.md#deployment-classes)). The rules for [the databases we maintain](preregistration-draft.md#engines-we-maintain) also hold.
+The table lanes run no TPC-C in this pass. The databases of each lane are in [The next design, 6.1](next-design.md#61-roster-per-lane), and what is tested in [coverage](coverage.md). Embedded and server databases are ranked apart ([deployment classes](preregistration-draft.md#deployment-classes)). The rules for [the databases we maintain](preregistration-draft.md#engines-we-maintain) also hold.
 
 ## Who makes this
 
@@ -73,7 +74,7 @@ the settings are published.
 
 ## The published 26.12 run
 
-The rules in this part describe the run on the results page, and not the next run. Its tables list the engines alphabetically, with the builds of one engine together (native, then JVM). The note under a table that names a failure also names the engine version of that run, which can be older than the version on the engine's other rows. That run differed from the rules above: each cell was run three times, in whole passes of one repetition each (the four ArcadeDB arms included); the median was printed with the minimum and maximum, and no difference below about 1.3 times was claimed; every database got the same memory cap and CPU set inside a lane, and both a relaxed and a strict durability class were measured where the database had them. A query budget was enforced by the database where it could stop a query, and otherwise checked between iterations. ArcadeDB ran the 26.11.1 release in four arms: embedded and served, each on the JVM and as the native build. A development build of ArcadeDB is pinned by upstream commit, because its build line reads the same version for every commit.
+The rules in this part describe the run on the results page, and not the next run, except where a rule above links here. Its tables list the engines alphabetically, with the builds of one engine together (native, then JVM). The note under a table that names a failure also names the engine version of that run, which can be older than the version on the engine's other rows. That run differed from the rules above: each cell was run three times, in whole passes of one repetition each (the four ArcadeDB arms included); the median was printed with the minimum and maximum, and no difference below about 1.3 times was claimed; every database got the same memory cap and CPU set inside a lane, and both a relaxed and a strict durability class were measured where the database had them. A query budget was enforced by the database where it could stop a query, and otherwise checked between iterations. ArcadeDB ran the 26.11.1 release in four arms: embedded and served, each on the JVM and as the native build. A development build of ArcadeDB is pinned by upstream commit, because its build line reads the same version for every commit.
 
 ### The 2026-11 instrument
 

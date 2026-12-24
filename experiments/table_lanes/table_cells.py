@@ -32,7 +32,7 @@ OLTP_READ = ["point_read"]
 OLTP_WRITE = ["insert", "update", "delete", "read_modify_write", "tpch_rf1", "tpch_rf2"]
 
 
-# The lane's smallest write operation also runs once at `strict`, solo and at the small size only, beside its `bounded` twin (design 3.0, the check cell).
+# The lane's smallest write operation also runs once at `strict`, at the small size only, beside its `bounded` twin (design 3.0, the check cell).
 CHECK_WORKLOAD = "read_modify_write"
 
 

@@ -8,7 +8,7 @@ id (`single-groupby-1-1-1`, ...). The load is one workload (design 3.0, "One loa
 The other write cell is `append` (humemai/mmdbbench#908): the next readings in small transactions on the loaded store, class `bounded` only.
 
 The load (the ingest) is registered in the class `bounded` (design 3.0) and, at the small size, once more in the class
-`strict`: the check cell `bulk-load@strict`, solo, n=3, never in the parallel pass, beside its `@bounded` twin. An engine flagged `stricter` has only the one cell.
+`strict`: the check cell `bulk-load@strict`, in the mixed pass beside its `@bounded` twin. An engine flagged `stricter` has only the one cell.
 Queries have no class (`-`). The logical definitions below are the design page's own words; a definition the page leaves open is marked `question` and is
 listed in the pull request, not decided silently.
 """
@@ -129,7 +129,7 @@ def scale_name(profile):
     return f"devops_{profile}"
 
 
-CHECK_REPS = 3  # the `strict` check cell runs solo, n=3
+CHECK_REPS = 3  # repetitions of the `strict` check cell under the `solo` command
 CHECK_SCALES = tuple(
     scale_name(p) for p in ("small", "smoke", "micro")
 )  # the small size and the two test profiles; a large profile has no check cell
@@ -141,7 +141,7 @@ def check_cell_applies(backend, scale):
 
 
 def is_check_cell(cell):
-    """A cell or a row of the `strict` class: solo only, never in the parallel pass."""
+    """A cell or a row of the `strict` class."""
     return cell.get("durability_class") == bc.STRICT
 
 

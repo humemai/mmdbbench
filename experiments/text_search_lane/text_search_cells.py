@@ -10,7 +10,7 @@ A cell is (backend, lane, scale, workload, durability class), the key format of 
   text_search_write   `insert-batch` (documents added in batches, the index current afterwards) and `T09` (one document inserted, then the time until it is searchable),
                each in the class `bounded` (design 3.0). `T10` (the text of one loaded document changed) and `T11` (one loaded
                document deleted), one transaction each, `bounded`, for the backends of `CHANGE_BACKENDS` (mmdbbench#897). `T09`, the smallest write operation, also runs once more at the small size in the class `strict`: the check
-               cell `T09.aligned@strict`, solo, n=3, never in the parallel pass, beside its `@bounded` twin. An engine flagged `stricter` has only the one cell.
+               cell `T09.aligned@strict`, in the mixed pass beside its `@bounded` twin. An engine flagged `stricter` has only the one cell.
 
 The logical definitions below are the design page's own words; a definition the page leaves open is marked `question` and is listed in PREREG-text-search-lane.md.
 """
@@ -215,7 +215,7 @@ def check_cell_applies(backend, scale):
 
 
 def is_check_cell(cell):
-    """A cell or a row of the `strict` class: solo only, never in the parallel pass."""
+    """A cell or a row of the `strict` class."""
     return cell.get("durability_class") == STRICT
 
 

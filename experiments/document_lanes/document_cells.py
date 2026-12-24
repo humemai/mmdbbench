@@ -1,7 +1,7 @@
 """The cells of the document lanes (design 3.3 and 3.4, queries D01 to D13) as data, and the executor of one run.
 
 A cell is (backend, lane, scale, workload, durability class), the key format of the table lanes (`table_core.cell_id`). Reads have no durability class (`-`),
-writes run in the one class, `bounded`, and D02 also runs once at `strict` (the check cell, solo, small size only). The logical definitions below are the design page's own words; a definition the page leaves open is marked
+writes run in the one class, `bounded`, and D02 also runs once at `strict` (the check cell, small size only). The logical definitions below are the design page's own words; a definition the page leaves open is marked
 `question` and listed in the pull request, not decided here.
 """
 

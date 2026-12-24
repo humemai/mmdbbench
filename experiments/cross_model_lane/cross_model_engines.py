@@ -418,7 +418,7 @@ class CmSQLite(CmBase, tl.SQLiteEngine):
 
 # ---------------------------------------------------------------- PostgreSQL with pgvector (a container)
 
-PGVECTOR_IMAGE = "pgvector/pgvector@sha256:c71e395d8274c161cbf7007138594676f3821bcab233632d51183cc996e63c40"  # 0.8.7-pg19, the image of the vector lane
+PGVECTOR_IMAGE = "pgvector/pgvector@sha256:c71e395d8274c161cbf7007138594676f3821bcab233632d51183cc996e63c40"  # 1.0.0-pg19, the image of the vector lane
 
 
 class CmPostgres(EffortMixin, CmBase, tl.PostgresEngine):

@@ -11,7 +11,7 @@ CLASSES = ("bounded", "strict")
 DEFAULT_CLASS = "bounded"
 CHECK_CLASS = "strict"
 CHECK_WORKLOAD = "A"  # YCSB workload A, the update-heavy mix: the lane's smallest write operation (design 3.0)
-CHECK_REPS = 3  # the check cell runs solo, n=3, and is not part of the parallel pass (design 3.0)
+CHECK_REPS = 3  # repetitions of the check cell under the `solo` command; the mixed pass runs it like every other cell (design 3.0)
 STRICTER = "stricter"  # page text: `stricter than the class`
 UNREACHABLE = "class unreachable"
 

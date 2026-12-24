@@ -519,7 +519,7 @@ def cmd_solo(a):
     driver.static_rows(ctx, [(c, f) for c, f in cs if not f.get("form")])
     driver.solo_pass(ctx, [(c, bool(f.get("form"))) for c, f in cs if not tc.is_check_cell(c)], reps=a.reps)
     check = [(c, bool(f.get("form"))) for c, f in cs if tc.is_check_cell(c)]
-    if check:  # the `strict` check cells: solo, n=3, never in the parallel pass (design 3.0)
+    if check:  # only the `strict` check cells, for the `solo` command (the mixed pass runs them like every other cell, design 3.0)
         driver.solo_pass(ctx, check, reps=tc.CHECK_REPS)
     return 0
 

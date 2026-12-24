@@ -12,7 +12,7 @@ The third step of CM06 and CM07 is "a record update" (a document, a table row, o
 for it is in PREREG-cross-model-lane.md, section 3, and every adapter declares it in `MODELS`.
 
 CM06 to CM09 write, so they are registered in the class `bounded` (design 3.0) and CM06, the lane's smallest write operation, once more in the class `strict` as the check
-cell, solo, n=3, never in the parallel pass. Design 3.10 says the writes run in `strict`; 3.0 says every write cell runs in `bounded` with one `strict` check cell per
+cell, in the mixed pass like every other cell. Design 3.10 says the writes run in `strict`; 3.0 says every write cell runs in `bounded` with one `strict` check cell per
 lane. The two sentences disagree, this kit follows 3.0 and says so in the PREREG (section 11, a decision to confirm): the class of a cell is one constant here (`WRITE_CLASS`).
 """
 

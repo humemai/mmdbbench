@@ -2378,7 +2378,7 @@ NO_TXN_NOTE = "no multi-statement transaction"
 ARCADE_IMAGE = os.environ.get(
     "LIFELANE_ARCADEDB_IMAGE",
     "arcadedata/arcadedb@sha256:6d1f66511614d59c8d696963eefb6be176bc65d23986df2c66d99871c02f4892",
-)  # 26.11.1, the served pin of the other lanes
+)  # 26.12.1, the served pin of the other lanes
 ARCADE_DOCS = "https://docs.arcadedb.com/"
 ARCADE_USER, ARCADE_PASSWORD = (
     "root",

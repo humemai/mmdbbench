@@ -1156,6 +1156,31 @@ def test_sqlite_sets_the_class_explicitly_and_reads_it_back(tmp_path, cls, sync)
         eng.close()
 
 
+def test_a_large_match_set_of_the_arcadedb_server_comes_in_parts(monkeypatch):
+    import text_search_engine_arcadedb_server as srv
+
+    docs = {str(i): i % 100 for i in range(1000)}
+    eng = srv.TextArcadeServer.__new__(srv.TextArcadeServer)
+    eng.config = "aligned"
+    asked = []
+
+    def rows(sql, *params):
+        if "count(*)" in sql:
+            return [{"n": len(docs)}]
+        low, high = params[-2:] if "share >= ?" in sql else (0, 100)
+        got = [{"id": i} for i, share in docs.items() if low <= share < high]
+        asked.append(len(got))
+        return got
+
+    eng._rows = rows
+    b = {"op": "or", "terms": ["x"], "filter": None}
+    monkeypatch.setattr(srv, "SET_PART", 300)
+    assert sorted(eng.match_all(b)) == sorted(docs) and len(asked) == 4 and max(asked) <= 300
+    asked.clear()
+    monkeypatch.setattr(srv, "SET_PART", 5000)
+    assert sorted(eng.match_all(b)) == sorted(docs) and asked == [1000]
+
+
 def test_the_durability_step_reads_each_class_back_in_a_process_of_its_own(tmp_path, monkeypatch):
     """ArcadeDB's `txWalFlush` is an argument of the JVM, which starts once per process: with both classes in one process the second read-back was the first class (2026-12-19)."""
 

@@ -232,6 +232,9 @@ def queue_hooks(
             MMDB_HELPER_CPUS=cpus,  # the helper containers of the cell run on its cpus (`hostjob.JOB_LABEL`, #878)
             **(env_extra or {}),
         )
+        env.pop("MMDB_CELL_NO_QUOTA", None)
+        if not cgroup:  # no scope, so no quota: the row says so (`hostjob.cell_fields`)
+            env["MMDB_CELL_NO_QUOTA"] = "1"
         argv = argv_for(job)
         if taskset:
             argv = ["taskset", "-c", cpus] + argv

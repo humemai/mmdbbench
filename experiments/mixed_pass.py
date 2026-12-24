@@ -563,6 +563,15 @@ def check_env(lanes):
         )
 
 
+def refuse_mixed_parts(cells, cfg, part):
+    """An 8-client cell and its server may each use a full share, so beside other runs on one-client workers they would take their neighbours' CPUs."""
+    clients = [k for k in cells if core.is_client_cell(split_key(k)[1])]
+    if part is None and cfg.n > 1 and clients:
+        raise sq.QueueError(
+            f"{len(clients)} 8-client cells (first: {clients[0]}) need their own workers: run `--part one` and `--part clients`"
+        )
+
+
 def merge(lanes, cfg, learned=None, seed=None, tries=sq.TRIES, exclude=(), part=None):
     """The one queue of all lanes. `learned` is {lane: {cell: peak}} (the lane's peaks.json). Returns (queue, solo_only): the queue over `<lane>|<cell>`
     keys, with every lane's A/A copy and its own `needed`; `solo_only` is {key: reason} of the cells that stay out (no measured peak, above the budget, or
@@ -605,6 +614,7 @@ def merge(lanes, cfg, learned=None, seed=None, tries=sq.TRIES, exclude=(), part=
                     marked.append(k)
     if not cells:
         raise sq.QueueError("no cell is queued in any lane")
+    refuse_mixed_parts(cells, cfg, part)
     if len(rules) > 1:
         raise sq.QueueError(
             f"the lanes' schedules have different run rules {sorted(rules)}; plan them with the same --needed, --needed-spread and --spread-limit"
@@ -805,6 +815,7 @@ def calibrate_together(lanes, cfg, log=print, exclude=None, part=None):
         for ln in lanes
     }  # a part's cells run on that part's workers, the ones they are timed on
     by_name = {ln.name: ln for ln in lanes}
+    refuse_mixed_parts([key(n, c) for n, p in plans.items() for c in p], cfg, part)
     if not any(plans.values()):
         log("calibration: every cell has a peak, nothing to calibrate")
         return {ln.name: ln.read_peaks() for ln in lanes}
@@ -1012,7 +1023,7 @@ def main(argv=None):
     ap.add_argument(
         "--part",
         choices=PARTS,
-        help="calibrate, plan, balance and parallel: only the one-client cells, or only the 8-client cells (on bigger workers, worker_sets.py); default: every cell, on one-client workers",
+        help="calibrate, plan, balance and parallel: only the one-client cells, or only the 8-client cells (on bigger workers, worker_sets.py); default: every cell, on one-client workers, which refuses 8-client cells",
     )
     a = ap.parse_args(argv)
     if a.cmd == "deps":  # before any lane is loaded: loading needs the packages

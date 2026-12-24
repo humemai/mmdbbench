@@ -166,8 +166,11 @@ class Run:
             os.environ, TABLELANES_RUN_ID=self.run_id, MMDB_HELPER_CPUS=cpus
         )  # the helper containers of the run get these cpus (`hostjob.JOB_LABEL`, #878)
         env.pop(hostjob.CELL_CORES_ENV, None)
+        env.pop(hostjob.NO_QUOTA_ENV, None)
         if share:  # a queued run is placed on the shared cpus and may use this many of them (the solo pass uses all it is placed on)
             env[hostjob.CELL_CORES_ENV] = str(share)
+            if not self.limit_mb:
+                env[hostjob.NO_QUOTA_ENV] = "1"
         # the cap seen from here (#725): the child writes the deadline of its running execution into this file; a child past it is ended by poll()
         self.slot_path = os.path.join(ctx["work"], "logs", self.run_id + ".cap")
         self.slot = core.CapSlot(self.slot_path, create=True)

@@ -11,6 +11,7 @@ HELPER_CPUS_ENV = "MMDB_HELPER_CPUS"  # set by the driver for the child of a cel
 CELL_CORES_ENV = (
     "MMDB_CELL_CORES"  # set by the shared queue for the child of a cell: its share, the number of cpus of its quota
 )
+NO_QUOTA_ENV = "MMDB_CELL_NO_QUOTA"  # set for a queued run without a scope (a smoke run): it has a share, but no quota holds its client
 CPU_PERIOD_US = 10_000  # the period of every CPU quota of a cell (10 ms, not the default 100 ms): a held-back cell waits some milliseconds
 
 
@@ -85,9 +86,9 @@ def cell_cores():
 
 def cell_fields(cpus=None):
     """What a row says about its cell's CPU signals (mmdbbench#754): the cores of the cell and the CPU quota that equals them
-    (`CPUQuota=<cores>00%` on the scope, `docker --cpu-quota`). `cpus` is the cell's cpu list; None reads the affinity of this process."""
+    (`CPUQuota=<cores>00%` on the scope, `docker --cpu-quota`), None for a queued run without a scope, which no quota holds. `cpus` is the cell's cpu list; None reads the affinity of this process."""
     n = cores_of(cpus) if cpus else cell_cores()
-    return {"cell_cores": n, "cell_cpu_quota_pct": n * 100}
+    return {"cell_cores": n, "cell_cpu_quota_pct": None if os.environ.get(NO_QUOTA_ENV) else n * 100}
 
 
 def emit_with_cell_fields(emit, cpus):

@@ -4,11 +4,13 @@ reaches the cell as `MMDB_CELL_CORES`, the quota has a 10 ms period, and every r
 import os
 import subprocess
 import sys
+import types
 
 import pytest
 
 import hostjob
 import memory_peak as mp
+import mixed_pass
 import shared_queue as sq
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -470,3 +472,21 @@ def test_the_rows_of_the_lanes_are_split_into_one_client_and_8_client_parts():
     got = mixed.rows_by_part([Lane()], "p")
     assert [len(got["one-client rows"]), len(got["8-client rows"])] == [1, 1]
     assert "8clients" in got["8-client rows"][0][0]
+
+
+def test_a_queued_run_without_a_scope_records_no_quota(monkeypatch):
+    monkeypatch.setenv(hostjob.CELL_CORES_ENV, "2")
+    monkeypatch.delenv(hostjob.NO_QUOTA_ENV, raising=False)
+    assert hostjob.cell_fields("0-3") == {"cell_cores": 2, "cell_cpu_quota_pct": 200}
+    monkeypatch.setenv(hostjob.NO_QUOTA_ENV, "1")
+    assert hostjob.cell_fields("0-3") == {"cell_cores": 2, "cell_cpu_quota_pct": None}
+
+
+def test_8_client_cells_are_refused_beside_one_client_cells():
+    cfg = types.SimpleNamespace(n=6)
+    cells = ["key_value|redis/key_value/s/a@d", "key_value|redis/key_value/s/a.8clients@d"]
+    with pytest.raises(sq.QueueError, match="--part clients"):
+        mixed_pass.refuse_mixed_parts(cells, cfg, None)
+    mixed_pass.refuse_mixed_parts(cells[:1], cfg, None)
+    mixed_pass.refuse_mixed_parts(cells[1:], cfg, "clients")
+    mixed_pass.refuse_mixed_parts(cells, types.SimpleNamespace(n=1), None)

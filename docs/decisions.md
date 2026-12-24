@@ -460,7 +460,7 @@ What guards it:
 - Every such row also records `cpu_cores_used_mean`, the CPU seconds of client and server over the timed part divided by its wall time, and `mixed_pass.py analyze` lists the runs that used more than the share. It is information and never makes a run invalid. The key-value lane now marks its timed part, after the warm-up of its clients, so its rows have these fields and a CPU figure. This replaces the sentence of 2026-12-22 that the 8-client key-value cells have none. Lifecycle and ingest cells mark no timed part and record none.
 - The thread audit (`experiments/audit_cell_cores.py`) has to run again with a placement wider than the quota before the first timed run. The audit of 2026-12-17 ran every engine pinned, so it does not show what an engine does now.
 
-The client processes of a served cell and each of its server containers have a quota of the share each. Pinned, they had to share the same cpus. There is no common quota, because one over a scope of a user and a container of the Docker daemon needs root. So the server of a served cell is allowed what an embedded engine is allowed, as when an application runs beside a database. A one-client cell waits for its server, so the two together stay near one share. Eight clients and their server are busy at once, so the 8-client part has as many slots as two shares fit into the placement, at least one: on 12 cpus one cell runs at a time, its clients on a quota of 6 and its server on a quota of 6. That part has no neighbours and nothing to balance.
+The client processes of a served cell and each of its server containers have a quota of the share each. Pinned, they had to share the same cpus. There is no common quota, because one over a scope of a user and a container of the Docker daemon needs root. So the server of a served cell is allowed what an embedded engine is allowed, as when an application runs beside a database. A one-client cell waits for its server, so the two together stay near one share. Eight clients and their server are busy at once, so the 8-client part has as many slots as two shares fit into the placement, at least one: on 12 cpus one cell runs at a time, its clients on a quota of 6 and its server on a quota of 6. That part has no neighbours and nothing to balance. A mixed pass started without `--part` refuses 8-client cells beside one-client cells. A lane's own pass does not, so run 8-client cells there only as a smoke test.
 
 The other known cost: two one-client cells can run on the two threads of one core for a moment. The changing neighbours and the 3 to 5 runs of a cell cover this.
 
@@ -470,9 +470,9 @@ How each engine of the pass sizes itself when it is placed on more cpus than its
 | --- | --- |
 | Follows the quota | ArcadeDB in all four forms, Neo4j, Elasticsearch, Qdrant |
 | Set by the harness from the share | DuckDB, LadybugDB, ArangoDB (server cores, thread pools, and `OMP_NUM_THREADS`) |
-| Fixed number | PostgreSQL (defaults), SurrealDB (16-thread pool), Redis (no thread setting in the pass), SQLite and HumemDB (one thread) |
+| Fixed number | PostgreSQL (defaults), SurrealDB (16-thread pool), Redis (one I/O thread, its default; its search workers follow the host, but no lane of the pass uses its search), SQLite and HumemDB (one thread) |
 | Sees all cpus of the placement | MongoDB (no setting for it, its thread count did not change with the placement), TimescaleDB (writes its settings when the store is first created, so they come from the load and are the same for every run) |
 
-ArangoDB started 8 more threads on 12 cpus than on 4 until `OMP_NUM_THREADS` was set to the share, in every lane.
+ArangoDB started 8 more threads on 12 cpus than on 4 until `OMP_NUM_THREADS` was set to the share, in every lane. Two pools still have the size of the host at every placement, and had it while cells were pinned: the V8 workers of ArangoDB (one thread fewer than the host has) and the `prefetch` threads of MongoDB. The quota holds both.
 
 No timed row existed when this was decided.

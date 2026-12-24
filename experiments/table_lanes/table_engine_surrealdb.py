@@ -190,7 +190,7 @@ class SurrealEngine(nat.NativeMixin, tl.Engine):
         if r.returncode:
             raise RuntimeError("docker run failed: " + r.stderr.strip()[:300])
         port = int(tl._sh("docker", "port", cname, "8000/tcp").stdout.split("\n")[0].split(":")[-1].strip())
-        deadline = time.time() + 180
+        deadline = time.time() + 600
         while True:
             try:
                 self.cx = surreal_common.served_client(

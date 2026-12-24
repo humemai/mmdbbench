@@ -178,7 +178,7 @@ class ArcadeServerEngine(al.ArcadeLinks, tl.Engine):
             raise RuntimeError("docker run failed: " + r.stderr.strip()[:300])
         port = int(tl._sh("docker", "port", cname, "2480/tcp").stdout.split()[0].split(":")[-1])
         self.url_ = f"http://127.0.0.1:{port}"
-        deadline = time.time() + 300
+        deadline = time.time() + 600
         while True:
             try:
                 with urllib.request.urlopen(self.url_ + "/api/v1/ready", timeout=3) as r:

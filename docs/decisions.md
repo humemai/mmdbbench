@@ -436,3 +436,7 @@ At `bounded`, a kill may lose the last operations before it. The lane failed a k
 ## A limit passed beside other jobs is tried once more (2026-12-24)
 
 [#794](https://github.com/humemai/mmdbbench/issues/794#issuecomment-8019123338). The untimed loads and query checks run beside other jobs, which makes them slower, and a limit should judge the database and not its neighbours. So a load or a query check that passed its limit on a shared machine is repeated once with all fast cores to itself, and the second outcome counts, for every database and every lane. The limits stay. A step that ended inside its limit is not repeated, because neighbours can only have made it slower. The first outcome stays on file beside the second. The repeats run after all loads and before the first timed step, and no timed row existed when this was decided.
+
+## Every database server gets ten minutes to start (2026-12-24)
+
+[#794](https://github.com/humemai/mmdbbench/issues/794). The harness waited between 60 and 300 seconds for a server to answer after its container started, and the wait differed between databases. In an untimed load on a shared disk, PostgreSQL's first start took 122 seconds against a wait of 120, so the load failed although nothing was wrong with it. All servers of the lanes now get the same 600 seconds. It is a bound for a server that never answers, not a result, and the limits of a load, a query, and a cell stay as they are.

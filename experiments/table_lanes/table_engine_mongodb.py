@@ -122,7 +122,7 @@ class MongoEngine(nat.NativeMixin, tl.Engine):
             self.port = int(tl._sh("docker", "port", cname, "27017/tcp").stdout.split()[0].split(":")[-1])
             import pymongo
 
-            deadline = time.time() + 180
+            deadline = time.time() + 600
             while True:
                 try:
                     cl = pymongo.MongoClient(
@@ -155,7 +155,7 @@ class MongoEngine(nat.NativeMixin, tl.Engine):
         except pymongo.errors.OperationFailure as e:
             if e.code != 23:  # AlreadyInitialized: the store carries the configuration
                 raise
-        deadline = time.time() + 120
+        deadline = time.time() + 600
         while not cl.admin.command("hello").get("isWritablePrimary"):
             if time.time() > deadline:
                 raise RuntimeError(

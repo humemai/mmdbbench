@@ -549,7 +549,7 @@ class KVRedis(tl.Engine):
         self.url_ = f"redis://127.0.0.1:{port}/0"
         import redis
 
-        deadline = time.time() + 60
+        deadline = time.time() + 600
         while True:
             try:
                 redis.Redis.from_url(self.url_, socket_connect_timeout=1, socket_timeout=1).ping()
@@ -1189,7 +1189,7 @@ class KVArcadeServer(KVMixin, tl.Engine):
         self.url_ = f"http://127.0.0.1:{port}"
         import requests
 
-        deadline = time.time() + 180
+        deadline = time.time() + 600
         while True:
             try:
                 if requests.get(self.url_ + "/api/v1/ready", timeout=3).status_code < 300:
@@ -1642,7 +1642,7 @@ class KVMongoDB(KVMixin, tl.Engine):
         cl = pymongo.MongoClient(
             f"mongodb://127.0.0.1:{self.port}/?directConnection=true", serverSelectionTimeoutMS=3000
         )
-        deadline = time.time() + 180
+        deadline = time.time() + 600
         while True:
             try:
                 cl.admin.command("ping")
@@ -2011,7 +2011,7 @@ class KVSurrealDB(KVMixin, tl.Engine):
             raise RuntimeError("docker run failed: " + r.stderr.strip()[:300])
         self.cname = cname
         self.port = int(tl._sh("docker", "port", cname, "8000/tcp").stdout.split("\n")[0].split(":")[-1].strip())
-        deadline = time.time() + 180
+        deadline = time.time() + 600
         while True:
             try:
                 self.cx = surreal_connect(f"ws://127.0.0.1:{self.port}/rpc")
@@ -2475,7 +2475,7 @@ class KVArangoDB(KVMixin, tl.Engine):
         self.cname = cname
         self.port = int(tl._sh("docker", "port", cname, "8529/tcp").stdout.split("\n")[0].split(":")[-1].strip())
         self.client = ArangoClient(hosts=f"http://127.0.0.1:{self.port}", request_timeout=None)
-        deadline = time.time() + 180
+        deadline = time.time() + 600
         while True:
             try:
                 self.sysdb = self.client.db("_system", username="root", password=ARANGO_PASSWORD, verify=True)

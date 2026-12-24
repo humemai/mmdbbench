@@ -161,7 +161,7 @@ class DocArango(de.DocBase, tl.Engine):
         from arango import ArangoClient
 
         self.client = ArangoClient(hosts=f"http://127.0.0.1:{self.port}", request_timeout=None)
-        deadline = time.time() + 180
+        deadline = time.time() + 600
         while True:
             try:
                 self.sysdb = self.client.db("_system", username="root", password=PASSWORD, verify=True)

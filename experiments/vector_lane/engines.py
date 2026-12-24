@@ -857,7 +857,7 @@ class PgVector(ServedEngine):
             .stdout.split(":")[-1]
             .strip()
         )
-        end = time.time() + 120
+        end = time.time() + 600
         while True:
             try:
                 self.cx = psycopg.connect(

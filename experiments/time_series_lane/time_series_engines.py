@@ -667,7 +667,7 @@ class TsTimescale(TsPostgres):
         import psycopg
 
         self.psycopg = psycopg
-        deadline = time.time() + 180
+        deadline = time.time() + 600
         while True:
             try:
                 cx = psycopg.connect(
@@ -1833,7 +1833,7 @@ class TsArcadeServer(ArcadeTsSql, TsBase, tl.Engine):
         self.cname = cname
         port = tl._sh("docker", "port", cname, "2480/tcp").stdout.split(":")[-1].strip()
         self.url_ = f"http://127.0.0.1:{int(port)}"
-        deadline = time.time() + 180
+        deadline = time.time() + 600
         while True:
             try:
                 if requests.get(self.url_ + "/api/v1/ready", timeout=3).status_code < 300:

@@ -169,7 +169,7 @@ class DocSurreal(de.DocBase, tl.Engine):
             raise RuntimeError("docker run failed: " + r.stderr.strip()[:300])
         self.cname = cname
         port = int(tl._sh("docker", "port", cname, "8000/tcp").stdout.split("\n")[0].split(":")[-1].strip())
-        deadline = time.time() + 180
+        deadline = time.time() + 600
         while True:
             try:
                 self.cx = surreal_common.served_client(

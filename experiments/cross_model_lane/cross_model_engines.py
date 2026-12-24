@@ -547,7 +547,7 @@ class CmPostgres(EffortMixin, CmBase, tl.PostgresEngine):
         import psycopg
 
         self.psycopg = psycopg
-        deadline = time.time() + 120
+        deadline = time.time() + 600
         while True:
             try:
                 cx = psycopg.connect(

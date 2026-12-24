@@ -151,7 +151,7 @@ class GraphArangoDB(graph_base.GraphBase, tl.Engine):
         from arango import ArangoClient
 
         client = ArangoClient(hosts=f"http://127.0.0.1:{port}", request_timeout=None)
-        deadline = time.time() + 180
+        deadline = time.time() + 600
         while True:
             try:
                 self.sysdb = client.db("_system", username="root", password=PASSWORD, verify=True)

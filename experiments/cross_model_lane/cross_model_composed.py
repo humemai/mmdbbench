@@ -318,7 +318,7 @@ class Neo4jGraph(CypherGraph):
     def __init__(self, host, port):
         import neo4j
 
-        deadline = time.time() + 240
+        deadline = time.time() + 600
         while True:
             try:
                 self.driver = neo4j.GraphDatabase.driver(f"bolt://{host}:{port}", auth=("neo4j", NEO4J_PASSWORD))
@@ -687,7 +687,7 @@ class CmComposedServed(CmComposed):
                 self.LOCAL_IMAGE,
             )
         port = lambda p: int(_docker("port", name, f"{p}/tcp").stdout.split(":")[-1].strip())  # noqa: E731
-        deadline = time.time() + 240
+        deadline = time.time() + 600
         while True:
             try:
                 self.graph = Neo4jGraph("127.0.0.1", port(7687))

@@ -483,7 +483,7 @@ class GraphArcadeServer(ArcadeGraphBase):
                 *ab.command_args(self.ARCADEDB_BUILD, self.java_opts()),
             )
         self.url = f"http://127.0.0.1:{int(self._docker('port', cname, '2480/tcp').stdout.split(':')[-1].strip())}"
-        deadline = time.time() + 180
+        deadline = time.time() + 600
         while True:
             try:
                 if requests.get(self.url + "/api/v1/ready", timeout=3).status_code < 300:

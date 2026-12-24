@@ -1107,7 +1107,7 @@ class TextElasticsearch(TextMixin, tl.Engine):
         es = Elasticsearch(
             f"http://127.0.0.1:{port}", request_timeout=600, max_retries=0, retry_on_timeout=False
         )  # no retry: a retried request would hide a failure
-        deadline = time.time() + 300
+        deadline = time.time() + 600
         while True:
             try:
                 es.cluster.health(wait_for_status="yellow", timeout="5s")

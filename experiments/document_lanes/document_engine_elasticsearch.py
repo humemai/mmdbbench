@@ -280,7 +280,7 @@ class DocElasticsearch(de.DocBase, tl.Engine):
         self.cname = cname
         port = int(tl._sh("docker", "port", cname, "9200/tcp").stdout.split(":")[-1].strip())
         es = self._client(port)
-        deadline = time.time() + 300
+        deadline = time.time() + 600
         while True:
             try:
                 es.cluster.health(wait_for_status="yellow", timeout="5s")

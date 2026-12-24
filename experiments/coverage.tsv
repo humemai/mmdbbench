@@ -74,7 +74,7 @@ undo a transaction	vector, text search, time series, key-value	na		single writes
 undo a transaction	table OLAP, document OLAP, graph OLAP	na		the analytical lanes only read; their writes are in the OLTP lane of the model
 lost writes after a killed process	lifecycle	yes	lifecycle_lane/lifecycle_kill.py
 lost writes after a killed process	table OLTP, document OLTP, graph OLTP, text search, time series, key-value, cross-model	part	page	only in the lifecycle lane and the durability audit
-lost writes after a killed process	vector	no	#107
+lost writes after a killed process	vector	part	page	ArcadeDB only, in a study of its own (`experiments/vector_crash`), not in the pass: #107
 lost writes after a killed process	table OLAP, document OLAP, graph OLAP	na		the analytical lanes only read; their writes are in the OLTP lane of the model
 speed and disk use after many changes	lifecycle	yes	lifecycle_lane/lifecycle_cells.py
 speed and disk use after many changes	vector	part	#895	search speed and accuracy after 25,000 changes; the long test is not built

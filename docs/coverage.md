@@ -13,7 +13,7 @@ Each column is a part of the benchmark, each row a kind of work that people expe
 | several clients at once | yes | - | yes | - | no | - | no | yes | no | yes | no | no |
 | searches while the data changes | no | - | no | - | no | - | yes | no | no | yes | no | no |
 | undo a transaction | yes | - | no | - | no | - | - | - | - | - | no | no |
-| lost writes after a killed process | partly | - | partly | - | partly | - | no | partly | partly | partly | partly | yes |
+| lost writes after a killed process | partly | - | partly | - | partly | - | partly | partly | partly | partly | partly | yes |
 | speed and disk use after many changes | no | - | no | - | no | - | partly | no | no | no | no | yes |
 | first read after a restart | no | yes | no | no | no | no | no | no | no | no | no | yes |
 | answers checked | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes |
@@ -33,7 +33,7 @@ Each column is a part of the benchmark, each row a kind of work that people expe
 | searches while the data changes | time series, cross-model, lifecycle | none |
 | undo a transaction | document OLTP, graph OLTP, cross-model, lifecycle | none |
 | lost writes after a killed process: only in the lifecycle lane and the durability audit | table OLTP, document OLTP, graph OLTP, text search, time series, key-value, cross-model | none |
-| lost writes after a killed process | vector | [#107](https://github.com/humemai/mmdbbench/issues/107) |
+| lost writes after a killed process: ArcadeDB only, in a study of its own (`experiments/vector_crash`), not in the pass: #107 | vector | none |
 | speed and disk use after many changes: search speed and accuracy after 25,000 changes; the long test is not built | vector | [#895](https://github.com/humemai/mmdbbench/issues/895) |
 | speed and disk use after many changes | text search | none |
 | speed and disk use after many changes | table OLTP, document OLTP, graph OLTP, time series, key-value, cross-model | none |

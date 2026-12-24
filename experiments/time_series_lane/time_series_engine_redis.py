@@ -174,7 +174,7 @@ class TsRedis(te.TsBase, tl.Engine):
         self.port = int(tl._sh("docker", "port", cname, "6379/tcp").stdout.split()[0].split(":")[-1])
         import redis
 
-        deadline = time.time() + 300
+        deadline = time.time() + 600
         while True:
             try:
                 cx = redis.Redis(host="127.0.0.1", port=self.port, protocol=2, socket_timeout=3600)

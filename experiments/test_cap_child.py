@@ -208,16 +208,21 @@ class FakeEng:
 
 
 class OneFailsToOpen:
-    """The first client gets a session that cannot open, the others a good one."""
+    """The first client process to open gets no session, the others a good one."""
 
-    def __init__(self):
-        self.opened = 0
+    def __init__(self, marker):
+        self.marker = marker
 
-    def session(self):
-        self.opened += 1
-        if self.opened == 1:
-            raise RuntimeError("no session")
+    def client_spec(self):
+        return fail_once, {"marker": self.marker}
+
+
+def fail_once(marker):
+    try:
+        os.close(os.open(marker, os.O_CREAT | os.O_EXCL))
+    except FileExistsError:
         return Sess()
+    raise RuntimeError("no session")
 
 
 def plan(keys):
@@ -233,27 +238,49 @@ def test_peers_stop_at_their_next_operation_when_one_client_is_over_cap(mode):
     assert time.time() - t0 < 15
 
 
-def test_a_client_that_cannot_open_its_session_does_not_leave_the_others_waiting():
-    with pytest.raises(kc.ClientError, match="no session"):
-        kc.run_clients(OneFailsToOpen(), [plan(["slow"]), plan(["slow"])], 1, {"read": "read"}, 0, False, "threads")
-
-
-def test_a_client_killed_in_the_warm_up_does_not_leave_the_others_waiting():
-    # #978: the kernel kills a client before the timed part (memory limit); the others wait for it and must be released.
-    plans = [{"warm": plan([key])["timed"], "timed": plan(["slow"])["timed"]} for key in ("die", "slow")]
+def clients_end(eng, plans, mode):
+    """The exception of `run_clients`, or a failed test (not a stopped suite) when the clients are still waiting after 60 s."""
     caught = []
 
     def run():
         try:
-            kc.run_clients(FakeEng(), plans, 1, {"read": "read"}, 0, False, "processes")
+            kc.run_clients(eng, plans, 1, {"read": "read"}, 0, False, mode)
         except Exception as e:
             caught.append(e)
 
     runner = threading.Thread(target=run, daemon=True)
     runner.start()
     runner.join(60)
-    assert not runner.is_alive(), "the clients still wait for the killed one"
-    assert isinstance(caught[0], kc.ClientError) and "without a result (exit code -9)" in str(caught[0])
+    assert not runner.is_alive(), "the clients still wait for the one that is gone"
+    return caught[0]
+
+
+def test_a_client_that_cannot_open_its_session_does_not_leave_the_others_waiting(tmp_path):
+    e = clients_end(OneFailsToOpen(str(tmp_path / "failed")), [plan(["slow"]), plan(["slow"])], "processes")
+    assert isinstance(e, kc.ClientError) and "no session" in str(e)
+
+
+def test_after_a_failure_in_the_warm_up_no_client_starts_the_timed_part():
+    seen = []
+
+    class Seen(Sess):
+        def read(self, key):
+            seen.append(key)
+            super().read(key)
+
+    class Eng:
+        session = Seen
+
+    plans = [{"warm": plan([key])["timed"], "timed": plan(["timed"])["timed"]} for key in ("boom", "slow")]
+    e = clients_end(Eng(), plans, "threads")
+    assert str(e) == "RuntimeError: boom" and "timed" not in seen
+
+
+def test_a_client_killed_in_the_warm_up_does_not_leave_the_others_waiting():
+    # #978: the kernel kills a client before the timed part (memory limit); the others wait for it and must be released.
+    plans = [{"warm": plan([key])["timed"], "timed": plan(["slow"])["timed"]} for key in ("die", "slow")]
+    e = clients_end(FakeEng(), plans, "processes")
+    assert isinstance(e, kc.ClientError) and "without a result (exit code -9)" in str(e)
 
 
 @pytest.mark.parametrize("mode", ["threads", "processes"])

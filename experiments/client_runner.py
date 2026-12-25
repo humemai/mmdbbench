@@ -20,6 +20,7 @@ import queue
 import statistics
 import threading
 import time
+import types
 
 import memory_peak
 
@@ -57,6 +58,17 @@ def percentile(xs, q):
 
 class ClientError(RuntimeError):
     """A client failed; the text names the first failure (`Type: message`)."""
+
+
+class PeerFailed(Exception):
+    """Another client failed or died before the timed part: this one ends at the gate it waits at."""
+
+
+def wait_at(gate, failed):
+    """Wait for the parent's permit. `failed.value` is set when the parent gave it because a client is gone (`_Window.fail`)."""
+    gate.acquire()
+    if failed.value:
+        raise PeerFailed("another client failed before the timed part")
 
 
 def watch_parent(pid):
@@ -145,7 +157,7 @@ def _one(session, x):
         delay = min(delay * 2, BACKOFF_MAX_S)
 
 
-def _client(t, opener, warm, timed, start, go, release, out, cap, run_s, variants):
+def _client(t, opener, warm, timed, start, go, release, failed, out, cap, run_s, variants):
     session = None
     try:
         if cap:
@@ -156,13 +168,13 @@ def _client(t, opener, warm, timed, start, go, release, out, cap, run_s, variant
         factory, kwargs = opener
         session = factory(**kwargs)
         out.put(("open", t))
-        start.acquire()  # every session is open
+        wait_at(start, failed)  # every session is open
         warmed = []
         for x in warm:
             with guard():
                 warmed.append(_one(session, x[0] if variants else x)[0])
         out.put(("ready", t))
-        go.acquire()  # the warm-up is over for every client and the parent has marked the start, then the clock
+        wait_at(go, failed)  # the warm-up is over for every client and the parent has marked the start, then the clock
         lat, first, other, retries = array.array("d"), {}, {}, 0
         t_first = time.monotonic()  # CLOCK_MONOTONIC is shared by the processes of one host
         deadline = t_first + run_s
@@ -202,6 +214,7 @@ def _client(t, opener, warm, timed, start, go, release, out, cap, run_s, variant
                 t,
                 {
                     "error": f"{type(e).__name__}: {e}"[:500],
+                    "secondary": isinstance(e, PeerFailed),
                     "over_cap": type(e).__name__ == "OpOverCap",
                 },
             )
@@ -228,8 +241,8 @@ class _Window:
     and marks the cell's meter (#901) from that second release to the last client's end, with the operations of all clients together. The meter reads the client scope's `cpu.stat`, which holds the client processes; without a scope its
     fallback (`getrusage` of this process) does not see them while they live, so clients that are processes then get no CPU figure."""
 
-    def __init__(self, clients, mode, start, go, release):
-        self.clients, self.start, self.go, self.release = clients, start, go, release
+    def __init__(self, clients, mode, start, go, release, failed):
+        self.clients, self.start, self.go, self.release, self.abort = clients, start, go, release, failed
         meter = memory_peak.METER
         self.marked = meter is not None and (mode == "threads" or bool(meter.client_dir))
         if self.marked and mode != "threads":
@@ -259,6 +272,10 @@ class _Window:
     def fail(self):
         """A client is gone or failed: no figure, and nobody waits for it."""
         self.failed = True
+        if self.ready < self.clients:  # `go` was not opened: whoever waits at `start` or `go` ends there
+            self.abort.value = (
+                1  # not later: a client let through `go` but not yet awake still runs, as the over-cap one must (#739)
+            )
         self._open(self.start)
         self._open(self.go)
         self._open(self.release)
@@ -364,10 +381,11 @@ def run(opener, warm, timed, mode="processes", cap=False, clients=CLIENTS, run_s
     if mode == "threads":
         out = queue.Queue()
         start, go, release = (threading.Semaphore(0) for _ in range(3))
+        failed = types.SimpleNamespace(value=0)
         workers = [
             threading.Thread(
                 target=_client,
-                args=(t, opener, warm_parts[t], parts[t], start, go, release, out, cap, run_s, variants),
+                args=(t, opener, warm_parts[t], parts[t], start, go, release, failed, out, cap, run_s, variants),
             )
             for t in range(clients)
         ]
@@ -375,15 +393,30 @@ def run(opener, warm, timed, mode="processes", cap=False, clients=CLIENTS, run_s
         ctx = multiprocessing.get_context("spawn")
         out = ctx.Queue()
         start, go, release = (ctx.Semaphore(0) for _ in range(3))
+        failed = ctx.RawValue("b", 0)
         workers = [
             ctx.Process(
                 target=_process_entry,
-                args=(os.getpid(), t, opener, warm_parts[t], parts[t], start, go, release, out, cap, run_s, variants),
+                args=(
+                    os.getpid(),
+                    t,
+                    opener,
+                    warm_parts[t],
+                    parts[t],
+                    start,
+                    go,
+                    release,
+                    failed,
+                    out,
+                    cap,
+                    run_s,
+                    variants,
+                ),
                 daemon=True,
             )
             for t in range(clients)
         ]
-    window = _Window(clients, mode, start, go, release)
+    window = _Window(clients, mode, start, go, release, failed)
     results = collect(workers, out, window.fail, window.note)  # a client that died releases the ones waiting for it
     errors = [results[t] for t in sorted(results) if "error" in results[t]]
     if errors:
@@ -392,7 +425,7 @@ def run(opener, warm, timed, mode="processes", cap=False, clients=CLIENTS, run_s
             import table_cells
 
             raise table_cells.OpOverCap(over["error"])
-        raise ClientError(errors[0]["error"])
+        raise ClientError(next((r for r in errors if not r["secondary"]), errors[0])["error"])
     answers = [(t + k * clients, a) for t in range(clients) for k, a in results[t]["first"].items()]
     answers += [(t + k * clients, a) for t in range(clients) for k, vs in results[t]["other"].items() for a in vs]
     warm_answers = [(t + k * clients, a) for t in range(clients) for k, a in enumerate(results[t]["warmed"])]

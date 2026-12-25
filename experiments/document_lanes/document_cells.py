@@ -1,4 +1,4 @@
-"""The cells of the document lanes (design 3.3 and 3.4, queries D01 to D13) as data, and the executor of one run.
+"""The cells of the document lanes (design 3.3 and 3.4, queries D01 to D19) as data, and the executor of one run.
 
 A cell is (backend, lane, scale, workload, durability class), the key format of the table lanes (`table_core.cell_id`). Reads have no durability class (`-`),
 writes run in the one class, `bounded`, and D02 also runs once at `strict` (the check cell, small size only). The logical definitions below are the design page's own words; a definition the page leaves open is marked
@@ -179,13 +179,73 @@ CELLS = [
         "survey",
         "the prefix (here: `https://doi.org/10.NNNN/`, a registrant of the loaded works)",
     ),
+    (
+        "D14",
+        LANE_OLAP,
+        "read",
+        "unnest and group",
+        "per element of `topics`, grouped by the topic id: count of works and `sum(cited_by_count)`, by count descending then id, first 20",
+        "ordered rows",
+        "designed",
+        None,
+    ),
+    (
+        "D15",
+        LANE_OLAP,
+        "read",
+        "several conditions on one array element",
+        "works where one element of `authorships` has `is_corresponding` true and country C in `countries`, by id, first 100",
+        "ordered list of ids",
+        "code",
+        None,
+    ),
+    (
+        "D16",
+        LANE_OLAP,
+        "read",
+        "join through references",
+        "the distinct works of the loaded set that are in `referenced_works` of a work of year Y, grouped by their `type`: count, by count descending then type",
+        "ordered rows",
+        "designed",
+        None,
+    ),
+    (
+        "D17",
+        LANE_OLAP,
+        "read",
+        "count distinct per group",
+        "per `type`, the number of distinct `primary_location.source.id` (works without a source are left out), by number descending then type",
+        "ordered rows",
+        "designed",
+        None,
+    ),
+    (
+        "D18",
+        LANE_OLAP,
+        "read",
+        "group by a date bucket",
+        "works with `publication_date` from LO (included) to HI (excluded), per month and `type`: count, by month, count descending, type",
+        "ordered rows",
+        "designed",
+        None,
+    ),
+    (
+        "D19",
+        LANE_OLAP,
+        "read",
+        "count by filter",
+        "the number of works with `open_access.oa_status` S and `publication_year` at least Y",
+        "one integer",
+        "code",
+        None,
+    ),
 ]
 BY_ID = {
     c[0]: dict(zip(("id", "lane", "kind", "name", "logical", "compare", "evidence", "question"), c)) for c in CELLS
 }
 OLTP_READ = ["D01"]
 OLTP_WRITE = ["D02", "D03", "D04a", "D04b", "D05", "D06", "D07a", "D07b"]
-OLAP = ["D08", "D09", "D10", "D11", "D12", "D13"]
+OLAP = ["D08", "D09", "D10", "D11", "D12", "D13", "D14", "D15", "D16", "D17", "D18", "D19"]
 WRITES = set(OLTP_WRITE)
 
 # Capabilities (design 3.3 and 3.4): reported as works or cannot with the statement, never timed.
@@ -201,6 +261,12 @@ ARGS = {
     "D11": lambda o: (o["topic"],),
     "D12": lambda o: (),
     "D13": lambda o: (o["prefix"],),
+    "D14": lambda o: (),
+    "D15": lambda o: (o["country"],),
+    "D16": lambda o: (o["year"],),
+    "D17": lambda o: (),
+    "D18": lambda o: (o["lo"], o["hi"]),
+    "D19": lambda o: (o["status"], o["year"]),
     "D04a": lambda o: (o["key"], o["status"], o["cited_by_count"]),
     "D04b": lambda o: (o["key"], o["i"], o["value"]),
     "D05": lambda o: (o["key"], o["keyword"]),

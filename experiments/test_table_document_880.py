@@ -187,8 +187,19 @@ def test_the_sample_of_a_read_back_is_the_same_for_every_engine_and_spread():
 
 
 def test_every_engine_class_builds_its_indexes_from_the_one_list():
-    assert [n for n, _, _ in idx.LIST] == ["ix_ty", "ix_cbc", "ix_oa", "ix_doi", "ix_topics"]
-    assert all(f[-1] == "id" or n == "ix_oa" for n, f, _ in idx.LIST) and idx.fields("ix_oa") == (
+    assert [n for n, _, _ in idx.LIST] == [
+        "ix_ty",
+        "ix_cbc",
+        "ix_oa",
+        "ix_doi",
+        "ix_topics",
+        "ix_year",
+        "ix_date",
+        "ix_authors",
+    ]
+    assert all(f[-1] == "id" or n in ("ix_oa", "ix_year", "ix_date") for n, f, _ in idx.LIST) and idx.fields(
+        "ix_oa"
+    ) == (
         "open_access.oa_status",
         "id",
         "publication_year",
@@ -216,12 +227,13 @@ def test_every_engine_class_builds_its_indexes_from_the_one_list():
     import document_engine_arangodb as da
     import document_engine_surrealdb as ds
 
-    assert [n for n, _ in ds.DocSurreal.INDEXES] == [n for n, _, _ in idx.LIST] and all(
+    assert [n for n, _ in ds.DocSurreal.INDEXES] == [n for n, _, _ in idx.LIST if n != "ix_authors"] and all(
         "id" not in f.split(", ") for _, f in ds.DocSurreal.INDEXES
     )
     assert all(
         f"({', '.join(idx.fields(n))})" in " ".join(da.DocArango(cpus="0", mem_gb=1).index_plan())
         for n, _, _ in idx.LIST
+        if n != "ix_authors"
     )
 
 

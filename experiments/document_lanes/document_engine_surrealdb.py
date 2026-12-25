@@ -100,7 +100,7 @@ class DocSurreal(de.DocBase, tl.Engine):
     TABLE = "works"
     load_conflict_retries = 0
     DESIGN_ROW = "surrealdb_served"
-    SCAN_CELLS = set()
+    SCAN_CELLS = {"D15"}
     REPLACE_STMT = "UPDATE $rid CONTENT $doc"
     # `sync` is the RocksDB path option of `surreal start`; the keys below are what the startup log prints for it (read back, never assumed)
     SYNC_OPTION = {tl.CLASS_BOUNDED: "1s", tl.CLASS_STRICT: "every"}
@@ -111,7 +111,9 @@ class DocSurreal(de.DocBase, tl.Engine):
     # The lane's one list (document_indexes.py) without the trailing `id`: the planner of the pinned server sorts the matches whatever the index holds (`Sort` stays in the plan of every
     # query), and an `id` between the equality and the range column of `ix_oa` costs D10 its range access (plan table of humemai/mmdbbench#880). The entries are the list's, so the filter
     # columns and the ranked column are the same as every other engine's.
-    INDEXES = [(n, ", ".join(f for f in fields if f != "id")) for n, fields, _ in idx.LIST]
+    INDEXES = [
+        (n, ", ".join(f for f in fields if f != "id")) for n, fields, _ in idx.LIST if n != "ix_authors"
+    ]  # D15 is a scan
 
     def index_plan(self):
         return (
@@ -120,6 +122,7 @@ class DocSurreal(de.DocBase, tl.Engine):
             + [
                 "`id` is left out of every entry: it cannot be used (the plan sorts the matches), and between the equality and the range column of ix_oa it loses the range access",
                 "D13 is a half-open range on ids.doi (served by ix_doi); string::starts_with is not used (no range access on this server)",
+                "D15 is a scan: no index here holds two conditions on one element of `authorships`",
             ]
         )
 
@@ -521,6 +524,66 @@ class DocSurreal(de.DocBase, tl.Engine):
                 "SELECT type, count() AS c, math::sum(cited_by_count) AS s, math::mean(cited_by_count) AS a FROM works GROUP BY type ORDER BY type"
             ).execute()[-1]
         ]
+
+    def _rows(self, sql, params=None):
+        return self.cx.query(sql, params or {}).execute()[-1]
+
+    def d14(self):
+        # SPLIT keeps a row for an empty array, so the empty and the absent arrays are filtered out first
+        return [
+            {"topic": r["topic"], "works": int(r["n"]), "citations": int(r["s"])}
+            for r in self._rows(
+                "SELECT topic, count() AS n, math::sum(c) AS s FROM (SELECT topics, topics.id AS topic, cited_by_count AS c FROM works "
+                "WHERE array::len(topics ?? []) > 0 SPLIT topic) GROUP BY topic ORDER BY n DESC, topic LIMIT 20"
+            )
+        ]
+
+    def d15(self, country):
+        return [
+            r["id"]
+            for r in self._rows(
+                "SELECT record::id(id) AS id FROM works WHERE array::len(authorships[WHERE is_corresponding = true AND countries CONTAINS $c] ?? []) > 0 "
+                "ORDER BY id LIMIT 100",
+                {"c": country},
+            )
+        ]
+
+    def d16(self, year):
+        # no join: the record ids are built from the references and read directly; an id that is not in the set selects nothing
+        return [
+            {"type": r["type"], "count": int(r["n"])}
+            for r in self._rows(
+                "SELECT type, count() AS n FROM array::distinct(array::flatten((SELECT VALUE referenced_works ?? [] FROM works WHERE publication_year = $y)))"
+                ".map(|$r| type::record('works', $r)) GROUP BY type ORDER BY n DESC, type",
+                {"y": year},
+            )
+        ]
+
+    def d17(self):
+        return [
+            {"type": r["type"], "sources": int(r["n"])}
+            for r in self._rows(
+                "SELECT type, count() AS n FROM (SELECT type, primary_location.source.id AS s FROM works WHERE primary_location.source.id != NONE "
+                "GROUP BY type, s) GROUP BY type ORDER BY n DESC, type"
+            )
+        ]
+
+    def d18(self, lo, hi):
+        return [
+            {"month": r["m"], "type": r["type"], "count": int(r["n"])}
+            for r in self._rows(
+                "SELECT m, type, count() AS n FROM (SELECT string::slice(publication_date, 0, 7) AS m, type FROM works "
+                "WHERE publication_date >= $lo AND publication_date < $hi) GROUP BY m, type ORDER BY m, n DESC, type",
+                {"lo": lo, "hi": hi},
+            )
+        ]
+
+    def d19(self, s, y):
+        rows = self._rows(
+            "SELECT count() AS n FROM works WHERE open_access.oa_status = $s AND publication_year >= $y GROUP ALL",
+            {"s": s, "y": y},
+        )
+        return int(rows[0]["n"]) if rows else 0
 
     def prep_d13(self, prefix):
         # the anchored prefix as a half-open range: [prefix, prefix with its last character raised by one)

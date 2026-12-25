@@ -11,6 +11,9 @@ reader of the page sees it. `EXPLAIN` of the predicate on every engine is in `do
   ix_oa      open_access.oa_status, id, publication_year              D10 (equality, the sort column id, then the range on publication_year)
   ix_doi     ids.doi, id                                              D13 (an anchored prefix, a range of the first column)
   ix_topics  topics[*].id, id                                         D11 (one entry per element of the array of topics)
+  ix_year    publication_year                                         D16 (equality)
+  ix_date    publication_date                                         D18 (range)
+  ix_authors authorships[*].countries, .is_corresponding, id          D15 (two conditions on one element of the array)
 
 `id` alone (the primary key) is not in the list: every engine has it as the key of the work.
 
@@ -26,11 +29,20 @@ LIST = [
     ("ix_oa", ("open_access.oa_status", "id", "publication_year"), "D10"),
     ("ix_doi", ("ids.doi", "id"), "D13"),
     ("ix_topics", ("topics[*].id", "id"), "D11"),
+    ("ix_year", ("publication_year",), "D16"),
+    ("ix_date", ("publication_date",), "D18"),
+    ("ix_authors", ("authorships[*].countries", "authorships[*].is_corresponding", "id"), "D15"),
 ]
 BY_NAME = {n: f for n, f, _ in LIST}
 DESC = {
     "ix_ty": {"cited_by_count"}
 }  # per entry, the fields that an engine with directional indexes declares descending
+
+
+ARRAYS = (
+    "ix_topics",
+    "ix_authors",
+)  # the entries over an array of objects: a B-tree on an expression cannot build them
 
 
 def fields(name):

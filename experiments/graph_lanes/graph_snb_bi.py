@@ -37,6 +37,7 @@ import graph_engine_arcadedb as arcadedb  # noqa: E402
 import graph_engine_bolt as bolt  # noqa: E402
 import graph_engine_embedded as embedded  # noqa: E402
 import graph_engine_humemdb as humem  # noqa: E402
+import graph_engine_mongodb as mongo  # noqa: E402
 import graph_snb as snb  # noqa: E402
 import snb_data as sd  # noqa: E402
 
@@ -155,7 +156,8 @@ def build(snapshot, parameters, root, sf, per_variant=5):
         for path in parts:
             with _open(path) as fh:
                 rd = csv.reader(fh, delimiter="|", quoting=csv.QUOTE_NONE)
-                head = next(rd)
+                # the published SF1 files name the columns of Person_hasInterest_Tag `personId` and `interestId`, the SF0.1 ones `PersonId` and `TagId`
+                head = [{"personId": "PersonId", "interestId": "TagId"}.get(h, h) for h in next(rd)]
                 for r in rd:
                     if len(r) != len(head):
                         raise SystemExit(f"{path}: a row of {len(r)} fields under {len(head)} columns")
@@ -319,6 +321,7 @@ ENGINE_FOLDERS = (
     ("HumemDB", "humemdb"),
     ("ArangoDB", "arangodb"),
     ("SurrealDB", "surrealdb"),
+    ("MongoDB", "mongodb"),
 )
 
 
@@ -975,6 +978,105 @@ class BiHumemDB(Bi, humem.GraphHumemDB):
         return self.answer(q, params)
 
 
+# -- MongoDB: aggregation pipelines written as JSON, on the document layout of the SNB Interactive load (`graph_snb.SnbMongo`)
+
+
+class BiMongo(Bi, snb.SnbMongo):
+    QUERY_FORM = "mql"
+    PORT = "mongodb"
+    CLIENT = ("BI15", "BI19", "BI20")  # a weighted shortest path: the client searches, over what pipelines give it
+    INDEXES = [  # besides the unique `id` of each node collection: what the pipelines look up
+        ("message", ["replyOf"]), ("message", ["creator"]), ("message", ["forum"]), ("message", ["creationDate"]),
+        ("person", ["city"]), ("place", ["name"]), ("place", ["partOf"]), ("tag", ["name"]), ("tag", ["type"]), ("tagclass", ["name"]),
+        ("organisation", ["name"]), ("forum", ["moderator"]), ("forum", ["creationDate"]), ("knows", ["src", "dst"]),
+        ("has_tag", ["message"]), ("has_tag", ["tag"]), ("likes", ["message"]), ("likes", ["person"]), ("has_interest", ["tag"]),
+        ("has_member", ["forum", "person"]), ("has_member", ["person"]), ("study_at", ["organisation"]), ("work_at", ["organisation"]),
+    ]  # fmt: skip
+    BULK_PATH = snb.SnbMongo.BULK_PATH + ", then the weighted graphs of BI19 and BI20 by aggregation"
+
+    @classmethod
+    def form(cls, q):
+        return "client" if q in cls.CLIENT else "mql"
+
+    def index_plan(self):
+        return (
+            ["id of each node collection, unique"]
+            + [f"{c}({', '.join(f)})" for c, f in self.INDEXES]
+            + ["created after the load, inside the clock of the load"]
+        )
+
+    def indexes(self):
+        return [(c, ["id"], {"unique": True}) for c in self.NODE_COLLECTIONS] + [(c, f, {}) for c, f in self.INDEXES]
+
+    def after_indexes(self):
+        for q in ("19", "20"):
+            query = self._text(f"bi-{q}-create-graph")
+            self.db[query["aggregate"]].aggregate(query["pipeline"], allowDiskUse=True)
+
+    def _file(self, name):
+        with open(os.path.join(QUERIES, self.PORT, name + ".mql"), encoding="utf-8") as fh:
+            return fh.read()
+
+    def _text(self, name):
+        return json.loads("\n".join(x for x in self._file(name).split("\n") if not x.startswith("//")))
+
+    def rewrite_of(self, q):
+        why = re.search(r"^// rewrite: (.*)$", self._file(f"bi-{q[2:]}"), re.M)
+        return why.group(1) if why else None
+
+    @staticmethod
+    def _derived(q, params):
+        """The parameters a pipeline cannot compare as they are."""
+        if q == "BI2":
+            return {**params, "middle": params["date"] + 100 * DAY, "end": params["date"] + 200 * DAY}
+        if q == "BI13":
+            end = instant(params["endDate"])
+            return {**params, "endMonth": 12 * end.year + end.month}
+        if q == "BI16":
+            return {**params, "dateAEnd": params["dateA"] + DAY, "dateBEnd": params["dateB"] + DAY}
+        if q == "BI17":
+            return {**params, "delta": params["delta"] * HOUR}
+        return params
+
+    def bi_rows(self, q, params):
+        text = self._text(f"bi-{q[2:]}")
+        if q in self.CLIENT:
+            return self._cheapest(q, text, params)
+        return [d["r"] for d in self._run(text, self._derived(q, params))]
+
+    def _cheapest(self, q, text, params):
+        def graph_of(edges):
+            graph = {}
+            for a, b, w in edges:
+                graph.setdefault(a, []).append((b, w))
+                graph.setdefault(b, []).append((a, w))
+            return graph
+
+        if q == "BI15":
+            weights = {(d["a"], d["b"]): d["w"] for d in self._run(text["weights"], params)}
+            friendships = self._run(text["friendships"], params)
+            graph = graph_of((d["a"], d["b"], 10.0 / (weights.get((d["a"], d["b"]), 0) + 10)) for d in friendships)
+            goal = params["person2Id"]
+            return [(_dijkstra(graph, params["person1Id"], {goal}).get(goal, -1.0),)]
+        graph = graph_of((d["a"], d["b"], d["w"]) for d in self._run(text["weights"], params))
+        if q == "BI19":
+            starts = [d["id"] for d in self._run(text["city"], {"cityId": params["city1Id"]})]
+            goals = {d["id"] for d in self._run(text["city"], {"cityId": params["city2Id"]})}
+            found = [(a, b, d) for a in starts for b, d in _dijkstra(graph, a, goals).items()]
+            best = min((d for _, _, d in found), default=None)
+            return sorted((a, b, d) for a, b, d in found if d == best)
+        goals = {d["id"] for d in self._run(text["staff"], params)} - {params["person2Id"]}
+        found = _dijkstra(graph, params["person2Id"], goals)  # the weights are symmetric
+        best = min(found.values(), default=None)
+        return sorted((a, d) for a, d in found.items() if d == best)[:20]
+
+    def mql(self, q, params):
+        return self.answer(q, params)
+
+    def client(self, q, params):
+        return self.answer(q, params)
+
+
 # ---------------------------------------------------------------- the classes: an SNB BI class is the lane's class of the same name with the methods above in front
 
 _MIXINS = [
@@ -982,6 +1084,7 @@ _MIXINS = [
     (BiArcade, arcadedb.CLASSES),
     (BiLadybug, embedded.CLASSES),
     (BiHumemDB, humem.CLASSES),
+    (BiMongo, mongo.CLASSES),
 ]
 ENGINES = {}
 

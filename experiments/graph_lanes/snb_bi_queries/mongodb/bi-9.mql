@@ -1,0 +1,57 @@
+// Written for mmdbbench from the query's definition (LDBC SNB BI): LDBC publishes no MongoDB text.
+// rewrite: MongoDB runs no Cypher; the official query as one aggregation pipeline over the lane's documents
+{
+  "aggregate": "message",
+  "pipeline": [
+                {"$match": {"label": "Post", "creationDate": {"$gte": "@startDate", "$lte": "@endDate"}}},
+                {
+                  "$graphLookup": {
+                                    "from": "message",
+                                    "startWith": "$id",
+                                    "connectFromField": "id",
+                                    "connectToField": "replyOf",
+                                    "as": "replies"
+                                  }
+                },
+                {
+                  "$project": {
+                                "_id": 0,
+                                "creator": 1,
+                                "n": {
+                                       "$add": [
+                                                 1,
+                                                 {
+                                                   "$size": {
+                                                              "$filter": {
+                                                                           "input": "$replies",
+                                                                           "cond": {
+                                                                                     "$and": [
+                                                                                               {
+                                                                                                 "$gte": [
+                                                                                                           "$$this.creationDate",
+                                                                                                           "@startDate"
+                                                                                                         ]
+                                                                                               },
+                                                                                               {
+                                                                                                 "$lte": [
+                                                                                                           "$$this.creationDate",
+                                                                                                           "@endDate"
+                                                                                                         ]
+                                                                                               }
+                                                                                             ]
+                                                                                   }
+                                                                         }
+                                                            }
+                                                 }
+                                               ]
+                                     }
+                              }
+                },
+                {"$group": {"_id": "$creator", "threads": {"$sum": 1}, "messages": {"$sum": "$n"}}},
+                {"$sort": {"messages": -1, "_id": 1}},
+                {"$limit": 100},
+                {"$lookup": {"from": "person", "localField": "_id", "foreignField": "id", "as": "p"}},
+                {"$unwind": "$p"},
+                {"$project": {"_id": 0, "r": ["$_id", "$p.firstName", "$p.lastName", "$threads", "$messages"]}}
+              ]
+}

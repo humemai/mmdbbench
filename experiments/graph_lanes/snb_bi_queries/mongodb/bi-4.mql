@@ -1,0 +1,94 @@
+// Written for mmdbbench from the query's definition (LDBC SNB BI): LDBC publishes no MongoDB text.
+// rewrite: MongoDB runs no Cypher; the official query as one aggregation pipeline over the lane's documents
+{
+  "aggregate": "has_member",
+  "pipeline": [
+                {"$lookup": {"from": "person", "localField": "person", "foreignField": "id", "as": "p"}},
+                {"$unwind": "$p"},
+                {"$lookup": {"from": "place", "localField": "p.city", "foreignField": "id", "as": "city"}},
+                {"$unwind": "$city"},
+                {"$group": {"_id": {"forum": "$forum", "country": "$city.partOf"}, "n": {"$sum": 1}}},
+                {"$group": {"_id": "$_id.forum", "most": {"$max": "$n"}}},
+                {
+                  "$lookup": {
+                               "from": "forum",
+                               "localField": "_id",
+                               "foreignField": "id",
+                               "pipeline": [{"$match": {"creationDate": {"$gt": "@date"}}}],
+                               "as": "f"
+                             }
+                },
+                {"$unwind": "$f"},
+                {"$sort": {"most": -1, "_id": 1}},
+                {"$limit": 100},
+                {"$lookup": {"from": "has_member", "localField": "_id", "foreignField": "forum", "as": "members"}},
+                {
+                  "$lookup": {
+                               "from": "message",
+                               "localField": "_id",
+                               "foreignField": "forum",
+                               "pipeline": [
+                                             {
+                                               "$graphLookup": {
+                                                                 "from": "message",
+                                                                 "startWith": "$id",
+                                                                 "connectFromField": "id",
+                                                                 "connectToField": "replyOf",
+                                                                 "as": "replies"
+                                                               }
+                                             },
+                                             {
+                                               "$project": {
+                                                             "_id": 0,
+                                                             "creators": {
+                                                                           "$concatArrays": [
+                                                                                              ["$creator"],
+                                                                                              "$replies.creator"
+                                                                                            ]
+                                                                         }
+                                                           }
+                                             },
+                                             {"$unwind": "$creators"}
+                                           ],
+                               "as": "authors"
+                             }
+                },
+                {
+                  "$project": {
+                                "_id": 0,
+                                "item": {
+                                          "$concatArrays": [
+                                                             {
+                                                               "$map": {
+                                                                         "input": "$members",
+                                                                         "in": {
+                                                                                 "p": "$$this.person",
+                                                                                 "n": 0,
+                                                                                 "member": 1
+                                                                               }
+                                                                       }
+                                                             },
+                                                             {
+                                                               "$map": {
+                                                                         "input": "$authors",
+                                                                         "in": {
+                                                                                 "p": "$$this.creators",
+                                                                                 "n": 1,
+                                                                                 "member": 0
+                                                                               }
+                                                                       }
+                                                             }
+                                                           ]
+                                        }
+                              }
+                },
+                {"$unwind": "$item"},
+                {"$group": {"_id": "$item.p", "n": {"$sum": "$item.n"}, "member": {"$max": "$item.member"}}},
+                {"$match": {"member": 1}},
+                {"$sort": {"n": -1, "_id": 1}},
+                {"$limit": 100},
+                {"$lookup": {"from": "person", "localField": "_id", "foreignField": "id", "as": "p"}},
+                {"$unwind": "$p"},
+                {"$project": {"_id": 0, "r": ["$_id", "$p.firstName", "$p.lastName", "$p.creationDate", "$n"]}}
+              ]
+}

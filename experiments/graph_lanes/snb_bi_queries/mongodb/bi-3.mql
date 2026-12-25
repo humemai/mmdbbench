@@ -1,0 +1,62 @@
+// Written for mmdbbench from the query's definition (LDBC SNB BI): LDBC publishes no MongoDB text.
+// rewrite: MongoDB runs no Cypher; the official query as one aggregation pipeline over the lane's documents
+{
+  "aggregate": "place",
+  "pipeline": [
+                {"$match": {"name": "@country", "label": "Country"}},
+                {"$lookup": {"from": "place", "localField": "id", "foreignField": "partOf", "as": "city"}},
+                {"$unwind": "$city"},
+                {"$lookup": {"from": "person", "localField": "city.id", "foreignField": "city", "as": "p"}},
+                {"$unwind": "$p"},
+                {"$lookup": {"from": "forum", "localField": "p.id", "foreignField": "moderator", "as": "f"}},
+                {"$unwind": "$f"},
+                {"$lookup": {"from": "message", "localField": "f.id", "foreignField": "forum", "as": "post"}},
+                {"$unwind": "$post"},
+                {"$replaceWith": {"$mergeObjects": ["$post", {"f": "$f"}]}},
+                {
+                  "$graphLookup": {
+                                    "from": "message",
+                                    "startWith": "$id",
+                                    "connectFromField": "id",
+                                    "connectToField": "replyOf",
+                                    "as": "replies"
+                                  }
+                },
+                {"$project": {"_id": 0, "f": 1, "m": {"$concatArrays": [["$$ROOT"], "$replies"]}}},
+                {"$unwind": "$m"},
+                {
+                  "$lookup": {
+                               "from": "has_tag",
+                               "localField": "m.id",
+                               "foreignField": "message",
+                               "pipeline": [
+                                             {
+                                               "$lookup": {
+                                                            "from": "tag",
+                                                            "localField": "tag",
+                                                            "foreignField": "id",
+                                                            "as": "t"
+                                                          }
+                                             },
+                                             {"$unwind": "$t"},
+                                             {
+                                               "$lookup": {
+                                                            "from": "tagclass",
+                                                            "localField": "t.type",
+                                                            "foreignField": "id",
+                                                            "pipeline": [{"$match": {"name": "@tagClass"}}],
+                                                            "as": "c"
+                                                          }
+                                             },
+                                             {"$unwind": "$c"}
+                                           ],
+                               "as": "h"
+                             }
+                },
+                {"$match": {"h": {"$ne": []}}},
+                {"$group": {"_id": "$f.id", "f": {"$first": "$f"}, "n": {"$sum": 1}}},
+                {"$sort": {"n": -1, "_id": 1}},
+                {"$limit": 20},
+                {"$project": {"_id": 0, "r": ["$f.id", "$f.title", "$f.creationDate", "$f.moderator", "$n"]}}
+              ]
+}

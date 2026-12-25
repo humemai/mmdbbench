@@ -1,0 +1,133 @@
+// Written for mmdbbench from the query's definition (LDBC SNB BI): LDBC publishes no MongoDB text.
+// rewrite: MongoDB runs no Cypher; the official query as one aggregation pipeline over the lane's documents
+{
+  "aggregate": "place",
+  "pipeline": [
+                {
+                  "$facet": {
+                              "t": [
+                                     {"$match": {"name": "@country", "label": "Country"}},
+                                     {
+                                       "$lookup": {
+                                                    "from": "place",
+                                                    "localField": "id",
+                                                    "foreignField": "partOf",
+                                                    "as": "city"
+                                                  }
+                                     },
+                                     {"$unwind": "$city"},
+                                     {
+                                       "$lookup": {
+                                                    "from": "person",
+                                                    "localField": "city.id",
+                                                    "foreignField": "city",
+                                                    "as": "p"
+                                                  }
+                                     },
+                                     {"$unwind": "$p"},
+                                     {
+                                       "$lookup": {
+                                                    "from": "knows",
+                                                    "localField": "p.id",
+                                                    "foreignField": "src",
+                                                    "pipeline": [
+                                                                  {
+                                                                    "$match": {
+                                                                                "creationDate": {
+                                                                                                  "$gte": "@startDate",
+                                                                                                  "$lte": "@endDate"
+                                                                                                }
+                                                                              }
+                                                                  }
+                                                                ],
+                                                    "as": "ab"
+                                                  }
+                                     },
+                                     {"$unwind": "$ab"},
+                                     {"$match": {"$expr": {"$lt": ["$ab.src", "$ab.dst"]}}},
+                                     {
+                                       "$lookup": {
+                                                    "from": "knows",
+                                                    "localField": "ab.dst",
+                                                    "foreignField": "src",
+                                                    "pipeline": [
+                                                                  {
+                                                                    "$match": {
+                                                                                "creationDate": {
+                                                                                                  "$gte": "@startDate",
+                                                                                                  "$lte": "@endDate"
+                                                                                                }
+                                                                              }
+                                                                  }
+                                                                ],
+                                                    "as": "bc"
+                                                  }
+                                     },
+                                     {"$unwind": "$bc"},
+                                     {"$match": {"$expr": {"$lt": ["$bc.src", "$bc.dst"]}}},
+                                     {
+                                       "$lookup": {
+                                                    "from": "knows",
+                                                    "localField": "ab.src",
+                                                    "foreignField": "src",
+                                                    "let": {"c": "$bc.dst"},
+                                                    "pipeline": [
+                                                                  {
+                                                                    "$match": {
+                                                                                "creationDate": {
+                                                                                                  "$gte": "@startDate",
+                                                                                                  "$lte": "@endDate"
+                                                                                                }
+                                                                              }
+                                                                  },
+                                                                  {"$match": {"$expr": {"$eq": ["$dst", "$$c"]}}}
+                                                                ],
+                                                    "as": "ac"
+                                                  }
+                                     },
+                                     {"$match": {"ac": {"$ne": []}}},
+                                     {
+                                       "$lookup": {
+                                                    "from": "person",
+                                                    "localField": "ab.dst",
+                                                    "foreignField": "id",
+                                                    "as": "b"
+                                                  }
+                                     },
+                                     {"$unwind": "$b"},
+                                     {
+                                       "$lookup": {
+                                                    "from": "place",
+                                                    "localField": "b.city",
+                                                    "foreignField": "id",
+                                                    "as": "bcity"
+                                                  }
+                                     },
+                                     {"$unwind": "$bcity"},
+                                     {"$match": {"$expr": {"$eq": ["$bcity.partOf", "$id"]}}},
+                                     {
+                                       "$lookup": {
+                                                    "from": "person",
+                                                    "localField": "bc.dst",
+                                                    "foreignField": "id",
+                                                    "as": "c"
+                                                  }
+                                     },
+                                     {"$unwind": "$c"},
+                                     {
+                                       "$lookup": {
+                                                    "from": "place",
+                                                    "localField": "c.city",
+                                                    "foreignField": "id",
+                                                    "as": "ccity"
+                                                  }
+                                     },
+                                     {"$unwind": "$ccity"},
+                                     {"$match": {"$expr": {"$eq": ["$ccity.partOf", "$id"]}}},
+                                     {"$group": {"_id": null, "n": {"$sum": 1}}}
+                                   ]
+                            }
+                },
+                {"$project": {"_id": 0, "r": [{"$ifNull": [{"$arrayElemAt": ["$t.n", 0]}, 0]}]}}
+              ]
+}

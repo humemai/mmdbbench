@@ -1,0 +1,42 @@
+// Written for mmdbbench from the query's definition (LDBC SNB BI): LDBC publishes no MongoDB text.
+// rewrite: MongoDB runs no Cypher; the official query as one aggregation pipeline over the lane's documents
+{
+  "aggregate": "tag",
+  "pipeline": [
+                {"$match": {"name": "@tag"}},
+                {"$lookup": {"from": "has_tag", "localField": "id", "foreignField": "tag", "as": "h"}},
+                {"$unwind": "$h"},
+                {"$lookup": {"from": "message", "localField": "h.message", "foreignField": "id", "as": "m"}},
+                {"$unwind": "$m"},
+                {
+                  "$lookup": {
+                               "from": "message",
+                               "localField": "m.id",
+                               "foreignField": "replyOf",
+                               "pipeline": [{"$project": {"_id": 0, "id": 1}}],
+                               "as": "r"
+                             }
+                },
+                {
+                  "$lookup": {
+                               "from": "likes",
+                               "localField": "m.id",
+                               "foreignField": "message",
+                               "pipeline": [{"$project": {"_id": 0, "person": 1}}],
+                               "as": "l"
+                             }
+                },
+                {
+                  "$group": {
+                              "_id": "$m.creator",
+                              "replies": {"$sum": {"$size": "$r"}},
+                              "likes": {"$sum": {"$size": "$l"}},
+                              "n": {"$sum": 1}
+                            }
+                },
+                {"$set": {"score": {"$add": ["$n", {"$multiply": [2, "$replies"]}, {"$multiply": [10, "$likes"]}]}}},
+                {"$sort": {"score": -1, "_id": 1}},
+                {"$limit": 100},
+                {"$project": {"_id": 0, "r": ["$_id", "$replies", "$likes", "$n", "$score"]}}
+              ]
+}

@@ -1,0 +1,6 @@
+// Written for mmdbbench from the query's definition (LDBC SNB BI): LDBC publishes no MongoDB text.
+// rewrite: `$graphLookup` adds no weights along a path and returns no paths, so the client runs the cheapest-path search (Dijkstra, as the SQLite reference does) over the weighted graph built in the load
+{
+  "city": {"aggregate": "person", "pipeline": [{"$match": {"city": "@cityId"}}, {"$project": {"_id": 0, "id": 1}}]},
+  "weights": {"aggregate": "weight19", "pipeline": [{"$project": {"_id": 0, "a": 1, "b": 1, "w": 1}}]}
+}

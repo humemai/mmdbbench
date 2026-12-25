@@ -1,0 +1,36 @@
+// Written for mmdbbench from the query's definition (LDBC SNB BI): LDBC publishes no MongoDB text.
+// rewrite: MongoDB runs no Cypher; the weighted graph of the official run is a collection here, built in the load by one pipeline
+{
+  "aggregate": "study_at",
+  "pipeline": [
+                {
+                  "$lookup": {
+                               "from": "study_at",
+                               "localField": "organisation",
+                               "foreignField": "organisation",
+                               "as": "o"
+                             }
+                },
+                {"$unwind": "$o"},
+                {"$match": {"$expr": {"$lt": ["$person", "$o.person"]}}},
+                {
+                  "$lookup": {
+                               "from": "knows",
+                               "localField": "person",
+                               "foreignField": "src",
+                               "let": {"other": "$o.person"},
+                               "pipeline": [{"$match": {"$expr": {"$eq": ["$dst", "$$other"]}}}],
+                               "as": "k"
+                             }
+                },
+                {"$match": {"k": {"$ne": []}}},
+                {
+                  "$group": {
+                              "_id": {"a": "$person", "b": "$o.person"},
+                              "years": {"$min": {"$abs": {"$subtract": ["$classYear", "$o.classYear"]}}}
+                            }
+                },
+                {"$project": {"_id": 0, "a": "$_id.a", "b": "$_id.b", "w": {"$add": ["$years", 1]}}},
+                {"$out": "weight20"}
+              ]
+}

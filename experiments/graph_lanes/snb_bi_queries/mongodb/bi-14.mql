@@ -1,0 +1,141 @@
+// Written for mmdbbench from the query's definition (LDBC SNB BI): LDBC publishes no MongoDB text.
+// rewrite: MongoDB runs no Cypher; the official query as one aggregation pipeline over the lane's documents
+{
+  "aggregate": "place",
+  "pipeline": [
+                {"$match": {"name": "@country1", "label": "Country"}},
+                {"$lookup": {"from": "place", "localField": "id", "foreignField": "partOf", "as": "city"}},
+                {"$unwind": "$city"},
+                {"$lookup": {"from": "person", "localField": "city.id", "foreignField": "city", "as": "p"}},
+                {"$unwind": "$p"},
+                {
+                  "$lookup": {
+                               "from": "message",
+                               "localField": "p.id",
+                               "foreignField": "creator",
+                               "pipeline": [
+                                             {"$match": {"replyOf": {"$exists": true}}},
+                                             {
+                                               "$lookup": {
+                                                            "from": "message",
+                                                            "localField": "replyOf",
+                                                            "foreignField": "id",
+                                                            "as": "to"
+                                                          }
+                                             },
+                                             {"$unwind": "$to"},
+                                             {"$project": {"_id": 0, "c": "$to.creator"}}
+                                           ],
+                               "as": "replied"
+                             }
+                },
+                {
+                  "$lookup": {
+                               "from": "likes",
+                               "localField": "p.id",
+                               "foreignField": "person",
+                               "pipeline": [
+                                             {
+                                               "$lookup": {
+                                                            "from": "message",
+                                                            "localField": "message",
+                                                            "foreignField": "id",
+                                                            "as": "m"
+                                                          }
+                                             },
+                                             {"$unwind": "$m"},
+                                             {"$project": {"_id": 0, "c": "$m.creator"}}
+                                           ],
+                               "as": "likes"
+                             }
+                },
+                {"$lookup": {"from": "knows", "localField": "p.id", "foreignField": "src", "as": "k"}},
+                {"$unwind": "$k"},
+                {"$lookup": {"from": "person", "localField": "k.dst", "foreignField": "id", "as": "b"}},
+                {"$unwind": "$b"},
+                {"$lookup": {"from": "place", "localField": "b.city", "foreignField": "id", "as": "bcity"}},
+                {"$unwind": "$bcity"},
+                {
+                  "$lookup": {
+                               "from": "place",
+                               "localField": "bcity.partOf",
+                               "foreignField": "id",
+                               "pipeline": [{"$match": {"name": "@country2"}}],
+                               "as": "other"
+                             }
+                },
+                {"$unwind": "$other"},
+                {
+                  "$lookup": {
+                               "from": "message",
+                               "localField": "b.id",
+                               "foreignField": "creator",
+                               "pipeline": [
+                                             {"$match": {"replyOf": {"$exists": true}}},
+                                             {
+                                               "$lookup": {
+                                                            "from": "message",
+                                                            "localField": "replyOf",
+                                                            "foreignField": "id",
+                                                            "as": "to"
+                                                          }
+                                             },
+                                             {"$unwind": "$to"},
+                                             {"$project": {"_id": 0, "c": "$to.creator"}}
+                                           ],
+                               "as": "replied2"
+                             }
+                },
+                {
+                  "$lookup": {
+                               "from": "likes",
+                               "localField": "b.id",
+                               "foreignField": "person",
+                               "pipeline": [
+                                             {
+                                               "$lookup": {
+                                                            "from": "message",
+                                                            "localField": "message",
+                                                            "foreignField": "id",
+                                                            "as": "m"
+                                                          }
+                                             },
+                                             {"$unwind": "$m"},
+                                             {"$project": {"_id": 0, "c": "$m.creator"}}
+                                           ],
+                               "as": "likes2"
+                             }
+                },
+                {
+                  "$project": {
+                                "_id": 0,
+                                "a": "$p.id",
+                                "b": "$b.id",
+                                "cityId": "$city.id",
+                                "city": "$city.name",
+                                "score": {
+                                           "$add": [
+                                                     {"$cond": [{"$in": ["$b.id", "$replied.c"]}, 4, 0]},
+                                                     {"$cond": [{"$in": ["$p.id", "$replied2.c"]}, 1, 0]},
+                                                     {"$cond": [{"$in": ["$b.id", "$likes.c"]}, 10, 0]},
+                                                     {"$cond": [{"$in": ["$p.id", "$likes2.c"]}, 1, 0]}
+                                                   ]
+                                         }
+                              }
+                },
+                {
+                  "$group": {
+                              "_id": "$cityId",
+                              "best": {
+                                        "$top": {
+                                                  "sortBy": {"score": -1, "a": 1, "b": 1},
+                                                  "output": {"a": "$a", "b": "$b", "city": "$city", "score": "$score"}
+                                                }
+                                      }
+                            }
+                },
+                {"$sort": {"best.score": -1, "best.a": 1, "best.b": 1}},
+                {"$limit": 100},
+                {"$project": {"_id": 0, "r": ["$best.a", "$best.b", "$best.city", "$best.score"]}}
+              ]
+}

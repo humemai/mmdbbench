@@ -48,7 +48,7 @@ class Arango(tpcc.Dialect):
 
 class Surreal(Exact):
     stored_types = "money and rates `decimal`, dates `datetime`"
-    isolation = "snapshot (SurrealDB offers no SERIALIZABLE on its RocksDB store)"
+    isolation = "snapshot (SurrealDB offers no SERIALIZABLE on SurrealKV)"
 
     def begin(self, eng, read_only):
         eng.txn = eng.cx.begin_transaction()

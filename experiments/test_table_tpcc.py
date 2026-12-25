@@ -25,7 +25,7 @@ import table_engines as engines  # noqa: E402
 import table_tpcc as tpcc  # noqa: E402
 import table_tpcc_docs as tpcc_docs  # noqa: E402
 
-PACKAGE = {"sqlite": "sqlean", "humemdb": "humemdb", "duckdb": "duckdb", "surrealdb_embedded": "surrealdb"}
+PACKAGE = {"sqlite": "sqlean", "humemdb": "humemdb", "duckdb": "duckdb", "surrealdb_embedded": "surrealdb_embedded"}
 
 
 def test_the_streams_are_the_published_ones():

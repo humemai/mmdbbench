@@ -11,7 +11,7 @@ on an indexed column, or by `IN` over a `LET` set. A query that has no such form
               array of the two columns of `partsupp` and `lineitem`), so a lookup by key is a record fetch. Dates are ISO text and decimals floats, as in the other native classes.
   indexes     the lane's one list (`table_tpch.INDEXES`) as `DEFINE INDEX`, the unique ones `UNIQUE`, built after the load with `CONCURRENTLY` and polled until `ready`.
   load        `INSERT INTO t $docs RETURN NONE`, 1,000 records per statement; a statement the server rejects as a transient transaction conflict is sent again (at most 8 attempts), row counts checked.
-  durability  class `bounded`: the RocksDB path option `sync=1s` (a flush of the write-ahead log every 1 s); the check cell at `strict`: `sync=every` (the sync of every commit, the engine's own default).
+  durability  class `bounded`: the storage path option `sync=1s` (a flush of the write-ahead log every 1 s); the check cell at `strict`: `sync=every` (the sync of every commit, the engine's own default).
               Both are options of the storage path of `surreal start`, set explicitly, and read back from the startup log (`Sync mode:`, `Background write-ahead-log flushing: ... interval=`).
   transactions the writes of a transactional cell (`read_modify_write`, `tpch_rf1`, `tpch_rf2`) run in one transaction (`has_txn` is True, humemai/mmdbbench#547). The engine's transaction is a
               block of one query text, `BEGIN TRANSACTION; ...; COMMIT TRANSACTION;`, so between `begin` and `commit` the class collects the write statements and `commit` sends them as that one
@@ -49,7 +49,7 @@ NONROOT = "65532:65532"  # the user the image runs as; a new volume is owned by 
 CONFLICT_MARKS = (
     "transaction conflict",
     "try again",
-)  # the server's words for a write that lost the optimistic check of the RocksDB layer: the statement rolled back and may be sent again
+)  # the server's words for a write that lost the optimistic check of the storage layer: the statement rolled back and may be sent again
 CONFLICT_TRIES = 8
 INDEX_WAIT_S = 4 * 3600
 INDEX_POLL_S = 2.0
@@ -295,7 +295,7 @@ class SurrealEngine(nat.NativeMixin, tl.Engine):
             "server_version": version,
             "load_conflict_retries": self.retries,
             "ingest_path": f"`INSERT INTO t $docs RETURN NONE`, {BATCH} records per statement over the WebSocket RPC, record id = primary key; indexes after the load (`DEFINE INDEX ... CONCURRENTLY`, "
-            f"polled until `ready`); RocksDB `sync={self.SYNC_OPTION[self.durability]}` (class `{self.durability}`)",
+            f"polled until `ready`); SurrealKV `sync={self.SYNC_OPTION[self.durability]}` (class `{self.durability}`)",
         }
 
     def open(self, store, run_dir, writable):

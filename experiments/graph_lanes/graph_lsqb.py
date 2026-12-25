@@ -9,7 +9,7 @@ scale factor, and in `tables` the count of every node label and relationship typ
 
 Expected counts: LSQB's own `expected-output/expected-output.csv` for its data sets; for the stand-in, the oracle below (Python on dictionaries, no engine).
 
-Queries: the Cypher texts are `graph_common.LSQB_QUERIES`, LSQB's published ones, unchanged. LadybugDB runs LSQB's own published LadybugDB model and texts, ArangoDB and
+Queries: the Cypher texts are `LSQB_QUERIES`, LSQB's published ones, unchanged. LadybugDB runs LSQB's own published LadybugDB model and texts, ArangoDB and
 SurrealDB the texts of the 26.12 code (`l2_graph.py`), the SQLite reference LSQB's published SQL. A text that is not a statement of the pattern (it counts by sums and
 products, or splits the pattern per label) is in `REWRITE_FORMS` and its row says `rewrite`.
 """
@@ -38,7 +38,63 @@ import graph_engine_bolt as bolt  # noqa: E402
 import graph_engine_embedded as embedded  # noqa: E402
 import graph_engine_humemdb as humemdb  # noqa: E402
 import graph_engine_surrealdb as surreal  # noqa: E402
-from graph_common import LSQB_QUERIES  # noqa: E402
+
+# LSQB's nine published Cypher texts
+LSQB_QUERIES = {
+    # q1: the eight-label chain, Country<-City<-Person<-Forum->Post<-Comment->Tag->TagClass.
+    "lsqb_q1": (
+        "MATCH (:Country)<-[:IS_PART_OF]-(:City)<-[:IS_LOCATED_IN]-(:Person)"
+        "<-[:HAS_MEMBER]-(:Forum)-[:CONTAINER_OF]->(:Post)<-[:REPLY_OF]-(:Comment)"
+        "-[:HAS_TAG]->(:Tag)-[:HAS_TYPE]->(:TagClass) RETURN count(*) AS n"
+    ),
+    # q2: friends where one commented a reply on the other's post.
+    "lsqb_q2": (
+        "MATCH (person1:Person)-[:KNOWS]-(person2:Person), "
+        "(person1)<-[:HAS_CREATOR]-(comment:Comment)-[:REPLY_OF]->(post:Post)"
+        "-[:HAS_CREATOR]->(person2) RETURN count(*) AS n"
+    ),
+    # q3: three people in one country, all pairwise KNOWS (country triangle).
+    "lsqb_q3": (
+        "MATCH (country:Country) "
+        "MATCH (person1:Person)-[:IS_LOCATED_IN]->(city1:City)-[:IS_PART_OF]->(country) "
+        "MATCH (person2:Person)-[:IS_LOCATED_IN]->(city2:City)-[:IS_PART_OF]->(country) "
+        "MATCH (person3:Person)-[:IS_LOCATED_IN]->(city3:City)-[:IS_PART_OF]->(country) "
+        "MATCH (person1)-[:KNOWS]-(person2)-[:KNOWS]-(person3)-[:KNOWS]-(person1) "
+        "RETURN count(*) AS n"
+    ),
+    # q4: a tagged message with a creator, a liker and an inbound reply.
+    "lsqb_q4": (
+        "MATCH (:Tag)<-[:HAS_TAG]-(message:Message)-[:HAS_CREATOR]->(creator:Person), "
+        "(message)<-[:LIKES]-(liker:Person), "
+        "(message)<-[:REPLY_OF]-(comment:Comment) RETURN count(*) AS n"
+    ),
+    # q5: a message and a reply to it that carry two different tags.
+    "lsqb_q5": (
+        "MATCH (tag1:Tag)<-[:HAS_TAG]-(message:Message)<-[:REPLY_OF]-(comment:Comment)-[:HAS_TAG]->(tag2:Tag) WHERE tag1 <> tag2 RETURN count(*) AS n"
+    ),
+    # q6: a two-hop friend chain whose far end has a tag interest.
+    "lsqb_q6": (
+        "MATCH (person1:Person)-[:KNOWS]-(person2:Person)-[:KNOWS]-(person3:Person)-[:HAS_INTEREST]->(tag:Tag) WHERE person1 <> person3 RETURN count(*) AS n"
+    ),
+    # q7: q4's left join -- a tagged message with a creator, likers and replies OPTIONAL.
+    "lsqb_q7": (
+        "MATCH (:Tag)<-[:HAS_TAG]-(message:Message)-[:HAS_CREATOR]->(creator:Person) "
+        "OPTIONAL MATCH (message)<-[:LIKES]-(liker:Person) "
+        "OPTIONAL MATCH (message)<-[:REPLY_OF]-(comment:Comment) RETURN count(*) AS n"
+    ),
+    # q8: q5 with the reply NOT itself carrying tag1 (anti-join).
+    "lsqb_q8": (
+        "MATCH (tag1:Tag)<-[:HAS_TAG]-(message:Message)<-[:REPLY_OF]-(comment:Comment)"
+        "-[:HAS_TAG]->(tag2:Tag) WHERE NOT (comment)-[:HAS_TAG]->(tag1) "
+        "AND tag1 <> tag2 RETURN count(*) AS n"
+    ),
+    # q9: q6 with person1 NOT directly KNOWS person3 (anti-join).
+    "lsqb_q9": (
+        "MATCH (person1:Person)-[:KNOWS]-(person2:Person)-[:KNOWS]-(person3:Person)"
+        "-[:HAS_INTEREST]->(tag:Tag) WHERE NOT (person1)-[:KNOWS]-(person3) "
+        "AND person1 <> person3 RETURN count(*) AS n"
+    ),
+}
 
 SUITE = "lsqb"
 IDS = gc.LSQB

@@ -32,7 +32,7 @@ ARM_DEPS = {
     "arcadedb_server_native": ["numpy==2.5.5"],  # the server of the native image
     "sqlite_vec1": [
         "numpy==2.5.5",
-        "apsw==3.54.1.0",
+        "apsw==3.55.0.0",
     ],  # the SQLite library of the release that vec1 is pinned to (vec1_ext.py)
     "humemdb": ["numpy==2.5.5", humemdb_pin.REQUIREMENT],
     "surrealdb": ["numpy==2.5.5", "surrealdb[embedded]==3.0.0"],

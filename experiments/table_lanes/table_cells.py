@@ -20,6 +20,7 @@ import table_native as nat
 import table_tpcc as tpcc
 import table_tpch as tpch
 import hostjob  # noqa: E402
+import humemdb_copy  # noqa: E402
 import memory_peak  # noqa: E402
 import pagecache  # noqa: E402
 import row_provenance  # noqa: E402
@@ -510,9 +511,11 @@ def run_olap(eng, cell, form, queries, ref, row, cap_s=core.CAP_S, w=core.W_TIME
 
 
 def state(eng):
-    o = eng.fetch("SELECT count(*), sum(o_orderkey), sum(o_totalprice) FROM orders")[0]
-    c = eng.fetch("SELECT sum(c_acctbal) FROM customer")[0]
-    ln_ = eng.fetch("SELECT count(*) FROM lineitem")[0]
+    """The harness's own check of the three tables, before and after a write cell's operations, inside the context an engine gives for such reads (`check_reads`)."""
+    with getattr(eng, "check_reads", contextlib.nullcontext)():
+        o = eng.fetch("SELECT count(*), sum(o_orderkey), sum(o_totalprice) FROM orders")[0]
+        c = eng.fetch("SELECT sum(c_acctbal) FROM customer")[0]
+        ln_ = eng.fetch("SELECT count(*) FROM lineitem")[0]
     return {
         "orders": float(o[0]),
         "okey_sum": float(o[1] or 0),
@@ -965,6 +968,8 @@ def run_envelope(cell, eng, store, run_dir, claim_cpus, emit, writable, body, ha
         eng.close()
     except Exception as e:
         row["close_error"] = str(e)[:200]
+    if cell.get("backend") == "humemdb":
+        row["copy_bytes"] = humemdb_copy.copy_bytes(run_dir)  # after the close, so outside every timed part
     row.update(
         cov.end(row.get("exec_t0"), row.get("exec_t1"))
     )  # the timed part only: not the close of the engine after it

@@ -793,6 +793,10 @@ class SnbHumemDB(_Cypher):
             re.sub(r"\$\w+", "?", text), [json.dumps(v) if isinstance(v, list) else v for v in values]
         )
 
+    def snb_counts(self):
+        with self.check_reads():  # counts run in the loaded store and around the writes: they build no DuckDB copy
+            return super().snb_counts()
+
     def rewrite_of(self, q):
         if q == "IC14":
             return own_text(self.PORT, q, "sql")[1]

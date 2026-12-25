@@ -41,7 +41,7 @@ def test_compile_options_differ_only_as_listed():
 
 
 def test_requirement_is_a_plain_pin():
-    assert sqlite_pin.REQUIREMENT == f"sqlean.py=={sqlite_pin.VERSION}.0"
+    assert sqlite_pin.REQUIREMENT == f"sqlean.py=={sqlite_pin.VERSION}"
     assert sqlite_pin.VERSION not in ("3.46.1",)
 
 

@@ -27,15 +27,21 @@ for sub in (
 
 import adapter_ci as ci  # noqa: E402
 import document_engines as de  # noqa: E402
+import humemdb_pin  # noqa: E402
 import lifecycle_engines as le  # noqa: E402
 import time_series_engines as te  # noqa: E402
 from vector_lane import engines as ve  # noqa: E402
 
 
 def test_the_humemdb_classes_are_registered_with_the_release_pin_and_an_own_job():
-    assert de.ENGINES["humemdb"].EXTRA_DEPS == ["humemdb==0.5.1"] and "humemdb" not in de.STUBS
-    assert te.ENGINES["humemdb"].EXTRA_DEPS == ["humemdb==0.5.1"] and te.ENGINES["humemdb"].DESIGN_ROW == "humemdb"
-    assert le.ENGINES["humemdb"].EXTRA_DEPS == ["humemdb==0.5.1"] and le.classes_of("humemdb") == ("bounded", "strict")
+    assert de.ENGINES["humemdb"].EXTRA_DEPS == [humemdb_pin.REQUIREMENT] and "humemdb" not in de.STUBS
+    assert (
+        te.ENGINES["humemdb"].EXTRA_DEPS == [humemdb_pin.REQUIREMENT] and te.ENGINES["humemdb"].DESIGN_ROW == "humemdb"
+    )
+    assert le.ENGINES["humemdb"].EXTRA_DEPS == [humemdb_pin.REQUIREMENT] and le.classes_of("humemdb") == (
+        "bounded",
+        "strict",
+    )
     for lane in ("document", "time_series", "lifecycle"):
         assert "humemdb" in ci.served_engines(lane)[0], lane
 
@@ -101,7 +107,6 @@ def test_the_humemdb_vector_arm_finds_the_exact_nearest_and_reads_the_class_back
 
 
 def test_sqlite_and_humemdb_share_the_time_series_layout_and_the_keyed_table():
-    import humemdb_pin
     import key_value_engines as ke
 
     assert te.TsSQLite.ddl is te.TsKeyedLayout.ddl and te.ENGINES["humemdb"].ddl is te.TsKeyedLayout.ddl

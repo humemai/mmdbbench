@@ -79,7 +79,7 @@ UV_IMAGE = "ghcr.io/astral-sh/uv:python3.12-bookworm-slim"
 # the packages the lanes pin for the embedded engines of the next pass (build_images.sh, the lane modules; the same test compares them)
 REQUIREMENTS = {
     "duckdb": ["duckdb==2.0.1"],
-    "sqlite": ["sqlean.py==3.54.1.0"],
+    "sqlite": ["sqlean.py==3.55.0"],
     "ladybug": ["ladybug==0.24.0"],
     "arcadedb-jvm": ["arcadedb-jvm==26.12.1.post1", "jpype1==1.8.1"],
     "arcadedb-native": ["arcadedb==26.12.1.post1"],

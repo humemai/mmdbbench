@@ -3,7 +3,7 @@
 `vec1` has no package: it is `ext/vec1/vec1.c` of the SQLite source release. It must come from the same release as the SQLite library that loads it, and the
 `sqlite3` of the Python in the client image is older (3.46.1). So the arm runs in `apsw`, which bundles SQLite, with `apsw` pinned to the release of the
 source below (`APSW_VERSION`), and the extension is compiled here from the pinned archive. Nothing is fetched without a SHA-256 to check it against, the
-two archives below and the file inside. The pins are the ones of humemai/humemdb (`crates/humemdb/vec1/PIN`: the same release, `src_sha256` and `vec1_sha256`).
+two archives below and the file inside. The pins are the ones of humemai/humemdb (`crates/humemdb/vec1/PIN`: the same release, `src_sha256` and `vec1_upstream_sha256`; HumemDB compiles the file with one patch, this arm compiles it as released).
 """
 
 import hashlib
@@ -17,16 +17,16 @@ import zipfile
 
 from net_retry import retried
 
-RELEASE = "3540100"  # the release's file name: SQLite 3.54.1
-SQLITE_VERSION = "3.54.1"
-APSW_VERSION = "3.54.1.0"  # apsw bundles the SQLite library of this release
+RELEASE = "3550000"  # the release's file name: SQLite 3.55.0
+SQLITE_VERSION = "3.55.0"
+APSW_VERSION = "3.55.0.0"  # apsw bundles the SQLite library of this release
 SRC_URL = f"https://sqlite.org/2026/sqlite-src-{RELEASE}.zip"
-SRC_SHA256 = "387e7f6cad4797b17848c07d453dc6606917bb356a6cfe5a3abafd38c240c71b"
+SRC_SHA256 = "253298b330bb5c78035db3334610b7aad3f03f92f6079a667ab22d58e3c91a8f"
 VEC1_SHA256 = (
-    "a38c62274093bec34631831371ad433703d6dde7fa9ecd6088da4ed33d4a61f9"  # ext/vec1/vec1.c inside the source archive
+    "d7ae22d419479ad297d1b690a4693a3c2113963a59ce8438bd019f5a6eea4022"  # ext/vec1/vec1.c inside the source archive
 )
 AMALGAMATION_URL = f"https://sqlite.org/2026/sqlite-amalgamation-{RELEASE}.zip"  # sqlite3.h and sqlite3ext.h, the headers a loadable extension compiles against
-AMALGAMATION_SHA256 = "0a9c8e34352dad46006aa82836d5383bff9dc6bc9ce5a60553c05aa30e6ad1f9"
+AMALGAMATION_SHA256 = "c3408626159420e3096ff78825648787eb92e3e1250ecbae1ea096cfeb1fd782"
 VEC1_VERSION = "0.8"  # what `vec1_info()` of this file reports
 # The compile line of the vec1 manual ("compile with SIMD support and aggressive compiler optimizations"): -O3 and NDEBUG, plus AVX2 and FMA on x86-64 (NEON on ARM needs no switch).
 FLAGS_X86 = ("-O3", "-DNDEBUG", "-mavx2", "-mfma")

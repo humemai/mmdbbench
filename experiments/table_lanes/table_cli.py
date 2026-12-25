@@ -17,7 +17,7 @@
   standin-data the same from DuckDB's own dbgen, where the official tool cannot be fetched (CI), with a check against DuckDB's expected answers (never a study input)
 
 Run with the engines' packages in one environment, for example
-  uv run --no-project --with duckdb==2.0.1 --with sqlean.py==3.54.1.0 --with arcadedb-jvm==26.12.1.post1 --with 'psycopg[binary]==3.3.11' python table_lanes/table_cli.py ...
+  uv run --no-project --with duckdb==2.0.1 --with sqlean.py==3.55.0 --with arcadedb-jvm==26.12.1.post1 --with 'psycopg[binary]==3.3.11' python table_lanes/table_cli.py ...
 """
 
 import argparse

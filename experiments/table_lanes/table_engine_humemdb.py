@@ -46,6 +46,11 @@ class HumemDBEngine(tl.SQLiteEngine):
         exc = RuntimeError("rollback")
         tx.__exit__(RuntimeError, exc, None)  # leaves the block by an exception: the library rolls back
 
+    def check_reads(self):
+        # a read inside a transaction block always runs on SQLite (HumemDB docs, limits), so the harness's aggregates never build the DuckDB copy,
+        # whose triggers the cell's timed writes would then pay
+        return self.cx.transaction()
+
     DESIGN_ROW = "humemdb"
     CLASS_SETTINGS = {
         tl.CLASS_BOUNDED: {"journal_mode": "WAL", "synchronous": "NORMAL"},

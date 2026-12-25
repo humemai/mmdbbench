@@ -929,8 +929,9 @@ class BiHumemDB(Bi, humem.GraphHumemDB):
 
     def snb_counts(self):
         one = lambda q: int(self._rows(q)[0][0])  # noqa: E731
-        out = {n: one(f"MATCH (x:{n}) RETURN count(x) AS n") for n in sd.NODES}
-        out.update({t: one(f"MATCH ()-[r:{t}]->() RETURN count(r) AS n") for t in sd.TYPES})
+        with self.check_reads():  # counts run in the loaded store: they build no DuckDB copy in it
+            out = {n: one(f"MATCH (x:{n}) RETURN count(x) AS n") for n in sd.NODES}
+            out.update({t: one(f"MATCH ()-[r:{t}]->() RETURN count(r) AS n") for t in sd.TYPES})
         return out
 
     def native(self, params):

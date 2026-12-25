@@ -16,6 +16,7 @@ import statistics
 import sys
 import threading
 import time
+import types
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TL = os.path.join(os.path.dirname(HERE), "table_lanes")
@@ -29,8 +30,10 @@ from client_runner import (  # noqa: E402
     LATENCY_NOTE,
     MODES as CLIENT_MODES,
     ClientError,
+    PeerFailed,
     collect,
     percentile,
+    wait_at,
     watch_parent as _watch_parent,
     _Window,
 )
@@ -60,7 +63,7 @@ VERIFY_EVERY = 1
 CLIENT_MODE_ENV = "KV_CLIENT_MODE"
 # The time limit of a run (humemai/mmdbbench#788, registered in PREREG-key-value-lane.md before any timed run of the next pass). The timed phase ends after
 # `TIMED_LIMIT_S` seconds or when its operations are done, whichever comes first, and the warm-up ends after `WARM_LIMIT_S` seconds or its operations. One
-# deadline per phase is shared by every client: it is `start + limit`, where `start` is the clock of the first client let through the barrier of the phase.
+# deadline per phase is shared by every client: it is `start + limit`, where `start` is the clock of the first client let through the gate of the phase.
 # The environment variables change the limits for a smoke or a test (read in the parent; the clients get the values as arguments).
 TIMED_LIMIT_S = 120.0
 WARM_LIMIT_S = 20.0
@@ -379,7 +382,10 @@ def client_main(
     t,
     plan,
     open_session,
-    barrier,
+    start,
+    go,
+    release,
+    failed,
     acked,
     seed,
     kinds,
@@ -389,23 +395,21 @@ def client_main(
     done=None,
     clock=None,
     limits_s=(None, None),
-    go=None,
-    release=None,
 ):
-    """With `go` and `release` (semaphores) the parent marks the cell's meter around the timed phase (`client_runner._Window`): the client says `ready` after
-    the warm-up and waits for `go`, and says `done` after its last operation and waits for `release`.
+    """`start`, `go` and `release` are semaphores that the parent opens (`client_runner._Window`): the client says `open` when its session is open and waits
+    for `start`, says `ready` after the warm-up and waits for `go`, and says `done` after its last operation and waits for `release`.
 
-    One client: open its own session, replay the warm-up, wait at the barrier, replay the timed positions, and put its result on `out`: `(t, payload)`
+    One client: open its own session, replay the warm-up, replay the timed positions, and put its result on `out`: `(t, payload)`
     with the active seconds, the latencies per operation kind (arrays of seconds) and the kept answers, or `{"error": text}`."""
     sess = None
-    released = False  # past the last barrier: every peer has been let through, so there is nothing left to abort
     tcells.core.set_slot_index(
         t + 1
     )  # this client's entry of the cap file: the driver ends the run if an operation of this client passes the cap (#725)
     try:
         sess = open_session()
         call = {k: getattr(sess, kinds[k]) for k in kinds}
-        barrier.wait()  # every session is open
+        out.put(("open", t))
+        wait_at(start, failed)  # every session is open
         warm_info, info = {}, {}
         replay(
             plan["warm"],
@@ -419,11 +423,8 @@ def client_main(
             done,
             warm_info,
         )
-        barrier.wait()  # the warm-up is over for every client, then the clock
-        released = True
-        if go is not None:
-            out.put(("ready", t))
-            go.acquire()  # every client has warmed up and the parent has marked the start
+        out.put(("ready", t))
+        wait_at(go, failed)  # the warm-up is over for every client and the parent has marked the start, then the clock
         lat, keep = {k: array.array("d") for k in data.OP_NAMES.values()}, ([] if keep_answers else None)
         t_first = (
             time.monotonic()
@@ -442,9 +443,8 @@ def client_main(
             settled_below=plan.get("warm_n"),
         )
         t_last = time.monotonic()
-        if release is not None:
-            out.put(("done", sum(len(v) for v in lat.values())))
-            release.acquire()  # the parent marks the end first: nothing below is in the CPU figure
+        out.put(("done", sum(len(v) for v in lat.values())))
+        release.acquire()  # the parent marks the end first: nothing below is in the CPU figure
         out.put(
             (
                 t,
@@ -465,19 +465,12 @@ def client_main(
         if stop is not None and isinstance(e, tcells.OpOverCap):
             stop.set()  # the peers stop at their next operation, close their sessions and release their waits
         acked_all(acked)
-        if not released:
-            # Only a failure before the last barrier releases peers that wait there. After it, an abort could only break a peer that was let through
-            # but has not woken yet: that peer would end with BrokenBarrierError before its first operation and the over-cap one would never run (#739).
-            try:
-                barrier.abort()
-            except Exception:
-                pass
         out.put(
             (
                 t,
                 {
                     "error": f"{type(e).__name__}: {e}"[:500],
-                    "secondary": isinstance(e, (threading.BrokenBarrierError, PeerStopped)),
+                    "secondary": isinstance(e, (PeerFailed, PeerStopped)),
                     "over_cap": isinstance(e, tcells.OpOverCap),
                 },
             )
@@ -488,7 +481,23 @@ def client_main(
 
 
 def process_entry(
-    t, plan, spec, barrier, acked, seed, kinds, keep_answers, out, parent_pid, stop, done, clock, limits_s, go, release
+    t,
+    plan,
+    spec,
+    start,
+    go,
+    release,
+    failed,
+    acked,
+    seed,
+    kinds,
+    keep_answers,
+    out,
+    parent_pid,
+    stop,
+    done,
+    clock,
+    limits_s,
 ):
     threading.Thread(target=_watch_parent, args=(parent_pid,), daemon=True).start()
     factory, kwargs = spec
@@ -496,7 +505,10 @@ def process_entry(
         t,
         plan,
         lambda: factory(**kwargs),
-        barrier,
+        start,
+        go,
+        release,
+        failed,
         acked,
         seed,
         kinds,
@@ -506,8 +518,6 @@ def process_entry(
         done,
         clock,
         limits_s,
-        go,
-        release,
     )
 
 
@@ -530,9 +540,10 @@ def run_clients(eng, plans, n, kinds, seed, keep_answers, mode, limits_s=(None, 
             f"{tcells.core.CAP_CLIENTS} or fewer, or raise _SLOTS in table_lanes/table_core.py"
         )
     if mode == "threads":
-        acked, barrier, out, stop = bytearray(n), threading.Barrier(clients), queue.Queue(), threading.Event()
+        acked, out, stop = bytearray(n), queue.Queue(), threading.Event()
         done, clock = bytearray(n), ([0.0, 0.0], threading.Lock())
-        go, release = threading.Semaphore(0), threading.Semaphore(0)
+        start, go, release = (threading.Semaphore(0) for _ in range(3))
+        failed = types.SimpleNamespace(value=0)
         workers = [
             threading.Thread(
                 target=client_main,
@@ -540,7 +551,10 @@ def run_clients(eng, plans, n, kinds, seed, keep_answers, mode, limits_s=(None, 
                     t,
                     plans[t],
                     eng.session,
-                    barrier,
+                    start,
+                    go,
+                    release,
+                    failed,
                     acked,
                     seed,
                     kinds,
@@ -550,17 +564,16 @@ def run_clients(eng, plans, n, kinds, seed, keep_answers, mode, limits_s=(None, 
                     done,
                     clock,
                     limits_s,
-                    go,
-                    release,
                 ),
             )
             for t in range(clients)
         ]
     else:
         ctx = multiprocessing.get_context("spawn")
-        acked, barrier, out, stop = ctx.RawArray("b", n), ctx.Barrier(clients), ctx.Queue(), ctx.Event()
+        acked, out, stop = ctx.RawArray("b", n), ctx.Queue(), ctx.Event()
         done, clock = ctx.RawArray("b", n), (ctx.RawArray("d", 2), ctx.Lock())
-        go, release = ctx.Semaphore(0), ctx.Semaphore(0)
+        start, go, release = (ctx.Semaphore(0) for _ in range(3))
+        failed = ctx.RawValue("b", 0)
         spec = eng.client_spec()
         workers = [
             ctx.Process(
@@ -569,7 +582,10 @@ def run_clients(eng, plans, n, kinds, seed, keep_answers, mode, limits_s=(None, 
                     t,
                     plans[t],
                     spec,
-                    barrier,
+                    start,
+                    go,
+                    release,
+                    failed,
                     acked,
                     seed,
                     kinds,
@@ -580,15 +596,13 @@ def run_clients(eng, plans, n, kinds, seed, keep_answers, mode, limits_s=(None, 
                     done,
                     clock,
                     limits_s,
-                    go,
-                    release,
                 ),
                 daemon=True,
             )
             for t in range(clients)
         ]
     window = _Window(
-        clients, mode, go, release
+        clients, mode, start, go, release, failed
     )  # the meter's timed window: from the end of the warm-up to the last client's end
 
     def gone():  # a client that died releases the ones waiting for it

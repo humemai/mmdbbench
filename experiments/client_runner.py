@@ -2,7 +2,7 @@
 
 The key-value lane brought the client machinery; what is not about its traces lives here (the client modes, the parent watch, the collection of the clients'
 results, the percentile) and it imports it from here. The other lanes run their short operations through `run`: every client opens its own session, runs its
-warm-up, waits at a common barrier, then runs its operations one after the other (a closed loop). Throughput is the completed operations over the wall clock from
+warm-up, waits until every client has done the same, then runs its operations one after the other (a closed loop). Throughput is the completed operations over the wall clock from
 the first client's start to the last client's end; latency is the service time of one operation, retries included. The answers are kept and given back, and the
 lane checks them after the clock has stopped.
 
@@ -20,6 +20,7 @@ import queue
 import statistics
 import threading
 import time
+import types
 
 import memory_peak
 
@@ -57,6 +58,17 @@ def percentile(xs, q):
 
 class ClientError(RuntimeError):
     """A client failed; the text names the first failure (`Type: message`)."""
+
+
+class PeerFailed(Exception):
+    """Another client failed or died before the timed part: this one ends at the gate it waits at."""
+
+
+def wait_at(gate, failed):
+    """Wait for the parent's permit. `failed.value` is set when the parent gave it because a client is gone (`_Window.fail`)."""
+    gate.acquire()
+    if failed.value:
+        raise PeerFailed("another client failed before the timed part")
 
 
 def watch_parent(pid):
@@ -145,8 +157,8 @@ def _one(session, x):
         delay = min(delay * 2, BACKOFF_MAX_S)
 
 
-def _client(t, opener, warm, timed, barrier, go, release, out, cap, run_s, variants):
-    session, released = None, False
+def _client(t, opener, warm, timed, start, go, release, failed, out, cap, run_s, variants):
+    session = None
     try:
         if cap:
             import table_core
@@ -155,14 +167,14 @@ def _client(t, opener, warm, timed, barrier, go, release, out, cap, run_s, varia
         guard = _op_guard(cap)
         factory, kwargs = opener
         session = factory(**kwargs)
-        barrier.wait()  # every session is open
-        released = True  # the last barrier: from here the parent releases whoever waits (`go`, `release`)
+        out.put(("open", t))
+        wait_at(start, failed)  # every session is open
         warmed = []
         for x in warm:
             with guard():
                 warmed.append(_one(session, x[0] if variants else x)[0])
         out.put(("ready", t))
-        go.acquire()  # the warm-up is over for every client and the parent has marked the start, then the clock
+        wait_at(go, failed)  # the warm-up is over for every client and the parent has marked the start, then the clock
         lat, first, other, retries = array.array("d"), {}, {}, 0
         t_first = time.monotonic()  # CLOCK_MONOTONIC is shared by the processes of one host
         deadline = t_first + run_s
@@ -197,15 +209,12 @@ def _client(t, opener, warm, timed, barrier, go, release, out, cap, run_s, varia
         result = {"t_first": t_first, "t_last": t_last, "lat": lat, "first": first, "other": other, "warmed": warmed}
         out.put((t, {**result, "retries": retries}))
     except BaseException as e:
-        if not released:  # peers wait at a barrier only before the last one; an abort after it could break a peer that was let through (#739)
-            with contextlib.suppress(Exception):
-                barrier.abort()
         out.put(
             (
                 t,
                 {
                     "error": f"{type(e).__name__}: {e}"[:500],
-                    "secondary": isinstance(e, threading.BrokenBarrierError),
+                    "secondary": isinstance(e, PeerFailed),
                     "over_cap": type(e).__name__ == "OpOverCap",
                 },
             )
@@ -228,20 +237,24 @@ def _process_entry(parent_pid, *args):
 
 
 class _Window:
-    """The timed window of the 8 clients, seen from the parent: it releases them when every one has warmed up, and marks the cell's meter (#901) from that release to the
-    last client's end, with the operations of all clients together. The meter reads the client scope's `cpu.stat`, which holds the client processes; without a scope its
+    """The gates of the 8 clients and their timed window, seen from the parent: it releases them when every session is open and again when every one has warmed up,
+    and marks the cell's meter (#901) from that second release to the last client's end, with the operations of all clients together. The meter reads the client scope's `cpu.stat`, which holds the client processes; without a scope its
     fallback (`getrusage` of this process) does not see them while they live, so clients that are processes then get no CPU figure."""
 
-    def __init__(self, clients, mode, go, release):
-        self.clients, self.go, self.release = clients, go, release
+    def __init__(self, clients, mode, start, go, release, failed):
+        self.clients, self.start, self.go, self.release, self.abort = clients, start, go, release, failed
         meter = memory_peak.METER
         self.marked = meter is not None and (mode == "threads" or bool(meter.client_dir))
         if self.marked and mode != "threads":
             meter.live_children = True
-        self.ready, self.done, self.ops, self.failed = 0, 0, 0, False
+        self.opened, self.ready, self.done, self.ops, self.failed = 0, 0, 0, 0, False
 
     def note(self, kind, value):
-        if kind == "ready":
+        if kind == "open":
+            self.opened += 1
+            if self.opened == self.clients and not self.failed:
+                self._open(self.start)
+        elif kind == "ready":
             self.ready += 1
             if self.ready == self.clients and not self.failed:
                 if self.marked:
@@ -259,12 +272,17 @@ class _Window:
     def fail(self):
         """A client is gone or failed: no figure, and nobody waits for it."""
         self.failed = True
+        if self.ready < self.clients:  # `go` was not opened: whoever waits at `start` or `go` ends there
+            self.abort.value = (
+                1  # not later: a client let through `go` but not yet awake still runs, as the over-cap one must (#739)
+            )
+        self._open(self.start)
         self._open(self.go)
         self._open(self.release)
 
     def _open(self, gate):
-        """One permit per client. A gate is a semaphore and not an event: `multiprocessing.Event.set()` waits until every sleeper has woken up, so it
-        never returns when the kernel has killed a client that slept on it (memory limit)."""
+        """One permit per client. A gate is a semaphore, not an event or a barrier: `multiprocessing.Event.set()` and `Barrier.abort()` wait until every
+        sleeper has woken up, so they never return when the kernel has killed a client that slept on it (memory limit)."""
         for _ in range(self.clients):
             gate.release()
 
@@ -361,34 +379,45 @@ def run(opener, warm, timed, mode="processes", cap=False, clients=CLIENTS, run_s
         raise ValueError(f"client mode {mode!r}: one of {', '.join(MODES)}")
     warm_parts, parts = deal(warm, clients), deal(timed, clients)
     if mode == "threads":
-        barrier, out = threading.Barrier(clients), queue.Queue()
-        go, release = threading.Semaphore(0), threading.Semaphore(0)
+        out = queue.Queue()
+        start, go, release = (threading.Semaphore(0) for _ in range(3))
+        failed = types.SimpleNamespace(value=0)
         workers = [
             threading.Thread(
                 target=_client,
-                args=(t, opener, warm_parts[t], parts[t], barrier, go, release, out, cap, run_s, variants),
+                args=(t, opener, warm_parts[t], parts[t], start, go, release, failed, out, cap, run_s, variants),
             )
             for t in range(clients)
         ]
     else:
         ctx = multiprocessing.get_context("spawn")
-        barrier, out = ctx.Barrier(clients), ctx.Queue()
-        go, release = ctx.Semaphore(0), ctx.Semaphore(0)
+        out = ctx.Queue()
+        start, go, release = (ctx.Semaphore(0) for _ in range(3))
+        failed = ctx.RawValue("b", 0)
         workers = [
             ctx.Process(
                 target=_process_entry,
-                args=(os.getpid(), t, opener, warm_parts[t], parts[t], barrier, go, release, out, cap, run_s, variants),
+                args=(
+                    os.getpid(),
+                    t,
+                    opener,
+                    warm_parts[t],
+                    parts[t],
+                    start,
+                    go,
+                    release,
+                    failed,
+                    out,
+                    cap,
+                    run_s,
+                    variants,
+                ),
                 daemon=True,
             )
             for t in range(clients)
         ]
-    window = _Window(clients, mode, go, release)
-
-    def gone():  # a client that died releases the ones waiting for it
-        window.fail()
-        barrier.abort()
-
-    results = collect(workers, out, gone, window.note)
+    window = _Window(clients, mode, start, go, release, failed)
+    results = collect(workers, out, window.fail, window.note)  # a client that died releases the ones waiting for it
     errors = [results[t] for t in sorted(results) if "error" in results[t]]
     if errors:
         over = next((r for r in errors if r.get("over_cap")), None)

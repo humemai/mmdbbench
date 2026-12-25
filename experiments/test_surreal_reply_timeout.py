@@ -319,17 +319,10 @@ def test_a_client_over_cap_surfaces_as_over_cap_not_a_client_error():
 
     out = queue.Queue()
 
-    class Barrier:
-        def wait(self):
-            pass
-
-        def abort(self):
-            pass
-
     def boom():
         raise table_cells.OpOverCap("one operation took 310 s, past the cap of 300 s")
 
-    kv.client_main(0, {"warm": [], "timed": []}, boom, Barrier(), bytearray(1), 1, {}, False, out)
+    kv.client_main(0, {"warm": [], "timed": []}, boom, None, None, None, None, bytearray(1), 1, {}, False, out)
     t, payload = out.get()
     assert payload["over_cap"] is True
 

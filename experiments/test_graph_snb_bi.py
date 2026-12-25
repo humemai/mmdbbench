@@ -78,7 +78,10 @@ def _with_rows(sqlite):
         "GROUP BY 1, 2 ORDER BY n DESC, 1, 2"
     ).fetchone()[:2]
     ms = day * bi.DAY
-    yield "BI16", {"tagA": name, "dateA": ms, "tagB": name, "dateB": ms, "maxKnowsLimit": 4}
+    both = {"tagA": name, "dateA": ms, "tagB": name, "dateB": ms, "maxKnowsLimit": 1000}
+    assert sqlite.sql("BI16", both), both
+    yield "BI16", {**both, "maxKnowsLimit": 4}
+    yield "BI16", both
     for (tag,) in q("SELECT name FROM Tag ORDER BY name").fetchall():
         if sqlite.sql("BI17", {"tag": tag, "delta": 0}):
             yield "BI17", {"tag": tag, "delta": 0}

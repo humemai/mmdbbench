@@ -84,6 +84,26 @@ def test_the_reference_replays_the_stand_in_and_every_query_answers_rows(root, t
     assert {f["outcome"] for f in forms.values()} <= {"answered", "rewrite"}, forms
 
 
+def test_the_engines_with_their_own_language_have_every_query():
+    for q in sd.IDS:
+        assert snb.own_text("arangodb", q, "aql")[0].startswith("// Written for mmdbbench"), q
+        if q not in ("IC13", "IC14"):  # SurrealDB searches them per level from the client
+            assert snb.statements(snb.own_text("surrealdb", q, "surql")[0]), q
+
+
+@pytest.mark.parametrize("name,module", [("humemdb", "humemdb"), ("surrealdb_embedded", "surrealdb")])
+def test_an_in_process_engine_replays_the_stand_in(root, tmp_path, name, module):
+    pytest.importorskip(module)  # the adapter smoke runs every engine; this one runs where the package is
+    eng = snb.ENGINES[name](cpus="0-1", mem_gb=1)
+    eng.load(root, str(tmp_path / "store"))
+    eng.open(str(tmp_path / "store"), str(tmp_path / "run"), True)
+    forms = snb.replay(eng, root, eng.is_syntax_error)
+    eng.close()
+    assert {f["outcome"] for f in forms.values()} <= {"answered", "rewrite"}, {
+        q: f for q, f in forms.items() if f["outcome"] not in ("answered", "rewrite")
+    }
+
+
 def test_timed_reads_name_only_loaded_data(root, tmp_path):
     ops = list(sd.ops(root))
     new = {x for o in ops if o["q"] in ("INS1", "INS6", "INS7") for x in sd.new_ids(o["q"], o["p"])}

@@ -1,0 +1,17 @@
+// Written for mmdbbench from the query's definition (LDBC SNB Interactive v1): LDBC publishes no AQL.
+LET x = FIRST(FOR c IN place FILTER c.name == @countryXName AND c.label == "Country" RETURN c._id)
+LET y = FIRST(FOR c IN place FILTER c.name == @countryYName AND c.label == "Country" RETURN c._id)
+FOR f IN 1..2 ANY CONCAT("person/", @personId) KNOWS OPTIONS {order: "bfs", uniqueVertices: "global"}
+  LET home = FIRST(FOR city IN 1 OUTBOUND f IS_LOCATED_IN FOR c IN 1 OUTBOUND city IS_PART_OF RETURN c._id)
+  FILTER home != x AND home != y
+  LET hits = (FOR m IN 1 INBOUND f HAS_CREATOR
+      FILTER m.creationDate >= @startDate AND m.creationDate < @endDate
+      FOR c IN 1 OUTBOUND m IS_LOCATED_IN
+        FILTER c._id == x OR c._id == y
+        RETURN c._id)
+  LET xCount = LENGTH(hits[* FILTER CURRENT == x])
+  LET yCount = LENGTH(hits) - xCount
+  FILTER xCount > 0 AND yCount > 0
+  SORT xCount + yCount DESC, f.id
+  LIMIT 20
+  RETURN [f.id, f.firstName, f.lastName, xCount, yCount, xCount + yCount]

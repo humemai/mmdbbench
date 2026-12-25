@@ -1,0 +1,13 @@
+// Written for mmdbbench from the query's definition (LDBC SNB Interactive v1): LDBC publishes no AQL.
+LET likes = (FOR m IN 1 INBOUND CONCAT("person/", @personId) HAS_CREATOR
+    FOR liker, l IN 1 INBOUND m LIKES
+      RETURN {liker: liker._id, at: l.creationDate, message: m})
+FOR x IN likes
+  COLLECT liker = x.liker INTO given = x
+  LET last = FIRST(FOR y IN given SORT y.at DESC, y.message.id LIMIT 1 RETURN y)
+  LET p = DOCUMENT(liker)
+  SORT last.at DESC, p.id
+  LIMIT 20
+  LET known = LENGTH(FOR v IN 1 ANY CONCAT("person/", @personId) KNOWS FILTER v._id == liker LIMIT 1 RETURN 1)
+  RETURN [p.id, p.firstName, p.lastName, last.at, last.message.id, NOT_NULL(last.message.content, last.message.imageFile),
+          FLOOR(FLOOR((last.at - last.message.creationDate) / 1000) / 60), known == 0]

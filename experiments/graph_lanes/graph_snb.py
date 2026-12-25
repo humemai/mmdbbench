@@ -1,0 +1,899 @@
+"""LDBC SNB Interactive v1 in the graph OLTP lane (design 3.5, humemai/mmdbbench#993): IC1 to IC14, IS1 to IS7 and INS1 to INS8 on the whole SNB schema.
+
+A data root of its own (`snb_data`), loaded into a store of its own: nothing of G01 to G14 changes. The suite is off unless a data root says it is SNB (`make-snb`, or
+`make-synth --suite snb` for the stand-in).
+
+Query texts (`snb_queries/`): the Cypher of `ldbc_snb_interactive_v1_impls` (Apache-2.0) in `cypher/`; an engine's own file of the same name replaces one, and its
+`rewrite:` line says why. `sqlite/` is the reference: the official PostgreSQL texts ported to SQLite. A query an engine cannot run ends `cannot express` with the
+engine's own error.
+
+Answers: `qualify` replays the operations of the published validation run in order on a writable copy of the store, updates and reads, and compares every read with its
+published answer; at the end the node and relationship counts must equal the loaded ones plus what the updates add. Only the stand-in's answers come from the SQLite
+reference. The timed read cells run on the loaded store, so their expected answers are the SQLite reference's on that state (`draw_params`).
+
+These are workloads derived from LDBC SNB, not an LDBC Benchmark, and no figure from them is an LDBC Benchmark Result.
+"""
+
+import csv
+import itertools
+import json
+import os
+import random
+import re
+import shutil
+import statistics
+import sys
+import tempfile
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+for p_ in (HERE, os.path.dirname(HERE), os.path.join(os.path.dirname(HERE), "table_lanes")):
+    if p_ not in sys.path:
+        sys.path.insert(0, p_)
+
+
+import graph_data as data  # noqa: E402
+import graph_engine_arcadedb as arcadedb  # noqa: E402
+import graph_engine_bolt as bolt  # noqa: E402
+import snb_data as sd  # noqa: E402
+
+SUITE = sd.SUITE
+IDS = sd.IDS
+QUERIES = os.path.join(HERE, "snb_queries")
+WARM = 4  # of each read query's bindings, the ones that warm the engine up
+BASES = {label: sd.SUPER.get(label, label) for label in sd.NODES}  # the id space of a node: its super label
+
+
+def file_of(q):
+    kind, n = (q[:3], q[3:]) if q.startswith("INS") else (q[:2], q[2:])
+    return f"interactive-{ {'IC': 'complex', 'IS': 'short', 'INS': 'update'}[kind] }-{n}"
+
+
+def cypher_text(q, port=None):
+    """(text, why it was changed or None): the engine's own file when `port` has one, else the official one."""
+    for folder in ([port] if port else []) + ["cypher"]:
+        path = os.path.join(QUERIES, folder, file_of(q) + ".cypher")
+        if os.path.exists(path):
+            with open(path, encoding="utf-8") as fh:
+                text = fh.read()
+            why = re.search(r"^// rewrite: (.*)$", text, re.M)
+            return text, why.group(1) if why else None
+    raise FileNotFoundError(q)
+
+
+def return_columns(text):
+    """The names of the columns of the last `RETURN` of a Cypher text, in order (a server answers a row as an unordered object)."""
+    body = re.sub(r"/\*.*?\*/|//[^\n]*", "", text, flags=re.S)
+    body = re.split(r"\bRETURN\b", body)[-1]
+    body = re.split(r"\bORDER\s+BY\b|\bLIMIT\b", body)[0]
+    parts, depth, cur = [], 0, ""
+    for ch in body:
+        depth += ch in "([{"
+        depth -= ch in ")]}"
+        if ch == "," and depth == 0:
+            parts.append(cur)
+            cur = ""
+        else:
+            cur += ch
+    return [re.split(r"\s+AS\s+", p.strip())[-1].strip() for p in parts + [cur] if p.strip()]
+
+
+def sql_text(q):
+    with open(os.path.join(QUERIES, "sqlite", q + ".sql"), encoding="utf-8") as fh:
+        return fh.read()
+
+
+class Snb:
+    """What every SNB class shares. `snb_rows(q, params)` and `snb_update(q, params)` are the engine's."""
+
+    FORM = "cypher"
+    PORT = None  # the folder of `snb_queries` with this engine's changed texts
+
+    def read_input(self, data_dir):
+        return data_dir  # the files are read row by row, never held
+
+    def equal(self, got, want):
+        return got == want
+
+    def rewrite_of(self, q):
+        return cypher_text(q, self.PORT)[1]
+
+    def answer(self, q, params):
+        return sd.canonical(q, self.snb_rows(q, params))
+
+
+def manifest_counts(data_dir):
+    with open(os.path.join(data_dir, "inputs.json")) as fh:
+        return {t: v["rows"] for t, v in json.load(fh)["tables"].items()}
+
+
+def check_counts(name, got, want):
+    bad = {t: (got.get(t), want[t]) for t in want if got.get(t) != want[t]}
+    if bad:
+        raise RuntimeError(f"{name}: (stored, expected) {bad}")
+
+
+class _Cypher(Snb):
+    """The openCypher engines: one text per query."""
+
+    def snb_rows(self, q, params):
+        text, _ = cypher_text(q, self.PORT)
+        return self.cypher_rows(text, params)
+
+    def snb_update(self, q, params):
+        self.cy_write(cypher_text(q, self.PORT)[0], params)
+
+    def cypher(self, q, params):
+        return self.answer(q, params)
+
+    def snb_counts(self):
+        one = lambda q: int(self.cypher_rows(q, {})[0][0])  # noqa: E731
+        out = {n: one(f"MATCH (x:{n}) RETURN count(x) AS n") for n in sd.NODES}
+        out.update({t: one(f"MATCH ()-[r:{t}]->() RETURN count(r) AS n") for t in sd.TYPES})
+        return out
+
+
+# -- the reference: SQLite
+
+SQL_SCHEMA = {  # table -> (columns, primary key, indexed columns), the tables of the official PostgreSQL schema
+    "place": ("pl_placeid int, pl_name text, pl_type text, pl_containerplaceid int", "pl_placeid", []),
+    "organisation": ("o_organisationid int, o_type text, o_name text, o_placeid int", "o_organisationid", []),
+    "tagclass": (
+        "tc_tagclassid int, tc_name text, tc_subclassoftagclassid int",
+        "tc_tagclassid",
+        ["tc_name", "tc_subclassoftagclassid"],
+    ),
+    "tag": ("t_tagid int, t_name text, t_tagclassid int", "t_tagid", ["t_name", "t_tagclassid"]),
+    "person": (
+        "p_personid int, p_firstname text, p_lastname text, p_gender text, p_birthday int, p_creationdate int, p_locationip text, p_browserused text, p_placeid int",
+        "p_personid",
+        ["p_firstname"],
+    ),
+    "person_email": ("pe_personid int, pe_email text", "pe_personid, pe_email", []),
+    "person_language": ("plang_personid int, plang_language text", "plang_personid, plang_language", []),
+    "person_tag": ("pt_personid int, pt_tagid int", "pt_personid, pt_tagid", ["pt_tagid"]),
+    "person_university": (
+        "pu_personid int, pu_organisationid int, pu_classyear int",
+        "pu_personid, pu_organisationid",
+        [],
+    ),
+    "person_company": ("pc_personid int, pc_organisationid int, pc_workfrom int", "pc_personid, pc_organisationid", []),
+    "knows": ("k_person1id int, k_person2id int, k_creationdate int", "k_person1id, k_person2id", ["k_person2id"]),
+    "likes": ("l_personid int, l_messageid int, l_creationdate int", "l_messageid, l_personid", ["l_personid"]),
+    "forum": ("f_forumid int, f_title text, f_creationdate int, f_moderatorid int", "f_forumid", []),
+    "forum_person": ("fp_forumid int, fp_personid int, fp_joindate int", "fp_forumid, fp_personid", ["fp_personid"]),
+    "forum_tag": ("ft_forumid int, ft_tagid int", "ft_forumid, ft_tagid", []),
+    "message": (
+        "m_messageid int, m_ps_imagefile text, m_creationdate int, m_locationip text, m_browserused text, m_ps_language text, m_content text, m_length int, "
+        "m_creatorid int, m_locationid int, m_ps_forumid int, m_c_replyof int",
+        "m_messageid",
+        ["m_creatorid", "m_locationid", "m_ps_forumid", "m_c_replyof"],
+    ),
+    "message_tag": ("mt_messageid int, mt_tagid int", "mt_messageid, mt_tagid", ["mt_tagid"]),
+}
+
+
+def _ins(table, *cols):
+    return f"INSERT INTO {table} ({', '.join(c.split('=')[0] for c in cols)}) VALUES ({', '.join(c.split('=')[1] for c in cols)})"
+
+
+SQL_UPDATES = {  # the official `interactive-update-*.sql`: (statement, the list it runs once per entry of, or None)
+    "INS1": [
+        (_ins("person", "p_personid=:personId", "p_firstname=:personFirstName", "p_lastname=:personLastName", "p_gender=:gender", "p_birthday=:birthday", "p_creationdate=:creationDate", "p_locationip=:locationIP", "p_browserused=:browserUsed", "p_placeid=:cityId"), None),
+        (_ins("person_tag", "pt_personid=:personId", "pt_tagid=:x"), "tagIds"),
+        (_ins("person_email", "pe_personid=:personId", "pe_email=:x"), "emails"),
+        (_ins("person_language", "plang_personid=:personId", "plang_language=:x"), "languages"),
+        (_ins("person_university", "pu_personid=:personId", "pu_organisationid=:x", "pu_classyear=:y"), "studyAt"),
+        (_ins("person_company", "pc_personid=:personId", "pc_organisationid=:x", "pc_workfrom=:y"), "workAt"),
+    ],
+    "INS2": [(_ins("likes", "l_personid=:personId", "l_messageid=:postId", "l_creationdate=:creationDate"), None)],
+    "INS3": [(_ins("likes", "l_personid=:personId", "l_messageid=:commentId", "l_creationdate=:creationDate"), None)],
+    "INS4": [
+        (_ins("forum", "f_forumid=:forumId", "f_title=:forumTitle", "f_creationdate=:creationDate", "f_moderatorid=:moderatorPersonId"), None),
+        (_ins("forum_tag", "ft_forumid=:forumId", "ft_tagid=:x"), "tagIds"),
+    ],
+    "INS5": [(_ins("forum_person", "fp_forumid=:forumId", "fp_personid=:personId", "fp_joindate=:joinDate"), None)],
+    "INS6": [
+        (_ins("message", "m_messageid=:postId", "m_ps_imagefile=nullif(:imageFile, '')", "m_creationdate=:creationDate", "m_locationip=:locationIP", "m_browserused=:browserUsed", "m_ps_language=:language", "m_content=nullif(:content, '')", "m_length=:length", "m_creatorid=:authorPersonId", "m_locationid=:countryId", "m_ps_forumid=:forumId"), None),
+        (_ins("message_tag", "mt_messageid=:postId", "mt_tagid=:x"), "tagIds"),
+    ],
+    "INS7": [
+        (_ins("message", "m_messageid=:commentId", "m_creationdate=:creationDate", "m_locationip=:locationIP", "m_browserused=:browserUsed", "m_content=:content", "m_length=:length", "m_creatorid=:authorPersonId", "m_locationid=:countryId", "m_c_replyof=:replyToCommentId + :replyToPostId + 1"), None),
+        (_ins("message_tag", "mt_messageid=:commentId", "mt_tagid=:x"), "tagIds"),
+    ],
+    "INS8": [
+        (_ins("knows", "k_person1id=:person1Id", "k_person2id=:person2Id", "k_creationdate=:creationDate"), None),
+        (_ins("knows", "k_person1id=:person2Id", "k_person2id=:person1Id", "k_creationdate=:creationDate"), None),
+    ],
+}  # fmt: skip
+SQL_JSON_COLUMNS = {"IC1": (8, 9, 11, 12), "IC12": (3,)}
+
+
+class SnbSQLite(Snb):
+    FORM = "sql"
+    FILE = "snb.sqlite"
+    BULK_PATH = "`executemany` in one transaction into the tables of the official PostgreSQL schema, then the indexes and `ANALYZE`"
+
+    def rewrite_of(self, q):
+        if q in ("IC13", "IC14"):
+            return "a breadth-first search in Python with one SQL statement per level: SQLite cannot state the official recursive text"
+        if q in sd.INS:
+            return None
+        why = re.search(r"^-- rewrite: (.*)$", sql_text(q), re.M)
+        return why.group(1)
+
+    def load(self, data_dir, store):
+        import sqlean as sqlite3  # the pinned SQLite, sqlite_pin.py
+
+        os.makedirs(store, exist_ok=True)
+        path = os.path.join(store, self.FILE)
+        for suffix in ("", "-wal", "-shm"):
+            if os.path.exists(path + suffix):
+                os.remove(path + suffix)
+        cx = sqlite3.connect(path, isolation_level=None)
+        cx.execute("PRAGMA journal_mode=WAL")
+        cx.execute("PRAGMA synchronous=OFF")
+        t0 = time.time()
+        cx.execute("BEGIN")
+        for t, (cols, _, _) in SQL_SCHEMA.items():
+            cx.execute(f"CREATE TABLE {t} ({cols})")
+        _sql_fill(cx, data_dir)
+        for t, (_, pk, indexed) in SQL_SCHEMA.items():
+            if t not in (
+                "message",
+                "person",
+                "forum",
+            ):  # these three have their key already, for the updates of the load
+                cx.execute(f"CREATE UNIQUE INDEX pk_{t} ON {t} ({pk})")
+            for c in indexed:
+                cx.execute(f"CREATE INDEX ix_{t}_{c} ON {t} ({c})")
+        cx.execute("COMMIT")
+        cx.execute("ANALYZE")
+        cx.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        build_s = time.time() - t0
+        self.cx = cx
+        counts = self.snb_counts()
+        cx.close()
+        self.cx = None
+        check_counts("sqlite load", counts, manifest_counts(data_dir))
+        return {
+            "build_s": build_s,
+            "rows": counts,
+            "store_apparent_bytes": os.path.getsize(path),
+            "bulk_path": self.BULK_PATH,
+            "indexes": ["the primary keys and foreign keys of the official schema, and the names the queries look up"],
+        }
+
+    def snb_counts(self):
+        one = lambda s: self.cx.execute(s).fetchone()[0]  # noqa: E731
+        place = lambda t: one(f"SELECT count(*) FROM place WHERE pl_type = '{t}'")  # noqa: E731
+        org = lambda t: one(f"SELECT count(*) FROM organisation WHERE o_type = '{t}'")  # noqa: E731
+        rows_of = lambda t, w="": one(f"SELECT count(*) FROM {t} {w}")  # noqa: E731
+        posts, comments = (
+            rows_of("message", "WHERE m_c_replyof IS NULL"),
+            rows_of("message", "WHERE m_c_replyof IS NOT NULL"),
+        )
+        return {
+            **{n: place(n.lower()) for n in ("City", "Country", "Continent")},
+            **{n: org(n.lower()) for n in ("University", "Company")},
+            "TagClass": rows_of("tagclass"),
+            "Tag": rows_of("tag"),
+            "Person": rows_of("person"),
+            "Forum": rows_of("forum"),
+            "Post": posts,
+            "Comment": comments,
+            "IS_PART_OF": rows_of("place", "WHERE pl_containerplaceid IS NOT NULL"),
+            "IS_SUBCLASS_OF": rows_of("tagclass", "WHERE tc_subclassoftagclassid IS NOT NULL"),
+            "HAS_TYPE": rows_of("tag", "WHERE t_tagclassid IS NOT NULL"),
+            "IS_LOCATED_IN": rows_of("organisation")
+            + rows_of("person")
+            + rows_of("message", "WHERE m_locationid IS NOT NULL"),
+            "HAS_CREATOR": rows_of("message", "WHERE m_creatorid IS NOT NULL"),
+            "REPLY_OF": comments,
+            "CONTAINER_OF": rows_of("message", "WHERE m_ps_forumid IS NOT NULL"),
+            "HAS_MODERATOR": rows_of("forum", "WHERE f_moderatorid IS NOT NULL"),
+            "HAS_MEMBER": rows_of("forum_person"),
+            "HAS_TAG": rows_of("forum_tag") + rows_of("message_tag"),
+            "HAS_INTEREST": rows_of("person_tag"),
+            "KNOWS": rows_of("knows") // 2,
+            "LIKES": rows_of("likes"),
+            "STUDY_AT": rows_of("person_university"),
+            "WORK_AT": rows_of("person_company"),
+        }
+
+    def snb_rows(self, q, params):
+        if q in ("IC13", "IC14"):
+            return self._paths(q, params["person1Id"], params["person2Id"])
+        rows = self.cx.execute(sql_text(q), params).fetchall()
+        for i in SQL_JSON_COLUMNS.get(q, ()):
+            rows = [[*r[:i], _json_list(r[i]), *r[i + 1 :]] for r in rows]
+        return rows
+
+    def _paths(self, q, a, b):
+        dist, frontier, parents = {a: 0}, [a], {}
+        while frontier and b not in dist:
+            marks = ",".join("?" * len(frontier))
+            found = self.cx.execute(
+                f"SELECT k_person1id, k_person2id FROM knows WHERE k_person1id IN ({marks})", frontier
+            ).fetchall()
+            level = dist[frontier[0]] + 1
+            frontier = []
+            for x, y in found:
+                if y not in dist:
+                    dist[y] = level
+                    frontier.append(y)
+                if dist[y] == level:
+                    parents.setdefault(y, []).append(x)
+        if q == "IC13":
+            return [(dist.get(b, -1),)]
+        if b not in dist:
+            return []
+
+        def back(n):
+            return [[a]] if n == a else [p + [n] for x in parents[n] for p in back(x)]
+
+        reply = (
+            "SELECT coalesce(sum(CASE WHEN p1.m_c_replyof IS NULL THEN 1.0 ELSE 0.5 END), 0) FROM message p1, message p2 "
+            "WHERE p2.m_c_replyof = p1.m_messageid AND p1.m_creatorid = ? AND p2.m_creatorid = ?"
+        )
+
+        def weight(x, y):
+            return self.cx.execute(reply, (x, y)).fetchone()[0] + self.cx.execute(reply, (y, x)).fetchone()[0]
+
+        return [(p, float(sum(weight(x, y) for x, y in zip(p, p[1:])))) for p in back(b)]
+
+    def snb_update(self, q, params):
+        self.cx.execute("BEGIN")
+        for text, each in SQL_UPDATES[q]:
+            if each is None:
+                self.cx.execute(text, params)
+                continue
+            for v in params[each]:
+                x, y = v if isinstance(v, list) else (v, None)
+                self.cx.execute(text, {**params, "x": x, "y": y})
+        self.cx.execute("COMMIT")
+
+    def sql(self, q, params):
+        return self.answer(q, params)
+
+
+def _json_list(text):
+    return [] if text is None else json.loads(text)
+
+
+def _sql_fill(cx, root):
+    def put(table, cols, rows_):
+        cx.executemany(f"INSERT INTO {table} ({cols}) VALUES ({', '.join('?' * len(cols.split(', ')))})", rows_)
+
+    for label in ("City", "Country", "Continent"):
+        put("place", "pl_placeid, pl_name, pl_type", ([i, n, label.lower()] for i, n in sd.rows(root, label)))
+    cx.execute("CREATE UNIQUE INDEX pk_place_ ON place (pl_placeid)")
+    for f in ("City_isPartOf_Country", "Country_isPartOf_Continent"):
+        cx.executemany("UPDATE place SET pl_containerplaceid = ?2 WHERE pl_placeid = ?1", sd.rows(root, f))
+    for label in ("University", "Company"):
+        put(
+            "organisation", "o_organisationid, o_name, o_type", ([i, n, label.lower()] for i, n in sd.rows(root, label))
+        )
+    cx.execute("CREATE INDEX tmp_org ON organisation (o_organisationid)")
+    for loc in ("University_isLocatedIn_City", "Company_isLocatedIn_Country"):
+        cx.executemany("UPDATE organisation SET o_placeid = ?2 WHERE o_organisationid = ?1", sd.rows(root, loc))
+    put("tagclass", "tc_tagclassid, tc_name", sd.rows(root, "TagClass"))
+    cx.execute("CREATE INDEX tmp_tc ON tagclass (tc_tagclassid)")
+    cx.executemany(
+        "UPDATE tagclass SET tc_subclassoftagclassid = ?2 WHERE tc_tagclassid = ?1",
+        sd.rows(root, "TagClass_isSubclassOf_TagClass"),
+    )
+    put("tag", "t_tagid, t_name", sd.rows(root, "Tag"))
+    cx.execute("CREATE INDEX tmp_tag ON tag (t_tagid)")
+    cx.executemany("UPDATE tag SET t_tagclassid = ?2 WHERE t_tagid = ?1", sd.rows(root, "Tag_hasType_TagClass"))
+
+    cx.execute("CREATE UNIQUE INDEX pk_person ON person (p_personid)")
+    for r in sd.rows(root, "Person"):
+        pid, first, last, gender, birthday, created, ip, browser, speaks, email = r
+        cx.execute(
+            "INSERT INTO person (p_personid, p_firstname, p_lastname, p_gender, p_birthday, p_creationdate, p_locationip, p_browserused) VALUES (?,?,?,?,?,?,?,?)",
+            (pid, first, last, gender, birthday, created, ip, browser),
+        )
+        put("person_email", "pe_personid, pe_email", [(pid, e) for e in email])
+        put("person_language", "plang_personid, plang_language", [(pid, x) for x in speaks])
+    cx.executemany("UPDATE person SET p_placeid = ?2 WHERE p_personid = ?1", sd.rows(root, "Person_isLocatedIn_City"))
+
+    cx.execute("CREATE UNIQUE INDEX pk_forum ON forum (f_forumid)")
+    put("forum", "f_forumid, f_title, f_creationdate", sd.rows(root, "Forum"))
+    cx.executemany(
+        "UPDATE forum SET f_moderatorid = ?2 WHERE f_forumid = ?1", sd.rows(root, "Forum_hasModerator_Person")
+    )
+
+    cx.execute("CREATE UNIQUE INDEX pk_message ON message (m_messageid)")
+    put(
+        "message",
+        "m_messageid, m_ps_imagefile, m_creationdate, m_locationip, m_browserused, m_ps_language, m_content, m_length",
+        sd.rows(root, "Post"),
+    )
+    put(
+        "message",
+        "m_messageid, m_creationdate, m_locationip, m_browserused, m_content, m_length",
+        sd.rows(root, "Comment"),
+    )
+    for column, files in (
+        ("m_creatorid", ("Post_hasCreator_Person", "Comment_hasCreator_Person")),
+        ("m_locationid", ("Post_isLocatedIn_Country", "Comment_isLocatedIn_Country")),
+        ("m_c_replyof", ("Comment_replyOf_Post", "Comment_replyOf_Comment")),
+    ):
+        for f in files:
+            cx.executemany(f"UPDATE message SET {column} = ?2 WHERE m_messageid = ?1", sd.rows(root, f))
+    cx.executemany(
+        "UPDATE message SET m_ps_forumid = ?1 WHERE m_messageid = ?2", sd.rows(root, "Forum_containerOf_Post")
+    )
+
+    put("forum_person", "fp_forumid, fp_personid, fp_joindate", sd.rows(root, "Forum_hasMember_Person"))
+    put("forum_tag", "ft_forumid, ft_tagid", sd.rows(root, "Forum_hasTag_Tag"))
+    for f in ("Post_hasTag_Tag", "Comment_hasTag_Tag"):
+        put("message_tag", "mt_messageid, mt_tagid", sd.rows(root, f))
+    put("person_tag", "pt_personid, pt_tagid", sd.rows(root, "Person_hasInterest_Tag"))
+    for a, b, c in sd.rows(root, "Person_knows_Person"):
+        put("knows", "k_person1id, k_person2id, k_creationdate", [(a, b, c), (b, a, c)])
+    for f in ("Person_likes_Post", "Person_likes_Comment"):
+        put("likes", "l_personid, l_messageid, l_creationdate", sd.rows(root, f))
+    put("person_university", "pu_personid, pu_organisationid, pu_classyear", sd.rows(root, "Person_studyAt_University"))
+    put("person_company", "pc_personid, pc_organisationid, pc_workfrom", sd.rows(root, "Person_workAt_Company"))
+
+
+# -- Neo4j: the official Cypher texts, loaded with the labels and relationship types of the official import script
+
+NEO4J_TYPES = {"int": ":LONG", "list": ":STRING[]", "str": ""}
+INDEXED = [
+    ("Country", "name"),
+    ("Tag", "name"),
+    ("TagClass", "name"),
+    ("Person", "firstName"),
+    ("Message", "creationDate"),
+]
+
+
+class SnbNeo4j(_Cypher):
+    LABELS = tuple(dict.fromkeys([*sd.NODES, *sd.SUPER.values()]))
+
+    def write_import_files(self, root, out):
+        os.makedirs(out, exist_ok=True)
+
+        def put(name, header, records):
+            path = os.path.join(out, name + ".csv")
+            with open(path, "w", newline="", encoding="utf-8") as fh:
+                w = csv.writer(fh)
+                w.writerow(header)
+                for r in records:
+                    w.writerow(";".join(v) if isinstance(v, list) else v for v in r)
+            os.chmod(path, 0o644)
+
+        for label in sd.NODES:
+            header = [f"id:ID({BASES[label]})" if c == "id" else c + NEO4J_TYPES[k] for c, k in sd.columns(label)]
+            put(label, header, sd.rows(root, label))
+        for f, _, a, b, prop in sd.EDGES:
+            header = [f":START_ID({BASES[a]})", f":END_ID({BASES[b]})"] + ([f"{prop}:LONG"] if prop else [])
+            put(f, header, sd.rows(root, f))
+        os.chmod(out, 0o755)
+
+    def import_args(self):
+        d = bolt.IMPORT_DIR
+        labels = lambda n: f"{n}:{sd.SUPER[n]}" if n in sd.SUPER else n  # noqa: E731
+        return (
+            [a for a in bolt.NEO4J_IMPORT_ARGS if not a.startswith(("--nodes=", "--relationships="))]
+            + [f"--nodes={labels(n)}={d}/{n}.csv" for n in sd.NODES]
+            + [f"--relationships={t}={d}/{f}.csv" for f, t, _, _, _ in sd.EDGES]
+        )
+
+    def await_indexes(self, s):
+        for label, prop in INDEXED:
+            s.run(f"CREATE INDEX FOR (n:{label}) ON (n.{prop})").consume()
+        super().await_indexes(s)
+
+    def check_counts(self, counts, root):
+        check_counts(f"{self.name} load", counts, manifest_counts(root))
+
+    def counts_in(self, s):
+        one = lambda q: s.run(q).single()[0]  # noqa: E731
+        out = {n: one(f"MATCH (x:{n}) RETURN count(x)") for n in sd.NODES}
+        out.update({t: one(f"MATCH ()-[r:{t}]->() RETURN count(r)") for t in sd.TYPES})
+        return out
+
+    def cypher_rows(self, text, params):
+        return self.run(text, params)
+
+    def cy_write(self, text, params):
+        self.run(text, params)
+
+
+# -- ArcadeDB: the same texts; the super labels are super types
+
+
+class _Stream:
+    """A list that is read again from its file each time: the loader asks for its length and iterates it, and never holds it."""
+
+    def __init__(self, n, make):
+        self.n, self.make = n, make
+
+    def __len__(self):
+        return self.n
+
+    def __iter__(self):
+        return self.make()
+
+
+def _arcade_vertex(label, row):
+    return {c: v for (c, _), v in zip(sd.columns(label), row) if v is not None}
+
+
+class SnbArcade(_Cypher):
+    PORT = "arcadedb"
+    ARM = "off"  # the Graph Analytical View does not follow writes, and the replay writes
+    SUPERS = list(dict.fromkeys(sd.SUPER.values()))
+    SCHEMA = (
+        [f"CREATE VERTEX TYPE {n}" for n in SUPERS + [n for n in sd.NODES if n not in sd.SUPER]]
+        + [f"CREATE VERTEX TYPE {n} EXTENDS {s}" for n, s in sd.SUPER.items()]
+        + [f"CREATE PROPERTY {b}.id LONG" for b in dict.fromkeys(BASES.values())]
+        + [f"CREATE EDGE TYPE {t}" for t in sd.TYPES]
+        + [f"CREATE INDEX ON {b} (id) UNIQUE" for b in dict.fromkeys(BASES.values())]
+        + [f"CREATE PROPERTY {t}.{p} {'LONG' if p == 'creationDate' else 'STRING'}" for t, p in INDEXED]
+        + [f"CREATE INDEX ON {t} ({p}) NOTUNIQUE" for t, p in INDEXED]
+    )
+    INDEXES = [
+        "UNIQUE on id of every super type and plain type",
+        "names and `Message.creationDate`, as the official Neo4j indexes",
+    ]
+
+    def plan(self, data_dir):
+        self.root = data_dir
+        want = manifest_counts(data_dir)
+        vertices = [
+            (n, f"{BASES[n]}:", _Stream(want[n], lambda n=n: (_arcade_vertex(n, r) for r in sd.rows(data_dir, n))))
+            for n in sd.NODES
+        ]
+        edges = []
+        for f, t, a, b, prop in sd.EDGES:
+            with open(os.path.join(data_dir, data.LOAD, f + ".csv"), "rb") as fh:
+                n = sum(1 for _ in fh) - 1
+            pairs = _Stream(
+                n, lambda f=f, a=a, b=b: ((f"{BASES[a]}:{r[0]}", f"{BASES[b]}:{r[1]}") for r in sd.rows(data_dir, f))
+            )
+            props = _Stream(n, lambda f=f, p=prop: ({p: r[2]} for r in sd.rows(data_dir, f))) if prop else None
+            edges.append((t, pairs, props))
+        return {"schema": self.SCHEMA, "vertices": vertices, "edges": edges}
+
+    def verify_load(self):
+        got = self.snb_counts()
+        check_counts(f"{self.name} load", got, manifest_counts(self.root))
+        return got
+
+    def cypher_rows(self, text, params):
+        cols = return_columns(text)
+        return [tuple(r.get(c) for c in cols) for r in self.run("opencypher", text, params or None)]
+
+
+# ---------------------------------------------------------------- the classes: an SNB class is the lane's class of the same name with the methods above in front
+
+_MIXINS = [(SnbArcade, arcadedb.CLASSES), (SnbNeo4j, bolt.CLASSES)]
+ENGINES = {}
+
+
+def register(mixin, classes):
+    for c in classes:
+        if not c.name.endswith("_nogav"):  # no view on an SNB root, so the second arm would be the first
+            forms = {q: [mixin.FORM] for q in IDS}
+            ENGINES[c.name] = type(f"Snb_{c.name}", (mixin, c), {"FORMS": forms})
+
+
+for m_, c_ in _MIXINS:
+    register(m_, c_)
+
+
+def add_reference(sqlite_class):
+    register(SnbSQLite, [sqlite_class])
+
+
+def suite_of(root):
+    return sd.suite_of(root)
+
+
+def scale_name(root, profile):
+    with open(os.path.join(root, "inputs.json")) as fh:
+        sf = json.load(fh)["generator"].get("sf")
+    return f"snbiv1_{ {None: profile, '1': 'small', '10': 'large'}.get(sf, f'sf{sf}') }"
+
+
+# ---------------------------------------------------------------- prepare, qualify, and the timed update cells
+
+
+def draw_params(root, work):
+    """The bindings of the timed read cells (the parameters of the published operations) and their answers on the loaded state, from the SQLite reference."""
+    params, golden = {q: [] for q in IDS}, {q: [] for q in IDS}
+    for o in sd.ops(root):
+        if o["q"] in sd.READS:
+            params[o["q"]].append(o["p"])
+    store = tempfile.mkdtemp(prefix="snb-reference-", dir=work)
+    try:
+        eng = ENGINES["sqlite"](cpus="0-1", mem_gb=2)
+        eng.load(root, store)
+        eng.open(store, os.path.join(store, "run"), False)
+        for q in sd.READS:
+            golden[q] = [eng.sql(q, p) for p in params[q]]
+        eng.close()
+    finally:
+        shutil.rmtree(store)
+    params["warm"] = {q: min(WARM, len(params[q]) // 2) for q in sd.READS}
+    params["ops_root"] = os.path.abspath(root)
+    return params, golden
+
+
+def replay(eng, root, is_syntax_error, skip=(), track=None, log=lambda *a: None):
+    """Run the operations of `root` in order on the writable store `eng` has open and judge every query: {query: forms entry}."""
+    failed, seen, extra, broken_updates = {}, dict.fromkeys(IDS, 0), {}, []
+    for o in sd.ops(root):
+        q, p = o["q"], o["p"]
+        if q in failed or q in skip:
+            continue
+        if track:
+            track(q)
+        try:
+            if q in sd.INS:
+                eng.snb_update(q, p)
+                for k, v in sd.added(q, p).items():
+                    extra[k] = extra.get(k, 0) + v
+            else:
+                got = getattr(eng, eng.FORM)(q, p)
+                if got != o["r"]:
+                    failed[q] = (
+                        "wrong",
+                        f"parameters {json.dumps(p)}: expected {o['r'][:2]} ({len(o['r'])} rows), got {got[:2]} ({len(got)} rows)",
+                    )
+            seen[q] += 1
+        except NotImplementedError as e:
+            failed[q] = ("cannot express", f"{type(e).__name__}: {e}")
+        except Exception as e:  # noqa: BLE001 - the error is the query's result
+            failed[q] = ("cannot express" if is_syntax_error(e) else "error", f"{type(e).__name__}: {e}")
+        if q in failed:
+            if q in sd.INS:
+                broken_updates.append(q)
+            elif broken_updates:  # the store no longer holds what the published answer was computed on
+                failed[q] = (failed[q][0], f"after {', '.join(broken_updates)} failed; {failed[q][1]}")
+            log(q, *failed[q])
+    if track:
+        track(None)
+    want = manifest_counts(root)
+    for k, v in extra.items():
+        want[k] += v
+    got = eng.snb_counts()
+    off = {k: (got[k], want[k]) for k in want if got[k] != want[k]}
+    if off:  # an update ran and did not store what it was given
+        for q in sd.INS:
+            touched = {k for o in sd.ops(root) if o["q"] == q for k, v in sd.added(q, o["p"]).items() if v}
+            if q not in failed and touched & set(off):
+                failed[q] = (
+                    "wrong",
+                    f"(stored, expected) after the updates: { {k: off[k] for k in touched & set(off)} }",
+                )
+                log(q, *failed[q])
+    forms = {}
+    for q in IDS:
+        if q in skip:
+            continue
+        if q in failed:
+            outcome, error = failed[q]
+            forms[q] = {"outcome": outcome, "error": error[:600], "tried": [{"form": eng.FORM, "status": outcome}]}
+        elif not seen[q]:
+            forms[q] = {"outcome": "not run", "error": "the data root has no operation of this query", "tried": []}
+        else:
+            why = eng.rewrite_of(q)
+            forms[q] = {"form": eng.FORM, "outcome": "rewrite" if why else "answered", "checked": seen[q]}
+            if why:
+                forms[q]["why"] = why
+    return forms
+
+
+def run_update(eng, cell, params, row, budget_s, clock=time.perf_counter):
+    """A timed INS cell: every update of the data root in order on a writable copy (an update may name what an earlier one made), the cell's own ones timed."""
+    q, times, spent = cell["workload"], [], 0.0
+    extra = {}
+    for o in sd.ops(params["ops_root"]):
+        if o["q"] not in sd.INS:
+            continue
+        t0 = clock()
+        eng.snb_update(o["q"], o["p"])
+        dt = clock() - t0
+        for k, v in sd.added(o["q"], o["p"]).items():
+            extra[k] = extra.get(k, 0) + v
+        if o["q"] == q:
+            times.append(dt * 1000)
+            spent += dt
+            if spent >= budget_s:
+                break
+    want = manifest_counts(params["ops_root"])
+    for k, v in extra.items():
+        want[k] += v
+    got = eng.snb_counts()
+    row.update(
+        {
+            "iters": len(times),
+            "bindings": len(times),
+            "answer_ok": got == want,
+            "answer_cold_ok": got == want,
+            "metrics": {"median_ms": statistics.median(times)},
+            "median_ms": statistics.median(times),
+            "min_ms": min(times),
+            "max_ms": max(times),
+        }
+    )
+    return row
+
+
+# ---------------------------------------------------------------- the stand-in
+
+PROFILES = {"micro": 30, "smoke": 60, "small": 300, "dense": 600}
+BASE_MS, DAY = 1_300_000_000_000, 86_400_000
+
+
+def generate(root, profile="smoke", seed=data.GEN_SEED):
+    """A stand-in of the SNB schema from a seed with operations of all 29 queries, its answers from the SQLite reference. Never a result."""
+    rnd = random.Random(seed)
+    n, ids = PROFILES[profile], itertools.count(1)
+    take = lambda k: [next(ids) for _ in range(k)]  # noqa: E731
+    when = lambda: BASE_MS + rnd.randrange(400 * DAY)  # noqa: E731
+    node = {
+        "Continent": take(2),
+        "Country": take(4),
+        "City": take(8),
+        "University": take(4),
+        "Company": take(6),
+        "TagClass": take(4),
+        "Tag": take(16),
+    }
+    node.update(Person=take(n), Forum=take(n // 4), Post=take(n * 4), Comment=take(n * 6))
+    one = lambda a, b: [(x, rnd.choice(node[b])) for x in node[a]]  # noqa: E731
+    some = lambda a, b, lo, hi: [(x, y) for x in node[a] for y in rnd.sample(node[b], rnd.randrange(lo, hi + 1))]  # noqa: E731
+    name = lambda i: ["Ada", "Bo", "Cy", "Dee"][i % 4]  # noqa: E731
+    rows = {
+        label: [[i, f"{label}_{i}"] for i in node[label]]
+        for label in ("City", "Country", "Continent", "University", "Company", "TagClass", "Tag")
+    }
+    rows["Person"] = [
+        [
+            i,
+            name(i),
+            f"L{i % 7}",
+            rnd.choice(["male", "female"]),
+            rnd.randrange(0, 900) * DAY,
+            when(),
+            "1.2.3.4",
+            "Firefox",
+            ["en", "nl"][: 1 + i % 2],
+            [f"{i}@x.org", f"{i}@y.org"][: 1 + i % 2],
+        ]
+        for i in node["Person"]
+    ]
+    rows["Forum"] = [[i, f"Forum {i}", when()] for i in node["Forum"]]
+    rows["Post"] = [
+        [
+            i,
+            f"{i}.jpg" if i % 5 == 0 else None,
+            when(),
+            "1.2.3.4",
+            "Opera",
+            "en",
+            None if i % 5 == 0 else f"post {i}",
+            7,
+        ]
+        for i in node["Post"]
+    ]
+    rows["Comment"] = [[i, when(), "1.2.3.4", "Opera", f"comment {i}", 9] for i in node["Comment"]]
+    to_post, to_comment = [], []
+    for k, c in enumerate(node["Comment"]):
+        if k and rnd.random() < 0.4:
+            to_comment.append((c, node["Comment"][rnd.randrange(k)]))
+        else:
+            to_post.append((c, rnd.choice(node["Post"])))
+    pairs = sorted({tuple(sorted(rnd.sample(node["Person"], 2))) for _ in range(n * 4)})
+    edges = {
+        "City_isPartOf_Country": one("City", "Country"),
+        "Country_isPartOf_Continent": one("Country", "Continent"),
+        "TagClass_isSubclassOf_TagClass": [(c, node["TagClass"][0]) for c in node["TagClass"][1:]],
+        "Tag_hasType_TagClass": one("Tag", "TagClass"),
+        "University_isLocatedIn_City": one("University", "City"),
+        "Company_isLocatedIn_Country": one("Company", "Country"),
+        "Person_isLocatedIn_City": one("Person", "City"),
+        "Post_isLocatedIn_Country": one("Post", "Country"),
+        "Comment_isLocatedIn_Country": one("Comment", "Country"),
+        "Post_hasCreator_Person": one("Post", "Person"),
+        "Comment_hasCreator_Person": one("Comment", "Person"),
+        "Comment_replyOf_Post": to_post,
+        "Comment_replyOf_Comment": to_comment,
+        "Forum_containerOf_Post": [(rnd.choice(node["Forum"]), x) for x in node["Post"]],
+        "Forum_hasModerator_Person": one("Forum", "Person"),
+        "Forum_hasMember_Person": [(a, b, when()) for a, b in some("Forum", "Person", 2, 12)],
+        "Forum_hasTag_Tag": some("Forum", "Tag", 0, 2),
+        "Post_hasTag_Tag": some("Post", "Tag", 0, 3),
+        "Comment_hasTag_Tag": some("Comment", "Tag", 0, 2),
+        "Person_hasInterest_Tag": some("Person", "Tag", 1, 4),
+        "Person_knows_Person": [(a, b, when()) for a, b in pairs],
+        "Person_likes_Post": [(a, b, when()) for a, b in some("Person", "Post", 0, 5)],
+        "Person_likes_Comment": [(a, b, when()) for a, b in some("Person", "Comment", 0, 5)],
+        "Person_studyAt_University": [(a, b, 2000 + a % 10) for a, b in some("Person", "University", 0, 1)],
+        "Person_workAt_Company": [(a, b, 2000 + a % 12) for a, b in some("Person", "Company", 0, 2)],
+    }
+    w = sd._Writer(root)
+    for f in sd.NODES:
+        w.put(f, rows[f])
+    for e in sd.EDGES:
+        w.put(e[0], edges[e[0]])
+    updates, reads = _standin_ops(rnd, node, pairs, next(ids) + 1000, when)
+    w.finish(updates + reads, {"kind": "standin", "name": "graph_snb.generate", "seed": seed, "profile": profile})
+
+    # the answers: the reference replays the same operations
+    store = tempfile.mkdtemp(prefix="snb-standin-")
+    try:
+        eng = ENGINES["sqlite"](cpus="0-1", mem_gb=2)
+        eng.load(root, store)
+        eng.open(store, os.path.join(store, "run"), True)
+        done = []
+        for o in updates + reads:
+            if o["q"] in sd.INS:
+                eng.snb_update(o["q"], o["p"])
+            else:
+                o = {**o, "r": eng.sql(o["q"], o["p"])}
+            done.append(o)
+        eng.close()
+    finally:
+        shutil.rmtree(store)
+    return w.finish(done, {"kind": "standin", "name": "graph_snb.generate", "seed": seed, "profile": profile})
+
+
+def _standin_ops(rnd, node, pairs, fresh, when):
+    """(updates, reads): all eight updates, a new person with a new friend among them, then every read about what the updates touched."""
+    ids = itertools.count(fresh)
+    a, b = pairs[0]
+    person, forum, post, comment = next(ids), next(ids), next(ids), next(ids)
+    base = {"creationDate": BASE_MS + 401 * DAY, "locationIP": "1.2.3.4", "browserUsed": "Opera"}
+    updates = [
+        ("INS1", {**base, "personId": person, "personFirstName": "Zed", "personLastName": "New", "gender": "female", "birthday": 25 * DAY, "cityId": node["City"][0],
+                  "languages": ["de", "fr"], "emails": ["z@x.org"], "tagIds": node["Tag"][:2], "studyAt": [[node["University"][0], 2001]], "workAt": [[node["Company"][0], 2002]]}),
+        ("INS8", {"person1Id": a, "person2Id": person, "creationDate": BASE_MS + 402 * DAY}),
+        ("INS4", {"forumId": forum, "forumTitle": "New forum", "moderatorPersonId": person, "tagIds": node["Tag"][:1], "creationDate": BASE_MS + 402 * DAY}),
+        ("INS5", {"forumId": forum, "personId": b, "joinDate": BASE_MS + 403 * DAY}),
+        ("INS6", {**base, "postId": post, "imageFile": "", "language": "en", "content": "new post", "length": 8, "authorPersonId": b, "forumId": forum,
+                  "countryId": node["Country"][0], "tagIds": node["Tag"][:2], "creationDate": BASE_MS + 404 * DAY}),
+        ("INS7", {**base, "commentId": comment, "content": "new comment", "length": 11, "authorPersonId": person, "countryId": node["Country"][1],
+                  "replyToPostId": post, "replyToCommentId": -1, "tagIds": node["Tag"][2:4], "creationDate": BASE_MS + 405 * DAY}),
+        ("INS2", {"personId": person, "postId": post, "creationDate": BASE_MS + 406 * DAY}),
+        ("INS3", {"personId": a, "commentId": comment, "creationDate": BASE_MS + 407 * DAY}),
+    ]  # fmt: skip
+    far = BASE_MS + 500 * DAY
+    reads = []
+    for k in range(6):
+        p, q = (a, b) if k == 0 else (rnd.choice(node["Person"]), rnd.choice(node["Person"]))
+        m = [post, comment, rnd.choice(node["Post"]), rnd.choice(node["Comment"]), node["Post"][0], node["Comment"][0]][
+            k
+        ]
+        start = BASE_MS + (k % 3) * 100 * DAY
+        reads += [
+            ("IC1", {"personId": p, "firstName": ["Zed", "Ada", "Bo", "Cy", "Dee", "Ada"][k]}),
+            ("IC2", {"personId": p, "maxDate": far}),
+            ("IC3", {"personId": p, "countryXName": f"Country_{node['Country'][0]}", "countryYName": f"Country_{node['Country'][1]}", "startDate": BASE_MS, "durationDays": 500, "endDate": far}),
+            ("IC4", {"personId": p, "startDate": start, "durationDays": 200, "endDate": start + 200 * DAY}),
+            ("IC5", {"personId": p, "minDate": start}),
+            ("IC6", {"personId": p, "tagName": f"Tag_{node['Tag'][k]}"}),
+            ("IC7", {"personId": b if k == 0 else p}),
+            ("IC8", {"personId": b if k == 0 else p}),
+            ("IC9", {"personId": p, "maxDate": far}),
+            ("IC10", {"personId": p, "month": 1 + k}),
+            ("IC11", {"personId": p, "countryName": f"Country_{node['Country'][k % 4]}", "workFromYear": 2011}),
+            ("IC12", {"personId": p, "tagClassName": f"TagClass_{node['TagClass'][0 if k < 3 else 1]}"}),
+            ("IC13", {"person1Id": p, "person2Id": person if k == 1 else q}),
+            ("IC14", {"person1Id": p, "person2Id": person if k == 1 else q}),
+            ("IS1", {"personId": person if k == 0 else p}),
+            ("IS2", {"personId": b if k == 0 else p}),
+            ("IS3", {"personId": person if k == 0 else p}),
+            ("IS4", {"messageId": m}),
+            ("IS5", {"messageId": m}),
+            ("IS6", {"messageId": m}),
+            ("IS7", {"messageId": post if k == 0 else m}),
+        ]  # fmt: skip
+    return [{"q": q, "p": p} for q, p in updates], [{"q": q, "p": p} for q, p in reads]

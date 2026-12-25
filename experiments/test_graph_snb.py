@@ -1,0 +1,93 @@
+"""LDBC SNB Interactive v1 in the graph lanes (experiments/graph_lanes/graph_snb.py, humemai/mmdbbench#993): off by default, the operations of the published
+validation file, the stand-in replayed on the SQLite reference, and every registered database with the 29 queries.
+
+No docker, no JVM and no server here; the engines themselves are checked by the adapter smoke (`adapter_ci.graph_snb_check`).
+"""
+
+import argparse
+import json
+import os
+import sys
+
+import pytest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+GL = os.path.join(HERE, "graph_lanes")
+for p_ in (GL, os.path.join(HERE, "table_lanes"), HERE):
+    if p_ not in sys.path:
+        sys.path.insert(0, p_)
+
+import graph_cells as gc  # noqa: E402
+import graph_cli  # noqa: E402
+import graph_snb as snb  # noqa: E402
+import snb_data as sd  # noqa: E402
+
+
+@pytest.fixture(scope="module")
+def root(tmp_path_factory):
+    r = str(tmp_path_factory.mktemp("snbroot"))
+    snb.generate(r, "micro")
+    return r
+
+
+def test_snb_is_off_unless_the_data_root_is_snb(root, tmp_path):
+    default = gc.cell_list(["sqlite", "ladybugdb"], gc.scale_name("small"))
+    assert not [c for c in default if c["workload"] in sd.IDS]
+    on = gc.cell_list(["sqlite"], snb.scale_name(root, "micro"))
+    assert [c["workload"] for c in on] == sd.IDS
+    assert snb.suite_of(root) == "snb" and snb.suite_of(str(tmp_path)) is None
+
+
+def test_every_query_has_its_official_text_and_the_reference_one():
+    assert len(sd.IDS) == 29
+    for q in sd.IDS:
+        assert snb.cypher_text(q)[1] is None, q  # the files of `cypher/` are the official ones, unchanged
+    for q in sd.READS:
+        if q not in ("IC13", "IC14"):  # searched in Python (`SnbSQLite._paths`)
+            assert snb.sql_text(q).startswith("-- From ldbc_snb_interactive_v1_impls"), q
+        assert snb.return_columns(snb.cypher_text(q)[0]).__len__() == len(sd.COLUMNS[q]), q
+    assert sorted(snb.SQL_UPDATES) == sorted(sd.INS)
+
+
+def test_the_operations_of_the_validation_file():
+    assert sd.operation({"personIdSQ1": 7}) == ("IS1", {"personId": 7})
+    assert sd.operation({"personIdQ10": 7, "month": 5, "limit": 10}) == (
+        "IC10",
+        {"personId": 7, "month": 5, "limit": 10},
+    )
+    q, p = sd.operation({"personIdQ4": 7, "startDate": 1000, "durationDays": 2})
+    assert q == "IC4" and p["endDate"] == 1000 + 2 * 86_400_000
+    assert sd.operation({"person1IdQ14StartNode": 1, "person2IdQ14EndNode": 2}) == (
+        "IC14",
+        {"person1Id": 1, "person2Id": 2},
+    )
+    assert sd.operation({"commentId": 1, "replyToPostId": -1, "authorPersonId": 2})[0] == "INS7"
+    assert sd.operation({"personId": 1, "commentId": 2, "creationDate": 3})[0] == "INS3"
+    assert sd.canonical("IC14", [([1, 3], 0.5), ([1, 2], 2.0)]) == [[[1, 2], 2], [[1, 3], 0.5]]
+
+
+def test_the_reference_replays_the_stand_in_and_every_query_answers_rows(root, tmp_path):
+    asked = {q: 0 for q in sd.READS}
+    for o in sd.ops(root):
+        if o["q"] in sd.READS:
+            asked[o["q"]] += len(o["r"])
+    assert all(asked.values()), asked
+    work = str(tmp_path / "study")
+    args = argparse.Namespace(
+        data_root=root, work=work, cpus="0-1", mem_gb=1, profile="micro", backend="sqlite", cap_s=60
+    )
+    assert graph_cli.cmd_prepare(args) == 0 and graph_cli._load_body(args) == 0 and graph_cli.cmd_qualify(args) == 0
+    forms = json.load(open(os.path.join(work, "forms_sqlite.json")))
+    assert sorted(forms) == sorted(sd.IDS)
+    assert {f["outcome"] for f in forms.values()} <= {"answered", "rewrite"}, forms
+
+
+def test_a_lost_update_is_reported_as_wrong(root, tmp_path):
+    eng = snb.ENGINES["sqlite"](cpus="0-1", mem_gb=1)
+    eng.load(root, str(tmp_path / "store"))
+    eng.open(str(tmp_path / "store"), str(tmp_path / "run"), True)
+    real = eng.snb_update
+    eng.snb_update = lambda q, p: None if q == "INS8" else real(q, p)
+    forms = snb.replay(eng, root, lambda e: False)
+    eng.close()
+    assert forms["INS8"]["outcome"] == "wrong" and forms["INS2"]["outcome"] == "answered", forms

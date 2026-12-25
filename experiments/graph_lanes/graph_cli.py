@@ -3,6 +3,7 @@
 
   make-synth   a stand-in data root (the five tables of `graph_data`): the smoke data of the lane, never a study input
   make-lsqb    a data root of LSQB (its own schema); with one, every command runs the nine LSQB cells and no other (`graph_lsqb`)
+  make-snb     a data root of LDBC SNB Interactive v1 (the whole schema, `graph_snb`): every command then runs IC1 to IC14, IS1 to IS7 and INS1 to INS8
   make-ldbc    a data root from the pinned LDBC SNB Interactive v1 SF1 files (`graph_ldbc`), whole or the N best-connected persons
   check-data   verify the data root against its SHA-256 manifest (`inputs.json`)
   prepare      draw the seeded bindings and compute the expected answers (the oracle, in Python, from the files)
@@ -44,6 +45,8 @@ import graph_cells as gc  # noqa: E402
 import graph_data as data  # noqa: E402
 import graph_engines as ge  # noqa: E402
 import graph_lsqb as lsqb  # noqa: E402
+import graph_snb as snb  # noqa: E402
+import snb_data  # noqa: E402
 import graph_writes as writes  # noqa: E402
 import graph_options as options  # noqa: E402
 import table_analyze as analyze  # noqa: E402
@@ -65,6 +68,14 @@ def setup():
 
 ENGINES = {**ge.ENGINES, **ge.STUBS}
 lsqb.add_reference(ge.GraphSQLite)
+snb.add_reference(ge.GraphSQLite)
+SUITES = {lsqb.SUITE: lsqb, snb.SUITE: snb}  # the suites with a data root of their own
+
+
+def suite_of(root):
+    return snb.SUITE if snb.suite_of(root) == snb.SUITE else lsqb.suite_of(root)
+
+
 BACKENDS = list(ge.ENGINES) + list(ge.STUBS)
 
 
@@ -84,14 +95,17 @@ def make_engine(name, a, durability=None):
     except ValueError as e:
         raise SystemExit(str(e))
     cls = ENGINES[name]
-    if lsqb.suite_of(getattr(a, "data_root", "")) == lsqb.SUITE:
-        if name not in lsqb.ENGINES:
-            raise SystemExit(f"{name}: LSQB is not built for this database in this kit")
-        cls = lsqb.ENGINES[name]
+    suite = SUITES.get(suite_of(getattr(a, "data_root", "")))
+    if suite:
+        if name not in suite.ENGINES:
+            raise SystemExit(f"{name}: the {suite.SUITE} suite is not built for this database in this kit")
+        cls = suite.ENGINES[name]
     return cls(cpus=a.cpus, mem_gb=a.mem_gb, durability=durability)
 
 
 def scale_of(a):
+    if suite_of(a.data_root) == snb.SUITE:
+        return snb.scale_name(a.data_root, a.profile)
     return lsqb.scale_name(a.data_root, a.profile)
 
 
@@ -102,7 +116,7 @@ def check(a):
 
 
 def cmd_make_synth(a):
-    make = lsqb.generate if a.suite == lsqb.SUITE else data.generate
+    make = SUITES[a.suite].generate if a.suite in SUITES else data.generate
     man = make(a.data_root, a.profile)
     print(f"{a.data_root}: stand-in, profile {a.profile}, {man['tables']}")
     return 0
@@ -122,6 +136,12 @@ def cmd_make_lsqb(a):
     return 0
 
 
+def cmd_make_snb(a):
+    man = snb_data.build(a.snb_dir, a.validation, a.data_root, a.sf, a.per_query, a.upto)
+    print(f"{a.data_root}: LDBC SNB Interactive v1 SF{a.sf}, {man['tables']}")
+    return 0
+
+
 def cmd_check_data(a):
     man, probs = check(a)
     print(f"{a.data_root}: {len(man['files'])} files, {man['generator']['kind']} generator, {len(probs)} problems")
@@ -136,7 +156,9 @@ def cmd_prepare(a):
         print("inputs differ from their manifest, nothing is prepared:\n  " + "\n  ".join(probs))
         return 1
     os.makedirs(a.work, exist_ok=True)
-    if lsqb.suite_of(a.data_root) == lsqb.SUITE:
+    if suite_of(a.data_root) == snb.SUITE:
+        params, golden = snb.draw_params(a.data_root, a.work)
+    elif suite_of(a.data_root) == lsqb.SUITE:
         params, golden = lsqb.draw_params(a.data_root)
     else:
         params, golden = data.draw_params(data.read_tables(a.data_root), a.profile)
@@ -580,6 +602,9 @@ def _qualify_once(a):
     if not ok:
         print("settings differ:", bad)
         return 1
+    if "ops_root" in params:
+        eng.close()
+        _qualify_snb(a, params, forms, fpath, ppath, partial)
     for q in [q for q in gc.QUERIES + gc.LSQB if q in params]:
         if q in forms:
             continue
@@ -634,6 +659,49 @@ def _qualify_once(a):
         else "LOADED STATE DIFFERS FROM THE MANIFEST",
     )
     return 0 if load["counts_equal_manifest"] else 1
+
+
+def _qualify_snb(a, params, forms, fpath, ppath, partial):
+    """The SNB suite is judged by one replay of its published operations on a writable copy (`snb.replay`), not query by query."""
+    if all(q in forms for q in snb.IDS):
+        return
+    for (
+        q,
+        tried,
+    ) in partial.items():  # a query that passed the cap or was killed: on file, and the replay goes on without it
+        forms[q] = {
+            "outcome": tried[-1]["status"],
+            "error": f"the trial was stopped: {tried[-1]['status']}",
+            "tried": tried,
+        }
+    eng = make_engine(a.backend, a)
+    core.arm_kills()
+    eng.open(p(a.work, "store", a.backend), p(a.work, "run", f"qualify-{a.backend}-replay"), True)
+    held = {
+        k: getattr(eng, k) for k in ("cname", "volume", "run_vol", "own_volume") if getattr(eng, k, None) is not None
+    }
+    if held:
+        _write_json(_resources_path(a), held)
+
+    def track(q):
+        if q is None:
+            _remove_running(a)
+            return
+        before = core.arm_kills([getattr(eng, "cname", None)])
+        _write_json(
+            _running_path(a), {"q": q, "form": eng.FORM, "tried": [], "start": time.monotonic(), "before": before}
+        )
+
+    try:
+        forms.update(snb.replay(eng, params["ops_root"], eng.is_syntax_error, set(forms), track))
+    finally:
+        eng.close()
+        _remove_running(a)
+    _write_json(fpath, forms)
+    if os.path.exists(ppath):
+        os.remove(ppath)
+    for q in snb.IDS:
+        print(a.backend, q, forms[q]["outcome"], forms[q].get("why", ""), forms[q].get("error", ""))
 
 
 def _qualify_writes(a, params, golden, forms, fpath, ppath, partial, cap_s):
@@ -919,9 +987,9 @@ def _smoke(a, lock):
         work, _lock_path(p(work, "study"))
     )  # the lock file stays: unlinking a held lock would let a second run take a new one
     root = p(work, "data")
-    (lsqb.generate if a.suite == lsqb.SUITE else data.generate)(root, a.profile)
-    if a.suite == lsqb.SUITE:
-        backends = [b for b in backends if b in lsqb.ENGINES]
+    (SUITES[a.suite].generate if a.suite in SUITES else data.generate)(root, a.profile)
+    if a.suite in SUITES:
+        backends = [b for b in backends if b in SUITES[a.suite].ENGINES]
     sub = argparse.Namespace(
         data_root=root,
         work=p(work, "study"),
@@ -965,7 +1033,9 @@ def _smoke(a, lock):
             return 1
     cmd_solo(sub)
     table = outcome_table(
-        core.read_rows(p(sub.work, "rows.jsonl")), backends, gc.LSQB if a.suite == lsqb.SUITE else gc.ALL
+        core.read_rows(p(sub.work, "rows.jsonl")),
+        backends,
+        {lsqb.SUITE: gc.LSQB, snb.SUITE: snb.IDS}.get(a.suite, gc.ALL),
     )
     open(p(sub.work, "smoke_outcomes.md"), "w").write(table + "\n")
     print("\nOutcomes of one run of each cell (stand-in smoke data, never a result of the study):\n")
@@ -1040,7 +1110,7 @@ def parser():
     s.add_argument("--data-root", required=True)
     s.add_argument("--profile", default="smoke", choices=sorted(data.PROFILES))
     s.add_argument(
-        "--suite", default="lanes", choices=["lanes", lsqb.SUITE], help="lsqb: LSQB's schema and its nine cells"
+        "--suite", default="lanes", choices=["lanes", *SUITES], help="lsqb or snb: that suite's schema and cells"
     )
     s.set_defaults(f=cmd_make_synth)
     s = sub.add_parser("make-lsqb")
@@ -1048,6 +1118,20 @@ def parser():
     s.add_argument("--lsqb-dir", required=True, help="an unpacked LSQB social-network-sf<N>-projected-fk folder")
     s.add_argument("--sf", required=True, choices=sorted(lsqb.EXPECTED), help="picks LSQB's expected counts")
     s.set_defaults(f=cmd_make_lsqb)
+    s = sub.add_parser("make-snb")
+    s.add_argument("--data-root", required=True)
+    s.add_argument(
+        "--snb-dir",
+        required=True,
+        help="an unpacked social_network-sf<N>-CsvCompositeMergeForeign-LongDateFormatter folder",
+    )
+    s.add_argument(
+        "--validation", required=True, help="the published validation_params-sf<N>.csv of the same scale factor"
+    )
+    s.add_argument("--sf", required=True, help="the scale factor of both, such as 0.1 or 1")
+    s.add_argument("--per-query", type=int, default=20, help="published reads checked for each read query")
+    s.add_argument("--upto", type=int, default=50_000, help="the operations of the validation file that are replayed")
+    s.set_defaults(f=cmd_make_snb)
     s = sub.add_parser("make-ldbc")
     s.add_argument("--data-root", required=True)
     s.add_argument(
@@ -1117,7 +1201,7 @@ def parser():
     s.set_defaults(f=cmd_analyze)
     s = sub.add_parser("smoke")
     s.add_argument("--work", required=True)
-    s.add_argument("--suite", default="lanes", choices=["lanes", lsqb.SUITE])
+    s.add_argument("--suite", default="lanes", choices=["lanes", *SUITES])
     s.add_argument("--backends", default=",".join(BACKENDS))
     s.add_argument("--profile", default="smoke", choices=sorted(data.PROFILES))
     s.add_argument("--cpus", default="0-5")

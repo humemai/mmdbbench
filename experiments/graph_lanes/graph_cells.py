@@ -31,6 +31,7 @@ import table_cells as tcells  # noqa: E402
 import table_core as core  # noqa: E402
 import hostjob  # noqa: E402
 import memory_peak  # noqa: E402
+import snb_data as sd  # noqa: E402
 
 HARNESS = "graph_lanes/1"
 LANE_OLTP, LANE_OLAP = "graph_oltp", "graph_olap"
@@ -146,6 +147,16 @@ for q_ in LSQB:
         "suite": f"LSQB Q{q_[4:]}",
         "params": "none",
     }
+SNB_READS = sd.READS  # IC1 to IC14 and IS1 to IS7, only on an SNB data root (`graph_snb`), as INS1 to INS8 are
+for q_ in sd.IDS:
+    BY_ID[q_] = {
+        "id": q_,
+        "lane": LANE_OLTP,
+        "name": f"LDBC SNB {q_}",
+        "suite": f"LDBC SNB {q_}",
+        "params": "published",
+    }
+WRITES |= set(sd.INS)
 ALL = (
     QUERIES + writes.IDS
 )  # every cell of the two lanes; `QUERIES` are the reads, which have a binding and an expected answer
@@ -163,6 +174,18 @@ def cell_list(backends, scale):
     out = []
     lsqb = scale.startswith("lsqb_")
     for b in backends:
+        if scale.startswith("snbiv1_"):  # the reads, and the updates in the class `bounded`
+            out += [
+                {
+                    "backend": b,
+                    "lane": LANE_OLTP,
+                    "scale": scale,
+                    "workload": q,
+                    "durability_class": bc.BOUNDED if q in sd.INS else bc.NO_CLASS,
+                }
+                for q in sd.IDS
+            ]
+            continue
         out += [
             {"backend": b, "lane": BY_ID[q]["lane"], "scale": scale, "workload": q, "durability_class": bc.NO_CLASS}
             for q in (LSQB if lsqb else QUERIES)
@@ -224,7 +247,7 @@ def run_point_query(eng, cell, form, params, golden, row, on_cap, cap_s=core.CAP
             r = call(eng, form, q, b)
             dt = clock() - t0
             memory_peak.call_mark("end")
-        ok = data.equal(r, e)
+        ok = getattr(eng, "equal", data.equal)(r, e)
         all_ok &= ok
         if first:
             first_ok = ok
@@ -279,6 +302,10 @@ def run_query(eng, cell, form, params, golden, row, on_cap, cap_s=core.CAP_S, w=
     """A point cell (G01 to G05): `run_point_query`. A whole-graph cell: one cold execution of its binding (answer checked, printed as `cold_ms`), then W timed executions
     of it (the table lanes' OLAP run); the figure is the median of the timed executions, and every one of them must answer right."""
     q = cell["workload"]
+    if q in sd.INS:
+        import graph_snb as snb_run  # here, not at the top: it imports the engine modules, which import this one
+
+        return snb_run.run_update(eng, cell, params, row, TIMED_BUDGET_S)
     if q in WRITES:
         return writes.run_write(eng, cell, params, golden, row, cap_s, WARM_BUDGET_S, TIMED_BUDGET_S)
     if BY_ID[q]["lane"] == LANE_OLTP:

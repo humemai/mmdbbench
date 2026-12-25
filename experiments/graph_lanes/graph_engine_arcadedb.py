@@ -109,8 +109,8 @@ def vertex_lines(plan):
 
 def edge_lines(plan):
     for etype, pairs, props in plan["edges"]:
-        for k, (a, b) in enumerate(pairs):
-            yield {"@type": "edge", "@class": etype, "@from": a, "@to": b, **(props[k] if props else {})}
+        for (a, b), p in zip(pairs, props or itertools.repeat(None)):
+            yield {"@type": "edge", "@class": etype, "@from": a, "@to": b, **(p or {})}
 
 
 def wal_flush(settings):
@@ -390,11 +390,11 @@ class GraphArcadeEmbedded(ArcadeGraphBase):
                         for r, v in zip(chunk, made):
                             rid[f"{tag}{r['id']}"] = v
             for etype, ends, props in plan["edges"]:
-                for n, chunk in enumerate(self.batches(ends, BATCH)):
+                for chunk in self.batches(zip(ends, props or itertools.repeat(None)), BATCH):
                     with self.harness():
-                        src = [rid[a] for a, _ in chunk]
-                        dst = [rid[b] for _, b in chunk]
-                        part = props[n * BATCH : (n + 1) * BATCH] if props else None
+                        src = [rid[a] for (a, _), _ in chunk]
+                        dst = [rid[b] for (_, b), _ in chunk]
+                        part = [p for _, p in chunk] if props else None
                     gb.new_edges(src, etype, dst, part)
         self.after_load(plan)
         build_s = time.time() - t0  # the clock ends when the queries are allowed; the count check is not part of it

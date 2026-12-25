@@ -359,7 +359,13 @@ class DocElasticsearch(de.DocBase, tl.Engine):
                 settings={"index.mode": "lookup", "number_of_replicas": 0},
                 mappings={"dynamic": False, "properties": {"id": {"type": "keyword"}, "type": {"type": "keyword"}}},
             )
-            es.reindex(source={"index": INDEX, "_source": ["id", "type"]}, dest={"index": LOOKUP}, refresh=True)
+            copied = es.options(request_timeout=4 * 3600).reindex(
+                source={"index": INDEX, "_source": ["id", "type"]}, dest={"index": LOOKUP}, refresh=True
+            )
+            if copied.get("failures") or int(es.count(index=LOOKUP)["count"]) != n:
+                raise SystemExit(
+                    f"the lookup index of D16 did not take all {n} works: {str(copied.get('failures'))[:300]}"
+                )
             es.indices.forcemerge(index=LOOKUP, max_num_segments=1)
             es.indices.flush(index=LOOKUP)
             stored = int(es.count(index=INDEX)["count"])

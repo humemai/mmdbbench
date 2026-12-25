@@ -345,9 +345,9 @@ class DocPostgres(DocBase, tl.PostgresEngine):
             for i, _, raw in data.iter_docs(self.load_files(data_dir)):
                 cp.write_row((i, raw.decode("utf-8")))
                 n += 1
-        for n, _, _ in idx.LIST:
-            if n not in idx.ARRAYS:
-                cx.execute(f"CREATE INDEX {n} ON works ({', '.join(self.index_columns(n))})")
+        for name, _, _ in idx.LIST:
+            if name not in idx.ARRAYS:
+                cx.execute(f"CREATE INDEX {name} ON works ({', '.join(self.index_columns(name))})")
         cx.execute("CREATE INDEX ix_topics ON works USING gin ((doc->'topics') jsonb_path_ops)")
         cx.execute("CREATE INDEX ix_authors ON works USING gin ((doc->'authorships') jsonb_path_ops)")
         self.finish_load(cx)  # VACUUM (ANALYZE) and a checkpoint, inside the load time (humemai/mmdbbench#880)
@@ -541,7 +541,7 @@ class DocArcade(DocBase, tl.ArcadeEngine):
     ]  # the Java engine through JPype, the package of the table lane's embedded class
     JAVA = "21"
     TABLE = "Work"
-    SCAN_CELLS = {"D10", "D11", "D13", "D15"}
+    SCAN_CELLS = {"D11", "D13", "D15"}  # D10 reads its year range from ix_year
     REPLACE_STMT = "UPDATE Work CONTENT :d WHERE id = :k"
     FORMS = {"D04b": ["d04b", "d04b_rewrite"], "D05": ["d05", "d05_rewrite"], "D06": ["d06", "d06_rewrite"]}
 
@@ -557,7 +557,7 @@ class DocArcade(DocBase, tl.ArcadeEngine):
 
     @staticmethod
     def index_limits():
-        return "ix_oa (open_access.oa_status), ix_doi (ids.doi) and ix_topics (topics[*].id), ix_authors: no index on a nested path or on an array of maps on this build (design 6.3), so D10, D11, D13 and D15 are scans"
+        return "ix_oa (open_access.oa_status), ix_doi (ids.doi) and ix_topics (topics[*].id), ix_authors: no index on a nested path or on an array of maps on this build (design 6.3), so D11, D13, and D15 are scans, and D10 reads only its year range from ix_year"
 
     def create_indexes(self, run):
         run("CREATE INDEX ON Work (id) UNIQUE")

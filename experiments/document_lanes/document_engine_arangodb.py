@@ -206,9 +206,13 @@ class DocArango(de.DocBase, tl.Engine):
     def index_plan(self):
         """The lane's one list (document_indexes.py) as persistent indexes, `id` last. A persistent index has no direction per field in 3.12, so `cited_by_count` of `ix_ty` is ascending
         and D08's `SORT cited_by_count DESC, id` is answered by the index only as far as its plan says (the plan table of humemai/mmdbbench#880)."""
-        return ["works(_key) primary index (automatic)"] + [
-            f"persistent {n}({', '.join(idx.fields(n))}): {q}" for n, _, q in idx.LIST if n != "ix_authors"
-        ]
+        return (
+            ["works(_key) primary index (automatic)"]
+            + [f"persistent {n}({', '.join(idx.fields(n))}): {q}" for n, _, q in idx.LIST if n != "ix_authors"]
+            + [
+                "D15 is a scan: a persistent index takes one `[*]` expansion, and D15 needs two fields of one element of `authorships`"
+            ]
+        )
 
     def load(self, data_dir, store):
         os.makedirs(store, exist_ok=True)

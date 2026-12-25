@@ -122,6 +122,7 @@ class DocSurreal(de.DocBase, tl.Engine):
             + [
                 "`id` is left out of every entry: it cannot be used (the plan sorts the matches), and between the equality and the range column of ix_oa it loses the range access",
                 "D13 is a half-open range on ids.doi (served by ix_doi); string::starts_with is not used (no range access on this server)",
+                "D15 is a scan: no index here holds two conditions on one element of `authorships`",
             ]
         )
 

@@ -899,9 +899,12 @@ class CmArango(EffortMixin, DocArango):
         return {"seeds": sorted(r["seed"] for r in res), "rows": sorted(h for r in res for h in r["hop"])}
 
     def cm04(self, b):
+        # No whole document, so no vector, enters the distinct step. Five attributes, because a traversal projects at most five and
+        # otherwise returns the whole vertex; `_key` is `id` as text, so the seeds are left out by `id`.
         res = self.aql(
-            f"LET top = ({self.top()} RETURN d) LET reach = UNIQUE((FOR d IN top FOR v IN 1..2 OUTBOUND d edges RETURN v)) "
-            "LET picked = (FOR v IN reach FILTER v.year >= @ym AND v._key NOT IN top[*]._key SORT v.cites DESC, v.id ASC LIMIT 10 RETURN [v.id, v.title, v.year, v.court, v.cites]) "
+            f"LET top = ({self.top()} RETURN {{_id: d._id, id: d.id}}) "
+            "LET reach = (FOR d IN top FOR v IN 1..2 OUTBOUND d._id edges RETURN DISTINCT {id: v.id, title: v.title, year: v.year, court: v.court, cites: v.cites}) "
+            "LET picked = (FOR v IN reach FILTER v.year >= @ym AND v.id NOT IN top[*].id SORT v.cites DESC, v.id ASC LIMIT 10 RETURN [v.id, v.title, v.year, v.court, v.cites]) "
             "RETURN {seeds: top[*].id, rows: picked}",
             q=[float(x) for x in b["q"]],
             ym=b["year_min"],
@@ -909,9 +912,11 @@ class CmArango(EffortMixin, DocArango):
         return {"seeds": res["seeds"], "rows": res["rows"]}
 
     def cm11(self, b):
+        # the distinct step is over the ids on the edges, so the traversal loads no record; a record is read once, where its vector is ranked
         rows = self.aql(
-            "LET reach = UNIQUE((FOR v IN 1..2 OUTBOUND CONCAT('records/', @k) edges RETURN v)) "
-            f"FOR d IN reach FILTER d._key != @k LET s = L2_DISTANCE(d.embedding, @q) SORT s, d.id LIMIT {K} RETURN {self.FIELDS}",
+            "LET reach = UNIQUE((FOR v, e IN 1..2 OUTBOUND CONCAT('records/', @k) edges RETURN e._to)) "
+            "FOR i IN reach FILTER i != CONCAT('records/', @k) LET d = DOCUMENT(i) "
+            f"LET s = L2_DISTANCE(d.embedding, @q) SORT s, d.id LIMIT {K} RETURN {self.FIELDS}",
             k=str(b["id"]),
             q=[float(x) for x in b["q"]],
         )

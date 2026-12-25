@@ -29,6 +29,7 @@ class HumemDBEngine(tl.SQLiteEngine):
     OWN_JOB = True
     EXTRA_DEPS = [f"humemdb=={PINNED}"]
     FILE = "tpch.humemdb"
+    STORED_TYPES = "money and rates `REAL`, dates and time stamps `TEXT`: HumemDB stores SQLite's types, which have no exact decimal and no date"
     has_txn = True  # real transactions through `conn.transaction()` blocks (not `BEGIN` in SQL text)
     _tx = None
 

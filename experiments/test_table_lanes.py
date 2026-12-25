@@ -3,6 +3,7 @@
 No docker, no JVM and no DuckDB here: the engine tests use the SQLite of the Python build on a few rows written by the test itself.
 """
 
+import datetime
 import glob
 import json
 import math
@@ -10,6 +11,7 @@ import os
 import random
 import re
 import sys
+from decimal import Decimal
 from types import SimpleNamespace
 
 import pytest
@@ -2194,10 +2196,14 @@ def test_the_parameter_check_reads_the_fractions_of_the_official_kit():
 def test_every_tpch_query_has_a_mongodb_pipeline_of_known_stages_over_the_eight_tables():
     import table_mongo_queries as mq
 
+    def constant(v):  # what the class sends as a BSON date and as `Decimal128`; JSON holds neither
+        assert isinstance(v, (datetime.datetime, Decimal)), v
+        return str(v)
+
     assert sorted(mq.QUERIES) == list(range(1, 23))
     for n, (coll, pipe, cols, scalar, tokens) in mq.QUERIES.items():
         assert coll in tpch.TABLES and cols and tokens, n
-        json.dumps(pipe)
+        json.dumps(pipe, default=constant)
 
         def walk(stages):
             for st in stages:

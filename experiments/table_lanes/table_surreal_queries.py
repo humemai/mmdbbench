@@ -1,7 +1,8 @@
 """The 22 TPC-H queries in SurrealQL (the validation parameters of `qgen -d`), for the table-lane class `SurrealEngine` (humemai/mmdbbench#328).
 
 Pure text: no import of the SDK, so a test can check every query without a server. One table per TPC-H table, the record id is the primary key (one column: the value, `partsupp` and
-`lineitem`: the array of the two columns), dates are ISO text, decimals are floats. SurrealQL has no JOIN (https://surrealdb.com/docs/surrealql/statements/select): a related row is
+`lineitem`: the array of the two columns), money is `decimal` and dates are `date`: a date constant is `pd'...'` and a fraction is
+`0.05dec`, because a float constant is not equal to the decimal it looks like. SurrealQL has no JOIN (https://surrealdb.com/docs/surrealql/statements/select): a related row is
 reached by record id, `type::record('orders', l_orderkey).o_orderdate` (https://surrealdb.com/docs/surrealql/functions/database/type#typerecord), a correlated subquery is
 `(SELECT ... FROM t WHERE k = $parent.x)`, a scalar subquery over the whole set is a `LET` in a block `RETURN { LET ...; RETURN (SELECT ...); }` (the block is one expression, so one
 call of the SDK answers it), a `LIKE` is `string::starts_with`, `string::ends_with`, `string::contains` or `string::matches` with a regex
@@ -24,7 +25,7 @@ def nation_name(key):
 
 
 def year(col):
-    return f"<int> string::slice({col}, 0, 4)"
+    return f"time::year({col})"
 
 
 def block(*statements):
@@ -35,7 +36,7 @@ def block(*statements):
 SURREALQL = {
     1: f"""SELECT l_returnflag, l_linestatus, math::sum(l_quantity) AS sum_qty, math::sum(l_extendedprice) AS sum_base_price, math::sum({REV}) AS sum_disc_price,
   math::sum({REV} * (1 + l_tax)) AS sum_charge, math::mean(l_quantity) AS avg_qty, math::mean(l_extendedprice) AS avg_price, math::mean(l_discount) AS avg_disc, count() AS count_order
-  FROM lineitem WHERE l_shipdate <= '1998-09-02' GROUP BY l_returnflag, l_linestatus ORDER BY l_returnflag, l_linestatus""",
+  FROM lineitem WHERE l_shipdate <= pd'1998-09-02' GROUP BY l_returnflag, l_linestatus ORDER BY l_returnflag, l_linestatus""",
     2: block(
         f"LET $es = (SELECT VALUE s_suppkey FROM supplier WHERE {R('region', R('nation', 's_nationkey') + '.n_regionkey')}.r_name = 'EUROPE');",
         "LET $pk = (SELECT VALUE p_partkey FROM part WHERE p_size = 15 AND string::ends_with(p_type, 'BRASS'));",
@@ -47,25 +48,25 @@ SURREALQL = {
     ),
     3: block(
         f"""LET $j = (SELECT l_orderkey, {REV} AS rev, {R("orders", "l_orderkey")}.o_orderdate AS o_orderdate, {R("orders", "l_orderkey")}.o_shippriority AS o_shippriority,
-  {R("customer", R("orders", "l_orderkey") + ".o_custkey")}.c_mktsegment AS seg FROM lineitem WHERE l_shipdate > '1995-03-15');""",
-        """RETURN (SELECT l_orderkey, math::sum(rev) AS revenue, o_orderdate, o_shippriority FROM (SELECT * FROM $j WHERE o_orderdate < '1995-03-15' AND seg = 'BUILDING')
+  {R("customer", R("orders", "l_orderkey") + ".o_custkey")}.c_mktsegment AS seg FROM lineitem WHERE l_shipdate > pd'1995-03-15');""",
+        """RETURN (SELECT l_orderkey, math::sum(rev) AS revenue, o_orderdate, o_shippriority FROM (SELECT * FROM $j WHERE o_orderdate < pd'1995-03-15' AND seg = 'BUILDING')
   GROUP BY l_orderkey, o_orderdate, o_shippriority ORDER BY revenue DESC, o_orderdate LIMIT 10);""",
     ),
     4: f"""SELECT o_orderpriority, count() AS order_count FROM (SELECT {R("orders", "l_orderkey")}.o_orderpriority AS o_orderpriority, {R("orders", "l_orderkey")}.o_orderdate AS od
-  FROM (SELECT l_orderkey FROM lineitem WHERE l_commitdate < l_receiptdate GROUP BY l_orderkey)) WHERE od >= '1993-07-01' AND od < '1993-10-01'
+  FROM (SELECT l_orderkey FROM lineitem WHERE l_commitdate < l_receiptdate GROUP BY l_orderkey)) WHERE od >= pd'1993-07-01' AND od < pd'1993-10-01'
   GROUP BY o_orderpriority ORDER BY o_orderpriority""",
     5: block(
         f"""LET $j = (SELECT {REV} AS rev, {R("supplier", "l_suppkey")}.s_nationkey AS sn, {R("customer", R("orders", "l_orderkey") + ".o_custkey")}.c_nationkey AS cn,
   {R("orders", "l_orderkey")}.o_orderdate AS od FROM lineitem);""",
-        f"""RETURN (SELECT n_name, math::sum(rev) AS revenue FROM (SELECT rev, {nation_name("sn")} AS n_name FROM $j WHERE sn = cn AND od >= '1994-01-01' AND od < '1995-01-01'
+        f"""RETURN (SELECT n_name, math::sum(rev) AS revenue FROM (SELECT rev, {nation_name("sn")} AS n_name FROM $j WHERE sn = cn AND od >= pd'1994-01-01' AND od < pd'1995-01-01'
   AND {R("region", R("nation", "sn") + ".n_regionkey")}.r_name = 'ASIA') GROUP BY n_name ORDER BY revenue DESC);""",
     ),
     6: """SELECT IF n > 0 { s } ELSE { NULL } AS revenue FROM (SELECT math::sum(l_extendedprice * l_discount) AS s, count() AS n FROM lineitem
-  WHERE l_shipdate >= '1994-01-01' AND l_shipdate < '1995-01-01' AND l_discount >= 0.05 AND l_discount <= 0.07 AND l_quantity < 24 GROUP ALL)""",
+  WHERE l_shipdate >= pd'1994-01-01' AND l_shipdate < pd'1995-01-01' AND l_discount >= 0.05dec AND l_discount <= 0.07dec AND l_quantity < 24 GROUP ALL)""",
     7: f"""SELECT supp_nation, cust_nation, l_year, math::sum(rev) AS revenue FROM (
   SELECT {nation_name(R("supplier", "l_suppkey") + ".s_nationkey")} AS supp_nation,
     {nation_name(R("customer", R("orders", "l_orderkey") + ".o_custkey") + ".c_nationkey")} AS cust_nation, {year("l_shipdate")} AS l_year, {REV} AS rev
-  FROM lineitem WHERE l_shipdate >= '1995-01-01' AND l_shipdate <= '1996-12-31')
+  FROM lineitem WHERE l_shipdate >= pd'1995-01-01' AND l_shipdate <= pd'1996-12-31')
   WHERE (supp_nation = 'FRANCE' AND cust_nation = 'GERMANY') OR (supp_nation = 'GERMANY' AND cust_nation = 'FRANCE')
   GROUP BY supp_nation, cust_nation, l_year ORDER BY supp_nation, cust_nation, l_year""",
     8: block(
@@ -73,7 +74,7 @@ SURREALQL = {
         f"""LET $j = (SELECT {REV} AS vol, {R("orders", "l_orderkey")}.o_orderdate AS od, {nation_name(R("supplier", "l_suppkey") + ".s_nationkey")} AS sn,
   {R("region", R("nation", R("customer", R("orders", "l_orderkey") + ".o_custkey") + ".c_nationkey") + ".n_regionkey")}.r_name AS rn FROM lineitem WHERE l_partkey IN $pk);""",
         f"""RETURN (SELECT o_year, b / t AS mkt_share FROM (SELECT {year("od")} AS o_year, math::sum(IF sn = 'BRAZIL' {{ vol }} ELSE {{ 0 }}) AS b, math::sum(vol) AS t
-  FROM $j WHERE od >= '1995-01-01' AND od <= '1996-12-31' AND rn = 'AMERICA' GROUP BY o_year) ORDER BY o_year);""",
+  FROM $j WHERE od >= pd'1995-01-01' AND od <= pd'1996-12-31' AND rn = 'AMERICA' GROUP BY o_year) ORDER BY o_year);""",
     ),
     9: block(
         "LET $pk = (SELECT VALUE p_partkey FROM part WHERE string::contains(p_name, 'green'));",
@@ -83,7 +84,7 @@ SURREALQL = {
     ),
     10: block(
         f"""LET $j = (SELECT {REV} AS rev, {R("orders", "l_orderkey")}.o_custkey AS c_custkey FROM lineitem WHERE l_returnflag = 'R'
-  AND {R("orders", "l_orderkey")}.o_orderdate >= '1993-10-01' AND {R("orders", "l_orderkey")}.o_orderdate < '1994-01-01');""",
+  AND {R("orders", "l_orderkey")}.o_orderdate >= pd'1993-10-01' AND {R("orders", "l_orderkey")}.o_orderdate < pd'1994-01-01');""",
         """LET $k = (SELECT c_custkey, math::sum(rev) AS revenue FROM $j GROUP BY c_custkey ORDER BY revenue DESC LIMIT 20);""",
         f"""RETURN (SELECT c_custkey, {R("customer", "c_custkey")}.c_name AS c_name, revenue, {R("customer", "c_custkey")}.c_acctbal AS c_acctbal,
   {nation_name(R("customer", "c_custkey") + ".c_nationkey")} AS n_name, {R("customer", "c_custkey")}.c_address AS c_address, {R("customer", "c_custkey")}.c_phone AS c_phone,
@@ -93,20 +94,20 @@ SURREALQL = {
         "LET $gs = (SELECT VALUE s_suppkey FROM supplier WHERE " + f"{nation_name('s_nationkey')} = 'GERMANY');",
         "LET $v = (SELECT ps_partkey, math::sum(ps_supplycost * ps_availqty) AS value FROM partsupp WHERE ps_suppkey IN $gs GROUP BY ps_partkey);",
         "LET $t = math::sum($v.value);",
-        "RETURN (SELECT ps_partkey, value FROM $v WHERE value > $t * 0.0001 ORDER BY value DESC);",
+        "RETURN (SELECT ps_partkey, value FROM $v WHERE value > $t * 0.0001dec ORDER BY value DESC);",
     ),
     12: f"""SELECT l_shipmode, math::sum(IF p IN ['1-URGENT', '2-HIGH'] {{ 1 }} ELSE {{ 0 }}) AS high_line_count, math::sum(IF p IN ['1-URGENT', '2-HIGH'] {{ 0 }} ELSE {{ 1 }}) AS low_line_count FROM (
   SELECT l_shipmode, {R("orders", "l_orderkey")}.o_orderpriority AS p FROM lineitem WHERE l_shipmode IN ['MAIL', 'SHIP'] AND l_commitdate < l_receiptdate AND l_shipdate < l_commitdate
-  AND l_receiptdate >= '1994-01-01' AND l_receiptdate < '1995-01-01') GROUP BY l_shipmode ORDER BY l_shipmode""",
+  AND l_receiptdate >= pd'1994-01-01' AND l_receiptdate < pd'1995-01-01') GROUP BY l_shipmode ORDER BY l_shipmode""",
     13: block(
         "LET $g = (SELECT o_custkey, count() AS c_count FROM orders WHERE !string::matches(o_comment, /special.*requests/) GROUP BY o_custkey);",
         "LET $z = (SELECT count() AS n FROM customer GROUP ALL)[0].n - array::len($g);",
         """RETURN (SELECT * FROM array::concat((SELECT c_count, count() AS custdist FROM $g GROUP BY c_count), IF $z > 0 { [{ c_count: 0, custdist: $z }] } ELSE { [] }) ORDER BY custdist DESC, c_count DESC);""",
     ),
-    14: f"""SELECT IF n > 0 {{ 100.0 * pr / t }} ELSE {{ NULL }} AS promo_revenue FROM (SELECT math::sum(IF string::starts_with({R("part", "l_partkey")}.p_type, 'PROMO') {{ {REV} }} ELSE {{ 0 }}) AS pr,
-  math::sum({REV}) AS t, count() AS n FROM lineitem WHERE l_shipdate >= '1995-09-01' AND l_shipdate < '1995-10-01' GROUP ALL)""",
+    14: f"""SELECT IF n > 0 {{ 100.0dec * pr / t }} ELSE {{ NULL }} AS promo_revenue FROM (SELECT math::sum(IF string::starts_with({R("part", "l_partkey")}.p_type, 'PROMO') {{ {REV} }} ELSE {{ 0 }}) AS pr,
+  math::sum({REV}) AS t, count() AS n FROM lineitem WHERE l_shipdate >= pd'1995-09-01' AND l_shipdate < pd'1995-10-01' GROUP ALL)""",
     15: block(
-        f"LET $r = (SELECT l_suppkey, math::sum({REV}) AS total_revenue FROM lineitem WHERE l_shipdate >= '1996-01-01' AND l_shipdate < '1996-04-01' GROUP BY l_suppkey);",
+        f"LET $r = (SELECT l_suppkey, math::sum({REV}) AS total_revenue FROM lineitem WHERE l_shipdate >= pd'1996-01-01' AND l_shipdate < pd'1996-04-01' GROUP BY l_suppkey);",
         "LET $m = math::max($r.total_revenue);",
         f"""RETURN (SELECT l_suppkey AS s_suppkey, {R("supplier", "l_suppkey")}.s_name AS s_name, {R("supplier", "l_suppkey")}.s_address AS s_address, {R("supplier", "l_suppkey")}.s_phone AS s_phone,
   total_revenue FROM $r WHERE total_revenue = $m ORDER BY s_suppkey);""",
@@ -120,8 +121,8 @@ SURREALQL = {
     17: block(
         "LET $p = (SELECT VALUE p_partkey FROM part WHERE p_brand = 'Brand#23' AND p_container = 'MED BOX');",
         "LET $a = (SELECT l_partkey, math::mean(l_quantity) AS aq FROM lineitem WHERE l_partkey IN $p GROUP BY l_partkey);",
-        """LET $r = (SELECT VALUE l_extendedprice FROM lineitem WHERE l_partkey IN $p AND l_quantity < 0.2 * array::first((SELECT VALUE aq FROM $a WHERE l_partkey = $parent.l_partkey)));""",
-        "RETURN [{ avg_yearly: IF array::len($r) > 0 { math::sum($r) / 7.0 } ELSE { NULL } }];",
+        """LET $r = (SELECT VALUE l_extendedprice FROM lineitem WHERE l_partkey IN $p AND l_quantity < 0.2dec * array::first((SELECT VALUE aq FROM $a WHERE l_partkey = $parent.l_partkey)));""",
+        "RETURN [{ avg_yearly: IF array::len($r) > 0 { math::sum($r) / 7.0dec } ELSE { NULL } }];",
     ),
     18: f"""SELECT {R("customer", R("orders", "l_orderkey") + ".o_custkey")}.c_name AS c_name, {R("orders", "l_orderkey")}.o_custkey AS c_custkey, l_orderkey AS o_orderkey,
   {R("orders", "l_orderkey")}.o_orderdate AS o_orderdate, {R("orders", "l_orderkey")}.o_totalprice AS o_totalprice, sum_qty
@@ -134,7 +135,7 @@ SURREALQL = {
     20: block(
         "LET $pk = (SELECT VALUE p_partkey FROM part WHERE string::starts_with(p_name, 'forest'));",
         """LET $sk = (SELECT VALUE ps_suppkey FROM (SELECT ps_suppkey, ps_availqty, (SELECT VALUE l_quantity FROM lineitem WHERE l_partkey = $parent.ps_partkey AND l_suppkey = $parent.ps_suppkey
-  AND l_shipdate >= '1994-01-01' AND l_shipdate < '1995-01-01') AS qs FROM partsupp WHERE ps_partkey IN $pk) WHERE array::len(qs) > 0 AND ps_availqty > 0.5 * math::sum(qs));""",
+  AND l_shipdate >= pd'1994-01-01' AND l_shipdate < pd'1995-01-01') AS qs FROM partsupp WHERE ps_partkey IN $pk) WHERE array::len(qs) > 0 AND ps_availqty > 0.5dec * math::sum(qs));""",
         f"RETURN (SELECT s_name, s_address FROM supplier WHERE s_suppkey IN $sk AND {nation_name('s_nationkey')} = 'CANADA' ORDER BY s_name);",
     ),
     21: block(
@@ -148,7 +149,7 @@ SURREALQL = {
     ),
     22: block(
         f"LET $c = (SELECT c_custkey, c_acctbal, string::slice(c_phone, 0, 2) AS cntrycode FROM customer WHERE string::slice(c_phone, 0, 2) IN {CODES});",
-        "LET $avg = math::mean((SELECT VALUE c_acctbal FROM $c WHERE c_acctbal > 0.00));",
+        "LET $avg = math::mean((SELECT VALUE c_acctbal FROM $c WHERE c_acctbal > 0.00dec));",
         """RETURN (SELECT cntrycode, count() AS numcust, math::sum(c_acctbal) AS totacctbal FROM $c WHERE c_acctbal > $avg
   AND array::len((SELECT o_orderkey FROM orders WHERE o_custkey = $parent.c_custkey LIMIT 1)) = 0 GROUP BY cntrycode ORDER BY cntrycode);""",
     ),

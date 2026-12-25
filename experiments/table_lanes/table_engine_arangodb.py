@@ -58,6 +58,9 @@ def with_key(schema, table, doc):
 
 
 class ArangoEngine(nat.NativeMixin, tl.Engine):
+    STORED_TYPES = (
+        "money and rates double, dates and time stamps ISO text: ArangoDB has no exact decimal type and no date type"
+    )
     SERVER_FLAGS = ()  # arguments of `arangod` after `--server.options-api admin` (the text search lane adds `--vector-index true`, the opt-in of the vector index in 3.12)
     name = "arangodb"
     klass = "served"

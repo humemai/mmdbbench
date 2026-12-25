@@ -45,6 +45,22 @@ def date_plus(iso, days=0, months=0):
     return (d + datetime.timedelta(days=days)).isoformat()
 
 
+def plain(v):
+    """A stored date as the driver gives it (a `date`, a `datetime` at midnight, or SurrealDB's `PlainDate`) as the ISO text the lane's answers and
+    update files hold. A time stamp with a time of day stays as it is. For the answer checks only, after the clock: an engine returns what its driver
+    gives."""
+    if isinstance(v, datetime.datetime):
+        return v.date().isoformat() if v.time() == datetime.time() else v
+    if isinstance(v, datetime.date):
+        return v.isoformat()
+    return v.to_date().isoformat() if type(v).__name__ == "PlainDate" else v
+
+
+def plain_rows(rows):
+    """An answer's rows with `plain` dates, the same for every engine. Never inside a timed section: it is the harness's work, not the database's."""
+    return [tuple(plain(v) for v in r) for r in rows]
+
+
 def to_rows(docs, cols, scalar=False):
     """Row tuples in the order of `cols`. A query with no GROUP BY (`scalar`) returns one row of NULLs when nothing matched, as SQL does."""
     rows = [tuple(d.get(c) for c in cols) for d in docs]

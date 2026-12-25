@@ -39,6 +39,7 @@ import table_driver as driver  # noqa: E402
 import table_engines as engines  # noqa: E402
 import table_standin as standin  # noqa: E402
 import table_tpcc as tpcc  # noqa: E402
+import table_native as nat  # noqa: E402
 import table_tpch as tpch  # noqa: E402
 
 BACKENDS = list(engines.ENGINES)
@@ -300,6 +301,7 @@ def _qualify_once(a):
                     capped = {"outcome": status, "error": err, "tried": tried}
                     break
                 continue
+            rows = nat.plain_rows(rows)  # dates as the answer files hold them
             if a.backend == "duckdb":
                 # DuckDB's answer at full precision is the reference of the ratio and average columns (the kit prints them rounded); it is the only answer written here. Its own ratio
                 # columns are checked against the kit's printed answer, never against an answer of itself, and it becomes the reference only when it is right. On one line, as always: the

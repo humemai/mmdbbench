@@ -116,25 +116,28 @@ def index_name(table, cols, unique):
     return ("ux_" if unique else "ix_") + table + "_" + "_".join(c.split("_", 1)[1] for c in cols)
 
 
-def convert(kind, text):
-    if kind == "int":
-        return int(text)
-    if kind == "dec":
-        return decimal.Decimal(text)
-    return text  # text and date (ISO strings; each engine casts a date on load)
+def utc(text):
+    """An ISO date as the `datetime` of its midnight in UTC, for a database whose driver takes dates that way."""
+    return datetime.datetime.fromisoformat(text).replace(tzinfo=datetime.timezone.utc)
+
+
+# text field -> value: for a database with exact decimals and its own date type, and for one without (humemai/mmdbbench#1001)
+EXACT = {"int": int, "dec": decimal.Decimal, "text": str, "date": utc}
+PLAIN = {"int": int, "dec": float, "text": str, "date": str}
 
 
 def read_table(path, table, as_decimal=True):
-    """Yield one tuple per line of a dbgen file. dbgen ends every line with `|`; it is dropped."""
-    kinds = [k for _, k in TABLES[table]]
+    """Yield one tuple per line of a dbgen file. dbgen ends every line with `|`; it is dropped. With `as_decimal`, money is an exact decimal and a
+    date a `datetime` (`EXACT`); without it a float and ISO text (`PLAIN`)."""
+    conv = [(EXACT if as_decimal else PLAIN)[k] for _, k in TABLES[table]]
     with open(path, encoding="utf-8", errors="strict") as fh:
         for line in fh:
             parts = line.rstrip("\n").split("|")
             if parts and parts[-1] == "":
                 parts.pop()
-            if len(parts) != len(kinds):
-                raise ValueError(f"{path}: {len(parts)} fields, expected {len(kinds)}")
-            yield tuple(float(p) if (k == "dec" and not as_decimal) else convert(k, p) for k, p in zip(kinds, parts))
+            if len(parts) != len(conv):
+                raise ValueError(f"{path}: {len(parts)} fields, expected {len(conv)}")
+            yield tuple(f(p) for f, p in zip(conv, parts))
 
 
 def read_text_rows(path, table):

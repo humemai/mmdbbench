@@ -1,7 +1,7 @@
 """The 22 TPC-H queries in AQL (the validation parameters of `qgen -d`), for the table-lane class `ArangoEngine` (humemai/mmdbbench#328).
 
 Pure text: no import of python-arango, so a test can check every query without a server. One collection per TPC-H table, the schema of the lane's other classes (dates are ISO text,
-decimals are doubles). A join is `FOR b IN t FILTER b.key == a.key` (served by the persistent index of the lane's list), a correlated subquery is a `LET x = (FOR ...)` or a
+decimals are doubles: ArangoDB has no date type and no exact decimal type). A join is `FOR b IN t FILTER b.key == a.key` (served by the persistent index of the lane's list), a correlated subquery is a `LET x = (FOR ...)` or a
 `FILTER LENGTH((FOR ...)) ...` in the loop of the outer row, a scalar subquery over the whole set is a `LET` before the main loop, `count(DISTINCT)` is the aggregate `COUNT_DISTINCT`
 (https://docs.arangodb.com/3.12/aql/high-level-operations/collect/). Every one of the 22 queries has a form in AQL, so no query of this class is `cannot express`; a wrong answer is
 `wrong` and a server error is `error`. Each query returns one array per row, in the order of the select list. A query without GROUP BY (Q6, Q14, Q17, Q19) answers NULL when no row matched, as SQL does; the SUM of nothing is 0 in AQL, so the query says `n > 0 ? ... : null`. The parameters each translation relies on are those of the

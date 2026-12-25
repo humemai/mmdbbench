@@ -6,7 +6,7 @@ the statement fails to parse, and the lane records the engine's own error text. 
 `fold-literal-arith`), the same rewrite rules as the embedded class, and the answer of the first form that runs is checked against the oracle.
 
   image        the pinned `arcadedata/arcadedb@sha256:6d1f6651...`, the digest of the key-value lane's served ArcadeDB (`TABLELANES_ARCADEDB_IMAGE` overrides it).
-  tables       one document type per TPC-H table, the columns as typed properties (`LONG`, `DOUBLE`, `STRING`; dates are ISO text), the lane's index list (`table_tpch.INDEXES`)
+  tables       one document type per TPC-H table, the columns as typed properties (`LONG`, `DECIMAL`, `DATE`, `STRING`), the lane's index list (`table_tpch.INDEXES`)
                as `CREATE INDEX ... UNIQUE | NOTUNIQUE` after the load.
   load         `sqlscript` over HTTP, `BEGIN; INSERT INTO t CONTENT {...}; ... COMMIT;` of 1,000 records per request (the same path as the key-value class), row counts checked.
   durability   `arcadedb.txWalFlush` goes into `JAVA_OPTS` at the start of the container (0 at `bounded`, 1 at `strict`); the database keeps the value it was loaded under, so when the
@@ -26,6 +26,7 @@ import subprocess
 import time
 import urllib.request
 import uuid
+from decimal import Decimal
 
 import arcadedb_build as ab
 import lean_http
@@ -71,7 +72,8 @@ def positional_to_named(sql, params):
         return f":p{n[0] - 1}"
 
     out = re.sub(r"\?", sub, sql)
-    return out, {f"p{i}": v for i, v in enumerate(params)}
+    # JSON has no decimal type: a `Decimal` goes as a JSON number, whose text is its own digits (amounts of two decimals, under 15 significant digits)
+    return out, {f"p{i}": float(v) if isinstance(v, Decimal) else v for i, v in enumerate(params)}
 
 
 def flush_value(settings):
@@ -92,7 +94,10 @@ class ArcadeServerEngine(al.ArcadeLinks, tl.Engine):
     IMAGE = IMAGE
     ARCADEDB_BUILD = "jvm"
     FORM = "server"
-    TYPES = {"int": "LONG", "dec": "DOUBLE", "text": "STRING", "date": "STRING", "rate": "DOUBLE", "stamp": "STRING"}
+    TYPES = al.TYPES
+    STORED_TYPES = "money and rates `DECIMAL`, dates `DATE`, time stamps `DATETIME`"
+    VALUES = {**tpch.EXACT, "date": str}  # money `Decimal`; an update file's ISO date is what `DATE` reads
+    PARSE_FLOAT = Decimal  # a `DECIMAL` comes back as a JSON number: read its digits, never through a float
     DESIGN_ROW = "arcadedb"
     CLASS_SETTINGS = {tl.CLASS_BOUNDED: {"txWalFlush": 0}, tl.CLASS_STRICT: {"txWalFlush": 1}}
     run_stats = tl.PostgresEngine.run_stats  # the container's cgroup counters (reads `self.cname`)
@@ -121,7 +126,7 @@ class ArcadeServerEngine(al.ArcadeLinks, tl.Engine):
         r = self._session().request(method, self.url_ + path, json=body, headers=headers, timeout=3600)
         if r.status_code >= 400:
             raise HttpError(f"HTTP {r.status_code}: {r.content.decode(errors='replace')[:400]}")
-        out = json.loads(r.content) if r.content.strip() else {}
+        out = json.loads(r.content, parse_float=self.PARSE_FLOAT) if r.content.strip() else {}
         return (out, r.headers) if want_headers else out
 
     def run(self, sql, params=None, language="sql"):
@@ -221,17 +226,20 @@ class ArcadeServerEngine(al.ArcadeLinks, tl.Engine):
                 links = self.schema is tpch  # the record links are TPC-H's; TPC-C has tables of the same names
                 for ddl in aq.link_ddl(t) if links else ():
                     self.run(ddl)
-                names = [c for c, _ in cols]
                 batch, n = [], 0
 
                 def flush(rows):
                     script = (
-                        "BEGIN;\n" + "\n".join(f"INSERT INTO {t} CONTENT {json.dumps(r)};" for r in rows) + "\nCOMMIT;"
+                        "BEGIN;\n"
+                        + "\n".join(
+                            f"INSERT INTO {t} CONTENT {json.dumps(r, default=str)};" for r in rows
+                        )  # str: a Decimal's own digits
+                        + "\nCOMMIT;"
                     )
                     self.run(script, language="sqlscript")
 
-                for row in self.schema.read_table(os.path.join(data_dir, f"{t}.tbl"), t, as_decimal=False):
-                    doc = dict(zip(names, row))
+                for row in self.schema.read_table(os.path.join(data_dir, f"{t}.tbl"), t, as_decimal=True):
+                    doc = al.bind(cols, row)
                     batch.append(aq.with_links(t, doc, maps) if links else doc)
                     n += 1
                     if len(batch) >= BATCH:

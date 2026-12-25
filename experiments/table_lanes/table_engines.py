@@ -80,7 +80,7 @@ DB = "tpch"
 
 CLASS_BOUNDED, CLASS_STRICT = bc.BOUNDED, bc.STRICT
 
-# The rewrite rules each engine may use, in the order tried (PREREG section 4). Dates are ISO text in SQLite and ArcadeDB.
+# The rewrite rules each engine may use, in the order tried (PREREG section 4). A date is ISO text in SQLite, a `DATE` in ArcadeDB.
 RULES = {
     "duckdb": ["interval-precision"],
     "postgresql": ["interval-precision"],
@@ -298,11 +298,18 @@ class Engine:
     def is_syntax_error(self, exc):
         return False
 
+    STORED_TYPES = (
+        None  # how this class stores money and dates, on every row of the table cells (humemai/mmdbbench#1001)
+    )
+    VALUES = (
+        tpch.PLAIN
+    )  # what this class binds for a column of each kind; `tpch.EXACT` where the database has exact types (#1001)
+
     def adapt_row(self, table, row):
         """Text values from an update file to the values the engine's column types take."""
         out = []
         for (c, k), v in zip(tpch.TABLES[table], row):
-            out.append(int(v) if k == "int" else (float(v) if k == "dec" else v))
+            out.append(self.VALUES[k](v))
         return tuple(out)
 
     def run_stats(self):
@@ -342,6 +349,10 @@ class SQLiteEngine(Engine):
     TPCC = True
     FILE = "tpch.sqlite"  # a lane family with another data set names its own file
     TYPES = {"int": "INTEGER", "dec": "REAL", "text": "TEXT", "date": "TEXT", "rate": "REAL", "stamp": "TEXT"}
+    # https://www.sqlite.org/datatype3.html
+    STORED_TYPES = (
+        "money and rates `REAL`, dates and time stamps `TEXT`: SQLite has no exact decimal type and no date type"
+    )
     DESIGN_ROW = "sqlite"
     LOAD_BATCH = 50000  # rows per batch and per transaction of the load; HumemDB's `BATCH` is the same number (table_engine_humemdb.py)
     CLASS_SETTINGS = {
@@ -505,6 +516,8 @@ class DuckDBEngine(Engine):
     name = "duckdb"
     TPCC = True
     FILE = "tpch.duckdb"
+    STORED_TYPES = "money `DECIMAL(15,2)` (TPC-C rates `DECIMAL(6,4)`), dates `DATE`, time stamps `TIMESTAMP`"
+    VALUES = {**tpch.EXACT, "date": str}  # money `Decimal`; the driver casts an update file's ISO date
     TYPES = {
         "int": "INTEGER",
         "dec": "DECIMAL(15,2)",
@@ -696,6 +709,8 @@ class PostgresEngine(Engine):
     DBNAME = DB
     klass = "served"
     ph = "%s"
+    STORED_TYPES = "money `DECIMAL(15,2)` (TPC-C rates `DECIMAL(6,4)`), dates `DATE`, time stamps `TIMESTAMP`"
+    VALUES = {**tpch.EXACT, "date": str}  # money `Decimal`; the driver casts an update file's ISO date
     TYPES = {
         "int": "INTEGER",
         "dec": "DECIMAL(15,2)",
@@ -974,7 +989,9 @@ class ArcadeEngine(al.ArcadeLinks, Engine):
     JAVA = "21"
     ARCADEDB_BUILD = "jvm"  # `arcadedb_embedded_native` is this class on the `arcadedb` wheel (arcadedb_build.variant)
     FORM = "embedded"
-    TYPES = {"int": "LONG", "dec": "DOUBLE", "text": "STRING", "date": "STRING", "rate": "DOUBLE", "stamp": "STRING"}
+    TYPES = al.TYPES
+    STORED_TYPES = "money and rates `DECIMAL`, dates `DATE`, time stamps `DATETIME`"
+    VALUES = {**tpch.EXACT, "date": str}  # money `Decimal`; an update file's ISO date is what `DATE` reads
     # `txWalFlush` is set as a JVM argument at process start (a cell is one process), so the setting is read from the opened database and not from an
     # `ALTER DATABASE` that reads back at once and takes effect only after a reopen (design 6.6).
     DESIGN_ROW = "arcadedb"
@@ -1024,8 +1041,8 @@ class ArcadeEngine(al.ArcadeLinks, Engine):
             for ddl in aq.link_ddl(t) if links else ():
                 db.command("sql", ddl)
             batch, n = [], 0
-            for row in self.schema.read_table(os.path.join(data_dir, f"{t}.tbl"), t, as_decimal=False):
-                doc = {c: v for (c, _), v in zip(cols, row)}
+            for row in self.schema.read_table(os.path.join(data_dir, f"{t}.tbl"), t, as_decimal=True):
+                doc = al.bind(cols, row)
                 batch.append(aq.with_links(t, doc, maps) if links else doc)
                 n += 1
                 if len(batch) >= 20000:

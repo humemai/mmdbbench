@@ -18,6 +18,22 @@ import table_native as nat
 import table_tpch as tpch
 
 
+# money and rates `DECIMAL`, a date `DATE`, a time stamp `DATETIME` (https://docs.arcadedb.com/arcadedb/reference/datatypes.html)
+TYPES = {"int": "LONG", "dec": "DECIMAL", "text": "STRING", "date": "DATE", "rate": "DECIMAL", "stamp": "DATETIME"}
+
+
+def bind(cols, row):
+    """A row of `read_table(..., as_decimal=True)` as {column: value}, the dates and time stamps as the text ArcadeDB reads into `DATE` and `DATETIME`."""
+    doc = {}
+    for (c, k), v in zip(cols, row):
+        if v is not None and k == "date":
+            v = v.date().isoformat()
+        elif v is not None and k == "stamp":
+            v = v.strftime("%Y-%m-%d %H:%M:%S")
+        doc[c] = v
+    return doc
+
+
 SELECT_STAR = re.compile(r"\s*SELECT \* FROM (\w+)", re.IGNORECASE)
 
 

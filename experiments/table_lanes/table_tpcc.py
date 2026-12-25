@@ -257,13 +257,20 @@ STOCK_LEVEL_JOIN = (
 )
 
 
+def exact_money(self, amount):
+    return Decimal(f"{amount:.2f}")  # the columns are `DECIMAL`: bind the exact decimal, not the float
+
+
 class Dialect:
     """SQLite and HumemDB: one writer at a time, so serializable; writers queue for the lock."""
 
     isolation = "serializable (one writer)"
     dump_tail = ""
-    stored_types = None  # how money and dates are stored, where the row says it (the SQL engines' types are humemai/mmdbbench#1001)
     first_name_order = "c_first"  # byte order, so position n/2 is the same customer on every database (SQLite, DuckDB and ArcadeDB compare that way)
+
+    def money(self, amount):
+        """An amount of the stream or of the session (two decimals) as this database binds money."""
+        return amount
 
     def open(self, eng):
         pass
@@ -294,11 +301,13 @@ class HumemDB(Dialect):
 
 class DuckDB(Dialect):
     isolation = "snapshot"  # TPC-C is serializable under snapshot isolation (Fekete et al., TODS 2005)
+    money = exact_money
 
 
 class PostgreSQL(Dialect):
     isolation = "serializable"  # Clause 3.4.1 asks for it between the four read-write and Order-Status transactions
     first_name_order = 'c_first COLLATE "C"'  # not the database's locale, which sorts mixed case differently
+    money = exact_money
 
     def begin(self, eng, read_only):
         eng.exec("BEGIN ISOLATION LEVEL SERIALIZABLE")
@@ -307,6 +316,8 @@ class PostgreSQL(Dialect):
 class ArcadeDB(Dialect):
     isolation = "repeatable read"  # the highest level ArcadeDB has
     dump_tail = " LIMIT 100000000"  # the server cuts an answer without a LIMIT at 20,000 rows
+
+    money = exact_money
 
     def open(self, eng):
         eng.isolation = "REPEATABLE_READ"  # `begin` asks for it
@@ -445,11 +456,11 @@ class TpccSession:
             self.x(
                 "INSERT INTO order_line (ol_o_id, ol_d_id, ol_w_id, ol_number, ol_i_id, ol_supply_w_id, ol_delivery_d, ol_quantity, ol_amount, ol_dist_info) "
                 "VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?, ?)",
-                (o, d, w, n, item, supply, qty, round(qty * float(found[0][0]), 2), dist),
+                (o, d, w, n, item, supply, qty, self.dialect.money(round(qty * float(found[0][0]), 2)), dist),
             )
 
     def payment(self, p, done):  # Clause 2.5.2
-        w, d, cw, cd, amount = p["w"], p["d"], p["c_w"], p["c_d"], p["amount"]
+        w, d, cw, cd, amount = p["w"], p["d"], p["c_w"], p["c_d"], self.dialect.money(p["amount"])
         self.x("UPDATE warehouse SET w_ytd = w_ytd + ? WHERE w_id = ?", (amount, w))
         w_name = self.q(
             "SELECT w_name, w_street_1, w_street_2, w_city, w_state, w_zip FROM warehouse WHERE w_id = ?", (w,)
@@ -518,7 +529,7 @@ class TpccSession:
             )[0][0]
             self.x(
                 "UPDATE customer SET c_balance = c_balance + ?, c_delivery_cnt = c_delivery_cnt + 1 WHERE c_w_id = ? AND c_d_id = ? AND c_id = ?",
-                (round(float(total), 2), w, d, c),
+                (self.dialect.money(round(float(total), 2)), w, d, c),
             )
             done.append((w, d))
 
@@ -690,7 +701,6 @@ def run_cell(eng, cell, row, transactions=TRANSACTIONS, warm=WARM):
             "failed_transactions": failed,
             "transactions": by_type,
             "isolation": dialect(eng.name).isolation,
-            **({"stored_types": types_} if (types_ := dialect(eng.name).stored_types) else {}),
             "tpcc_warehouses": warehouses,
             "tpcc_stream_sha256": hashlib.sha256(_lines(warm_list + timed)).hexdigest(),
             "tpcc_note": NOTE,

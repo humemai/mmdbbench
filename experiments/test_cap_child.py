@@ -6,7 +6,7 @@ An embedded engine that holds the GIL for a whole call keeps the in-child cap (a
 """
 
 import os
-import queue
+import signal
 import sys
 import textwrap
 import threading
@@ -189,6 +189,8 @@ class Sess:
             raise tcells.OpOverCap("one operation took 310 s, past the cap of 300 s")
         elif key == "boom":
             raise RuntimeError("boom")
+        elif key == "die":
+            os.kill(os.getpid(), signal.SIGKILL)
 
     def close(self):
         pass
@@ -205,6 +207,19 @@ class FakeEng:
         return make_sess, {}
 
 
+class OneFailsToOpen:
+    """The first client gets a session that cannot open, the others a good one."""
+
+    def __init__(self):
+        self.opened = 0
+
+    def session(self):
+        self.opened += 1
+        if self.opened == 1:
+            raise RuntimeError("no session")
+        return Sess()
+
+
 def plan(keys):
     return {"warm": [], "timed": [(i, data.READ, k, 0, 0, -1) for i, k in enumerate(keys)]}
 
@@ -218,27 +233,27 @@ def test_peers_stop_at_their_next_operation_when_one_client_is_over_cap(mode):
     assert time.time() - t0 < 15
 
 
-def test_a_failure_after_the_last_barrier_does_not_break_the_barrier():
-    # #739: client 0 failed at once, aborted the barrier while client 1 was let through but not yet awake, and client 1 ended with BrokenBarrierError
-    # before its first operation, so the over-cap client never ran. Deterministic form: one client, so the barrier is released the moment it waits.
-    barrier, out = threading.Barrier(1), queue.Queue()
-    kc.client_main(0, plan(["boom"]), make_sess, barrier, bytearray(1), 0, {"read": "read"}, False, out)
-    t, payload = out.get_nowait()
-    assert payload["error"] == "RuntimeError: boom" and not payload["secondary"]
-    assert not barrier.broken
+def test_a_client_that_cannot_open_its_session_does_not_leave_the_others_waiting():
+    with pytest.raises(kc.ClientError, match="no session"):
+        kc.run_clients(OneFailsToOpen(), [plan(["slow"]), plan(["slow"])], 1, {"read": "read"}, 0, False, "threads")
 
 
-def test_a_failure_before_the_last_barrier_still_releases_the_peers():
-    barrier, out = threading.Barrier(2), queue.Queue()
+def test_a_client_killed_in_the_warm_up_does_not_leave_the_others_waiting():
+    # #978: the kernel kills a client before the timed part (memory limit); the others wait for it and must be released.
+    plans = [{"warm": plan([key])["timed"], "timed": plan(["slow"])["timed"]} for key in ("die", "slow")]
+    caught = []
 
-    def fail_to_open():
-        raise RuntimeError("no session")
+    def run():
+        try:
+            kc.run_clients(FakeEng(), plans, 1, {"read": "read"}, 0, False, "processes")
+        except Exception as e:
+            caught.append(e)
 
-    peer = threading.Thread(target=lambda: pytest.raises(threading.BrokenBarrierError, barrier.wait))
-    peer.start()
-    kc.client_main(0, plan(["slow"]), fail_to_open, barrier, bytearray(1), 0, {"read": "read"}, False, out)
-    peer.join(10)
-    assert not peer.is_alive() and barrier.broken
+    runner = threading.Thread(target=run, daemon=True)
+    runner.start()
+    runner.join(60)
+    assert not runner.is_alive(), "the clients still wait for the killed one"
+    assert isinstance(caught[0], kc.ClientError) and "without a result (exit code -9)" in str(caught[0])
 
 
 @pytest.mark.parametrize("mode", ["threads", "processes"])

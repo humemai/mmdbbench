@@ -251,14 +251,14 @@ def test_a_client_killed_while_it_waits_does_not_block_the_parent():
     import time
 
     ctx = multiprocessing.get_context("spawn")
-    go, release = ctx.Semaphore(0), ctx.Semaphore(0)
-    clients = [ctx.Process(target=_sleep_at, args=(go,), daemon=True) for _ in range(2)]
+    start, go, release = (ctx.Semaphore(0) for _ in range(3))
+    clients = [ctx.Process(target=_sleep_at, args=(start,), daemon=True) for _ in range(2)]
     for c in clients:
         c.start()
     time.sleep(2)
     clients[0].kill()
     clients[0].join()
-    opener = threading.Thread(target=cr._Window(2, "processes", go, release).fail, daemon=True)
+    opener = threading.Thread(target=cr._Window(2, "processes", start, go, release).fail, daemon=True)
     opener.start()
     opener.join(10)
     clients[1].join(10)

@@ -889,26 +889,27 @@ def engine_deps(lane, backends):
     return deps
 
 
-def graph_lsqb_check(deps, script, backend, work, cpus, mem_gb):
-    """LSQB Q1 to Q9 of the graph OLAP lane (humemai/mmdbbench#993), its own schema and store: the same untimed steps on its stand-in."""
+def graph_suite_check(suite, deps, script, backend, work, cpus, mem_gb):
+    """A graph suite with a schema and a store of its own (`lsqb`: LSQB Q1 to Q9; `snb`: LDBC SNB Interactive v1; humemai/mmdbbench#993): the same untimed steps on its stand-in."""
     registry("graph")  # puts the kit on the path
-    lsqb = importlib.import_module("graph_lsqb")
-    if backend != "sqlite" and backend not in lsqb.ENGINES:
+    mod = importlib.import_module(f"graph_{suite}")
+    if backend != "sqlite" and backend not in mod.ENGINES:
         return []
     data, study = os.path.join(work, "data"), os.path.join(work, "study")
     common = ["--data-root", data, "--work", study, "--cpus", cpus, "--mem-gb", str(mem_gb), "--profile", "smoke"]
+    name = suite.upper()
     for st in (
-        ["make-synth", "--data-root", data, "--suite", "lsqb"],
+        ["make-synth", "--data-root", data, "--suite", suite],
         ["prepare", *common],
         ["load", *common, "--backend", backend],
         ["qualify", *common, "--backend", backend],
     ):
         if uv(deps, script, st):
-            return [f"LSQB step {st[0]} failed"]
+            return [f"{name} step {st[0]} failed"]
     forms = read_forms(study, backend)
-    print(f"LSQB {backend}: " + ", ".join(f"{q} {f.get('outcome')}" for q, f in sorted(forms.items())), flush=True)
+    print(f"{name} {backend}: " + ", ".join(f"{q} {f.get('outcome')}" for q, f in sorted(forms.items())), flush=True)
     more, _ = judge(forms, {}, (DECLARED,))
-    return [f"LSQB: {x}" for x in more]
+    return [f"{name}: {x}" for x in more]
 
 
 def run_job(lane, backends, work, expected, cpus, mem_gb):
@@ -964,7 +965,8 @@ def run_job(lane, backends, work, expected, cpus, mem_gb):
             more, declared = judge(forms, caps, TABLE_DECLARED if lane == "table" else (DECLARED,))
             problems += more
             if lane == "graph":
-                problems += graph_lsqb_check(deps, script, b, os.path.join(work, "lsqb", b), cpus, mem_gb)
+                for suite in ("lsqb", "snb"):
+                    problems += graph_suite_check(suite, deps, script, b, os.path.join(work, suite, b), cpus, mem_gb)
             if lane in READBACK_LANES:
                 problems += [f"class read-back: {x}" for x in judge_readback(read_readback(study, b))]
             summary.append(summary_md(lane, b, forms, caps, problems, declared, time.time() - t_b))

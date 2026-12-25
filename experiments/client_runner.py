@@ -112,6 +112,7 @@ def _gone(t, worker):
     return {
         "error": f"client {t} ended without a result (exit code {getattr(worker, 'exitcode', None)})",
         "secondary": False,
+        "at": time.monotonic(),
     }
 
 

@@ -5,6 +5,8 @@ An embedded engine that holds the GIL for a whole call keeps the in-child cap (a
 (`Watchdog` of the query, load and qualify paths, `capped_op` of the transactional loops, the key-value `replay`) around that call, and the driver ends it.
 """
 
+import gc
+import multiprocessing.synchronize
 import os
 import signal
 import sys
@@ -243,13 +245,13 @@ def test_peers_stop_at_their_next_operation_when_one_client_is_over_cap(mode, tm
     assert time.time() - went_over.stat().st_mtime < 15
 
 
-def clients_end(eng, plans, mode):
+def clients_end(eng, plans, mode, n=1):
     """The exception of `run_clients`, or a failed test (not a stopped suite) when the clients are still waiting after 60 s."""
     caught = []
 
     def run():
         try:
-            kc.run_clients(eng, plans, 1, {"read": "read"}, 0, False, mode)
+            kc.run_clients(eng, plans, n, {"read": "read"}, 0, False, mode)
         except Exception as e:
             caught.append(e)
 
@@ -298,6 +300,23 @@ class DiesHolding(Sess):
         super().read(key)
 
 
+class NoSharedLock(Sess):
+    def read(self, key):
+        locks = (multiprocessing.synchronize.Lock, multiprocessing.synchronize.RLock)
+        assert not [o for o in gc.get_objects() if isinstance(o, locks)], (
+            "this client was given a lock that others share"
+        )
+
+
+def test_a_client_process_is_given_no_lock_that_others_share():
+    # #999: the deadline's lock is held too briefly to kill a client inside it on purpose, so its absence is what is checked.
+    class Eng:
+        def client_spec(self):
+            return NoSharedLock, {}
+
+    kc.run_clients(Eng(), [plan(["a"]), plan(["b"])], 2, {"read": "read"}, 0, False, "processes")
+
+
 @pytest.mark.parametrize("kind", ["queue", "event"])
 def test_a_client_killed_while_it_holds_a_shared_lock_does_not_leave_the_others_waiting(kind, tmp_path):
     marker = str(tmp_path / "taken")
@@ -309,7 +328,7 @@ def test_a_client_killed_while_it_holds_a_shared_lock_does_not_leave_the_others_
     # the second client goes on only after the locks are taken, and then has another operation and another message to send
     warm = ([f"die holding {kind} {marker}"], [f"wait for {marker}", "slow"])
     plans = [{"warm": plan(keys)["timed"], "timed": plan(["slow"])["timed"]} for keys in warm]
-    e = clients_end(Eng(), plans, "processes")
+    e = clients_end(Eng(), plans, "processes", n=2)
     assert isinstance(e, kc.ClientError) and "without a result (exit code -9)" in str(e)
 
 

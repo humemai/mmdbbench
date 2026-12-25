@@ -486,6 +486,7 @@ def client_main(
                     "error": f"{type(e).__name__}: {e}"[:500],
                     "secondary": isinstance(e, (PeerFailed, PeerStopped)),
                     "over_cap": isinstance(e, tcells.OpOverCap),
+                    "at": time.monotonic(),
                 },
             )
         )
@@ -631,6 +632,9 @@ def run_clients(eng, plans, n, kinds, seed, keep_answers, mode, limits_s=(None, 
             over is not None
         ):  # a client over the cap makes the cell `over cap`, whatever an ordinary failure of another client came first (#728)
             raise tcells.OpOverCap(over["error"])
+        errors.sort(
+            key=lambda r: r.get("at", float("inf"))
+        )  # the parent may read two pipes out of the order of the failures
         first = next((r for r in errors if not r["secondary"]), errors[0])
         raise ClientError(first["error"])
     lat = {k: array.array("d") for k in data.OP_NAMES.values()}

@@ -1,0 +1,22 @@
+// rewrite: ArangoDB runs no Cypher; the official query in AQL over the same graph
+FOR t IN tag
+  FILTER t.name == @tag
+  LET interested = (FOR e IN has_interest FILTER e._to == t._id RETURN [e._from, 100])
+  LET wrote = (
+    FOR h IN has_tag
+      FILTER h._to == t._id
+      LET m = DOCUMENT(h._from)
+      FILTER m.creationDate > @startDate AND m.creationDate < @endDate
+      COLLECT creator = m.creator WITH COUNT INTO n
+      RETURN [CONCAT("person/", creator), n])
+  LET scored = (
+    FOR x IN APPEND(interested, wrote)
+      COLLECT person = x[0] AGGREGATE score = SUM(x[1])
+      RETURN [person, score])
+  LET scores = ZIP(scored[*][0], scored[*][1])
+  FOR x IN scored
+    LET friendsScore = SUM(FOR f IN 1..1 ANY x[0] knows RETURN NOT_NULL(scores[f._id], 0))
+    LET id = TO_NUMBER(PARSE_IDENTIFIER(x[0]).key)
+    SORT x[1] + friendsScore DESC, id ASC
+    LIMIT 100
+    RETURN [id, x[1], friendsScore]

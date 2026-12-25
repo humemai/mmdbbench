@@ -1,0 +1,9 @@
+// rewrite: ArangoDB runs no Cypher; the official query in AQL over the same graph
+FOR post IN message
+  FILTER post.creationDate >= @startDate AND post.creationDate <= @endDate AND post.type == "Post"
+  LET n = LENGTH(FOR m IN 0..1000 INBOUND post reply_of FILTER m.creationDate >= @startDate AND m.creationDate <= @endDate RETURN 1)
+  COLLECT creator = post.creator AGGREGATE threads = COUNT(1), messages = SUM(n)
+  SORT messages DESC, creator ASC
+  LIMIT 100
+  LET person = DOCUMENT("person", TO_STRING(creator))
+  RETURN [creator, person.firstName, person.lastName, threads, messages]

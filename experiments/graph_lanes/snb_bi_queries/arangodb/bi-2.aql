@@ -1,0 +1,11 @@
+// rewrite: ArangoDB runs no Cypher; the official query in AQL over the same graph; AQL orders strings by the server's ICU collation, TO_HEX orders them by their UTF-8 bytes as the reference does
+FOR c IN tagclass
+  FILTER c.name == @tagClass
+  FOR t IN tag
+    FILTER t.type == c.id
+    LET dates = (FOR e IN has_tag FILTER e._to == t._id RETURN DOCUMENT(e._from).creationDate)
+    LET w1 = LENGTH(FOR d IN dates FILTER d >= @date AND d < @date + 8640000000 RETURN 1)
+    LET w2 = LENGTH(FOR d IN dates FILTER d >= @date + 8640000000 AND d < @date + 17280000000 RETURN 1)
+    SORT ABS(w1 - w2) DESC, TO_HEX(t.name) ASC
+    LIMIT 100
+    RETURN [t.name, w1, w2, ABS(w1 - w2)]

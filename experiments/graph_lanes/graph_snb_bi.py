@@ -313,14 +313,35 @@ def query_texts():
     return "\n".join(out)
 
 
+ENGINE_FOLDERS = (
+    ("ArcadeDB", "arcadedb"),
+    ("LadybugDB", "ladybug"),
+    ("HumemDB", "humemdb"),
+    ("ArangoDB", "arangodb"),
+    ("SurrealDB", "surrealdb"),
+)
+
+
 def _engine_texts(q):
-    yield "Neo4j", "cypher", cypher_text(q)[0]
+    """The official text (Neo4j, and every engine with no file of its own), then each engine's own texts."""
+    yield "Neo4j (official)", "cypher", cypher_text(q)[0]
+    n = q[2:]
+    for title, folder in ENGINE_FOLDERS:
+        for stem in (f"bi-{n}-create-graph", f"bi-{n}"):
+            for path in sorted(glob.glob(os.path.join(QUERIES, folder, stem + ".*"))):
+                with open(path, encoding="utf-8") as fh:
+                    yield f"{title}, `{os.path.basename(path)}`", path.rsplit(".", 1)[1], fh.read()
 
 
 class Bi:
     """What every SNB BI class shares: the answer in canonical form, compared as a whole. `bi_rows(q, params)` is the engine's."""
 
     PORT = None
+
+    @classmethod
+    def form(cls, q):
+        """The query language of the cell; the method of that name runs it."""
+        return cls.FORM
 
     def equal(self, got, want):
         return got == want
@@ -671,15 +692,31 @@ class BiArcade(Bi, snb.SnbArcade):
         for q in ("19", "20"):
             self.cy_write(cypher_file(f"bi-{q}-create-graph", self.PORT)[0], {})
 
+    SERVER_WHY = "the HTTP API takes JSON, which has no datetime: each instant parameter is sent in epoch milliseconds and read with `datetime({epochMillis: $name})`"
+
+    def _text(self, q):
+        """(text, why it was changed or None). A served class wraps each instant parameter, the embedded one passes a datetime."""
+        text, why = cypher_text(q, self.PORT)
+        if not hasattr(self, "_post"):
+            return text, why
+        wrapped = re.sub(rf"\$({'|'.join(TEMPORAL_PARAMS)})\b", r"datetime({epochMillis: $\1})", text)
+        return wrapped, why if wrapped == text else "; ".join(filter(None, [why, self.SERVER_WHY]))
+
     def rewrite_of(self, q):
-        return cypher_text(q, self.PORT)[1]
+        return self._text(q)[1]
 
     def native(self, params):
+        if hasattr(self, "_post"):
+            return params  # epoch milliseconds, as in the data root
         return {k: instant(v) if k in TEMPORAL_PARAMS else v for k, v in params.items()}
 
     def bi_rows(self, q, params):
-        text = cypher_text(q, self.PORT)[0]
-        return self.cypher_rows(text, self.native(params))
+        try:
+            return self.cypher_rows(self._text(q)[0], self.native(params))
+        except Exception as e:
+            if "UnknownProcedureException" in str(e):  # a Neo4j plugin procedure ArcadeDB does not have (BI15)
+                raise NotImplementedError(str(e)) from e
+            raise
 
     def cypher(self, q, params):
         return self.answer(q, params)
@@ -742,6 +779,19 @@ class BiHumemDB(Bi, humem.GraphHumemDB):
         "email": "JSON",
     }
     SQLTYPE = {"creationDate": "TEXT", "joinDate": "TEXT", "birthday": "TEXT"}
+    DATE_INDEXED = ("Person", "Forum", "Post", "Comment", "Person_knows_Person")
+
+    def _index_date(self, table):
+        """HumemDB refuses to compare a date column until it has the index its refusal states: run that statement."""
+        relationship = table == "Person_knows_Person"
+        pattern = "()-[x:KNOWS]->()" if relationship else f"(x:{table})"
+        try:
+            self.cx.cypher(f"MATCH {pattern} WHERE x.creationDate < $d RETURN count(x) AS n", {"d": instant(0)})
+        except Exception as e:
+            _, found, statement = str(e).partition("run: ")
+            if not found:
+                raise
+            self.cx.execute(statement)
 
     def _value(self, column, value):
         if value is None:
@@ -799,6 +849,8 @@ class BiHumemDB(Bi, humem.GraphHumemDB):
             for chunk in sd.batched(sd.rows(data_dir, name)):
                 cx.executemany(put, [[self._value(c, v) for c, v in zip(cols, r)] for r in chunk])
         cx.execute(graph)
+        for table in self.DATE_INDEXED:
+            self._index_date(table)
         cx.execute("ANALYZE")
         cx.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchall()
         build_s = time.time() - t0
@@ -812,7 +864,9 @@ class BiHumemDB(Bi, humem.GraphHumemDB):
             "store_apparent_bytes": os.path.getsize(path),
             "bulk_path": self.BULK_PATH,
             "indexes": [
-                "the primary key of each node table and HumemDB's traversal indexes on both ends of each relationship table"
+                "the primary key of each node table and HumemDB's traversal indexes on both ends of each relationship table",
+                "the index of values in another form on `creationDate` that HumemDB asks for before it compares it: "
+                + ", ".join(self.DATE_INDEXED),
             ],
             "graph_form": "cypher",
         }
@@ -826,15 +880,45 @@ class BiHumemDB(Bi, humem.GraphHumemDB):
     def native(self, params):
         return {k: instant(v) if k in TEMPORAL_PARAMS else v for k, v in params.items()}
 
+    @classmethod
+    def form(cls, q):
+        return "sql" if os.path.exists(os.path.join(QUERIES, cls.PORT, f"bi-{q[2:]}.sql")) else cls.FORM
+
+    def _sql_form(self, q):
+        """(text, why) of the SQL statement that stands for a query HumemDB's Cypher cannot express, or None."""
+        path = os.path.join(QUERIES, self.PORT, f"bi-{q[2:]}.sql")
+        if not os.path.exists(path):
+            return None
+        with open(path, encoding="utf-8") as fh:
+            text = fh.read()
+        return text, re.search(r"^-- rewrite: (.*)$", text, re.M).group(1)
+
     def rewrite_of(self, q):
-        return cypher_text(q, self.PORT)[1]
+        form = self._sql_form(q)
+        return form[1] if form else cypher_text(q, self.PORT)[1]
 
     def bi_rows(self, q, params):
+        form = self._sql_form(q)
+        if form:
+            # the parameters in the stored forms of the columns: an instant as ISO-8601 text, a list as JSON
+            values = {
+                k: v.isoformat() if isinstance(v, dt.datetime) else json.dumps(v) if isinstance(v, list) else v
+                for k, v in self.native(params).items()
+            }
+            # `conn.execute` takes `?` placeholders only, so each `:name` of the text becomes one
+            names = []
+            statement = re.sub(
+                r":([A-Za-z]\w*)", lambda m: names.append(m[1]) or "?", re.sub(r"(?m)^--.*$", "", form[0])
+            )
+            return [tuple(r) for r in self.cx.execute(statement, [values[k] for k in names]).fetchall()]
         text = cypher_text(q, self.PORT)[0]
         used = set(re.findall(r"\$(\w+)", text))
         return self._rows(text, {k: v for k, v in self.native(params).items() if k in used})
 
     def cypher(self, q, params):
+        return self.answer(q, params)
+
+    def sql(self, q, params):
         return self.answer(q, params)
 
 
@@ -853,12 +937,19 @@ def register(mixin, classes):
     for c in classes:
         if not c.name.endswith("_nogav"):
             ENGINES[c.name] = type(
-                f"SnbBi_{c.name}", (mixin, c), {"FORMS": {q: [mixin.FORM] for q in IDS}, "REWRITE_FORMS": ()}
+                f"SnbBi_{c.name}", (mixin, c), {"FORMS": {q: [mixin.form(q)] for q in IDS}, "REWRITE_FORMS": ()}
             )
 
 
 for m_, c_ in _MIXINS:
     register(m_, c_)
+
+
+import graph_snb_bi_arangodb as arangobi  # noqa: E402  (after `register`: it imports this module)
+import graph_snb_bi_surrealdb as surrealbi  # noqa: E402
+
+register(arangobi.BiArango, arangobi.CLASSES)
+register(surrealbi.BiSurreal, surrealbi.surreal.CLASSES)
 
 
 def add_reference(sqlite_class):

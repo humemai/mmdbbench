@@ -1,0 +1,13 @@
+// rewrite: ArangoDB runs no Cypher; the official query in AQL over the same graph
+LET counted = (
+  FOR post IN message
+    FILTER post.type == "Post" AND post.language IN @languages
+    FOR m IN 0..1000 INBOUND post reply_of
+      FILTER m.content != null AND m.length < @lengthThreshold AND m.creationDate > @startDate
+      COLLECT creator = m.creator WITH COUNT INTO n
+      RETURN [TO_STRING(creator), n])
+LET messages = ZIP(counted[*][0], counted[*][1])
+FOR person IN person
+  COLLECT messageCount = NOT_NULL(messages[person._key], 0) WITH COUNT INTO personCount
+  SORT personCount DESC, messageCount DESC
+  RETURN [messageCount, personCount]

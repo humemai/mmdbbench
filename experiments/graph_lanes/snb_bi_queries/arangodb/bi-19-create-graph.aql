@@ -1,0 +1,9 @@
+// rewrite: the official weights (interactions of two friends) as an edge collection, built once, as the official run projects its graph once
+FOR r IN reply_of
+  LET a = DOCUMENT(r._from).creator
+  LET b = DOCUMENT(r._to).creator
+  COLLECT low = MIN([a, b]), high = MAX([a, b]) WITH COUNT INTO n
+  LET from = CONCAT("person/", low)
+  LET to = CONCAT("person/", high)
+  FILTER low != high AND LENGTH(FOR k IN knows FILTER k._from IN [from, to] AND k._to IN [from, to] LIMIT 1 RETURN 1) > 0
+  INSERT {_from: from, _to: to, weight: MAX([ROUND(40 - SQRT(n)), 1])} INTO weight19

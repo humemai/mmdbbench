@@ -1,0 +1,13 @@
+// rewrite: ArangoDB runs no Cypher; the official query in AQL over the same graph
+LET cities = (FOR co IN country FILTER co.name == @country FOR ci IN city FILTER ci.country == co.id RETURN ci.id)
+RETURN [LENGTH(
+  FOR a IN person
+    FILTER a.city IN cities
+    FOR b, k1 IN 1..1 ANY a knows
+      FILTER b.id > a.id AND b.city IN cities AND k1.creationDate >= @startDate AND k1.creationDate <= @endDate
+      FOR c, k2 IN 1..1 ANY b knows
+        FILTER c.id > b.id AND c.city IN cities AND k2.creationDate >= @startDate AND k2.creationDate <= @endDate
+        FOR k3 IN knows
+          FILTER k3._from IN [a._id, c._id] AND k3._to IN [a._id, c._id]
+          FILTER k3.creationDate >= @startDate AND k3.creationDate <= @endDate
+          RETURN 1)]

@@ -1,0 +1,19 @@
+// rewrite: ArangoDB runs no Cypher and no GDS; its weighted traversal (cheapest first) from each person of city 1 finds the persons of city 2
+LET starts = (FOR p IN person FILTER p.city == @city1Id RETURN p._id)
+LET goals = (FOR p IN person FILTER p.city == @city2Id RETURN p._id)
+LET best = MIN(
+  FOR s IN starts
+    RETURN FIRST(
+      FOR v, e, path IN 0..1000000 ANY s weight19
+        OPTIONS {order: "weighted", weightAttribute: "weight", uniqueVertices: "global"}
+        FILTER v._id IN goals
+        LIMIT 1
+        RETURN path.weights[-1]))
+FOR s IN starts
+  FOR v, e, path IN 0..1000000 ANY s weight19
+    PRUNE path.weights[-1] > best
+    OPTIONS {order: "weighted", weightAttribute: "weight", uniqueVertices: "global"}
+    FILTER v._id IN goals AND path.weights[-1] == best
+    LET a = TO_NUMBER(PARSE_IDENTIFIER(s).key)
+    SORT a ASC, v.id ASC
+    RETURN [a, v.id, best]

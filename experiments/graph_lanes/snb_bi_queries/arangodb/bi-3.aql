@@ -1,0 +1,20 @@
+// rewrite: ArangoDB runs no Cypher; the official query in AQL over the same graph
+LET tags = (FOR c IN tagclass FILTER c.name == @tagClass FOR t IN tag FILTER t.type == c.id RETURN t._id)
+FOR co IN country
+  FILTER co.name == @country
+  FOR ci IN city
+    FILTER ci.country == co.id
+    FOR person IN person
+      FILTER person.city == ci.id
+      FOR f IN forum
+        FILTER f.moderator == person.id
+        LET n = LENGTH(
+          FOR post IN message
+            FILTER post.forum == f.id
+            FOR m IN 0..1000 INBOUND post reply_of
+              FILTER LENGTH(FOR e IN has_tag FILTER e._from == m._id AND e._to IN tags LIMIT 1 RETURN 1) > 0
+              RETURN 1)
+        FILTER n > 0
+        SORT n DESC, f.id ASC
+        LIMIT 20
+        RETURN [f.id, f.title, f.creationDate, person.id, n]

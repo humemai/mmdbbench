@@ -1,0 +1,16 @@
+// rewrite: ArangoDB runs no Cypher; the official query in AQL over the same graph
+FOR t IN tag
+  FILTER t.name == @tag
+  LET interested = (FOR e IN has_interest FILTER e._to == t._id RETURN e._from)
+  LET set = ZIP(interested, interested)
+  FOR person1 IN interested
+    FOR mutual IN 1..1 ANY person1 knows
+      FOR person2 IN 1..1 ANY mutual knows
+        FILTER person2._id != person1 AND HAS(set, person2._id)
+        COLLECT a = person1, b = person2._id WITH COUNT INTO n
+        FILTER LENGTH(FOR k IN knows FILTER k._from IN [a, b] AND k._to IN [a, b] LIMIT 1 RETURN 1) == 0
+        LET ida = TO_NUMBER(PARSE_IDENTIFIER(a).key)
+        LET idb = TO_NUMBER(PARSE_IDENTIFIER(b).key)
+        SORT n DESC, ida ASC, idb ASC
+        LIMIT 20
+        RETURN [ida, idb, n]

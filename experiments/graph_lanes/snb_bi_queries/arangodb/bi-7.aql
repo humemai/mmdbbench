@@ -1,0 +1,15 @@
+// rewrite: ArangoDB runs no Cypher; the official query in AQL over the same graph; AQL orders strings by the server's ICU collation, TO_HEX orders them by their UTF-8 bytes as the reference does
+FOR t IN tag
+  FILTER t.name == @tag
+  FOR h IN has_tag
+    FILTER h._to == t._id
+    FOR r IN reply_of
+      FILTER r._to == h._from
+      LET tags = (FOR x IN has_tag FILTER x._from == r._from RETURN x._to)
+      FILTER t._id NOT IN tags
+      FOR related IN tags
+        COLLECT name = DOCUMENT(related).name INTO group = r._from
+        LET n = COUNT_DISTINCT(group)
+        SORT n DESC, TO_HEX(name) ASC
+        LIMIT 100
+        RETURN [name, n]

@@ -1,7 +1,7 @@
 """LDBC SNB Interactive v1 in the graph lanes (experiments/graph_lanes/graph_snb.py, humemai/mmdbbench#993): off by default, the operations of the published
 validation file, the stand-in replayed on the SQLite reference, and every registered database with the 29 queries.
 
-No docker, no JVM and no server here; the engines themselves are checked by the adapter smoke (`adapter_ci.graph_snb_check`).
+No docker, no JVM and no server here; the engines themselves are checked by the adapter smoke (`adapter_ci.graph_suite_check`).
 """
 
 import argparse

@@ -317,11 +317,9 @@ def build(snb_dir, validation, root, sf, per_query=20, upto=50_000):
                 yield dict(zip(head, r)) if len(set(head)) == len(head) else r
 
     # the two mixed files, split by their `type` column
-    kind = {}
     for name, split in (("place", ("City", "Country", "Continent")), ("organisation", ("University", "Company"))):
         for label in split:
             w.put(label, ([r["id"], r["name"]] for r in read("static", name) if r["type"] == label.lower()))
-        kind.update((int(r["id"]), r["type"]) for r in read("static", name))
     w.put("City_isPartOf_Country", ([r["id"], r["isPartOf"]] for r in read("static", "place") if r["type"] == "city"))
     w.put(
         "Country_isPartOf_Continent",

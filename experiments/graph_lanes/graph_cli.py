@@ -193,7 +193,9 @@ def cmd_print_queries(a):
     for q in gc.QUERIES:
         c = gc.BY_ID[q]
         out += [f"## {q} {c['name']} ({c['lane']})", "", c["logical"], "", "```sql", ge.sql_text(q), "```", ""]
-    text = lsqb.query_texts() if lsqb.suite_of(a.data_root) == lsqb.SUITE else "\n".join(out)
+    suite = suite_of(a.data_root) if a.data_root else None
+    mine = {lsqb.SUITE: lsqb, snb.SUITE: snb}.get(suite)
+    text = mine.query_texts() if mine else "\n".join(out)
     if a.out:
         open(a.out, "w").write(text)
     else:
@@ -638,7 +640,8 @@ def _qualify_once(a):
                 print(
                     "   tried", t["form"], t["status"], t.get("error", "")
                 )  # a form that failed stays in the log: it is the evidence of `rewrite` and `cannot express`
-    eng.close()
+    if "ops_root" not in params:  # the SNB branch above already closed it
+        eng.close()
     if writes.IDS[0] in params and hasattr(ENGINES[a.backend], "w_add") and not a.backend.endswith("_nogav"):
         _qualify_writes(a, params, golden, forms, fpath, ppath, partial, cap_s)
     shutil.rmtree(p(a.work, "run"), ignore_errors=True)

@@ -14,6 +14,7 @@ reference. The timed read cells run on the loaded store, so their expected answe
 These are workloads derived from LDBC SNB, not an LDBC Benchmark, and no figure from them is an LDBC Benchmark Result.
 """
 
+import contextlib
 import csv
 import itertools
 import json
@@ -60,6 +61,28 @@ def cypher_text(q, port=None):
             why = re.search(r"^// rewrite: (.*)$", text, re.M)
             return text, why.group(1) if why else None
     raise FileNotFoundError(q)
+
+
+def query_texts():
+    """Every query text of the suite as markdown (`print-queries --data-root <an SNB data root>`): the SQL of the reference, then each Cypher text that differs."""
+    out = ["# Query texts of the SNB Interactive v1 cells", "", "`graph_lanes/snb_queries/`.", ""]
+    for q in IDS:
+        out += [f"## {q}", ""]
+        sql = os.path.join(QUERIES, "sqlite", q + ".sql")
+        if os.path.exists(sql):  # the updates' SQL is SQL_UPDATES
+            with open(sql, encoding="utf-8") as fh:
+                out += ["SQLite", "", "```sql", fh.read().rstrip(), "```", ""]
+        elif q in SQL_UPDATES:
+            out += ["SQLite", "", "```sql", ";\n".join(t for t, _ in SQL_UPDATES[q]) + ";", "```", ""]
+        else:
+            out += ["SQLite", "", "A breadth-first search over `knows` in `graph_lanes/graph_snb.py`.", ""]
+        seen = []
+        for title, port in (("Neo4j", None), ("ArcadeDB", SnbArcade.PORT), ("LadybugDB", SnbLadybug.PORT)):
+            text = cypher_text(q, port)[0].rstrip()
+            same = next((name for name, other in seen if other == text), None)
+            seen.append((title, text))
+            out += [title, "", f"The text of {same}." if same else f"```cypher\n{text}\n```", ""]
+    return "\n".join(out)
 
 
 def return_columns(text):
@@ -318,10 +341,13 @@ class SnbSQLite(Snb):
     def _paths(self, q, a, b):
         dist, frontier, parents = {a: 0}, [a], {}
         while frontier and b not in dist:
-            marks = ",".join("?" * len(frontier))
-            found = self.cx.execute(
-                f"SELECT k_person1id, k_person2id FROM knows WHERE k_person1id IN ({marks})", frontier
-            ).fetchall()
+            found = []
+            for i in range(0, len(frontier), 10000):  # SQLite limits the bound values of one statement
+                part = frontier[i : i + 10000]
+                marks = ",".join("?" * len(part))
+                found += self.cx.execute(
+                    f"SELECT k_person1id, k_person2id FROM knows WHERE k_person1id IN ({marks})", part
+                ).fetchall()
             level = dist[frontier[0]] + 1
             frontier = []
             for x, y in found:
@@ -350,14 +376,18 @@ class SnbSQLite(Snb):
 
     def snb_update(self, q, params):
         self.cx.execute("BEGIN")
-        for text, each in SQL_UPDATES[q]:
-            if each is None:
-                self.cx.execute(text, params)
-                continue
-            for v in params[each]:
-                x, y = v if isinstance(v, list) else (v, None)
-                self.cx.execute(text, {**params, "x": x, "y": y})
-        self.cx.execute("COMMIT")
+        try:
+            for text, each in SQL_UPDATES[q]:
+                if each is None:
+                    self.cx.execute(text, params)
+                    continue
+                for v in params[each]:
+                    x, y = v if isinstance(v, list) else (v, None)
+                    self.cx.execute(text, {**params, "x": x, "y": y})
+            self.cx.execute("COMMIT")
+        except BaseException:
+            self.cx.execute("ROLLBACK")  # or every later update fails on BEGIN and hides this one
+            raise
 
     def sql(self, q, params):
         return self.answer(q, params)
@@ -640,9 +670,14 @@ class SnbLadybug(_Cypher):
             self.cypher_rows(text, params)
             return
         self.cx.execute("BEGIN TRANSACTION")  # one update is one transaction
-        for t in statements:
-            self.cypher_rows(t, params)
-        self.cx.execute("COMMIT")
+        try:
+            for t in statements:
+                self.cypher_rows(t, params)
+            self.cx.execute("COMMIT")
+        except BaseException:
+            with contextlib.suppress(Exception):  # LadybugDB may already have rolled back
+                self.cx.execute("ROLLBACK")
+            raise
 
 
 # ---------------------------------------------------------------- the classes: an SNB class is the lane's class of the same name with the methods above in front
@@ -673,7 +708,13 @@ def suite_of(root):
 def scale_name(root, profile):
     with open(os.path.join(root, "inputs.json")) as fh:
         sf = json.load(fh)["generator"].get("sf")
-    return f"snbiv1_{ {None: profile, '1': 'small', '10': 'large'}.get(sf, f'sf{sf}') }"
+    if sf is None:
+        size = profile
+    elif float(sf) >= 10:
+        size = "large"  # the scale name picks the load and cell limits
+    else:
+        size = "small" if float(sf) == 1 else f"sf{sf}"
+    return f"snbiv1_{size}"
 
 
 # ---------------------------------------------------------------- prepare, qualify, and the timed update cells
@@ -782,6 +823,8 @@ def run_update(eng, cell, params, row, budget_s, clock=time.perf_counter):
             spent += dt
             if spent >= budget_s:
                 break
+    if not times:
+        raise RuntimeError(f"{params['ops_root']} has no {q} operation to time")
     want = manifest_counts(params["ops_root"])
     for k, v in extra.items():
         want[k] += v

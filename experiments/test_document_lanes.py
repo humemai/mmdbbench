@@ -92,9 +92,9 @@ def test_open_definitions_are_marked():
 def test_cell_list_classes():
     cells = dc.cell_list(["sqlite"], "s")
     assert (
-        len({core.cell_id(c) for c in cells}) == len(cells) == 18
-    )  # 15 cells, the check cell D02@strict, and two cells with 8 clients
-    assert sum(1 for c in cells if c["durability_class"] == "-") == 8
+        len({core.cell_id(c) for c in cells}) == len(cells) == 24
+    )  # 21 cells, the check cell D02@strict, and two cells with 8 clients
+    assert sum(1 for c in cells if c["durability_class"] == "-") == 14
     assert all(
         c["durability_class"] == "bounded" for c in cells if c["workload"] in dc.WRITES and c["workload"] != "D02"
     )
@@ -209,8 +209,8 @@ def test_params_are_seeded_and_complete(root):
 
 
 def _skewed_root(tmp_path_factory):
-    """1,200 loaded works whose values are mostly rare, so a draw that ignores the floor lands on a rare value: 3 (type, year) groups of 130 works, 40 of 15
-    (the D07a range, below the floor of D08), 60 of 3 and 30 of 1; 3 DOI registrants and 3 topics of 100 or more works beside 30 registrants of 6 and 16 topics of 11 works (a topic listed twice, so 22 by element and 11 by work)."""
+    """1,200 loaded works whose values are mostly rare, so a draw that ignores the floor lands on a rare value: 3 (type, year) groups of 130 works, 50 of 15
+    (the D07a range, below the floor of D08), 10 of 3 and 30 of 1; 3 DOI registrants and 3 topics of 100 or more works beside 30 registrants of 6 and 16 topics of 11 works (a topic listed twice, so 22 by element and 11 by work)."""
     import gzip
     import random
 
@@ -218,8 +218,8 @@ def _skewed_root(tmp_path_factory):
     rng = random.Random(7)
     groups = (
         [("article", 2000 + i, 130) for i in range(3)]
-        + [("dataset", 1900 + i, 15) for i in range(40)]
-        + [("letter", 1800 + i, 3) for i in range(60)]
+        + [("dataset", 1900 + i, 15) for i in range(50)]
+        + [("letter", 1800 + i, 3) for i in range(10)]
     )
     groups += [("review", 1700 + i, 1) for i in range(30)]
     ty = [(t, y) for t, y, n in groups for _ in range(n)]
@@ -498,12 +498,12 @@ def test_stub_cells_are_not_run_rows(tmp_path, lanes):
     a = type("measured", (), {"backends": f"{name},sqlite", "only": "", "work": str(tmp_path)})()
     cs = document_cli.study_cells(a)
     stub = [(c, f) for c, f in cs if c["backend"] == name]
-    assert len(stub) == 17 and all(f["outcome"] == "not run" and "stub" in f["error"] for _, f in stub)
+    assert len(stub) == 23 and all(f["outcome"] == "not run" and "stub" in f["error"] for _, f in stub)
     ctx = {"work": str(tmp_path), "run_name": "t"}
     driver.static_rows(ctx, stub)
     rows = core.read_rows(os.path.join(str(tmp_path), "rows.jsonl"))
     assert (
-        len(rows) == 17
+        len(rows) == 23
         and {r["outcome"] for r in rows} == {"not run"}
         and all(r["harness"] == "document_lanes/1" for r in rows)
     )
@@ -677,7 +677,7 @@ def test_prereg_has_no_results_and_neutral_wording():
         .replace("100 ms", ""),
     )
     assert "ArcadeDB's gaps" not in PREREG and "\u2014" not in PREREG
-    for w in ("D01", "D02", "D03", "D04a", "D04b", "D05", "D06", "D07a", "D07b", "D08 to D13"):
+    for w in ("D01", "D02", "D03", "D04a", "D04b", "D05", "D06", "D07a", "D07b", "D08 to D19"):
         assert w in PREREG, w
 
 

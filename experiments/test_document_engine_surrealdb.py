@@ -422,7 +422,7 @@ def test_index_plan_names_the_indexes_of_the_registered_predicates():
         "starts_with",
     ):
         assert needle in plan, needle
-    assert not ds.DocSurreal.SCAN_CELLS
+    assert ds.DocSurreal.SCAN_CELLS == {"D15"}  # two conditions on one array element have no index
 
 
 def test_capability_probes_run_the_statement_and_say_what_it_was(eng):

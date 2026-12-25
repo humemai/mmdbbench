@@ -31,9 +31,9 @@ LANES: list[dict] = [
     {
         "slug": "document-olap",
         "title": "Document OLAP",
-        "measures": "Filtered scans, ranges, nested and array filters, group and aggregate over documents. Time to answer.",
+        "measures": "Filtered scans, ranges, nested and array filters, unnesting, a join, distinct counts, group and aggregate over documents. Time to answer.",
         "data": "OpenAlex works, a seeded subset",
-        "queries": "D08 to D13 of the next design",
+        "queries": "D08 to D19 of the next design",
     },
     {
         "slug": "graph-oltp",

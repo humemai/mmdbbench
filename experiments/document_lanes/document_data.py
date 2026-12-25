@@ -252,12 +252,14 @@ def draw_params(load_files, insert_files, profile, seed=SEED, log=print):
     floor, (d07a_lo, d07a_hi) = p["floor"], p["d07a"]
     type_year, status_year, topics, doi, cbc = {}, {}, {}, {}, {}
     cbc_by_ty = {}
-    total, ids, years = 0, set(), {}
+    total, ids, years, date_years = 0, set(), {}, collections.Counter()
     authors = (collections.Counter(), collections.Counter())  # D15: works per country, same element and any two
     for i, d, _ in iter_docs(load_files):
         total += 1
         ids.add(i)
         corresponding_in(d, authors)
+        if d.get("publication_date"):
+            date_years[int(d["publication_date"][:4])] += 1
         if d.get("publication_year") is not None:
             years[d["publication_year"]] = years.get(d["publication_year"], 0) + 1
         for r in res.values():
@@ -337,7 +339,7 @@ def draw_params(load_files, insert_files, profile, seed=SEED, log=print):
             )
         params["D15"] = [{"country": "US"}]
     # D18: one publication year as a range of `publication_date`, the first day included and the first day of the next year excluded
-    params["D18"] = [{"lo": f"{y}-01-01", "hi": f"{y + 1}-01-01"} for y in popular(years, K, "D18")]
+    params["D18"] = [{"lo": f"{y}-01-01", "hi": f"{y + 1}-01-01"} for y in popular(date_years, K, "D18")]
     params["D19"] = [{"status": s, "year": y} for s, y in popular(status_year, K, "D19")]
     # D07a: (year, type, cited_by_count >= C) with C chosen so that d07a_lo to d07a_hi works match; combinations used once, a combination with no such C is skipped
     d07a, used = [], set()

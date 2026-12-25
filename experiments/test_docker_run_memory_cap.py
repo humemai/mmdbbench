@@ -14,7 +14,6 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 # "file relative to experiments/:function" -> why this `docker run` has no `--memory` of its own. Add an entry only with a reason.
 ALLOWED = {
     "version_pin_check.py:_installed": "reads a package version out of an image: no database, no volume, exits at once",
-    "version_pin_check.py:check_runtime": "reads the server version out of an image: no database, no volume, exits at once",
 }
 
 

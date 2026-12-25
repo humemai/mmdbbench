@@ -49,20 +49,7 @@
       "version": "1.0.0",
       "source": "dockerhub",
       "repository": "pgvector/pgvector",
-      "stable": "^(?P<v>\\d+\\.\\d+\\.\\d+)-pg\\d+$",
-      "variants": [
-        {
-          "digest": "4bdc16048580b56345bca441bffe8d9b45dd2f5d76963808c853df1661df6e00",
-          "version": "0.8.7",
-          "files": ["Dockerfile.pgage"],
-          "compatible": {
-            "tags": "-pg18$",
-            "because": "Apache AGE supports PostgreSQL up to 18, and the AGE image is built FROM the pg18 build",
-            "constraint": "Apache AGE (graph arm, cross-model arm)"
-          },
-          "exception": "PostgreSQL + Apache AGE (pgage_graph, pg_age_e2)"
-        }
-      ]
+      "stable": "^(?P<v>\\d+\\.\\d+\\.\\d+)-pg\\d+$"
     },
     "postgres": {
       "digest": "3fb624f672a1cb628d0bdc0f533cffad31345421eedf16ab1f85ed1ea0d07d2e",

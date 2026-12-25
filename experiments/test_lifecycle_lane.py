@@ -926,9 +926,10 @@ def test_page_cache_helpers_run_on_a_real_file(tmp_path):
 # ---------------------------------------------------------------- stubs, flags and the durability table of 6.6
 
 
-def test_stub_and_stricter_rows(study, lanes, monkeypatch):
+def test_stub_and_class_unreachable_rows(study, lanes, monkeypatch):
     # a served engine whose image is on the machine would start a real container here and wait minutes for it; these tests use no docker
     monkeypatch.setattr(le.Neo4jLife, "unavailable_reason", classmethod(lambda cls: "no container in these tests"))
+    assert run_cell(study, "lancedb", "growth", "strict")["outcome"] == "class unreachable"
     assert not le.STUBS  # every engine of the roster has a class
     assert run_cell(study, "neo4j", "kill", "strict")["class_flag"] == "stricter"
 
@@ -1020,9 +1021,9 @@ def test_durability_settings_equal_the_table_of_design_66():
     ]
     assert "| Engine | Strict (check cell, timed) | Note |" in sec
     flags = {k: le.class_flag(k, "strict") for k in le.BY_KEY}
-    assert flags["ladybugdb"] == "stricter" and flags["sqlite"] is None
+    assert flags["duckdb"] == "stricter" and flags["sqlite"] is None and flags["lancedb"] == "class unreachable"
     assert (
-        all(flags[k] == "stricter" for k in ("ladybugdb", "neo4j", "qdrant"))
+        all(flags[k] == "stricter" for k in ("ladybugdb", "neo4j", "chroma", "qdrant"))
         and "settings not read" not in flags.values()
     )
 
@@ -1096,7 +1097,7 @@ def test_series_has_intervals_drift_and_the_step_ratio():
     rows = [
         fake_growth("sqlite", "strict", 1.0),
         fake_growth("sqlite", "strict", 1.2),
-        fake_growth("qdrant", "strict", 1.0, vec=True),
+        fake_growth("duckdb", "strict", 1.0, vec=True),
     ]
     ser = series.series(rows)
     sq = [r for r in ser if r["backend"] == "sqlite"]
@@ -1106,7 +1107,7 @@ def test_series_has_intervals_drift_and_the_step_ratio():
         and sq[9]["point_get_drift"] == pytest.approx(1.5 / 1.05)
         and sq[3]["load_rate_lo"] is not None
     )
-    assert [r for r in ser if r["backend"] == "qdrant"][9]["recall_drift"] == pytest.approx(-0.09)
+    assert [r for r in ser if r["backend"] == "duckdb"][9]["recall_drift"] == pytest.approx(-0.09)
     m, lo, hi = series.step_ratio(rows, "sqlite", "strict", "load_rate_rows_s")
     assert m == pytest.approx((1 + 1 / 10) / (1 + 1)) and lo is not None
     md = series.measurements_md(rows)
@@ -1162,7 +1163,7 @@ def test_no_pass_logic_is_copied():
 
 def test_schedule_and_verdicts_over_lifecycle_cells(lanes):
     cells = lc.cell_list(
-        ["sqlite", "ladybugdb", "neo4j", "qdrant"], "smoke"
+        ["sqlite", "duckdb", "neo4j", "chroma"], "smoke"
     )  # four engines: sqlite has the kill workload at both classes, the three engines flagged `stricter` have the bounded cells only
     stats = [
         {
@@ -1290,9 +1291,11 @@ def test_prereg_has_no_results_and_neutral_wording():
         "MongoDB",
         "SurrealDB",
         "ArangoDB",
+        "CrateDB",
         "ArcadeDB",
         "Neo4j",
         "Redis",
+        "LanceDB",
         "Qdrant",
     ):
         assert name in PREREG, name
@@ -1353,7 +1356,11 @@ def test_bounded_table_equals_the_generated_tables_of_design_66():
     assert all(
         le.window_spec(k) == ("none", None) for k, (_, _, _, _, flag) in le.BOUNDED if flag == "stricter than the class"
     )
-    assert le.classes_of("sqlite") == ("bounded", "strict") and le.classes_of("ladybugdb") == ("bounded",)
+    assert (
+        le.classes_of("sqlite") == ("bounded", "strict")
+        and le.classes_of("duckdb") == ("bounded",)
+        and le.classes_of("lancedb") == ("bounded",)
+    )
 
 
 def test_inv2_per_class():
@@ -1495,7 +1502,8 @@ def test_bounded_cells_set_and_read_back_the_class_and_carry_the_window(study, l
         and k["durability_setting"] == "WAL, `synchronous=FULL`"
     )
     assert k["window_within_1s"] == "not applicable" and k["outcome"] == "answered"
-    assert [c["durability_class"] for c in lc.cell_list(["ladybugdb"], "s") if c["workload"] == "kill"] == ["bounded"]
+    assert run_cell(study, "lancedb", "kill", "strict")["outcome"] == "class unreachable"
+    assert [c["durability_class"] for c in lc.cell_list(["duckdb"], "s") if c["workload"] == "kill"] == ["bounded"]
 
 
 def test_kill_classes_command_and_the_script(capsys):
@@ -1503,7 +1511,7 @@ def test_kill_classes_command_and_the_script(capsys):
         argparse.Namespace(backend="sqlite")
     ) == 0 and capsys.readouterr().out.split() == ["bounded", "strict"]
     assert lifecycle_cli.cmd_kill_classes(
-        argparse.Namespace(backend="ladybugdb")
+        argparse.Namespace(backend="duckdb")
     ) == 0 and capsys.readouterr().out.split() == ["bounded"]
     sh = open(os.path.join(HERE, "lifecycle_lane", "run_ab.sh")).read()
     assert "growth bounded" in sh and "kill-classes" in sh and "growth strict" not in sh and "kill strict" not in sh

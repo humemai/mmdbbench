@@ -902,16 +902,6 @@ def test_every_command_of_the_guide_section_parses_with_the_real_parser():
             a = cli.parser().parse_args(shlex.split(text))
             seen.add(a.cmd)
     assert {"check-data", "prepare", "load", "qualify", "solo", "plan", "parallel", "analyze"} <= seen
-    assert "smoke.sh" in sec and os.path.isfile(os.path.join(TL, "smoke.sh"))
-
-
-def test_smoke_script_parses_and_stays_on_the_cpus_it_is_given():
-    import subprocess
-
-    path = os.path.join(TL, "smoke.sh")
-    assert subprocess.run(["bash", "-n", path]).returncode == 0
-    text = open(path).read()
-    assert 'taskset -c "$CPUS"' in text and "nice -n 19" in text and "--allow-foreign" in text
 
 
 def test_arcadedb_runs_a_bare_statement_in_its_own_transaction():

@@ -609,5 +609,3 @@ class _Beat:
 
 class _Arm:
     ingest_marker = True
-
-

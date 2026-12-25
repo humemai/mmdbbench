@@ -42,7 +42,7 @@ def page_rows():
 
 def test_the_rows_are_the_pages_own_words_in_the_pages_order():
     t1, t2, st = page_rows()
-    assert len(t1) == len(t2) == len(st) == len(bc.ROWS) == 15
+    assert len(t1) == len(t2) == len(st) == len(bc.ROWS) == 20
     for (key, r), a, b, s in zip(bc.ROWS.items(), t1, t2, st):
         assert r == {"label": a[0], "bounded": a[1], "window": b[1], "fits_1s": b[2], "flag": b[4], "strict": s[1]}, key
         assert a[0] == b[0] and a[0].split(" (")[0] == s[0].split(" (")[0], key
@@ -60,14 +60,25 @@ def test_the_settings_of_the_engines_of_the_three_kits_are_the_designs():
         "`synchronous_commit=off`"
     )
     assert (
+        "cairo.commit.mode=nosync" in r["questdb"]["bounded"]
+        and r["questdb"]["fits_1s"] == "no"
+        and r["questdb"]["window"].startswith("OS writeback, no time bound")
+    )
+    assert (
+        "translog.durability='ASYNC'" in r["cratedb"]["bounded"]
+        and "translog.sync_interval='1s'" in r["cratedb"]["bounded"]
+    )
+    assert (
         "index.translog.durability=async" in r["elasticsearch"]["bounded"]
         and "index.translog.sync_interval=1s" in r["elasticsearch"]["bounded"]
     )
-    for k in ("duckdb", "ladybugdb", "neo4j", "qdrant"):
+    assert r["lancedb"]["flag"] == "class unreachable" and "unconfirmed" in r["lancedb"]["bounded"]
+    for k in ("duckdb", "ladybugdb", "neo4j", "chroma", "qdrant"):
         assert r[k]["flag"] == "stricter than the class" and bc.flag_of(k) == "stricter" and not bc.has_check_cell(k), k
+    assert bc.flag_of("lancedb") == "class unreachable" and not bc.has_check_cell("lancedb")
     assert all(
         bc.has_check_cell(k)
-        for k in ("sqlite", "postgresql", "arcadedb", "elasticsearch", "redis", "mongodb")
+        for k in ("sqlite", "postgresql", "arcadedb", "questdb", "cratedb", "elasticsearch", "redis", "mongodb")
     )
     assert bc.flag_of(None) is None and bc.has_check_cell(None)
 

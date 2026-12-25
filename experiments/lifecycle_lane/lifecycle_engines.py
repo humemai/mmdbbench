@@ -82,7 +82,7 @@ BOUNDED = [
     (
         "sqlite",
         (
-            "SQLite",
+            "SQLite (also under sqlite-vec)",
             "WAL, synchronous=NORMAL",
             "until the next WAL checkpoint: 1,000 pages by default (wal_autocheckpoint), about 4 MB of WAL; no time bound at a low write rate",
             "no",
@@ -97,6 +97,16 @@ BOUNDED = [
             "not verified (the page says the commits since the last sync of the log may be lost at a power cut or an operating system crash; no interval is stated and none was counted)",
             "not verified",
             "none",
+        ),
+    ),
+    (
+        "duckdb",
+        (
+            "DuckDB",
+            "none: no relaxed setting",
+            "none: syncs at every commit",
+            "not applicable",
+            "stricter than the class",
         ),
     ),
     (
@@ -180,12 +190,42 @@ BOUNDED = [
         ),
     ),
     (
+        "memgraph",
+        (
+            "Memgraph",
+            "WAL on, --storage-wal-file-flush-every-n-tx=100000 set explicitly",
+            "100,000 transactions (--storage-wal-file-flush-every-n-tx, read back), no time bound",
+            "no",
+            "none",
+        ),
+    ),
+    (
+        "cratedb",
+        (
+            "CrateDB",
+            "translog.durability='ASYNC', translog.sync_interval='1s'",
+            "1 s (configured; the default is 5 s); the audit counted the 5 s interval, not 1 s",
+            "yes",
+            "none",
+        ),
+    ),
+    (
         "elasticsearch",
         (
             "Elasticsearch",
             "index.translog.durability=async, index.translog.sync_interval=1s",
             "1 s (configured; the default is 5 s, the minimum 100 ms); the audit counted the 5 s interval, not 1 s",
             "yes",
+            "none",
+        ),
+    ),
+    (
+        "questdb",
+        (
+            "QuestDB",
+            "cairo.commit.mode=nosync (the vendor default; async is not counted)",
+            "OS writeback, no time bound (documented: the operating system writes the data to the disk later)",
+            "no",
             "none",
         ),
     ),
@@ -197,6 +237,26 @@ BOUNDED = [
             "1 s (documented: 'you may lose 1 second of data')",
             "yes",
             "none",
+        ),
+    ),
+    (
+        "chroma",
+        (
+            "Chroma",
+            "none: no relaxed setting exposed",
+            "none: syncs at every commit",
+            "not applicable",
+            "stricter than the class",
+        ),
+    ),
+    (
+        "lancedb",
+        (
+            "LanceDB",
+            "none: class unreachable, unconfirmed",
+            "not verified (no sync at commit was counted; no documented background flush)",
+            "not verified",
+            "class unreachable",
         ),
     ),
     (
@@ -221,12 +281,16 @@ WINDOWS = {
     "mongodb": ("time", 100),
     "surrealdb_served": ("time", 1000),
     "arangodb": ("time", 100),
+    "cratedb": ("time", 1000),
     "elasticsearch": ("time", 1000),
     "redis": ("time", 1000),
+    "memgraph": ("count", 100000),
     "sqlite": ("size", None),
     "humemdb": ("unverified", None),
     "arcadedb": ("unbounded", None),
+    "questdb": ("unbounded", None),
     "surrealdb_embedded": ("unverified", None),
+    "lancedb": ("unverified", None),
 }
 
 
@@ -251,11 +315,11 @@ DURABILITY = [
         {},
     ),
     (
-        "SQLite",
+        "SQLite (also under sqlite-vec)",
         "sqlite",
         "`synchronous=FULL` (the library default)",
         "WAL, `synchronous=FULL`",
-        "WAL is set explicitly; the library default (rollback journal) syncs 4 times per commit; Read-back: `PRAGMA journal_mode; PRAGMA synchronous; SELECT sqlite_version()`. Audit: 1.003 per commit (vendor default 4.000).",
+        "WAL is set explicitly; the library default (rollback journal) syncs 4 times per commit; sqlite-vec strict: 1.015 per commit. Read-back: `PRAGMA journal_mode; PRAGMA synchronous; SELECT sqlite_version()`. Audit: 1.003 per commit (vendor default 4.000).",
         {},
     ),
     (
@@ -265,6 +329,14 @@ DURABILITY = [
         '`durability="strict"`: WAL with `synchronous=FULL` (`fullfsync=ON` on macOS)',
         "the page says a commit returns after its log is on the device. Read-back: `PRAGMA journal_mode; PRAGMA synchronous`. Audit: not counted yet.",
         {},
+    ),
+    (
+        "DuckDB",
+        "duckdb",
+        "fsync at commit, not configurable",
+        "the same",
+        "strict by construction; no setting found, so this rests on the count. Read-back: `SELECT name, value FROM duckdb_settings() WHERE name ILIKE '%wal%' OR '%sync%' OR '%checkpoint%'`. Audit: 1.000 per commit (the vendor default is the same).",
+        {"by_construction": True},
     ),
     (
         "LadybugDB",
@@ -331,11 +403,35 @@ DURABILITY = [
         {},
     ),
     (
+        "Memgraph",
+        "memgraph",
+        "WAL on, flush every 100,000 transactions",
+        "flush every transaction",
+        "Read-back: `SHOW CONFIG (keys with wal, snapshot, flush, sync)`. Audit: 1.000 per commit (vendor default 0.000).",
+        {},
+    ),
+    (
+        "CrateDB",
+        "cratedb",
+        "translog `REQUEST`",
+        "translog `REQUEST`",
+        "4 syncs per commit (two of the translog, two of its checkpoint), still strict. Read-back: `SELECT settings['translog'] FROM information_schema.tables WHERE table_name = 't'`. Audit: 4.000 per commit (the vendor default is the same).",
+        {},
+    ),
+    (
         "Elasticsearch",
         "elasticsearch",
         "`index.translog.durability=request`",
         "`index.translog.durability=request`",
         "about 3 syncs per commit (one of the translog, two of its checkpoint), still strict; `async` gives 0.122 per commit. Read-back: `GET /i/_settings?include_defaults=true&flat_settings=true (keys index.translog.*)`. Audit: 3.189 per commit (the vendor default is the same).",
+        {},
+    ),
+    (
+        "QuestDB",
+        "questdb",
+        "`cairo.commit.mode=nosync`",
+        "`cairo.commit.mode=sync`",
+        "about 21 `msync` per commit on a WAL table, still strict; the vendor documentation was unreachable in the audit, so this rests on the read-back and the count. Read-back: `SELECT * FROM (SHOW PARAMETERS) WHERE property_path LIKE 'cairo.commit%'`. Audit: 21.164 per commit (vendor default 0.000).",
         {},
     ),
     (
@@ -345,6 +441,22 @@ DURABILITY = [
         "AOF `appendfsync always`",
         "RDB loses everything since the last snapshot at a kill. Read-back: `CONFIG GET appendonly appendfsync save; INFO persistence`. Audit: 1.000 per commit (vendor default 0.000).",
         {},
+    ),
+    (
+        "Chroma",
+        "chroma",
+        "fsync at commit, not configurable",
+        "the same",
+        "strict by construction (8 syncs per commit); no setting exposed, so this rests on the count. Read-back: `chromadb.__version__; PRAGMA journal_mode on chroma.sqlite3 (a second connection)`. Audit: 8.008 per commit (the vendor default is the same).",
+        {"by_construction": True},
+    ),
+    (
+        "LanceDB",
+        "lancedb",
+        "no sync at commit, not configurable",
+        "cannot reach strict",
+        "`class unreachable`, unconfirmed: one count (no sync in 1,000 appends) and no documented setting. Read-back: `lancedb.__version__ (no durability setting is readable)`. Audit: 0.000 per commit (the vendor default is the same).",
+        {"unreachable": True},
     ),
     (
         "Qdrant",

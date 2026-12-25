@@ -447,6 +447,9 @@ def test_neo4j_one_write_transaction_is_the_record_statement_and_the_two_ledger_
     assert text.startswith("UNWIND $rows") and p == {"rows": [[1, 0, "c", "j", "t", "2001-01-01"]]}
 
 
+# ---------------------------------------------------------------- the Memgraph class
+
+
 # ---------------------------------------------------------------- the ArangoDB class
 
 
@@ -534,6 +537,9 @@ def test_a_wait_for_a_server_whose_container_has_exited_ends_at_once_with_the_lo
 
     with pytest.raises(RuntimeError, match="container is not running: abc Exited .*cannot write the lock file"):
         eng.wait_connect(refuse)
+
+
+# ---------------------------------------------------------------- the CrateDB class (no multi-statement transaction, #336 option A)
 
 
 # ---------------------------------------------------------------- the ArcadeDB class

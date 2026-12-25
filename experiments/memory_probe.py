@@ -6,7 +6,7 @@ THE SHAPE. A cell is a client container (the lane, and the engine when it is emb
 container. The runner, on the host, samples each container's cgroup. The lane, inside the client container, prints PHASE
 markers. This module joins the two at the markers that end a phase:
 
-  lane side   PhaseLog.mark() calls LaneProbe.on_mark(name). A marker that ends a phase writes one request file into a
+  lane side   LaneProbe.on_mark(name), called at each phase mark. A marker that ends a phase writes one request file into a
               directory the runner mounted into the container and WAITS for the answer. The lane is between two phases
               when it does, so the wait is outside every timed section.
   host side   HostProbe, a thread on the host, polls that directory every 20 ms, and for each request reads the cgroup
@@ -412,20 +412,6 @@ class LaneProbe:
             self._request(ph)
             if self.dead:
                 return
-
-
-_LANE = None
-
-
-def lane_on_mark(name):
-    """Called by PhaseLog.mark. A no-op unless the runner mounted a probe directory for this cell."""
-    global _LANE
-    d = os.environ.get(ENV_DIR)
-    if not d:
-        return
-    if _LANE is None:
-        _LANE = LaneProbe(d)
-    _LANE.on_mark(name)
 
 
 # ---------------------------------------------------------------------------

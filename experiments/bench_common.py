@@ -398,6 +398,8 @@ class timed:
 #      digest mismatch means the ANSWERS differ and nothing else.
 
 MISSING_TOKEN = "<missing>"
+
+
 class _Missing:
     __slots__ = ()
 
@@ -406,5 +408,3 @@ class _Missing:
 
 
 _MISSING = _Missing()
-
-

@@ -8,9 +8,9 @@ The corpus in MongoDB's own form
   `records`: one document per case, `_id` the case id, the fields `title`, `year`, `court`, `cites`, `views`, `valid` and the vector in `embedding` (the record and its vector are one write).
   `edges`: one document `{src, dst}` per citation, indexes `(src, dst)` and `dst` (the in-edges of CM09). `records.year` has an ordinary index.
   The vector step is the documented `$vectorSearch` stage (https://www.mongodb.com/docs/atlas/atlas-vector-search/vector-search-stage/) over a `vectorSearch` search index `vidx` (cosine, the index defaults
-  otherwise, no quantization option) with a `filter` field on `year`, built by `mongot` after the load (the load waits until it is READY); the approximate form asks for 400 candidates. The filtered cell (CM02)
+  otherwise, no quantization option) with `filter` fields on `year` and `_id` (CM11 searches among the reached cases only), built by `mongot` after the load (the load waits until it is READY); the approximate form asks for 400 candidates. The filtered cell (CM02)
   is the exact form of the same stage (`exact: true` with a `filter` on `year`), which is the exact candidate set the design asks for. The hop is a `$lookup` on `edges`, the two-hop reach a `$graphLookup`
-  (`maxDepth` 1). The seeds and the reach of CM04 are one aggregation.
+  (`maxDepth` 1). The seeds and the reach of CM04 are one aggregation. CM11 is two requests: the reach, then the exact `$vectorSearch` with a `filter` on `_id`.
   Writes: one multi-document transaction (`start_transaction`, write concern `{w: 1, j: <class>}` at commit) over `records` and `edges`. CM07 first tries the vector search inside the transaction; `$vectorSearch`
   is a stage that `mongot` answers and the server does not allow in a transaction (the cell's `tried` entry holds the refusal the pinned server gives), so the accepted form is the update alone in a transaction after
   the search outside it (`glue`, as on the other engines whose search is a separate process). CM10 injects the failure after the one write of the record and its vector, inside the transaction, which is then aborted.
@@ -67,7 +67,7 @@ class CmMongo(ceff.EffortMixin, tl.Engine):
         "graph": "built in",
         "record": "document",
     }
-    KIND = {**ce.READ_KIND, **ce.TXN_KIND}
+    KIND = {**ce.READ_KIND, **ce.TXN_KIND, "CM11": "glue"}
     KIND_OF = {"cm07_update_only": "glue"}
     FORMS = {"CM07": ["cm07", "cm07_update_only"]}
     CANNOT = {}
@@ -102,7 +102,7 @@ class CmMongo(ceff.EffortMixin, tl.Engine):
         return [
             "records: primary key on _id (the case id), an ordinary index on year",
             "edges: indexes on (src, dst) and on dst (the in-edges of CM09)",
-            f"records.embedding: `vectorSearch` search index (cosine, index defaults, no quantization), filter field year, built by mongot after the load; approximate form numCandidates {CANDIDATES}",
+            f"records.embedding: `vectorSearch` search index (cosine, index defaults, no quantization), filter fields year (CM02) and _id (CM11), one index for every operation, built by mongot after the load; approximate form numCandidates {CANDIDATES}",
         ]
 
     # -- container
@@ -190,6 +190,7 @@ class CmMongo(ceff.EffortMixin, tl.Engine):
                     "fields": [
                         {"type": "vector", "path": "embedding", "numDimensions": self.dim, "similarity": "cosine"},
                         {"type": "filter", "path": "year"},
+                        {"type": "filter", "path": "_id"},  # CM11 searches among the reached cases only
                     ]
                 },
                 kind="vectorSearch",
@@ -375,6 +376,37 @@ class CmMongo(ceff.EffortMixin, tl.Engine):
         with self.cl.start_session() as s:
             with s.start_transaction(write_concern=WriteConcern(w=1, j=(self.durability == tl.CLASS_STRICT))):
                 return fn(s)
+
+    def cm11(self, b):
+        """Two requests: the two-hop reach (`$graphLookup` on `edges`), then the exact `$vectorSearch` filtered to those ids (the stage must be first in its pipeline)."""
+        got = list(
+            self.rec.aggregate(
+                [
+                    {"$match": {"_id": b["id"]}},
+                    {
+                        "$graphLookup": {
+                            "from": "edges",
+                            "startWith": "$_id",
+                            "connectFromField": "dst",
+                            "connectToField": "src",
+                            "maxDepth": 1,
+                            "as": "e",
+                        }
+                    },
+                    {"$project": {"reach": "$e.dst"}},
+                ]
+            )
+        )
+        reach = sorted(set(got[0]["reach"]) - {b["id"]}) if got else []
+        stage = self._vs(b, exact=True)
+        stage["$vectorSearch"]["filter"] = {"_id": {"$in": reach}}
+        docs = list(
+            self.rec.aggregate(
+                [stage, {"$set": {"id": "$_id", "s": {"$meta": "vectorSearchScore"}}}, {"$sort": {"s": -1, "_id": 1}}]
+            )
+        )
+        rows = [self._row(d) for d in docs]
+        return {"seeds": [r[0] for r in rows], "rows": rows}
 
     def cm06(self, b):
         def body(s):

@@ -6,6 +6,7 @@ A cell is (backend, lane, scale, workload, durability class), the key format of 
   CM02 vector top-10 restricted by a year range (exact candidates) CM07 vector top-10, one hop, `views = views + 1` on each touched paper, one transaction
   CM03 vector top-10, then the papers each hit cites (1 hop)       CM08 insert a paper with its vector and its edges, one transaction
   CM04 vector top-10, 2 hops, year at least Y, the 10 most cited   CM09 delete a paper, its vector and its edges, one transaction, then check it is gone
+  CM11 2 hops from a given paper, then the 10 nearest by vector (exact)
   CM05 text and vector fused: parked until the text lane runs      CM10 atomicity trial, 40 trials, torn count (untimed: run by `qualify`, no timed cell)
 
 The third step of CM06 and CM07 is "a record update" (a document, a table row, or a node's properties; humemai/mmdbbench#47): what each engine provides natively
@@ -47,6 +48,7 @@ LOGICAL = {
     "CM02": "vector top-10 restricted by a record attribute (a year range), exact candidate set",
     "CM03": "vector top-10, then the papers each hit cites (1 hop), with attributes",
     "CM04": "vector top-10, then 2 hops, keep year at least Y, return the 10 most cited",
+    "CM11": "the papers within 2 citation hops of a given paper, ranked by vector distance, the 10 nearest (exact)",
     "CM06": "read a paper and its references, then update one counter and one validity field, in one transaction",
     "CM07": "vector top-10, one hop, `views = views + 1` on each touched paper, in one transaction",
     "CM08": "insert a paper with its vector and its edges in one transaction",
@@ -58,6 +60,7 @@ EVIDENCE = {
     "CM02": "code",
     "CM03": "code",
     "CM04": "code (pattern), designed (filter and order)",
+    "CM11": "designed",
     "CM06": "code",
     "CM07": "designed",
     "CM08": "code",
@@ -151,6 +154,12 @@ class Grader:
         b, exact = self.params[op][i], self.golden[op][i]["exact"]
         if len(seeds) != len(set(seeds)):
             return False, 0.0, "a seed is returned twice"
+        if op == "CM11" and list(seeds) != list(exact):  # no approximate step: the answer is exact, order included
+            return (
+                False,
+                len(set(seeds) & set(exact)) / max(len(exact), 1),
+                f"got {list(seeds)}, expected {list(exact)}",
+            )
         if len(seeds) != len(exact):
             return (
                 False,
@@ -167,7 +176,7 @@ class Grader:
 
     def expected_rows(self, op, i, seeds):
         c, b = self.corpus, self.params[op][i]
-        if op in ("CM01", "CM02"):
+        if op in ("CM01", "CM02", "CM11"):
             return c.cm01(seeds)
         if op == "CM03":
             return c.cm03(seeds)

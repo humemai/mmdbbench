@@ -493,9 +493,14 @@ No timed row existed when this was decided.
 
 Where the expected answers of run 26.12.1 come from, in one place, because older text describes plans that this run does not use (two databases that agree, for the graph and the time series lanes): TPC-H uses the answer files of the official tools (their checksums are in `inputs_small.json` of the table lanes). Those files print averages and ratios rounded, so for these columns DuckDB's answer at full precision, itself checked against the official file, is the reference for the other databases (in this run DuckDB passed all 22 queries). The vector lane uses the published nearest neighbours of its datasets. In every other lane a Python program in the folder of the lane computes them from the data files, and no database is the reference. Some answers have no file, because the published code computes them during a check, for example those of the tenant and filtered vector searches, the vector side of the text lane, and the lifecycle lane. The code of a lane counts where an older page, or an older section of its `PREREG` file, says something else.
 
+## A graph-first cross-model query (2026-12-25)
+
+[#993](https://github.com/humemai/mmdbbench/issues/993). CM01 to CM04 all start with a vector search and then follow the graph. CM11 goes the other way: the graph picks the cases within 2 citation hops of a given case, and the vector ranks them. The candidate set is small, so every database ranks it exactly and the answer is compared id by id. A query that groups the cited cases of a vector top 100 (CM12) is designed in the issue and not built: it needs a top-k parameter and its own recall ladder in every database.
+
 ## Six document analytics queries of our own (2026-12-25)
 
 [#993](https://github.com/humemai/mmdbbench/issues/993). The document analytics list had filters, a range, a nested filter, membership, one group, and a prefix. It had no unnesting, no two conditions on one array element, no join, no distinct count, no date bucket, and no plain count. No published suite could be used for them ([what was looked at](query-selection.md#published-document-and-multi-model-suites-we-do-not-use)), so D14 to D19 are our own. Each has exactly one right answer: every order ends in a column that cannot tie. Expected answers come from the lane's plain Python over the source files, and a second reading in the tests checks them. Each database answers in its own language; a database with no join reads the referenced works by key or with a sub-query, which is its join. A top-N-per-group query was considered and left out, because no source we read supports it.
+
 
 ## All six YCSB workloads run again (2026-12-25)
 

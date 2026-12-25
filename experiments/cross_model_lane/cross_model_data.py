@@ -36,7 +36,7 @@ PROFILES = {
     "smoke": {"n": 240, "dim": 16, "ops": 3, "real_only": False},
     "micro": {"n": 60, "dim": 8, "ops": 3, "real_only": False},
 }
-READ_OPS = ["CM01", "CM02", "CM03", "CM04"]
+READ_OPS = ["CM01", "CM02", "CM03", "CM04", "CM11"]
 WRITE_OPS = ["CM06", "CM07", "CM08", "CM09"]
 RECORD_FIELDS = ["id", "title", "year", "court", "cites", "views", "valid"]
 
@@ -260,6 +260,12 @@ class Corpus:
         reach.sort(key=lambda i: (-self.rec[i][3], i))
         return [self.attrs(i) for i in reach[:K]]
 
+    def cm11(self, start, q, k=K):
+        """The cases within 2 citation hops of `start` (the cases it cites, and the cases those cite), without `start`, ranked by the exact inner product with `q`, ties by id."""
+        h1 = set(self.out.get(start, []))
+        reach = (h1 | {d for h in h1 for d in self.out.get(h, [])}) - {start}
+        return sorted(reach, key=lambda i: (-ip(q, self.vec[i]), i))[:k]
+
     def touched_cm07(self, seeds):
         return sorted(set(seeds) | {d for s in seeds for d in self.out.get(s, [])})
 
@@ -402,6 +408,29 @@ def open_corpus(root):
     return real.RealCorpus(root) if real.is_real(root) else Corpus(root)
 
 
+def draw_cm11(corpus, ops, seed):
+    """The bindings of CM11 and their exact answers: a start case with at least `K` cases within 2 hops (drawn with a generator of their own, so the other operations draw what
+    they drew before; the cases with the most come next when a small corpus has too few), and the start case's own vector as the query vector."""
+    rng = random.Random(f"{seed}/CM11")
+    starts = sorted(i for i in corpus.out if i in corpus.rec)
+    rng.shuffle(starts)
+
+    def size(i):
+        h1 = set(corpus.out.get(i, []))
+        return len((h1 | {d for h in h1 for d in corpus.out.get(h, [])}) - {i})
+
+    picked = []
+    for i in starts:
+        if size(i) >= K:
+            picked.append(i)
+            if len(picked) == ops:
+                break
+    if len(picked) < ops:
+        picked += sorted((i for i in starts if i not in picked), key=lambda i: (-size(i), i))[: ops - len(picked)]
+    binds = [{"id": i, "q": [float(x) for x in corpus.vec[i]]} for i in picked]
+    return binds, [{"exact": corpus.cm11(b["id"], b["q"])} for b in binds]
+
+
 def draw_params(root, profile, seed=SEED):
     """The seeded bindings of every operation and the exact answers of the vector steps (the golden file). Write operations take distinct records."""
     import cross_model_real as real
@@ -443,5 +472,6 @@ def draw_params(root, profile, seed=SEED):
     params["CM10"] = {"trials": 40, "id0": new0 + k + 1000}
     for op in ("CM01", "CM02", "CM03", "CM04", "CM07"):
         golden[op] = [{"exact": corpus.topk(b["q"], K, b.get("year"), b.get("court"))} for b in params[op]]
+    params["CM11"], golden["CM11"] = draw_cm11(corpus, k, seed)
     params["answers_sha256"] = hashlib.sha256(json.dumps(golden, sort_keys=True).encode()).hexdigest()
     return params, golden

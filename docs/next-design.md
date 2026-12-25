@@ -559,6 +559,7 @@ Nine timed operations and one untimed trial:
 | vector top-10 restricted by a record attribute (year range, field), exact candidate set | CM02 | the vector search that all five scope, with a filter (5 of 5) | code | yes |
 | vector top-10, then the papers each hit cites (1 hop), with attributes | CM03 | graph and vector (2: Graphiti, Cognee) | code | yes |
 | vector top-10, then 2 hops, keep year at least Y, return the 10 most cited | CM04 | graph and vector, with a record filter and an order | code (pattern), designed (filter and order) | yes |
+| the cases within 2 citation hops of a given case (cited, and cited by those), the 10 nearest to the case's vector, exact | CM11 | graph first: the graph picks the candidates and the vector ranks them | designed | yes |
 | BM25 on title and abstract fused with the vector by reciprocal rank fusion, in the client | CM05 | text and vector (3) | code | parked until the text lane runs |
 | read a paper and its references, then update one counter and one validity field, in one transaction | CM06 | record and write, read before write (3) | code | yes |
 | vector top-10, one hop, `views = views + 1` on each touched paper, in one transaction | CM07 | vector and write, and graph and vector, combined; the combination is ours | designed | yes |
@@ -566,7 +567,7 @@ Nine timed operations and one untimed trial:
 | delete a paper, its vector and its edges in one transaction, then check that CM01 and CM03 never return it | CM09 | delete (4 of 5 issue it), made cross-model; the visibility check is ours | code (delete), designed (check) | yes, plus the check |
 | atomicity trial: inject a failure between the record write and the vector write, 40 trials, count torn state | CM10 | the 26.12 `atomicity` workload | designed | untimed, a count |
 
-The reads and writes are 5 and 4 with CM05 included; the mix is a design choice and says so. With and without a transaction: CM03 and CM04 run as plain reads and CM07 adds the update inside a transaction, so the cost of atomicity is CM07 minus CM03 on the same engine. An engine that cannot put the vector step inside a transaction prints the form `update only`. The list is the list: no operation is chosen or dropped after results are seen.
+CM11 (added on 2026-12-25, [#993](https://github.com/humemai/mmdbbench/issues/993)) starts in the graph, where CM01 to CM04 start in the vector index; its answer is exact, so it has no search effort to choose. The reads and writes are 6 and 4 with CM05 included; the mix is a design choice and says so. With and without a transaction: CM03 and CM04 run as plain reads and CM07 adds the update inside a transaction, so the cost of atomicity is CM07 minus CM03 on the same engine. An engine that cannot put the vector step inside a transaction prints the form `update only`. The list is the list: no operation is chosen or dropped after results are seen.
 
 Evidence: `code` for the pattern of every operation except CM07 and the check of CM09, which are `designed`. No framework issues CM07 as one call.
 
@@ -847,6 +848,7 @@ The plan of the forms for [3.10](#310-cross-model-lane), one cell per engine and
 | CM02 filtered vector | one/V | one/D | one/D | one/D | one/D | one/D | ?/D | one/D | one/D | glue/V | glue/V |
 | CM03 vector, one hop | txn/V | one/D (edge table join); txn/V with AGE | one/D; txn/V | txn/V (update only); one statement ?/D | one/D | one/D | one/D | txn/V | txn/V | glue/V | glue/V |
 | CM04 two hops, filter, order | txn/D | one/D | one/D | ?/D | one/D | one/D | one/D | txn/D | txn/D | glue/D | glue/D |
+| CM11 two hops, then nearest | one/V | one/D | one/D | ?/D | glue/D | one/D | one/D | one/D | one/D | glue/D | glue/D |
 | CM05 text and vector fused (parked) | ?/? | one/D | ?/D | ?/D | one/D | ?/D | ?/D | ?/D | ?/D | glue/D | glue/D |
 | CM06 read-modify-write | txn/V | txn/V | txn/V | txn/D | txn/V (documents only) | txn/V | txn/D | txn/V | txn/V | glue/V | glue/V |
 | CM07 vector, hop, update | txn/V | txn/V | txn/V | glue/V (update wrapped) | glue/V (the vector step cannot join the transaction) | glue/V (update wrapped) | txn/D | txn/V | txn/V | glue/V (torn in 40 of 40 trials) | glue/V (torn in 40 of 40 trials) |

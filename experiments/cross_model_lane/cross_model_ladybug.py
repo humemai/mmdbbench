@@ -308,6 +308,17 @@ class CmLadybug(EffortMixin, tl.Engine):
         )
         return {"seeds": seeds, "rows": [list(r) for r in rows]}
 
+    def cm11(self, b):
+        rows = [
+            list(r)[:5]
+            for r in self.rows(
+                f"MATCH (s:Doc {{cid: $i}})-[:CITES*1..2]->(d:Doc) WHERE d.cid <> $i WITH DISTINCT d RETURN {FIELDS}, "
+                "array_cosine_similarity(d.embedding, $q) AS s ORDER BY s DESC, d.cid LIMIT 10",
+                {**self.qv(b), "i": b["id"]},
+            )
+        ]
+        return {"seeds": [r[0] for r in rows], "rows": rows}
+
     # -- transactions
     def begin(self):
         self.cx.execute("BEGIN TRANSACTION")

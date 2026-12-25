@@ -64,7 +64,7 @@ def prepared(root):
 def test_every_operation_of_the_design_is_a_cell_or_declared():
     for op in cc.READS + cc.WRITES + [cc.TRIAL, *cc.PARKED]:
         assert re.search(rf"\b{op}\b", DESIGN), op
-    assert cc.OPS == ["CM01", "CM02", "CM03", "CM04", "CM06", "CM07", "CM08", "CM09"]
+    assert cc.OPS == ["CM01", "CM02", "CM03", "CM04", "CM11", "CM06", "CM07", "CM08", "CM09"]
     assert set(cc.LOGICAL) == set(cc.OPS) | {cc.TRIAL} and set(cc.EVIDENCE) == set(cc.LOGICAL)
     for op in cc.OPS + [cc.TRIAL, *cc.PARKED]:
         assert op in PREREG, op
@@ -190,6 +190,23 @@ class Wrong(ce.CmSQLite):
             self.commit()  # a failure that does not roll the record write back
         else:
             super().rollback()
+
+
+def test_cm11_matches_a_second_reading_of_the_files(root, prepared):
+    """The expected answer of CM11 against plain Python over the three files, without the lane's corpus class."""
+    params, golden = prepared[0], prepared[1]
+    files = data.files_of(root)
+    out = {}
+    for src, dst in data.read_gz(files["edges"]):
+        out.setdefault(src, set()).add(dst)
+    vec = {r[0]: r[1] for r in data.read_gz(files["vectors"])}
+    for b, g in zip(params["CM11"], golden["CM11"]):
+        near = set(out.get(b["id"], ()))
+        for d in list(near):
+            near |= out.get(d, set())
+        near.discard(b["id"])
+        ranked = sorted((-sum(x * y for x, y in zip(vec[b["id"]], vec[i])), i) for i in near)
+        assert g["exact"] == [i for _, i in ranked[: data.K]] and g["exact"]
 
 
 def _store(tmp_path, root, cls):

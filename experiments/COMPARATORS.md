@@ -447,6 +447,10 @@ Added on 2026-12-25. Every database answers in its own language; the texts are i
 | ArangoDB | D16 reads the referenced works through the primary index, by the `_key` of the id |
 | Elasticsearch | ES\|QL. D16 is a `LOOKUP JOIN` against a second index in `lookup` mode (`id` and `type`), built by the load and counted in its time. D17 uses two `STATS` for an exact distinct count, not the approximate cardinality aggregation |
 
+## CM11 in the cross-model lane (humemai/mmdbbench#993)
+
+CM11 ranks, exactly, the cases within 2 citation hops of a given case. No database got an index of its own for it. MongoDB's `$vectorSearch` can filter only on fields that are `filter` fields of its index, so the lane's one vector index has `_id` as a second `filter` field next to `year`; this is the documented way to filter a vector search, and the vendor's page shows a filter on `_id` (https://www.mongodb.com/docs/vector-search/query/aggregation-stages/vector-search-stage/). CM01 to CM04 use the same index. Their statements do not filter on `_id`, but the index of this lane is built and stored with that field, so MongoDB's load time, disk, and memory in this lane include it.
+
 ## Elasticsearch in the document lanes (D01 to D13)
 
 The class is `experiments/document_lanes/document_engine_elasticsearch.py` (its docstring holds the same list). It is one engine among the peers of the lane and runs on the same rules as the others: the memory cap of the cell, the class `bounded` for every write cell, D02 once more at `strict` (the check cell), every answer checked against the oracle's, and a form that fails or answers wrong is a result of its cell. The server is the pin of the other lanes (`sha256:33178ff49e06…`, 9.5.4) and the client is `elasticsearch==9.5.1`, the newest release on PyPI on 2026-12-05. A client call is one HTTP request with no retry, so the request, the response and the parse of its JSON are inside the clock.

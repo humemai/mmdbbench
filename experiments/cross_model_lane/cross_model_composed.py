@@ -223,11 +223,13 @@ class QdrantVectors:
             return m.SearchParams(exact=True)
         return m.SearchParams(hnsw_ef=self.hnsw_ef) if self.hnsw_ef is not None else None
 
-    def top(self, q, k, years=None, exact=False):
+    def top(self, q, k, years=None, exact=False, ids=None):
         m = self.m
         flt = (
             m.Filter(must=[m.FieldCondition(key="year", range=m.Range(gte=years[0], lte=years[1]))]) if years else None
         )
+        if ids is not None:
+            flt = m.Filter(must=[m.HasIdCondition(has_id=list(ids))])
         sp = self.search_params(years, exact)
         return [
             int(p.id)
@@ -385,7 +387,7 @@ class CmComposed(ceff.EffortMixin, tl.Engine):
 
     OWN_JOB = True
     DESIGN_ROW = None
-    KIND = {op: "glue" for op in ("CM01", "CM02", "CM03", "CM04", "CM06", "CM07", "CM08", "CM09", "CM10")}
+    KIND = {op: "glue" for op in ("CM01", "CM02", "CM03", "CM04", "CM11", "CM06", "CM07", "CM08", "CM09", "CM10")}
     FORMS = {}
     CANNOT = {}
     CLASS_SETTINGS = {
@@ -525,6 +527,12 @@ class CmComposed(ceff.EffortMixin, tl.Engine):
         seeds = self.vec.top(b["q"], K)
         reach = sorted(set(self.graph.reach(seeds)) - set(seeds))
         return {"seeds": seeds, "rows": self.rec.filtered(reach, b["year_min"])}
+
+    def cm11(self, b):
+        reach = sorted(set(self.graph.reach([b["id"]])) - {b["id"]})
+        seeds = self.vec.top(b["q"], K, exact=True, ids=reach)
+        by = self.rec.get(seeds)
+        return {"seeds": seeds, "rows": [list(by[i]) for i in seeds]}
 
     # -- writes: each store's own transaction, in order
     def cm06(self, b):

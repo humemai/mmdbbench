@@ -82,7 +82,7 @@ LANES: list[dict] = [
         "title": "Cross-model",
         "measures": "One operation across a vector, a graph edge and a record, with and without a transaction, and what survives a crash mid-operation.",
         "data": "Caselaw vectors with the CourtListener citation map",
-        "queries": "CM01 to CM10 of this benchmark (there is no CM05)",
+        "queries": "CM01 to CM11 of this benchmark (there is no CM05)",
     },
     {
         "slug": "lifecycle",

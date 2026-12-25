@@ -341,7 +341,7 @@ class Bi:
     @classmethod
     def form(cls, q):
         """The query language of the cell; the method of that name runs it."""
-        return cls.FORM
+        return cls.QUERY_FORM
 
     def equal(self, got, want):
         return got == want
@@ -368,7 +368,15 @@ SQL_SCHEMA = [
     "CREATE TABLE Person_studyAt_University (PersonId int, UniversityId int, classYear int)",
     "CREATE TABLE Person_workAt_Company (PersonId int, CompanyId int)",
     "CREATE TABLE Forum_hasMember_Person (ForumId int, PersonId int)",
+    "CREATE TABLE Continent (id INTEGER PRIMARY KEY, name text)",
+    "CREATE TABLE University (id INTEGER PRIMARY KEY, name text)",
 ]
+# Files no query reads: stored as they are, so that the load holds the whole snapshot and can be checked against the manifest
+SQL_UNREAD = (
+    "Country_isPartOf_Continent", "TagClass_isSubclassOf_TagClass", "University_isLocatedIn_City", "Company_isLocatedIn_Country",
+    "Post_isLocatedIn_Country", "Comment_isLocatedIn_Country", "Forum_hasTag_Tag",
+)  # fmt: skip
+SQL_SCHEMA += [f"CREATE TABLE {name} (src int, dst int)" for name in SQL_UNREAD]
 SQL_INDEXES = [
     "City (PartOfCountryId)", "Country (name)", "Company (name)", "TagClass (name)", "Tag (name)", "Tag (TypeTagClassId)", "Person (LocationCityId)",
     "Forum (ModeratorPersonId)", "Message (CreatorPersonId)", "Message (ContainerForumId)", "Message (ParentMessageId)", "Message (creationDate)", "Message (RootPostId)",
@@ -379,7 +387,7 @@ SQL_INDEXES = [
 
 
 class BiSQLite(Bi):
-    FORM = "sql"
+    QUERY_FORM = "sql"
     FILE = "snb_bi.sqlite"
     BULK_PATH = (
         "`executemany` in one transaction into the tables of the official Umbra schema, then the indexes and `ANALYZE`"
@@ -406,19 +414,19 @@ class BiSQLite(Bi):
         cx.execute("BEGIN")
         for s in SQL_SCHEMA:
             cx.execute(s)
-        counts = _sql_fill(cx, data_dir)
+        _sql_fill(cx, data_dir)
         for i, s in enumerate(SQL_INDEXES):
             cx.execute(f"CREATE INDEX ix_{i} ON {s}")
         cx.execute("COMMIT")
         cx.execute("ANALYZE")
         cx.execute("PRAGMA wal_checkpoint(TRUNCATE)")
         build_s = time.time() - t0
-        stored = {t: cx.execute(f"SELECT count(*) FROM {t}").fetchone()[0] for t in counts}
+        stored = _sql_counts(cx)
         cx.close()
-        snb.check_counts("sqlite load", stored, counts)
+        snb.check_counts("sqlite load", stored, snb.manifest_counts(data_dir))
         return {
             "build_s": build_s,
-            "rows": snb.manifest_counts(data_dir),
+            "rows": stored,
             "store_apparent_bytes": os.path.getsize(path),
             "bulk_path": self.BULK_PATH,
             "indexes": ["the foreign keys, and the names the queries look up"],
@@ -483,14 +491,12 @@ def _dijkstra(graph, source, goals):
 
 
 def _sql_fill(cx, root):
-    """Fill the reference tables; {table: rows} that must be stored."""
-    counts = {}
+    """Fill the reference tables."""
 
     def put(table, rows_):
         rows_ = list(rows_)
         if rows_:
             cx.executemany(f"INSERT INTO {table} VALUES ({', '.join('?' * len(rows_[0]))})", rows_)
-        counts[table] = counts.get(table, 0) + len(rows_)
 
     def mapping(name):
         return dict(sd.rows(root, name))
@@ -552,7 +558,48 @@ def _sql_fill(cx, root):
     put("Person_studyAt_University", sd.rows(root, "Person_studyAt_University"))
     put("Person_workAt_Company", ([a, b] for a, b, _ in sd.rows(root, "Person_workAt_Company")))
     put("Forum_hasMember_Person", ([a, b] for a, b, _ in sd.rows(root, "Forum_hasMember_Person")))
-    return counts
+    for name in ("Continent", "University", *SQL_UNREAD):
+        put(name, sd.rows(root, name))
+
+
+def _sql_counts(cx):
+    """{label or type: rows the reference stores}, in the manifest's names."""
+
+    def n(table, where=""):
+        return cx.execute(f"SELECT count(*) FROM {table} {where}").fetchone()[0]
+
+    def has(table, column, where=""):
+        return n(table, f"WHERE {column} IS NOT NULL {where}")
+
+    located = (
+        "University_isLocatedIn_City",
+        "Company_isLocatedIn_Country",
+        "Post_isLocatedIn_Country",
+        "Comment_isLocatedIn_Country",
+    )
+    return {
+        **{
+            t: n(t)
+            for t in ("City", "Country", "Continent", "University", "Company", "TagClass", "Tag", "Person", "Forum")
+        },
+        "Post": n("Message", "WHERE ParentMessageId IS NULL"),
+        "Comment": n("Message", "WHERE ParentMessageId IS NOT NULL"),
+        "IS_PART_OF": has("City", "PartOfCountryId") + n("Country_isPartOf_Continent"),
+        "IS_SUBCLASS_OF": n("TagClass_isSubclassOf_TagClass"),
+        "HAS_TYPE": has("Tag", "TypeTagClassId"),
+        "IS_LOCATED_IN": has("Person", "LocationCityId") + sum(n(t) for t in located),
+        "HAS_CREATOR": has("Message", "CreatorPersonId"),
+        "REPLY_OF": has("Message", "ParentMessageId"),
+        "CONTAINER_OF": has("Message", "ContainerForumId", "AND ParentMessageId IS NULL"),
+        "HAS_MODERATOR": has("Forum", "ModeratorPersonId"),
+        "HAS_MEMBER": n("Forum_hasMember_Person"),
+        "HAS_TAG": n("Message_hasTag_Tag") + n("Forum_hasTag_Tag"),
+        "HAS_INTEREST": n("Person_hasInterest_Tag"),
+        "KNOWS": n("Person_knows_Person") // 2,  # stored in both directions
+        "LIKES": n("Person_likes_Message"),
+        "STUDY_AT": n("Person_studyAt_University"),
+        "WORK_AT": n("Person_workAt_Company"),
+    }
 
 
 # -- Neo4j: the official texts, unchanged, with the APOC and GDS plugins that the pinned image ships
@@ -638,18 +685,24 @@ class BiNeo4j(Bi, snb.SnbNeo4j):
         return [*super().container_args(), "-e", f"NEO4J_PLUGINS={NEO4J_PLUGINS}"]
 
     def open(self, store, run_dir, writable):
-        self.precomputed = set()
+        """The official run builds the two weighted GDS graphs once, before the reads. They live in the server's memory, so they are built at every open,
+        outside every qualified, timed, or capped execution; their time is preparation (`graph_projection_s` on the row), as the other engines' weight edges are
+        part of the load."""
         super().open(store, run_dir, writable)
+        t0 = time.time()
+        for q in NEO4J_PRECOMPUTED:
+            for step in ("drop", "create"):
+                self.run(cypher_file(f"bi-{q[2:]}-{step}-graph")[0], {})
+        self.projection_s = time.time() - t0
+
+    def run_stats(self):
+        return {**super().run_stats(), "graph_projection_s": self.projection_s}
 
     def native(self, params):
         """As the official driver (`neo4j/queries.py`): a date parameter is a datetime at midnight UTC."""
         return {k: instant(v) if k in TEMPORAL_PARAMS else v for k, v in params.items()}
 
     def bi_rows(self, q, params):
-        if q in NEO4J_PRECOMPUTED and q not in self.precomputed:
-            for step in ("drop", "create"):
-                self.run(cypher_file(f"bi-{q[2:]}-{step}-graph")[0], {})
-            self.precomputed.add(q)
         return self.run(cypher_text(q)[0], self.native(params))
 
     def cypher(self, q, params):
@@ -768,7 +821,7 @@ class BiHumemDB(Bi, humem.GraphHumemDB):
     """HumemDB: one table per node label and per relationship file, mapped with `CREATE PROPERTY GRAPH` (`Message`, `Place`, and `Organisation` are labels on two or three tables)."""
 
     PORT = "humemdb"
-    FORM = "cypher"
+    QUERY_FORM = "cypher"
     FILE = "graph_snb_bi.humemdb"
     BULK_PATH = "`executemany` INSERT into one table per node label and relationship file, `CREATE PROPERTY GRAPH` over them, then `ANALYZE`"
     CASTS = {
@@ -882,7 +935,7 @@ class BiHumemDB(Bi, humem.GraphHumemDB):
 
     @classmethod
     def form(cls, q):
-        return "sql" if os.path.exists(os.path.join(QUERIES, cls.PORT, f"bi-{q[2:]}.sql")) else cls.FORM
+        return "sql" if os.path.exists(os.path.join(QUERIES, cls.PORT, f"bi-{q[2:]}.sql")) else cls.QUERY_FORM
 
     def _sql_form(self, q):
         """(text, why) of the SQL statement that stands for a query HumemDB's Cypher cannot express, or None."""

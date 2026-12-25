@@ -705,7 +705,7 @@ def _qualify_snb(a, params, forms, fpath, ppath, partial):
             return
         before = core.arm_kills([getattr(eng, "cname", None)])
         _write_json(
-            _running_path(a), {"q": q, "form": eng.FORM, "tried": [], "start": time.monotonic(), "before": before}
+            _running_path(a), {"q": q, "form": eng.QUERY_FORM, "tried": [], "start": time.monotonic(), "before": before}
         )
 
     try:

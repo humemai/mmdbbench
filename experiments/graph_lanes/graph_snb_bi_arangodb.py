@@ -82,7 +82,7 @@ def aql_file(name):
 
 
 class BiArango(bi.Bi, arangodb.GraphArangoDB):
-    FORM = "aql"
+    QUERY_FORM = "aql"
     PORT = "arangodb"
     BULK_PATH = (
         "`POST /_api/import` through `import_bulk`, batches of 5,000, `waitForSync=false`, one document collection per node label (posts and comments in one), "

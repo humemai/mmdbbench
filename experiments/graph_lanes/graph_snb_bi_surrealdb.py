@@ -44,7 +44,7 @@ def surql_file(name):
 
 class BiSurreal(bi.Bi, surreal.SurrealGraphMixin):
     PORT = "surrealdb"
-    FORM = "surql"
+    QUERY_FORM = "surql"
 
     def index_plan(self):
         return [

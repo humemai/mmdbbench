@@ -241,6 +241,9 @@ def call(eng, form, qid, binding):
 # time of the open and the checks sum to less than the 3,600 s the cell may take.
 WARM_BUDGET_S = 600
 TIMED_BUDGET_S = 1800
+# A whole-graph cell with many bindings (SNB BI): with one execution over each budget at the cap, the two phases still end inside the 3,600 s of the cell
+OLAP_COLD_BUDGET_S = 1200
+OLAP_TIMED_BUDGET_S = 1500
 
 
 def run_point_query(eng, cell, form, params, golden, row, on_cap, cap_s=core.CAP_S, clock=time.perf_counter):
@@ -332,31 +335,42 @@ def run_query(eng, cell, form, params, golden, row, on_cap, cap_s=core.CAP_S, w=
             memory_peak.call_mark("end")
             return r, dt
 
+    # The same rule for every database: every binding once cold, in the order of the file, then the timed executions, repetition by repetition over the same
+    # bindings. Each phase stops after the execution that reaches its budget, so a slow cell records what ran instead of being lost at the limit of the cell.
     cold, ok_cold = [], True
     for b, e in zip(binds, exp):
         r, dt = one(b)
         cold.append(dt)
         ok_cold &= equal(r, e)
+        if sum(cold) >= OLAP_COLD_BUDGET_S:
+            break
     memory_peak.count_calls()  # the cold pass is over: the timed executions are the CPU figure
     reps = 1 if max(cold) > core.COLD_REDUCE_S else w
-    times, ok_all, rows_n = [], bool(ok_cold), []
-    for _ in range(reps):
-        res = []
-        for b in binds:
-            r, dt = one(b)
-            times.append(dt * 1000)
-            res.append(r)
-        ok_all &= all(equal(r, e) for r, e in zip(res, exp))
-        rows_n = [len(r) for r in res]
+    order = list(zip(binds, exp))[: len(cold)]
+    times, ok_all, rows_n, spent = [], bool(ok_cold), {}, 0.0
+    for k in range(reps * len(order)):
+        i = k % len(order)
+        r, dt = one(order[i][0])
+        times.append(dt * 1000)
+        ok_all &= equal(r, order[i][1])
+        rows_n[i] = len(r)
+        spent += dt
+        if spent >= OLAP_TIMED_BUDGET_S:
+            break
+    budget_reached = len(cold) < len(binds) or len(times) < reps * len(order)
     row.update(
         {
             "iters": len(times),
-            "bindings": len(binds),
-            "w_reduced": reps != w,
+            "bindings": len(rows_n),
+            "bindings_available": len(binds),
+            "cold_bindings": len(cold),
+            "repetitions": len(times) // len(order),  # complete repetitions over the cold bindings
+            "budget_reached": budget_reached,
+            "w_reduced": reps != w or budget_reached,
             "cold_ms": statistics.median(cold) * 1000,
             "answer_ok": bool(ok_all),
             "answer_cold_ok": bool(ok_cold),
-            "answer_rows": rows_n,
+            "answer_rows": [rows_n[i] for i in sorted(rows_n)],
             "metrics": {"median_ms": statistics.median(times)},
             "median_ms": statistics.median(times),
             "min_ms": min(times),

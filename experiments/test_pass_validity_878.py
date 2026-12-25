@@ -125,6 +125,14 @@ def test_one_wrong_run_ends_the_cell_and_the_verdict_says_how_many_runs_were_rig
     assert c["outcome"] == "wrong" and c["index_mean"] is None and c["right_before_wrong"] == right and not c["short"]
 
 
+def test_a_wrong_filler_ends_the_cell_too():
+    rows = [prow(CELL, "answered", t=i + 1.0, metrics={"median_ms": 1.0}) for i in range(3)]
+    rows.append(dict(prow(CELL, "wrong", t=4.0, metrics={"median_ms": 1.0}), extra_run=True))
+    cid = core.cell_id(rows[0])
+    c = analyze.verdicts(rows, None, {"needed": {cid: 3}})["cells"][cid]
+    assert c["outcome"] == "wrong" and c["index_mean"] is None and c["right_before_wrong"] == 3
+
+
 def test_a_wrong_run_beyond_the_runs_the_figure_reads_still_ends_the_cell():
     rows = [prow(CELL, "answered", t=i + 1.0, metrics={"median_ms": 1.0}) for i in range(3)]
     rows.append(prow(CELL, "wrong", t=4.0, metrics={"median_ms": 1.0}))

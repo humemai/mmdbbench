@@ -640,7 +640,9 @@ def have_valid(ctx, cells, mixed_pass=None):
 def have_settled(ctx, cells, mixed_pass=None):
     """{cell: outcome} of the cells a finished run of this pass already settled (`sq.SETTLING_OUTCOMES`): a restart starts none of their jobs (#878)."""
     out = {}
-    for c, rs in have_rows(ctx, cells, mixed_pass).items():
+    for c, rs in have_rows(
+        ctx, cells, mixed_pass, fillers=True
+    ).items():  # a filler that settled its cell settles it after a restart too
         hit = [r["outcome"] for r in rs if r.get("outcome") in sq.SETTLING_OUTCOMES]
         if hit:
             out[c] = hit[0]
@@ -658,7 +660,7 @@ def have_figures(ctx, cells, mixed_pass=None):
     return {c: [core.run_figure(r) for r in v] for c, v in have_rows(ctx, cells, mixed_pass).items()}
 
 
-def have_rows(ctx, cells, mixed_pass=None):
+def have_rows(ctx, cells, mixed_pass=None, fillers=False):
     out = {}
     for r in sorted(
         core.read_rows(os.path.join(ctx["work"], "rows.jsonl")), key=lambda r: r.get("t1") or r.get("t0", 0.0)
@@ -667,7 +669,7 @@ def have_rows(ctx, cells, mixed_pass=None):
             r.get("mode") == "parallel"
             and r.get("role") == "data"
             and r.get("valid")
-            and not r.get("extra_run")
+            and (fillers or not r.get("extra_run"))
             and r.get("run") == ctx.get("run_name")
             and r.get("mixed_pass") == mixed_pass
             and core.row_key(r) in cells

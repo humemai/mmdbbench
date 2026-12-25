@@ -30,7 +30,7 @@ SMOKE_DIVISOR, SMOKE_CAP_S = 10, 60  # a smoke runs a tenth of the list
 NOISE = 0.3  # the length of the noise added to a unit vector: cosine about 0.96 to the row it was made from
 SCORE_BLOCK = 250  # searches scored together
 COPIED = (  # the columns of the cell's row that say what ran
-    "lane backend dataset scale rep mode run job role exec_id modality mixed_pass harness_commit mem_cap cpus_ok cell_cores cell_cpus n "
+    "lane backend dataset scale rep mode run job role exec_id modality mixed_pass harness_commit host mem_cap cpus_ok cell_cores cell_cpus n "
     "engine_version engine_backend container_image durability_class_engine operating_breadth breadth_kind"
 ).split()
 LINE = (  # what a run prints of its second row

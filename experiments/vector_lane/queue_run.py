@@ -13,7 +13,7 @@ import sys
 import time
 import uuid
 
-from . import containers, covariates, verdict
+from . import containers, covariates, schedule, verdict
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # experiments/: shared_queue.py
 import memory_peak  # noqa: E402
@@ -193,6 +193,12 @@ def read_log(path):
         return [json.loads(x) for x in f if x.strip()]
 
 
+def twin_of(cell):
+    """The A/A copy of a cell, or the cell of an A/A copy: one cell to a wrong answer."""
+    suffix = schedule.CONTROL_SUFFIX
+    return cell.removesuffix(suffix) if cell.endswith(suffix) else cell + suffix
+
+
 def queue_hooks(
     cfg,
     argv_for,
@@ -359,6 +365,8 @@ def queue_hooks(
                 rec["settled"] = mine[-1][
                     "outcome"
                 ]  # a step passed its limit: the first such run settles the cell (#878)
+                if rec["settled"] == "wrong":
+                    rec["twin"] = twin_of(job["cell"])
         return None if ok else why
 
     return start, finish

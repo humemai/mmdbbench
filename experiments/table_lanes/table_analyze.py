@@ -162,6 +162,16 @@ def verdicts(rows, classes=None, rule=None):
         elif own_invalid(r):
             own.setdefault(k, []).append(r)
     statics = {core.row_key(r): r for r in rows if r.get("mode") == "static"}
+    extra_wrong = {}  # a filler is never data for a figure, but a wrong answer in one is still the database's
+    for r in rows:
+        if (
+            r.get("mode") == "parallel"
+            and r.get("role") == "data"
+            and r.get("extra_run")
+            and r.get("valid")
+            and r.get("outcome") == "wrong"
+        ):
+            extra_wrong.setdefault(core.row_key(r), []).append(r)
     sched = rule or {}
     keys = set(runs) | set(own) | set(statics) | set(sched.get("cells", {})) | set(sched.get("needed", {}))
     cells = {}
@@ -184,7 +194,13 @@ def verdicts(rows, classes=None, rule=None):
         censor = [r.get("outcome") for r in first if r.get("outcome") not in ANSWERED]
         broken = len(bad) >= sq.MAX_OWN_INVALID and len(rs) < owed
         # one wrong run of the cell or of its A/A copy, used by the figure or not, ends the cell as `wrong`
-        every = sorted(rs + runs.get(key + core.AA_SUFFIX, []), key=lambda r: r.get("t1") or r.get("t0", 0.0))
+        every = sorted(
+            rs
+            + runs.get(key + core.AA_SUFFIX, [])
+            + extra_wrong.get(key, [])
+            + extra_wrong.get(key + core.AA_SUFFIX, []),
+            key=lambda r: r.get("t1") or r.get("t0", 0.0),
+        )
         wrong_at = next((i for i, r in enumerate(every) if r.get("outcome") == "wrong"), None)
         if wrong_at is not None:
             outcome = "wrong"

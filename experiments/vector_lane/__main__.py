@@ -528,6 +528,9 @@ def valid_settled(rows_path, log_path, mixed_pass=None):
                 out.setdefault(rec["cell"], outcome)
     for x in finished_without_row(queue_run.read_log(log_path), mixed_pass):
         out.setdefault(x["cell"], x["outcome"])
+    for cell, outcome in list(out.items()):
+        if outcome == "wrong":
+            out.setdefault(queue_run.twin_of(cell), outcome)
     return out
 
 

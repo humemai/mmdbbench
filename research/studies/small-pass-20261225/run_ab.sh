@@ -139,14 +139,14 @@ lane_def() {
     *) echo "no lane '$1'" >&2; return 2 ;;
     esac
 }
-# true when a lane of the group scheduled a several-client cell (the graph lanes have none)
-has_clients() {
+# CLIENT_CELLS: how many several-client cells the lanes of the group scheduled (the graph lanes have none); a failure to read them fails the label
+count_clients() {
     local l files=()
     for l in $LANES; do [ "$l" = vector ] && continue; lane_def "$l"; files+=("$WORKF/schedule.json"); done
-    uv run --no-project python -I -c 'import json, sys
+    CLIENT_CELLS="$(uv run --no-project python -I -c 'import json, sys
 sys.path[:0] = [sys.argv[1], sys.argv[1] + "/table_lanes"]
 import table_core as c
-sys.exit(0 if any(c.is_client_cell(k) for p in sys.argv[2:] for k in json.load(open(p))["needed"]) else 1)' "$(EXP)" "${files[@]}"
+print(sum(c.is_client_cell(k) for p in sys.argv[2:] for k in json.load(open(p))["needed"]))' "$(EXP)" "${files[@]}")" || { echo "cannot read the schedules of the group"; return 1; }
 }
 # the timed pass runs only the queues `mixed-balance` passed: it wrote their hashes, and `mixed-plan` after it changes them
 balance_passed() {
@@ -423,11 +423,12 @@ print(",".join(map(str, out[: int(sys.argv[2])])))' "$fast" "$1"; }
     rm -f "$O"
     host_note start
     # the shares of this host's workers: one core for a one-client cell, three for a several-client cell (threads of the cores, 1 or 2 each)
-    local one many c4 c6 only=next
-    read -r one many <<< "$(uv run --no-project python -I -c 'import sys
+    local one many c4 c6 only=next shares
+    shares="$(uv run --no-project python -I -c 'import sys
 sys.path.insert(0, sys.argv[1])
 import worker_sets as w
 print(w.worker_sets(w.ONE_CLIENT_CORES)[1], w.worker_sets(w.EIGHT_CLIENT_CORES)[1])' "$(EXP)")" || return 4
+    read -r one many <<< "$shares"
     [ "$GROUP" != graph ] || only="$AUDIT_ONLY_GRAPH"
     c4="$(small $((2 * one)))" && c6="$(small "$many")" || return 1
     "${A[@]}" run --share "$one" --cpus "$c4" --only "${AUDIT_ONLY:-$only}" --no-pull --out "$O" &&
@@ -717,14 +718,17 @@ run() {
         mixed-calibrate) for l in $LANES; do [ "$l" = vector ] || lane_plan "$l" || return $?; done
             # one calibration run per cell, on the workers it is timed on: the one-client cells first, then the 8-client cells on their bigger workers
             "${MX[@]}" calibrate "${P[@]}" --part one "${LANE_ARGS[@]}" || return $?
-            if has_clients; then "${MX[@]}" calibrate "${C[@]}" "${LANE_ARGS[@]}" || return $?; fi
+            count_clients || return 1
+            if [ "$CLIENT_CELLS" -gt 0 ]; then "${MX[@]}" calibrate "${C[@]}" "${LANE_ARGS[@]}" || return $?; fi
             # plan again: each schedule now holds the walls the calibration measured, not the placeholder of the first plan; the queue order and the estimate read them
             for l in $LANES; do [ "$l" = vector ] || lane_plan "$l" || return $?; done ;;
         mixed-plan) "${MX[@]}" plan "${P[@]}" --part one "${LANE_ARGS[@]}" || return $?; cp "$WORK_ROOT/queue/queue_mixed.json" "$WORK_ROOT/queue/queue_mixed.balanced.json"
-            if has_clients; then "${MX[@]}" plan "${C[@]}" "${LANE_ARGS[@]}" || return $?; cp "$WORK_ROOT/queue/queue_mixed_clients.json" "$WORK_ROOT/queue/queue_mixed_clients.balanced.json"; fi ;;
+            count_clients || return 1
+            if [ "$CLIENT_CELLS" -gt 0 ]; then "${MX[@]}" plan "${C[@]}" "${LANE_ARGS[@]}" || return $?; cp "$WORK_ROOT/queue/queue_mixed_clients.json" "$WORK_ROOT/queue/queue_mixed_clients.balanced.json"; fi ;;
         mixed-balance) local rc=0 Q="$WORK_ROOT/queue" passed; rm -f "$Q/balance.passed"; passed=("$Q/queue_mixed.balanced.json")
             "${MX[@]}" balance --work "$Q" --part one || rc=$?
-            if has_clients; then "${MX[@]}" balance --work "$Q" --part clients || rc=$?; passed+=("$Q/queue_mixed_clients.balanced.json"); fi
+            count_clients || return 1
+            if [ "$CLIENT_CELLS" -gt 0 ]; then "${MX[@]}" balance --work "$Q" --part clients || rc=$?; passed+=("$Q/queue_mixed_clients.balanced.json"); fi
             [ "$rc" = 0 ] || return "$rc" # both parts are printed
             sha256sum "${passed[@]}" > "$Q/balance.passed" || return 1 ;; # the queues that may run
         mixed-par)
@@ -735,7 +739,8 @@ run() {
             "${MX[@]}" parallel "${P[@]}" --part one "${LANE_ARGS[@]}" || return $?; "${MX[@]}" analyze "${P[@]}" "${LANE_ARGS[@]}" || return $? ;;
         mixed-par-clients)
             balance_passed || return 4
-            has_clients || { echo "no several-client cell in the group $GROUP: nothing to run"; return 0; }
+            count_clients || return 1
+            [ "$CLIENT_CELLS" -gt 0 ] || { echo "no several-client cell in the group $GROUP: nothing to run"; return 0; }
             [ -e "$WORK_ROOT/queue/queue_mixed_clients.balanced.json" ] || { echo "no checked queue: run mixed-calibrate, mixed-plan and mixed-balance first"; return 4; }
             "${MX[@]}" plan "${C[@]}" "${LANE_ARGS[@]}" || return $?
             cmp -s "$WORK_ROOT/queue/queue_mixed_clients.json" "$WORK_ROOT/queue/queue_mixed_clients.balanced.json" || { echo "the queue differs from the one mixed-balance reported on"; return 4; }

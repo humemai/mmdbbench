@@ -968,7 +968,10 @@ def mixed_pass(lanes, cfg, work, seed=None, log=print, pass_id=None, part=None):
     def finish(job, proc, rec):
         lane, cid = split_key(job["cell"])
         by_name[lane].setup()
-        return hooks[lane][1](dict(job, cell=cid), proc, rec)
+        reason = hooks[lane][1](dict(job, cell=cid), proc, rec)
+        if rec.get("twin"):  # the lane names the A/A twin of a wrong cell by its own id; the queue knows `lane|cell`
+            rec["twin"] = key(lane, rec["twin"])
+        return reason
 
     res = sq.run_queue(
         cfg,

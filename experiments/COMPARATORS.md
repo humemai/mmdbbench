@@ -436,6 +436,17 @@ Parameters that are not in this table follow the lane (same data, sizes, queries
 | Transactions | D03 is one `INSERT` statement of 1,000 works (one transaction); the rollback capability is `BEGIN TRANSACTION; DELETE ...; CANCEL TRANSACTION;` | PostgreSQL `BEGIN; ...; ROLLBACK` | https://surrealdb.com/docs/surrealql/statements/begin, https://surrealdb.com/docs/surrealql/statements/cancel |
 | Cells with no native form | none in the smoke on synthetic works (all 13 workloads and the check cell ran); the capability `time to live` is `cannot` (`DEFINE TABLE ... EXPIRE` is a parse error on this server, run by the class) and text search belongs to the text lane, as for every engine | | |
 
+## D14 to D19 in the document lanes (humemai/mmdbbench#993)
+
+Added on 2026-12-25. Every database answers in its own language; the texts are in its engine class. What is not plain from them:
+
+| Database | Note |
+|---|---|
+| ArcadeDB | `UNWIND` gives a null row for an empty array, so D14 filters on `topics.size() > 0` first. It has no ad hoc join (design 6.2): D16 matches the referenced ids with a sub-select. D17 uses `SELECT DISTINCT`, because `GROUP BY` on an alias with no aggregate returned nulls on 26.12.1 |
+| SurrealDB | `SPLIT` keeps a row for an empty array, so D14 filters on its length first. It has no join: D16 builds the record ids and reads them |
+| ArangoDB | D16 reads the referenced works through the primary index, by the `_key` of the id |
+| Elasticsearch | ES\|QL. D16 is a `LOOKUP JOIN` against a second index in `lookup` mode (`id` and `type`), built by the load and counted in its time. D17 uses two `STATS` for an exact distinct count, not the approximate cardinality aggregation |
+
 ## Elasticsearch in the document lanes (D01 to D13)
 
 The class is `experiments/document_lanes/document_engine_elasticsearch.py` (its docstring holds the same list). It is one engine among the peers of the lane and runs on the same rules as the others: the memory cap of the cell, the class `bounded` for every write cell, D02 once more at `strict` (the check cell), every answer checked against the oracle's, and a form that fails or answers wrong is a result of its cell. The server is the pin of the other lanes (`sha256:33178ff49e06…`, 9.5.4) and the client is `elasticsearch==9.5.1`, the newest release on PyPI on 2026-12-05. A client call is one HTTP request with no retry, so the request, the response and the parse of its JSON are inside the clock.

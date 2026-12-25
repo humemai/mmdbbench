@@ -1,4 +1,4 @@
-"""Elasticsearch in the document lanes (D01 to D13 over OpenAlex works). A served engine: a container of the pinned image, one container per run,
+"""Elasticsearch in the document lanes (D01 to D19 over OpenAlex works). A served engine: a container of the pinned image, one container per run,
 the Python client `elasticsearch` over HTTP. Registered in `document_engines.py` (`ENGINES`, after `DocBase`: import `document_engines`, not this file); this file is the whole class.
 
 What the class does, and why (the same text is in COMPARATORS.md, "Elasticsearch in the document lanes"):
@@ -28,13 +28,13 @@ What the class does, and why (the same text is in COMPARATORS.md, "Elasticsearch
                 D12 a `terms` aggregation on `type` with `sum` and `avg` of `cited_by_count` as sub-aggregations, `size: 0`
               The harness's own execution of a request is the clock: the request, the response and the parse of its JSON are inside it for every engine.
   no refresh  no timed write asks for a refresh. The checks after the clock read by key (a realtime GET) or `mget`, and the counts refresh first, outside the clock.
-  scans       none: every predicate of D08 to D13 has an index form (inverted index, doc values), so `SCAN_CELLS` is empty.
+  scans       none: every predicate of D08 to D19 has an index form (inverted index, doc values), so `SCAN_CELLS` is empty.
   durability  class `bounded` (the default of every write cell): `index.translog.durability=async` and `index.translog.sync_interval=1s`; the check cell at `strict`:
               `index.translog.durability=request`. Both are dynamic index settings put on the opened index and READ BACK (`GET /works/_settings?flat_settings=true`),
               and a row says what the engine returned (design 3.0 and 6.6; the loss window of 6.6 is one second, configured, not counted in the audit).
   not run     no multi-document transaction (capability `txn_rollback`: cannot, the reason is the engine's own model), no per-document expiry (capability
               `time_to_live`: cannot, the mapping `_ttl` is refused by the pinned server), text search belongs to the text lane (design 3.4). Nothing else is
-              left out: every one of D01 to D13 has a form, so no cell is `not supported`.
+              left out: every one of D01 to D19 has a form, so no cell is `not supported`.
 """
 
 import json
@@ -62,6 +62,7 @@ ES_IMAGE = os.environ.get(
     "docker.elastic.co/elasticsearch/elasticsearch@sha256:ff159fe107068d95a96c377267b193194875e855fd488df289be80da1e8a2d3b",
 )
 INDEX = "works"
+LOOKUP = "works_lookup_d16"
 DATA_PATH = "/usr/share/elasticsearch/data"
 BULK_CHUNK, BULK_BYTES, BULK_THREADS = 2000, 15 * 1024 * 1024, 4
 
@@ -73,6 +74,13 @@ MAPPING = {
         "publication_year": {"type": "integer"},
         "cited_by_count": {"type": "long"},
         "ids": {"properties": {"doi": {"type": "keyword"}}},
+        "referenced_works": {"type": "keyword"},
+        "publication_date": {"type": "date"},
+        "authorships": {
+            "type": "nested",
+            "properties": {"is_corresponding": {"type": "boolean"}, "countries": {"type": "keyword"}},
+        },
+        "primary_location": {"properties": {"source": {"properties": {"id": {"type": "keyword"}}}}},
         "open_access": {"properties": {"oa_status": {"type": "keyword"}}},
         "topics": {"properties": {"id": {"type": "keyword"}}},
         "abstract_inverted_index": {"type": "object", "enabled": False},
@@ -225,7 +233,9 @@ class DocElasticsearch(de.DocBase, tl.Engine):
     def index_plan(self):
         return [
             "works: one shard, no replica, dynamic false",
-            "keyword: id, type, ids.doi, open_access.oa_status, topics.id",
+            "keyword: id, type, ids.doi, open_access.oa_status, topics.id, referenced_works, primary_location.source.id",
+            "date: publication_date; nested: authorships (is_corresponding boolean, countries keyword), so D15 matches one element",
+            "works_lookup: a second index of `id` and `type` in `lookup` mode, the right side of the LOOKUP JOIN of D16",
             "integer: publication_year",
             "long: cited_by_count",
             "abstract_inverted_index: enabled false (kept in _source)",
@@ -344,10 +354,28 @@ class DocElasticsearch(de.DocBase, tl.Engine):
             es.indices.refresh(index=INDEX)
             es.indices.forcemerge(index=INDEX, max_num_segments=1)
             es.indices.flush(index=INDEX)
+            es.indices.create(
+                index=LOOKUP,
+                settings={"index.mode": "lookup", "number_of_replicas": 0},
+                mappings={"dynamic": False, "properties": {"id": {"type": "keyword"}, "type": {"type": "keyword"}}},
+            )
+            copied = es.options(request_timeout=4 * 3600).reindex(
+                source={"index": INDEX, "_source": ["id", "type"]}, dest={"index": LOOKUP}, refresh=True
+            )
+            if copied.get("failures") or int(es.count(index=LOOKUP)["count"]) != n:
+                raise SystemExit(
+                    f"the lookup index of D16 did not take all {n} works: {str(copied.get('failures'))[:300]}"
+                )
+            es.indices.forcemerge(index=LOOKUP, max_num_segments=1)
+            es.indices.flush(index=LOOKUP)
             stored = int(es.count(index=INDEX)["count"])
             if stored != n:
                 raise SystemExit(f"stored {stored} of {n} works, the load lost records")
-            size = int(es.indices.stats(index=INDEX, metric="store")["_all"]["primaries"]["store"]["size_in_bytes"])
+            size = int(
+                es.indices.stats(index=f"{INDEX},{LOOKUP}", metric="store")["_all"]["primaries"]["store"][
+                    "size_in_bytes"
+                ]
+            )
         finally:  # a failed load must not leave its container running
             self.es = None
             try:
@@ -373,7 +401,7 @@ class DocElasticsearch(de.DocBase, tl.Engine):
         r = tl.copy_volume(vol, self.run_vol, ES_IMAGE, self.mem_gb, user="root")
         self.clone_checked(r)
         es = self._start(self.run_vol)
-        es.cluster.health(index=INDEX, wait_for_status="green", timeout="120s")
+        es.cluster.health(index=f"{INDEX},{LOOKUP}", wait_for_status="green", timeout="120s")
         # the class of the cell, set explicitly on the open index and read back by `settings()` (design 3.0)
         es.indices.put_settings(index=INDEX, settings=dict(self.CLASS_SETTINGS[self.durability]))
 
@@ -503,6 +531,12 @@ class DocElasticsearch(de.DocBase, tl.Engine):
             upsert={"id": key, "cited_by_count": cbc, "type": t},
         )
 
+    def prep_d07a(self, y, t, c):
+        """A refresh before the clock: `_delete_by_query` searches the last refreshed view, so a write that is not refreshed yet (an earlier write of the same copy) gives a
+        version conflict (409), or is missed. Inside a timed D07a cell every delete already refreshes, so this changes nothing there."""
+        self.es.indices.refresh(index=INDEX)
+        return (y, t, c)
+
     def d07a(self, y, t, c):
         return int(self.es.delete_by_query(index=INDEX, **req_d07a(y, t, c))["deleted"])
 
@@ -517,7 +551,7 @@ class DocElasticsearch(de.DocBase, tl.Engine):
     def replace_doc(self, key, doc):
         self.es.index(index=INDEX, id=key, document=doc)
 
-    # ------------------------------------------------------------ D08 to D13
+    # ------------------------------------------------------------ D08 to D19
     def d08(self, t, y):
         return ids_of(self._search(req_d08(t, y)))
 
@@ -535,6 +569,58 @@ class DocElasticsearch(de.DocBase, tl.Engine):
 
     def d13(self, prefix):
         return ids_of(self._search(req_d13(prefix)))
+
+    # ------------------------------------------------------------ D14 to D18: ES|QL, and a top_hits aggregation for D15
+
+    def _esql(self, query, *params):
+        r = self.es.esql.query(query=query, params=list(params), format="json")
+        names = [c["name"] for c in r["columns"]]
+        return [dict(zip(names, row)) for row in r["values"]]
+
+    def d14(self):
+        return [
+            {"topic": r["topics.id"], "works": r["works"], "citations": r["citations"]}
+            for r in self._esql(
+                f"FROM {INDEX} | MV_EXPAND topics.id | WHERE topics.id IS NOT NULL "
+                "| STATS works = COUNT(*), citations = SUM(cited_by_count) BY topics.id | SORT works DESC, topics.id ASC | LIMIT 20"
+            )
+        ]
+
+    def d15(self, country):
+        both = [{"term": {"authorships.is_corresponding": True}}, {"term": {"authorships.countries": country}}]
+        nested = {"nested": {"path": "authorships", "query": {"bool": {"filter": both}}}}
+        return ids_of(self._search(_search([nested], [{"id": "asc"}], data.LIMITS["D15"])))
+
+    def d16(self, year):
+        return self._esql(
+            f"FROM {INDEX} | WHERE publication_year == ? | MV_EXPAND referenced_works | WHERE referenced_works IS NOT NULL "
+            f"| STATS BY referenced_works | RENAME referenced_works AS id | LOOKUP JOIN {LOOKUP} ON id | WHERE type IS NOT NULL "
+            "| STATS count = COUNT(*) BY type | SORT count DESC, type ASC | LIMIT 10000",
+            year,
+        )
+
+    def d17(self):
+        # two STATS, so the count of distinct sources is exact (COUNT_DISTINCT and the cardinality aggregation are estimates)
+        return self._esql(
+            f"FROM {INDEX} | WHERE primary_location.source.id IS NOT NULL | STATS BY type, primary_location.source.id "
+            "| STATS sources = COUNT(*) BY type | SORT sources DESC, type ASC | LIMIT 10000"
+        )
+
+    def d18(self, lo, hi):
+        return [
+            {"month": r["month"][:7], "type": r["type"], "count": r["count"]}
+            for r in self._esql(
+                f"FROM {INDEX} | WHERE publication_date >= TO_DATETIME(?) AND publication_date < TO_DATETIME(?) "
+                "| EVAL month = DATE_TRUNC(1 month, publication_date) | STATS count = COUNT(*) BY month, type "
+                "| SORT month ASC, count DESC, type ASC | LIMIT 10000",
+                lo,
+                hi,
+            )
+        ]
+
+    def d19(self, s, y):
+        query = [{"term": {"open_access.oa_status": s}}, {"range": {"publication_year": {"gte": y}}}]
+        return self.es.count(index=INDEX, query={"bool": {"filter": query}})["count"]
 
     # ------------------------------------------------------------ capabilities (design 3.3 and 3.4: works or cannot with the statement, never timed)
     def cap_txn_rollback(self, doc):

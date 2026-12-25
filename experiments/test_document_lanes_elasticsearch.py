@@ -348,3 +348,10 @@ def test_the_class_docstring_and_the_comparators_page_name_the_settings():
         and "index.translog.durability=request" in section
         and "\u2014" not in section
     )
+
+
+def test_the_delete_by_filter_refreshes_before_the_clock():
+    """`_delete_by_query` searches the last refreshed view, so an earlier unrefreshed write of the same copy gave a 409 in the adapter smoke."""
+    e = eng(refresh={})
+    assert e.prepare("D07a", (2020, "article", 5)) == (2020, "article", 5)
+    assert e.es.calls == [("refresh", {"index": "works"})]

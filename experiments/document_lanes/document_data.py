@@ -9,6 +9,7 @@ The oracle is plain Python over the same files, so an engine's answer is never c
 """
 
 import bisect
+import collections
 import gzip
 import hashlib
 import json
@@ -36,8 +37,9 @@ PROFILES = {
     },  # the kit's 6-work smoke pool: smoke only
 }
 WARM_SHARE = 0.10
-LIMITS = {"D08": 20, "D09": 100, "D10": 100, "D11": 100, "D13": 100}
+LIMITS = {"D08": 20, "D09": 100, "D10": 100, "D11": 100, "D13": 100, "D15": 100}
 REL_TOL = 1e-9
+TOP_TOPICS = 20  # D14
 
 
 def warm_of(n):
@@ -250,9 +252,24 @@ def draw_params(load_files, insert_files, profile, seed=SEED, log=print):
     floor, (d07a_lo, d07a_hi) = p["floor"], p["d07a"]
     type_year, status_year, topics, doi, cbc = {}, {}, {}, {}, {}
     cbc_by_ty = {}
-    total = 0
+    total, ids, years, date_years = 0, set(), {}, collections.Counter()
+    authors = (collections.Counter(), collections.Counter())  # D15: works per country, same element and any two
+    ids_same, extra = {}, {}  # D15: the first ids of each country, and the smallest id only a two-element match finds
     for i, d, _ in iter_docs(load_files):
         total += 1
+        only_cross = collections.Counter(), collections.Counter()
+        corresponding_in(d, only_cross)
+        for c in only_cross[0]:
+            ids_same.setdefault(c, TopN(LIMITS["D15"])).add(i)
+        for c in only_cross[1]:
+            if c not in only_cross[0]:
+                extra[c] = min(i, extra.get(c, i))
+        ids.add(i)
+        corresponding_in(d, authors)
+        if d.get("publication_date"):
+            date_years[int(d["publication_date"][:4])] += 1
+        if d.get("publication_year") is not None:
+            years[d["publication_year"]] = years.get(d["publication_year"], 0) + 1
         for r in res.values():
             r.add(i, d)
         t, y, c = d.get("type"), d.get("publication_year"), d.get("cited_by_count")
@@ -279,7 +296,7 @@ def draw_params(load_files, insert_files, profile, seed=SEED, log=print):
     log(f"pass 1: {total} works, {len(type_year)} (type, year), {len(topics)} topics, {len(doi)} DOI prefixes")
     K, b = p["K"], rngs["bind"]
 
-    def popular(counter, k, name):
+    def popular(counter, k, name, b=b):
         """k values of the counter that match at least `floor` works; a value below the floor is never drawn. A binding drawn on a size runs on every
         larger size (the sizes are nested prefixes of one pool), where its count can only grow."""
         keep = [x for x, c in counter.items() if c >= floor]
@@ -310,6 +327,32 @@ def draw_params(load_files, insert_files, profile, seed=SEED, log=print):
     params["D11"] = [{"topic": t} for t in popular(topics, K, "D11")]
     params["D12"] = [{}]
     params["D13"] = [{"prefix": x} for x in popular(doi, K, "D13")]
+    params["D14"] = params["D17"] = [{}]
+    own = random.Random(f"{seed}/bind-d14")  # their own draws: the older queries and D07a draw what they drew before
+    # D16: a year whose works cite at least `floor` loaded works (the sample is a small part of the snapshot, so most references leave it)
+    cited = {y: len(s) for y, s in cited_in_load(load_files, ids).items()}
+    if profile == "micro" and not cited:  # the 6-work smoke pool may cite nothing inside itself: smoke only
+        params["D16"] = [{"year": min(years)}]
+    else:
+        params["D16"] = [{"year": y} for y in popular(cited, K, "D16", own)]
+        if not params["D16"]:
+            raise SystemExit(f"D16: no loaded work cites another loaded work ({total} works, profile {profile})")
+    # D15: a country whose answer differs from a match over two different elements, so that a database that does that is wrong
+    same, cross = authors
+    first = LIMITS["D15"]
+    differs = {
+        c: n for c, n in same.items() if c in extra and (n < first or extra[c] < ids_same[c].a[-1])
+    }  # an id matched only across two elements lies inside the first 100, so the two readings give two answers
+    params["D15"] = [{"country": c} for c in popular(differs, K, "D15", own)]
+    if not params["D15"]:
+        if profile != "micro":
+            raise SystemExit(
+                f"D15: no country tells a same-element match from a match over two elements ({total} works)"
+            )
+        params["D15"] = [{"country": "US"}]
+    # D18: one publication year as a range of `publication_date`, the first day included and the first day of the next year excluded
+    params["D18"] = [{"lo": f"{y}-01-01", "hi": f"{y + 1}-01-01"} for y in popular(date_years, K, "D18", own)]
+    params["D19"] = [{"status": s, "year": y} for s, y in popular(status_year, K, "D19", own)]
     # D07a: (year, type, cited_by_count >= C) with C chosen so that d07a_lo to d07a_hi works match; combinations used once, a combination with no such C is skipped
     d07a, used = [], set()
     combos = sorted(cbc_by_ty)
@@ -418,11 +461,17 @@ def expected_reads(load_files, params):
     t07 = [TopN(LIMITS["D11"]) for _ in K["D11"]]
     t13 = [TopN(LIMITS["D13"]) for _ in K["D13"]]
     cnt = {
-        q: [0] * len(K[q]) for q in ("D08", "D09", "D10", "D11", "D13")
+        q: [0] * len(K[q]) for q in ("D08", "D09", "D10", "D11", "D13", "D15", "D18", "D19")
     }  # works that match each binding (the answers keep only the first of them)
     grp = {}
     d07 = {(b["year"], b["type"]): (j, b["cbc_min"]) for j, b in enumerate(K["D07a"])}
     m11 = [[] for _ in K["D07a"]]
+    topic_n = {}  # D14: topic id -> [entries, sum of cited_by_count]
+    t15 = [TopN(LIMITS["D15"]) for _ in K["D15"]]
+    kind = {}  # D16: id -> type of every loaded work
+    refs = [set() for _ in K["D16"]]
+    sources = {}  # D17: type -> distinct source ids
+    d18 = [{} for _ in K["D18"]]
     for i, d, _ in iter_docs(load_files):
         t, y, c = d.get("type"), d.get("publication_year"), d.get("cited_by_count")
         if t is not None and y is not None:
@@ -432,6 +481,33 @@ def expected_reads(load_files, params):
             hit = d07.get((y, t))
             if hit and c is not None and c >= hit[1]:
                 m11[hit[0]].append(i)
+        kind[i] = t
+        for x in d.get("topics") or []:
+            a = topic_n.setdefault(x["id"], [0, 0])
+            a[0] += 1
+            a[1] += c or 0
+        matched = (set(), set())
+        corresponding_in(d, matched)
+        for j, b in enumerate(K["D15"]):
+            if b["country"] in matched[0]:
+                cnt["D15"][j] += 1
+                t15[j].add(i)
+        for j, b in enumerate(K["D19"]):
+            if g(d, "open_access", "oa_status") == b["status"] and y is not None and y >= b["year"]:
+                cnt["D19"][j] += 1
+        for j, b in enumerate(K["D16"]):
+            if y == b["year"]:
+                refs[j].update(d.get("referenced_works") or [])
+        src = source_id(d)
+        if src is not None:
+            sources.setdefault(t, set()).add(src)
+        date = d.get("publication_date")
+        if date is not None:
+            for j, b in enumerate(K["D18"]):
+                if b["lo"] <= date < b["hi"]:
+                    cnt["D18"][j] += 1
+                    key = (date[:7], t)
+                    d18[j][key] = d18[j].get(key, 0) + 1
         if c is not None:
             for j, b in enumerate(K["D09"]):
                 if b["lo"] <= c < b["hi"]:
@@ -466,10 +542,72 @@ def expected_reads(load_files, params):
         "D11": [t.a for t in t07],
         "D12": [[{"type": t, "count": a[0], "sum": a[1], "avg": a[1] / a[0]} for t, a in sorted(grp.items())]],
         "D13": [t.a for t in t13],
+        "D14": [
+            [
+                {"topic": k, "works": a[0], "citations": a[1]}
+                for k, a in sorted(topic_n.items(), key=lambda x: (-x[1][0], x[0]))[:TOP_TOPICS]
+            ]
+        ],
+        "D15": [t.a for t in t15],
+        "D16": [],
+        "D17": [
+            [
+                {"type": t, "sources": n}
+                for t, n in sorted(((t, len(s)) for t, s in sources.items()), key=lambda x: (-x[1], x[0]))
+            ]
+        ],
+        "D18": [
+            [
+                {"month": m, "type": t, "count": n}
+                for (m, t), n in sorted(groups.items(), key=lambda x: (x[0][0], -x[1], x[0][1]))
+            ]
+            for groups in d18
+        ],
+        "D19": [],
         "D07a": m11,
     }
+    out["D19"] = list(cnt["D19"])
+    cited_counts = []
+    for s in refs:
+        by = {}
+        for r in s:
+            if r in kind:
+                by[kind[r]] = by.get(kind[r], 0) + 1
+        out["D16"].append([{"type": t, "count": n} for t, n in sorted(by.items(), key=lambda x: (-x[1], x[0]))])
+        cited_counts.append(sum(by.values()))
     out["counts"] = dict(cnt, D07a=[len(m) for m in m11])
+    if params.get("profile") != "micro":
+        out["counts"]["D16"] = cited_counts  # the floor of D16 is on the works cited, not on the works that cite
     return out
+
+
+def cited_in_load(load_files, ids):
+    """{publication year: the loaded works that a work of that year cites}, for the draw of D16. A reference to a work outside the loaded set joins to nothing."""
+    out = {}
+    for _, d, _ in iter_docs(load_files):
+        y = d.get("publication_year")
+        hit = [r for r in d.get("referenced_works") or [] if r in ids]
+        if y is not None and hit:
+            out.setdefault(y, set()).update(hit)
+    return out
+
+
+def corresponding_in(d, countries):
+    """The countries of the elements of `authorships` with `is_corresponding` true (`same`: one element holds both), and, apart, whether any element is corresponding and
+    which countries any element holds (`cross`: what a match over two different elements would accept)."""
+    same, anywhere, any_true = set(), set(), False
+    for a in d.get("authorships") or []:
+        anywhere.update(a.get("countries") or [])
+        if a.get("is_corresponding") is True:
+            any_true = True
+            same.update(a.get("countries") or [])
+    countries[0].update(same)
+    if any_true:
+        countries[1].update(anywhere)
+
+
+def source_id(d):
+    return g(d, "primary_location", "source", "id")
 
 
 def check_floors(params):
@@ -478,7 +616,7 @@ def check_floors(params):
     bad = []
     for q, ns in params["match_counts"].items():
         for j, n in enumerate(ns):
-            if (not lo <= n <= hi) if q == "D07a" else n < floor:
+            if (not lo <= n <= hi) if q == "D07a" else n < floor and not (q == "D15" and params["profile"] == "micro"):
                 bad.append(f"{q} {json.dumps(params[q][j], sort_keys=True)} matches {n}")
     if bad:
         raise SystemExit(
@@ -493,10 +631,36 @@ _TOPICS = [f"https://openalex.org/T{10000 + i}" for i in range(12)]
 _REG = ["1016", "1007", "1038", "1371", "21825"]
 
 
+def _synth_refs(i):
+    """References of a synthetic work, to earlier works and sometimes outside the set, from a generator of its own (a third of the works cite nothing)."""
+    r = random.Random(f"refs/{i}")
+    n = r.randrange(0, 6) if r.random() > 0.3 else 0
+    return [f"https://openalex.org/W{9_000_000 + x}" for x in sorted({r.randrange(0, i + 50) for _ in range(n)})]
+
+
+def _synth_location(i):
+    r = random.Random(f"location/{i}")
+    x = r.random()
+    if x < 0.1:
+        return None
+    return {"source": None if x < 0.2 else {"id": f"https://openalex.org/S{r.randrange(40)}", "display_name": "s"}}
+
+
+def _synth_date(i, year):
+    r = random.Random(f"date/{i}")
+    return f"{year}-{r.randrange(1, 13):02d}-{r.randrange(1, 29):02d}"
+
+
+def _synth_countries(i, j):
+    r = random.Random(f"countries/{i}/{j}")
+    return sorted(r.sample(["DE", "KR", "NL", "US"], r.randrange(0, 3)))
+
+
 def synth_work(i, rng):
     """One work shaped like an OpenAlex record (nested objects, arrays, explicit nulls, empty arrays). Labelled synthetic: it is not OpenAlex data."""
     wid = f"https://openalex.org/W{9_000_000 + i}"
     has_doi = rng.random() < 0.8
+    year = random.Random(f"year/{i}").randrange(2015, 2019)
     kws = [
         {
             "id": f"https://openalex.org/keywords/k{rng.randrange(50)}",
@@ -510,7 +674,7 @@ def synth_work(i, rng):
             "author": {"id": f"https://openalex.org/A{rng.randrange(10**6)}", "display_name": f"A B{j}", "orcid": None},
             "author_position": "first" if j == 0 else "middle",
             "is_corresponding": rng.random() < 0.3,
-            "countries": [],
+            "countries": _synth_countries(i, j),
             "affiliations": [],
         }
         for j in range(rng.randrange(0, 4))
@@ -529,7 +693,7 @@ def synth_work(i, rng):
         "doi": f"https://doi.org/10.{rng.choice(_REG)}/syn.{i}" if has_doi else None,
         "title": f"Synthetic work {i}",
         "type": rng.choice(_TYPES),
-        "publication_year": rng.randrange(2015, 2019),
+        "publication_year": year,
         "cited_by_count": int(rng.paretovariate(1.2)) - 1,
         "ids": {
             "openalex": wid,
@@ -548,7 +712,9 @@ def synth_work(i, rng):
         "concepts": [],
         "abstract_inverted_index": None,
         "counts_by_year": [],
-        "referenced_works": [],
+        "referenced_works": _synth_refs(i),
+        "publication_date": _synth_date(i, year),
+        "primary_location": _synth_location(i),
         "fwci": round(rng.random() * 3, 6) if rng.random() < 0.5 else None,
         "is_retracted": False,
         "language": "en",

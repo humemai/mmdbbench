@@ -62,7 +62,7 @@ def test_the_draw_runs_the_harness_and_reports_every_family(root):
     assert "pass 1: 3000 works" in out.stdout
     if out.returncode == 0:
         res = json.loads([ln for ln in out.stdout.splitlines() if ln.startswith("{")][-1])
-        assert set(res["match_counts"]) == {"D08", "D09", "D10", "D11", "D13", "D07a"}
+        assert set(res["match_counts"]) == {"D08", "D09", "D10", "D11", "D13", "D15", "D16", "D18", "D19", "D07a"}
     else:
         assert "FAIL" in out.stdout  # the synthetic pool is small: a draw that stops on a floor is the checker working
 

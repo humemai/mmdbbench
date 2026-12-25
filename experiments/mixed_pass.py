@@ -35,6 +35,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 for _d in (HERE, os.path.join(HERE, "table_lanes")):
     if _d not in sys.path:
         sys.path.insert(0, _d)
+import humemdb_pin  # noqa: E402
 import row_provenance  # noqa: E402
 import shared_queue as sq  # noqa: E402
 import table_analyze  # noqa: E402
@@ -494,7 +495,7 @@ def wrapper_deps(cli_path):
     for line in open(sh, encoding="utf-8"):
         if line.startswith("cli()"):
             for m in re.finditer(r"--with\s+(?:'([^']+)'|\"([^\"]+)\"|(\S+))", line):
-                spec = next(g for g in m.groups() if g)
+                spec = next(g for g in m.groups() if g).replace("$HUMEMDB_VERSION", humemdb_pin.VERSION)  # humemdb.env
                 d = re.fullmatch(
                     r"\$\{([A-Za-z_][A-Za-z0-9_]*):-([^}]+)\}", spec
                 )  # a default such as ${KV_ARCADE_PACKAGE:-arcadedb==26.12.1.post1}; the variable, when set and not empty, replaces it

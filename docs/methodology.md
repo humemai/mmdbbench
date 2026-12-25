@@ -72,7 +72,7 @@ Each rule file starts from the lane's first registration and adds dated amendmen
 | cross-model | [PREREG-cross-model-lane.md](https://github.com/humemai/mmdbbench/blob/main/experiments/cross_model_lane/PREREG-cross-model-lane.md) |
 | lifecycle | [PREREG-lifecycle-lane.md](https://github.com/humemai/mmdbbench/blob/main/experiments/lifecycle_lane/PREREG-lifecycle-lane.md) |
 
-The table lanes run no TPC-C in this pass. The databases of each lane are in [The next design, 6.1](next-design.md#61-roster-per-lane), and what is tested in [coverage](coverage.md). Embedded and server databases are ranked apart ([deployment classes](preregistration-draft.md#deployment-classes)). The rules for [the databases we maintain](preregistration-draft.md#engines-we-maintain) also hold.
+The table lanes also run the five TPC-C transactions, on 10 warehouses. The databases of each lane are in [The next design, 6.1](next-design.md#61-roster-per-lane), and what is tested in [coverage](coverage.md). Embedded and server databases are ranked apart ([deployment classes](preregistration-draft.md#deployment-classes)). The rules for [the databases we maintain](preregistration-draft.md#engines-we-maintain) also hold.
 
 ## Who makes this
 

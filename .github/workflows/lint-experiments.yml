@@ -13,7 +13,7 @@ on:
     paths:
       - 'experiments/**'
       - 'docs/coverage.md'
-      - 'research/studies/small-pass-20261218/config.env'
+      - 'research/studies/small-pass-20261225/config.env'
       - '.github/workflows/lint-experiments.yml'
   push:
     branches:
@@ -21,7 +21,7 @@ on:
     paths:
       - 'experiments/**'
       - 'docs/coverage.md'
-      - 'research/studies/small-pass-20261218/config.env'
+      - 'research/studies/small-pass-20261225/config.env'
       - '.github/workflows/lint-experiments.yml'
   workflow_dispatch:
 

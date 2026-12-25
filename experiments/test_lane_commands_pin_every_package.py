@@ -54,6 +54,7 @@ def run_ab_specs():
                 spec = next(g for g in m.groups() if g).rstrip(
                     ")"
                 )  # `deps=(--with numpy==2.5.5)`: the bracket of the shell array is not the package
+                spec = spec.replace("$HUMEMDB_VERSION", humemdb_pin.VERSION)  # the lane scripts source humemdb.env
                 var = re.match(r"^[A-Za-z0-9_.-]+==\$\{?([A-Za-z_][A-Za-z0-9_]*)\}?$", spec)
                 if var and re.search(rf'^{var.group(1)}="\$\{{[A-Za-z_]+:-[0-9][0-9A-Za-z.]*\}}"', text, re.M):
                     spec = (
@@ -108,8 +109,7 @@ def test_the_check_refuses_what_it_should():
 
 
 def test_every_typed_humemdb_version_is_the_pin():
-    """The lane scripts, the workflow, the run instructions and the usage lines type the version out: each one is the pin's. The lane scripts keep it typed because
-    `mixed_pass.wrapper_deps` and the pass kit read their `cli()` lines as text."""
+    """The workflows, the run instructions and the usage lines type the version out: each one is the pin's. The lane scripts read it from humemdb.env."""
     root = os.path.dirname(HERE)
     files = glob.glob(os.path.join(root, ".github", "workflows", "*.yml")) + glob.glob(os.path.join(HERE, "*.py"))
     files.append(os.path.join(root, "docs", "reproduce-next.md"))

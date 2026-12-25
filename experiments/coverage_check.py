@@ -19,7 +19,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 PAGE = HERE.parent / "docs" / "coverage.md"
-KIT = HERE.parent / "research" / "studies" / "small-pass-20261218" / "config.env"
+KIT = HERE.parent / "research" / "studies" / "small-pass-20261225" / "config.env"
 PARTS = {  # part of the benchmark -> the lane name of the kit
     "table OLTP": "table",
     "table OLAP": "table",
@@ -103,7 +103,8 @@ def problems(rows, kit_text, issue_open=None):
         if twice:
             out.append(f"{kind}: said twice for {', '.join(twice)}")
     kit = re.search(r'^LANES="([^"]*)"', kit_text, re.M)
-    lanes = set(kit.group(1).split()) if kit else set()
+    # graph_lsqb, graph_snb and graph_snb_bi are the graph lane on the data of a suite (#993), not parts of their own
+    lanes = {"graph" if x.startswith("graph_") else x for x in kit.group(1).split()} if kit else set()
     if lanes != set(PARTS.values()):
         out.append(f"the lanes of the kit and of this list differ: {', '.join(sorted(lanes ^ set(PARTS.values())))}")
     out += unscheduled(rows, kit_text)

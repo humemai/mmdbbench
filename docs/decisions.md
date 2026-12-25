@@ -523,3 +523,7 @@ This is a proposal, not a pinned size. The rule is the largest count whose data 
 ## Money and dates in each database's own type (2026-12-25)
 
 The table lanes store money in an exact decimal and dates in a date type wherever the database has one, and in its closest type where it has none. Money as a floating-point number and dates as text are not how a user of MongoDB, SurrealDB, or ArcadeDB would set up these tables, and a float constant is not equal to the decimal it looks like. See [Methodology](methodology.md#money-and-dates) and [#1001](https://github.com/humemai/mmdbbench/issues/1001).
+
+## The kit of the small-size run loads every store itself (2026-12-25)
+
+The stores of the earlier work folder could be reused only where the engine's version, the input data, and the lane's load code and schema were unchanged. That holds for some engines of the key-value, time series, text search, and cross-model lanes, not for the table, document, or graph lanes, and not for HumemDB, SQLite, or vec1. The kit loads everything again under one harness commit: adopting part of the stores would save about half a day of untimed loading and would need records checked by hand and code used once. The LSQB, LDBC SNB Interactive v1, and LDBC SNB BI suites are extra lanes of the mixed pass, each with its own data root and work folder, because a suite is the graph lane on another schema and data.

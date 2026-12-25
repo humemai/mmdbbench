@@ -1,0 +1,1 @@
+# The expected answers of the run, by path below the work folder. Written by the label `answers` and committed before the first timed run. A golden.json is stored packed: check it with `zcat golden.json.gz | sha256sum`.

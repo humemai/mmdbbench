@@ -16,7 +16,7 @@ import shutil
 import sys
 import time
 
-LANES = ("table", "document", "kv", "lifecycle", "ts", "text", "graph", "cross_model")
+LANES = ("table", "document", "kv", "lifecycle", "ts", "text", "graph", "graph_lsqb", "graph_snb", "graph_snb_bi", "cross_model")
 OVER = "over cap"
 
 
@@ -324,6 +324,8 @@ def done(out, rc):
         it = next(i for i in items if i["id"] == cur["id"])
         if it["kind"] == "load":
             second, seconds = load_outcome(root, it, rc)
+            if ".tpcc_" in it["name"]:  # a TPC-C store has no check before the timed cells: nothing follows its load
+                it["followed"] = True
             if second == "loaded" and rc != 0:  # the key-value lane's `load` phase runs `integrity` after it
                 second = f"error (loaded, then the load phase ended with exit {rc})"
             end(it, second, seconds)

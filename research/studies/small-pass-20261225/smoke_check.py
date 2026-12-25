@@ -1,6 +1,6 @@
 """Smoke check of the kit (humemai/mmdbbench#794): every engine of the roster must have scored rows. A smoke that scores 0 rows has fooled us before (smoke-must-show-scored-rows).
 
-    uv run --no-project python -I smoke_check.py SMOKE_ROOT LANE:BACKENDS ...      (LANE is the folder SMOKE_ROOT/LANE[-native]/study/rows.jsonl of a lane's `smoke`)
+    uv run --no-project python -I smoke_check.py SMOKE_ROOT LANE:BACKENDS ...      (LANE is a folder of SMOKE_ROOT; its rows are every rows.jsonl below it)
 
 A row is scored when its outcome is `answered` or `rewrite` (or it is valid with `ops_per_s`/`median_ms`). Prints one line per lane and engine; exits 1 when any listed engine has 0 scored rows
 or no rows file. An engine that a lane declares `cannot express` for every cell shows as `cannot express`, never as a pass.
@@ -21,7 +21,7 @@ def main(argv):
     for spec in argv[1:]:
         lane, _, backs = spec.partition(":")
         counts, declared = {}, {}
-        files = glob.glob(os.path.join(root, lane + "*", "**", "rows.jsonl"), recursive=True)
+        files = glob.glob(os.path.join(root, lane, "**", "rows.jsonl"), recursive=True)  # this folder only: `graph` is not `graph_lsqb`
         for f in files:
             for line in open(f):
                 r = json.loads(line)

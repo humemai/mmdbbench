@@ -16,7 +16,7 @@ import shutil
 import sys
 import time
 
-LANES = ("table", "document", "kv", "lifecycle", "ts", "text", "graph", "cross_model")
+LANES = ("table", "document", "kv", "lifecycle", "ts", "text", "graph", "graph_lsqb", "graph_snb", "graph_snb_bi", "cross_model")
 OVER = "over cap"
 
 
@@ -221,6 +221,8 @@ def load_outcome(root, it, rc):
 
 def end(it, second, seconds=None):
     it["second"], it["seconds"] = second, seconds
+    if it["kind"] == "load" and ".tpcc_" in it["name"]:  # a TPC-C store has no check before the timed cells: nothing follows its load
+        it["followed"] = True
     print(f"{it['lane']} {it['unit']} {label(it)}: first {it['first']}, second {second}", file=sys.stderr)
 
 

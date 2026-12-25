@@ -1,5 +1,6 @@
-"""The kit of the next small pass (research/studies/small-pass-20261218, humemai/mmdbbench#794) against the roster of small_pass.py."""
+"""The kit of the next small pass (research/studies/small-pass-20261225, humemai/mmdbbench#794, #993) against the roster of small_pass.py."""
 
+import fnmatch
 import json
 import os
 import re
@@ -7,7 +8,7 @@ import subprocess
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-KIT = os.path.join(HERE, "..", "research", "studies", "small-pass-20261218")
+KIT = os.path.join(HERE, "..", "research", "studies", "small-pass-20261225")
 for p in (HERE, os.path.join(HERE, "text_search_lane"), os.path.join(HERE, "table_lanes")):
     if p not in sys.path:
         sys.path.insert(0, p)
@@ -55,13 +56,75 @@ KIT_LANE = {
 }
 
 
+# the graph lane on the schema and data of one suite (#993): extra lanes of the mixed pass
+GRAPH_SUITES = {"graph_lsqb", "graph_snb", "graph_snb_bi"}
+
+
+def run_ab_text():
+    with open(os.path.join(KIT, "run_ab.sh"), encoding="utf-8") as fh:
+        return fh.read()
+
+
+def claims():
+    with open(os.path.join(KIT, "claims.tsv"), encoding="utf-8") as fh:
+        head, *lines = fh.read().splitlines()
+    return [dict(zip(head.split("\t"), x.split("\t"), strict=True)) for x in lines]
+
+
+def shell_function(name):
+    text = run_ab_text()
+    start = text.index(f"\n{name}() {{") + 1
+    return text[start : text.index("\n}\n", start) + 2]
+
+
+def test_the_two_snb_suites_run_the_roster_without_the_arm_that_has_no_view():
+    c = config()
+    assert c["SNB_BACKENDS"].split(",") == [b for b in c["GL_BACKENDS"].split(",") if not b.endswith("_nogav")]
+
+
+def test_every_claim_is_a_label_of_the_kit_and_comes_after_the_claims_it_needs():
+    rows = claims()
+    labels = [r["out"] for r in rows]
+    assert len(set(labels)) == len(labels)
+    run_ab = run_ab_text()
+    arms = re.findall(r"^    ([a-z_*|\- ]+?)\)", run_ab[run_ab.index("\nrun() {") :], re.M)
+    patterns = [p.strip() for a in arms for p in a.split("|") if p.strip() != "*"]
+    for n, r in enumerate(rows):
+        assert any(fnmatch.fnmatchcase(r["out"], p) for p in patterns), r["out"]
+        assert set(filter(None, r["after"].split(","))) <= set(labels[:n]), (r["out"], r["after"])
+        assert r["timed"] == ("yes" if r["out"].startswith("mixed-par") else "no"), r["out"]
+        assert float(r["est_hours"]) > 0
+
+
+def test_the_data_labels_load_every_engine_of_every_lane_once():
+    """A lane split into engine groups must not lose or repeat an engine."""
+    c = config()
+    groups = {}
+    for r in claims():
+        lane, sep, group = r["out"].partition("-data")
+        if sep:
+            groups.setdefault(lane, []).append(group.lstrip("-"))
+    assert set(groups) == set(c["LANES"].split()) - {"vector"}
+    lists = {"table": "TL_BACKENDS", "document": "DL_BACKENDS", "text": "TX_BACKENDS", "cross_model": "CM_BACKENDS"}
+    for lane, var in lists.items():
+        got = []
+        for g in groups[lane]:
+            script = shell_function("engines_of") + '\nengines_of "$1" "$2"'
+            out = subprocess.run(["bash", "-c", script, "sh", c[var], g], capture_output=True, text=True, check=True)
+            got += out.stdout.split()
+        assert sorted(got) == sorted(c[var].split(",")), lane
+    for lane in set(groups) - set(lists):
+        assert groups[lane] == [""], lane
+
+
 def test_every_lane_of_the_roster_is_in_the_kit_or_left_out_with_an_open_issue():
     """A lane that drops out of the pass must say why with an issue number: it cannot be left out silently (cross_model was, until #794)."""
     c = config()
     lanes = set(c["LANES"].split())
     left = dict(x.split(":", 1) for x in c.get("LANES_LEFT_OUT", "").split())
     assert set(sp.ROSTER) <= set(KIT_LANE), "a lane of the roster has no kit name here"
-    assert set(KIT_LANE.values()) >= lanes, "LANES names a lane the roster does not have"
+    assert set(KIT_LANE.values()) | GRAPH_SUITES >= lanes, "LANES names a lane the roster does not have"
+    assert GRAPH_SUITES <= lanes, "a graph suite of #993 is not in the pass"
     for lane in sp.ROSTER:
         k = KIT_LANE[lane]
         assert k in lanes or re.fullmatch(r"#\d+", left.get(k, "")), (
@@ -75,8 +138,8 @@ def test_the_cross_model_lane_is_in_the_pass_with_its_roster_engines_and_the_dat
     c = config()
     assert "cross_model" in c["LANES"].split() and "cross_model" not in c["FIRST_CAP_LANES"].split()
     assert c["CM_BACKENDS"] == sp.backends("cross_model")
-    run_ab = open(os.path.join(KIT, "run_ab.sh"), encoding="utf-8").read()
-    assert "cross_model) CLI=$E/cross_model_lane/cross_model_cli.py" in run_ab and "cross_model-data" in run_ab
+    assert "cross_model) CLI=$E/cross_model_lane/cross_model_cli.py" in run_ab_text()
+    assert any(r["out"].startswith("cross_model-data") for r in claims())
     assert "is not built" not in open(os.path.join(KIT, "README.txt"), encoding="utf-8").read()
 
 
@@ -218,9 +281,8 @@ def test_the_text_data_set_of_the_kit_schedules_every_query_type():
 
 def test_the_t08_passage_set_of_the_data_set_is_the_one_the_kit_checks(tmp_path):
     """The hybrid class searches a fixed part of NQ (#887): `text-data` refuses a `params.json` that records another set than the pinned one."""
-    kit = os.path.join(HERE, "..", "research", "studies", "small-pass-20261218")
-    config = open(os.path.join(kit, "config.env"), encoding="utf-8").read()
-    text = open(os.path.join(kit, "run_ab.sh"), encoding="utf-8").read()
+    config = open(os.path.join(KIT, "config.env"), encoding="utf-8").read()
+    text = run_ab_text()
     n = re.search(r"^TX_T08_PASSAGES=(\d+)$", config, re.M)[1]
     sha = re.search(r"^TX_T08_IDS_SHA256=([0-9a-f]{64})$", config, re.M)[1]
     definition = open(os.path.join(HERE, "text_search_lane", "text_search_data.py"), encoding="utf-8").read()
@@ -251,18 +313,16 @@ def test_the_queue_labels_need_only_the_memory_shape_from_the_host():
 
 def test_the_sample_check_has_a_claim_after_text_data():
     """#857: the results page needs the comparison of the sample with all judged questions, so the kit makes it."""
-    labels = [
-        line.split("\t")[5] for line in open(os.path.join(KIT, "claims.tsv"), encoding="utf-8").read().splitlines()[1:]
-    ]
-    assert labels.index("sample-check") == labels.index("text-data") + 1
-    assert "sample-check)" in open(os.path.join(KIT, "run_ab.sh"), encoding="utf-8").read()
+    check = next(r for r in claims() if r["out"] == "sample-check")
+    assert check["after"].startswith("text-data")
+    assert "sample-check)" in run_ab_text()
     lane = open(os.path.join(HERE, "text_search_lane", "run_ab.sh"), encoding="utf-8").read()
     assert "sample-check) cli sample-check" in lane
 
 
 def test_the_work_folder_is_not_the_one_of_the_trials():
     """#794: stores, calibration peaks, and the vector schedule of the trials must not be reused."""
-    assert not config()["WORK_ROOT"].rstrip("}").endswith("small-pass-20261218")
+    assert not config()["WORK_ROOT"].rstrip("}").endswith(("small-pass-20261218", "small-pass-20261223"))
 
 
 def test_every_lane_plan_reads_the_calibration_walls_and_the_kit_plans_again_after_calibrate():
@@ -318,6 +378,12 @@ def test_a_data_label_refuses_to_run_where_no_memory_scope_can_be_made(tmp_path)
     script = f'EXP() {{ echo "{HERE}"; }}\n{fn}\nneed_scope'
     p = subprocess.run(["bash", "-c", script], env=env, capture_output=True, text=True, timeout=120)
     assert p.returncode == 4 and "refused" in p.stdout and "Failed to connect" in p.stdout, p.stdout + p.stderr
-    for label in ("table-data | ", "native-data)", "sample-check)"):
+    for name in ("data_start", "smoke", "confirm_capped", "audit_threads"):
+        body = text[text.index(f"\n{name}() {{") :]
+        assert "need_scope || return $?" in body[: body.index("\n}\n")], name
+    for name in ("prep_label", "data_label"):
+        body = text[text.index(f"\n{name}() {{") :]
+        assert "data_start || return $?" in body[: body.index("\n}\n")], name
+    for label in ("graph-inputs)", "sample-check)"):
         arm = text[text.index("\n    " + label) :]
-        assert "need_scope || return $?" in arm[: arm.index(";;")], label
+        assert "data_start || return $?" in arm[: arm.index(";;")], label

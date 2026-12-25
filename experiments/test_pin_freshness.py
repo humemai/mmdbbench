@@ -489,3 +489,12 @@ def test_one_image_name_carries_two_pins_through_variants(tmp_path):
         and "allowed only in Dockerfile.composed" in row["note"]
         and "adapter_ci.py" in row["note"]
     )
+
+
+def test_the_humemdb_pin_is_read_from_its_one_setting():
+    """The lane wrappers say `humemdb==$HUMEMDB_VERSION`; a check that cannot read it would never report a stale pin (#873)."""
+    import humemdb_pin
+
+    pins = {(p.name, p.version) for p in P.collect_pins() if p.kind == "pypi"}
+    assert ("humemdb", humemdb_pin.VERSION) in pins
+    assert any(f.endswith("run_ab.sh") for f in P.lane_pins()["humemdb"][humemdb_pin.VERSION])

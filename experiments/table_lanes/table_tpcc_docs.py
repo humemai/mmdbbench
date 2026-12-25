@@ -335,14 +335,14 @@ LOW_STOCK_SURQL = (
 class SurrealSession(DocSession):
     def _q(self, sql, vars):
         on = getattr(self.eng, "txn", None) or self.eng.cx
-        # no transaction uses a column that can hold NULL, so nothing is converted here
+        # `o_carrier_id` and `ol_delivery_d` can come back as the client's `Null`; no transaction uses their values, so nothing is converted here
         return on.query(sql, vars).execute()[-1]
 
     def rows(self, table, cols, eq):
         """For the check, after the clock: the client's `Null` as None, as the check compares it."""
         import surreal_common
 
-        return surreal_common.unnull(super().rows(table, cols, eq))
+        return [tuple(surreal_common.unnull(x) for x in r) for r in super().rows(table, cols, eq)]
 
     @staticmethod
     def _target(table, eq):

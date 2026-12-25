@@ -143,7 +143,7 @@ def test_surrealdb_nulls_are_converted_after_the_clock(monkeypatch):
     session.eng = e
     e.cx, before = Client([{"o_carrier_id": Null()}]), clock[0]
     assert isinstance(session.where("orders", {}, ["o_carrier_id"])[0]["o_carrier_id"], Null) and clock[0] == before
-    assert session.rows("orders", ["o_carrier_id"], {}) == [[None]]
+    assert session.rows("orders", ["o_carrier_id"], {}) == [(None,)]
 
 
 def _leaves(v):

@@ -25,7 +25,7 @@ The two base prefixes are not header-patched: the header says 35,000,000 or 7,41
 |---|---|---|---|---|
 | `arcadedb_native` | ArcadeDB embedded, native build, JVector | `DOT_PRODUCT` | `EUCLIDEAN` | `efSearch` of `vectorNeighbors` |
 | `arcadedb_jvm` | ArcadeDB embedded, JVM build, JVector | `DOT_PRODUCT` | `EUCLIDEAN` | `efSearch` of `vectorNeighbors` |
-| `sqlite_vec1` | SQLite 3.54.1 with its own `vec1` extension (built from the pinned release, run in `apsw` 3.54.1.0), flat index, exact scan | `cannot express` (no dot product) | L2 | none, recall is read as measured on a fixed random subset of 200 queries (20 warm-up) |
+| `sqlite_vec1` | SQLite 3.55.0 with its own `vec1` extension (built from the pinned release, run in `apsw` 3.55.0.0), flat index, exact scan | `cannot express` (no dot product) | L2 | none, recall is read as measured on a fixed random subset of 200 queries (20 warm-up) |
 | `pgvector` | PostgreSQL 19, pgvector 0.8.7, HNSW, container pinned by digest | `vector_ip_ops` | `vector_l2_ops` | `hnsw.ef_search` |
 | `qdrant` | Qdrant 1.21.0, HNSW (PiPNN for segments of 30,000 points or more, at the engine's defaults) | `Dot` | `Euclid` | `hnsw_ef` |
 | `arangodb` | ArangoDB 3.12.15, vector index | `innerProduct` | `l2` | `nProbe` |
@@ -50,7 +50,7 @@ A `pgvector` cell starts one container with the label `vector_lane=1` and the pi
 ```bash
 cd experiments
 export PYTHONPATH=$PWD
-uv run --no-project --with numpy --with apsw==3.54.1.0 --with h5py \
+uv run --no-project --with numpy --with apsw==3.55.0.0 --with h5py \
   python -m vector_lane smoke --data-root "$MMDB_DATA" --workdir "${BENCH_WORKDIR:-/tmp}/vector_lane" --out-dir /tmp/vector_lane-smoke --arms sqlite_vec1
 uv run --no-project --with numpy --with 'psycopg[binary]' --with pgvector \
   python -m vector_lane smoke --data-root "$MMDB_DATA" --workdir "${BENCH_WORKDIR:-/tmp}/vector_lane" --out-dir /tmp/vector_lane-smoke --arms pgvector --mem-gib 6
@@ -84,8 +84,8 @@ The folder `experiments/vector_lane/study/` holds `run_ab.sh`, which runs one ph
 Build once, measure on a copy ([#326](https://github.com/humemai/mmdbbench/issues/326)): load and index build need no quiet host, so they can run as their own claim and the timed claims only measure. Set `VECLANE_STORES` (a folder of built stores) in the study's environment, run `OUT=build` as a `bulk` claim, and queue the timed claims with `after` set to that build claim (the Tower queue's `after` is how a claim declares the store it needs; a `bulk` claim does not hold the solo lane). The build writes `<VECLANE_STORES>/<arm>/<dataset>/{db,store.json}`; each timed claim copies it to a fresh path, checks the copy against the SHA-256 in `store.json`, and its row records the build time apart from the timed figures. The same by hand for one cell:
 
 ```
-uv run --no-project --with numpy --with apsw==3.54.1.0 --with h5py python -m vector_lane build --one --arm sqlite_vec1 --dataset sift1m --store-root stores --data-root DATA --workdir work
-uv run --no-project --with numpy --with apsw==3.54.1.0 --with h5py python -m vector_lane cell --arm sqlite_vec1 --dataset sift1m --store-root stores --data-root DATA --workdir work --calibrate --oppoints op.json --out rows.jsonl
+uv run --no-project --with numpy --with apsw==3.55.0.0 --with h5py python -m vector_lane build --one --arm sqlite_vec1 --dataset sift1m --store-root stores --data-root DATA --workdir work
+uv run --no-project --with numpy --with apsw==3.55.0.0 --with h5py python -m vector_lane cell --arm sqlite_vec1 --dataset sift1m --store-root stores --data-root DATA --workdir work --calibrate --oppoints op.json --out rows.jsonl
 ```
 
 An engine with no copy (pgvector, until a volume snapshot is built) keeps building inside its own claim, and the build phase says so. Rules: section 10 of `PREREG-vector-lane.md`. The other lane kits (key-value, document, time series, text search) already load once into a store and copy it per run; what this pattern adds, and they take over, is the two SHA-256 of the store, the build time on the row and the `after` ordering.

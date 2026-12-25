@@ -5,7 +5,7 @@ The official Umbra schema, views, precomputations, and query texts run on DuckDB
 data root; each answer must equal the one of the lane's SQLite reference. The only changes to the official texts are what DuckDB does not parse (`storage = paged`,
 `FORCEORDER`) and `::float`, which is 4 bytes in DuckDB and 8 in Umbra. Not an LDBC Benchmark, and nothing here is timed.
 
-uv run --no-project --with duckdb==2.0.1 --with sqlean.py==3.54.1.0 python -I experiments/tools/check_snb_bi_reference.py \\
+uv run --no-project --with duckdb==2.0.1 --with sqlean.py==3.55.0 python -I experiments/tools/check_snb_bi_reference.py \\
     --repo <ldbc_snb_bi> --snapshot <initial_snapshot> --data-root <SNB BI data root> --work <empty folder>
 """
 

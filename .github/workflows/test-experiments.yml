@@ -71,7 +71,7 @@ jobs:
       # `python -m pytest`, so a missing package fails instead of skipping. pytest-xdist, 4 workers (the 4 cores of the runner), and pytest-split into 4 shards: the serial run took 8 minutes.
       - name: Run the harness tests
         working-directory: experiments
-        run: uv run --no-project --with pytest --with numpy --with pandas --with pyarrow --with requests --with matplotlib --with pymongo --with redis --with sqlean.py==3.54.1.0 --with humemdb==0.6.0 --with 'surrealdb[embedded]==3.0.0' --with pytest-xdist --with pytest-split python -m pytest -q -rs -p no:cacheprovider -n 4 --splits 4 --group ${{ matrix.shard }} .
+        run: uv run --no-project --with pytest --with numpy --with pandas --with pyarrow --with requests --with matplotlib --with pymongo --with redis --with sqlean.py==3.55.0 --with humemdb==0.6.0 --with 'surrealdb[embedded]==3.0.0' --with pytest-xdist --with pytest-split python -m pytest -q -rs -p no:cacheprovider -n 4 --splits 4 --group ${{ matrix.shard }} .
 
   # A failed run on main or on the schedule opens one issue per workflow (or comments on the open one), so a failure nobody was watching
   # for is seen. It posts nothing else and uses no key: the token of the run, issues: write on this job only.

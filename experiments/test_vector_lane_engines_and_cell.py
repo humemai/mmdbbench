@@ -87,7 +87,7 @@ def test_sqlite_vec1_cannot_express_inner_product_and_says_why():
 
 
 def test_vec1_pins_are_the_pinned_release_and_a_changed_archive_is_refused(tmp_path, monkeypatch):
-    assert vec1_ext.RELEASE == "3540100" and vec1_ext.SQLITE_VERSION == "3.54.1"
+    assert vec1_ext.RELEASE == "3550000" and vec1_ext.SQLITE_VERSION == "3.55.0"
     assert vec1_ext.APSW_VERSION.startswith(vec1_ext.SQLITE_VERSION + ".")
     assert all(len(h) == 64 for h in (vec1_ext.SRC_SHA256, vec1_ext.VEC1_SHA256, vec1_ext.AMALGAMATION_SHA256))
     assert vec1_ext.SRC_URL.endswith(f"sqlite-src-{vec1_ext.RELEASE}.zip") and vec1_ext.SRC_URL.startswith(
@@ -148,7 +148,7 @@ def test_sqlite_vec1_refuses_a_library_of_another_release(tmp_path, monkeypatch)
 
 @pytest.mark.parametrize("metric", ("l2", "cosine"))
 def test_real_sqlite_vec1_is_exact_commits_and_reads_the_class_back(tmp_path, metric):
-    """vec1 compiled from the pinned archives into apsw (needs apsw, network and a C compiler: `--with apsw==3.54.1.0`)."""
+    """vec1 compiled from the pinned archives into apsw (needs apsw, network and a C compiler: `--with apsw==3.55.0.0`)."""
     pytest.importorskip("apsw")
     if shutil.which(os.environ.get("CC", "cc")) is None:
         pytest.skip("no C compiler")
@@ -164,7 +164,7 @@ def test_real_sqlite_vec1_is_exact_commits_and_reads_the_class_back(tmp_path, me
         e.load(base)
         e.build_index()
         assert (
-            e.row_count() == 300 and e.index_s > 0 and "SQLite 3.54.1" in e.version and "vec1 version 0.8" in e.version
+            e.row_count() == 300 and e.index_s > 0 and "SQLite 3.55.0" in e.version and "vec1 version 0.8" in e.version
         )
         b = base / np.linalg.norm(base, axis=1, keepdims=True) if metric == "cosine" else base
         for x in q:

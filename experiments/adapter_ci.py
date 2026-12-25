@@ -209,7 +209,7 @@ VECTOR_ARMS = {
     "arcadedb_server": {"deps": ["numpy==2.5.5"], "image": arcadedb_build.image("jvm")},
     "arcadedb_server_native": {"deps": ["numpy==2.5.5"], "image": arcadedb_build.image("native")},
     "sqlite_vec1": {
-        "deps": ["numpy==2.5.5", "apsw==3.54.1.0"],
+        "deps": ["numpy==2.5.5", "apsw==3.55.0.0"],
         "image": "",
     },  # vec1 is compiled from the pinned SQLite release by the arm (vector_lane/vec1_ext.py)
     "humemdb": {

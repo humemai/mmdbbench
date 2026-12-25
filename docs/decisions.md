@@ -134,7 +134,7 @@ On a host with two core types, every timed run of a pass is pinned to the perfor
 
 - Arms in `SCHEDULED` (`engines.py`) and in the arm table of section 4: old ten (no `vec1` arm, the text said "No `vec1` arm exists in the repository"), new eleven with `sqlite_vec1`. Reason: SQLite's own vector search, which HumemDB uses, was missing from the lane.
 - Cells of the small schedule: old 28, new 30 (`sqlite_vec1` on `caselaw1536` and `sift1m`; `wiki768` is `cannot express` because `vec1` has no dot product). Queue cells with the control copy: old 29, new 31.
-- Pin: `vec1` 0.8 from `ext/vec1/vec1.c` of SQLite 3.54.1 (`sqlite-src-3540100.zip`, SHA-256 `387e7f6c...`, file `a38c6227...`), run in `apsw` 3.54.1.0. Reason: `vec1` must run in the SQLite library of its own release, and the client image's is 3.46.1.
+- Pin: `vec1` 0.8 from `ext/vec1/vec1.c` of SQLite 3.54.1 (`sqlite-src-3540100.zip`, SHA-256 `387e7f6c...`, file `a38c6227...`), run in `apsw` 3.54.1.0. Reason: `vec1` must run in the SQLite library of its own release, and the client image's is 3.46.1. Moved to SQLite 3.55.0 (`apsw` 3.55.0.0) with HumemDB 0.6.0 (#1017).
 - Index: flat only. The IVF mode is not registered because the documented `vec1_train()` defaults give no approximate index and a useful model needs values with no documented default.
 - Not changed: the lifecycle lane (it registers no vector arm for sqlite-vec either), data, scoring, the ladder and the verdict. The close of both SQLite arms now checkpoints the WAL and refuses when the checkpoint did not complete; it runs after the last timed query, so no measured quantity changes.
 

@@ -1,6 +1,6 @@
 """The verdict files of a small pass, as the payload of one run page (humemai/mmdbbench#254, #788).
 
-    uv run --no-project --with numpy --with sqlean.py==3.54.1.0 --with humemdb==0.6.0 --with requests \\
+    uv run --no-project --with numpy --with sqlean.py==3.55.0 --with humemdb==0.6.0 --with requests \\
         python experiments/run_payload.py --results WORK_ROOT --run YY.MM
 
 WORK_ROOT is laid out as the pass leaves it: `<lane>/work/verdicts.json` for `table`, `document`, `kv`, `lifecycle`, `ts`, `text`, `graph` and `cross_model`,

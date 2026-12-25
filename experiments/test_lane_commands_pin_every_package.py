@@ -60,7 +60,7 @@ def run_ab_specs():
                         spec.split("==")[0] + "==0"
                     )  # a version the script itself defaults (`AVER="${{ARCADEDB_VERSION:-26.12.1.post1}}"`)
                 if spec == "humemdb==$HUMEMDB" and re.search(
-                    r"^HUMEMDB=\$\(sed [^\n]*humemdb_pin\.py", text, re.M
+                    r"^\s*HUMEMDB=\$\(sed [^\n]*humemdb_pin\.py", text, re.M
                 ):  # the script reads the one pin (humemdb_pin.py)
                     spec = humemdb_pin.REQUIREMENT
                 out.append((f"{rel}:{n}", spec))
@@ -107,7 +107,7 @@ def test_every_package_a_lane_command_resolves_has_a_version():
 def test_the_check_refuses_what_it_should():
     for spec in ("numpy", "pyarrow", "psycopg[binary]", "'x'", "${V}", "${V:-}", "${V:-numpy}"):
         assert unpinned(spec), spec
-    for spec in ("numpy==2.5.5", "psycopg[binary]==3.3.11", "${V:-arcadedb==26.12.1.post1}", "sqlean.py==3.54.1.0"):
+    for spec in ("numpy==2.5.5", "psycopg[binary]==3.3.11", "${V:-arcadedb==26.12.1.post1}", "sqlean.py==3.55.0"):
         assert unpinned(spec) is None, spec
 
 

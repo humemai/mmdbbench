@@ -18,7 +18,7 @@
   smoke        every step on a tiny synthetic data root: every cell once per engine, then the cells and outcomes table
 
 Run with the engines' packages in one environment, for example
-  uv run --no-project --with duckdb==2.0.1 --with sqlean.py==3.54.1.0 python -I text_search_lane/text_search_cli.py ...
+  uv run --no-project --with duckdb==2.0.1 --with sqlean.py==3.55.0 python -I text_search_lane/text_search_cli.py ...
 """
 
 import argparse

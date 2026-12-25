@@ -17,8 +17,6 @@
 # only a cell whose engine has no copy loads and builds in its own claim; unset, every claim loads and builds, as before). Everything else is written below ./run and ./$OUT.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
-HUMEMDB=$(sed -n 's/^VERSION = "\([^"]*\)".*/\1/p' "$HERE/../../humemdb_pin.py")  # the one HumemDB pin
-: "${HUMEMDB:?no VERSION in humemdb_pin.py}"
 cd "$HERE"
 export PATH="$HOME/.local/bin:$PATH"
 OUT="${OUT:?OUT names the phase}"
@@ -55,10 +53,13 @@ case "$OUT" in
       case "$arm" in
         arcadedb_native) deps=(--with numpy==2.5.5 --with "arcadedb==$AVER") ;;
         arcadedb_jvm) deps=(--with numpy==2.5.5 --with "arcadedb-jvm==$AVER") ;;
-        sqlite_vec1) deps=(--with numpy==2.5.5 --with apsw==3.54.1.0) ;;
+        sqlite_vec1) deps=(--with numpy==2.5.5 --with apsw==3.55.0.0) ;;
         arcadedb_server) deps=(--with numpy==2.5.5) ;;
         arcadedb_server_native) deps=(--with numpy==2.5.5) ;;
-        humemdb) deps=(--with numpy==2.5.5 --with "humemdb==$HUMEMDB") ;;
+        humemdb)
+          HUMEMDB=$(sed -n 's/^VERSION = "\([^"]*\)".*/\1/p' "$HERE/../../humemdb_pin.py")  # the one HumemDB pin
+          : "${HUMEMDB:?no VERSION in humemdb_pin.py}"
+          deps=(--with numpy==2.5.5 --with "humemdb==$HUMEMDB") ;;
         surrealdb) deps=(--with numpy==2.5.5 --with 'surrealdb[embedded]==3.0.0') ;;
         surrealdb_server) deps=(--with numpy==2.5.5 --with 'surrealdb[embedded]==3.0.0') ;;
         pgvector) deps=(--with numpy==2.5.5 --with 'psycopg[binary]==3.3.11' --with pgvector==0.5.1) ;;

@@ -79,12 +79,12 @@ declare -A PKGS=(
   # python-arango 8.3.6 to 8.3.7, redis 8.1.0 to 8.2.0. Each is the latest on PyPI and supports Python 3.12; the readings and every client that STAYS
   # behind its latest (with its exception line) are in COMPARATORS.md, "Client packages", and comparator_constraints.json. The image is rebuilt anyway
   # (ladybug 0.22.3), so this is the one rebuild in which they move.
-  [client]="requests==2.34.2 psycopg[binary]==3.3.11 $HARNESS_PKGS surrealdb[embedded]==3.0.0 qdrant-client==1.21.0 elasticsearch==9.6.2 neo4j==6.4.1 ladybug==0.24.0 pymongo==4.20.3 python-arango==8.3.8 redis==8.2.1 neo4j-rust-ext==6.4.1.0 pgvector==0.5.1 arcadedb-driver==0.2.0 sqlean.py==3.54.1.0"
+  [client]="requests==2.34.2 psycopg[binary]==3.3.11 $HARNESS_PKGS surrealdb[embedded]==3.0.0 qdrant-client==1.21.0 elasticsearch==9.6.2 neo4j==6.4.1 ladybug==0.24.0 pymongo==4.20.3 python-arango==8.3.8 redis==8.2.1 neo4j-rust-ext==6.4.1.0 pgvector==0.5.1 arcadedb-driver==0.2.0 sqlean.py==3.55.0"
   # arcadedb-driver==0.2.0 on the client line stays 0.2.0 ON PURPOSE (DECISIONS #259 (2)): this line is the build arg of dbbench:client, the
   # image every comparator's measured rows ran on, and any edit to it rebuilds that image under a new digest. The served ArcadeDB arms run on
   # the `client-arcadedb` layer below (ARCADEDB_DRIVER_PKGS, lean_http.OFFICIAL_PIN = 0.4.0), not on this driver.
   # The audit's SQLite and LadybugDB arms (audit_cell_cores.py); ladybug is the SAME pin as the client line above.
-  [dense]="ladybug==0.24.0 sqlean.py==3.54.1.0 $HARNESS_PKGS"
+  [dense]="ladybug==0.24.0 sqlean.py==3.55.0 $HARNESS_PKGS"
 )
 # RUNTIME EXTENSIONS ARE PINNED BY SHA256 AND INSTALLED AT IMAGE BUILD TIME (2026-10-25). The client image's LadybugDB arms
 # (ladybug_e2, ladybug_dense, ladybug_lifecycle) used to run `INSTALL vector` in every cell, which downloads the binary from

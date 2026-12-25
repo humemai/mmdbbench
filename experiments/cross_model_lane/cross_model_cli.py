@@ -5,7 +5,7 @@
                the public files of datasets/manifest.json (cross_model_real.py; a missing source is an error that names it)
   join-report  measure the join on an edge file (shares of cases with an edge, degree distribution); no data root needed
   check-data   verify the data root against its SHA-256 manifest (`inputs.json`); `--deep` also re-reads the files and checks the row hashes
-  prepare      draw the seeded bindings of CM01 to CM10 and compute the exact top-10 of every vector step (the oracle)
+  prepare      draw the seeded bindings of CM01 to CM12 and compute the exact top-10 (top-100 for CM12) of every vector step (the oracle)
   load         bulk-load one engine once into a store (the state the read cells run on)
   qualify      untimed: pick each operation's form per engine and check its answer (a write operation by its post-state on a copy), run the CM10 atomicity trial, check that
                the bulk-loaded state equals the manifest, read back the setting of each class and count the `fsync` calls against commits
@@ -149,7 +149,7 @@ def cmd_prepare(a):
     with gzip.open(p(a.work, "golden.json.gz"), "wt") as fh:
         json.dump(golden, fh)
     print(
-        f"prepared {len(data.READ_OPS) + len(data.WRITE_OPS)} operations with {params['k']} results per vector step, answers sha256 {params['answers_sha256'][:16]}"
+        f"prepared {len(data.READ_OPS) + len(data.WRITE_OPS)} operations with {params['k']} results per vector step ({data.CM12_K} for CM12), answers sha256 {params['answers_sha256'][:16]}"
     )
     return 0
 
@@ -383,7 +383,8 @@ def _qualify_body(a):
             ):
                 # no rung reaches the floor on the mean: the cell stays `wrong` (the form check judges one binding and cannot see it)
                 forms[op].update(
-                    outcome="wrong", note=f"the mean recall@10 is under {cur_effort[0]['floor']} at every rung"
+                    outcome="wrong",
+                    note=f"the mean recall@{data.op_k(op)} is under {cur_effort[0]['floor']} at every rung",
                 )
             if cur_effort[0].get("mode") == "error" and forms[op]["outcome"] in ("answered", "rewrite"):
                 # the form answers, at the default effort and under no recall floor: no form is kept, so no timed cell runs it

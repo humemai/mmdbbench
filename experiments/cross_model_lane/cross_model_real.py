@@ -43,7 +43,7 @@ HEADER = 8
 SMALL_N = 1_000_000
 DIM = 1536
 CHUNK_ROWS = 32768  # 32768 x 1536 x 4 = 192 MB of the memory map per step
-TOPK_KEEP = 24  # candidates kept per query by the float32 scan before the float64 re-score
+TOPK_KEEP = 24  # candidates the float32 scan keeps for a top 10 before the float64 re-score; a larger k keeps the same number above k
 
 # the file name of each source in a sources folder, and where the manifest pins it: (manifest entry id, path in the entry)
 SOURCES = {
@@ -413,12 +413,12 @@ class VecStore(MutableMapping):
 
 
 def topk_batch(mm, queries, k=data.K, years=None, year_of=None, chunk=CHUNK_ROWS):
-    """Exact top-k by inner product for every row of `queries` (q, dim) over the memory map `mm`, bounded memory: a float32 scan of `chunk` rows at a time keeps TOPK_KEEP candidates
-    per query, then the candidates are re-scored in float64 and ordered by (-score, id). `years` is a list of (lo, hi) or None per query, `year_of` the year of each row (an int array).
+    """Exact top-k by inner product for every row of `queries` (q, dim) over the memory map `mm`, bounded memory: a float32 scan of `chunk` rows at a time keeps TOPK_KEEP - 10 candidates
+    more than k per query, then the candidates are re-scored in float64 and ordered by (-score, id). `years` is a list of (lo, hi) or None per query, `year_of` the year of each row (an int array).
     Returns a list of id lists."""
     q32 = np.ascontiguousarray(queries, dtype=np.float32)
     nq = len(q32)
-    keep = max(TOPK_KEEP, k)
+    keep = k + (TOPK_KEEP - data.K)  # the same margin above any k: 24 for the top 10, 114 for the top 100
     best_s = [
         np.empty(0, dtype=np.float32) for _ in range(nq)
     ]  # per query: the candidates, every tie at the cutoff kept (the float64 re-score orders them)
@@ -505,7 +505,7 @@ def read_gt(path):
 
 def draw_params_real(root, profile="small", seed=data.SEED):
     """The seeded bindings and the exact answers (the golden file) of the real set. The query vectors are published queries of the vector lane drawn without repeat; the exact
-    top-10 is OUR brute-force scan (float32 scan, float64 re-score, ties by id) of the loaded vectors, cross-checked against the published top-100 of the same queries (descriptive: the
+    top-10 (top-100 for CM12) is OUR brute-force scan (float32 scan, float64 re-score, ties by id) of the loaded vectors, cross-checked against the published top-100 of the same queries (descriptive: the
     overlap is stored under `published_gt`, and a mean overlap under 0.99 is an error because it means a wrong file or a wrong metric)."""
     pr = data.PROFILES.get(profile, data.PROFILES["small"])
     corpus = RealCorpus(root)
@@ -545,6 +545,13 @@ def draw_params_real(root, profile="small", seed=data.SEED):
                 "court": None,
             }
         )
+    # CM12 draws with a generator of its own, from the queries the other operations did not take (from all of them when too few are left)
+    rest = [i for i in range(nq) if i not in set(drawn)]
+    rng12 = random.Random(f"{seed}/CM12")
+    params["CM12"] = [
+        {"q": [float(x) for x in qmm[qi]], "query_index": int(qi)}
+        for qi in rng12.sample(rest if len(rest) >= ops else range(nq), ops)
+    ]
     for b in params["CM04"]:
         b["year_min"] = quantile(rng.random() * 0.5)
     pool = list(ids)
@@ -591,27 +598,25 @@ def draw_params_real(root, profile="small", seed=data.SEED):
     golden = {}
     published = {}
     gt = read_gt(os.path.join(root, "load", "gt_1M.bin"))
-    for op in ("CM01", "CM03", "CM04", "CM07", "CM02"):
+    for op in ("CM01", "CM03", "CM04", "CM07", "CM02", "CM12"):
+        k = data.op_k(op)
         qs = np.asarray([b["q"] for b in params[op]], dtype=np.float32)
         yrs = [tuple(b["year"]) for b in params[op]] if op == "CM02" else None
-        res = topk_batch(corpus.mm, qs, data.K, yrs, corpus.years)
+        res = topk_batch(corpus.mm, qs, k, yrs, corpus.years)
         golden[op] = [{"exact": r} for r in res]
         if gt is not None and op != "CM02":
-            ov = [
-                len(set(r) & set(int(x) for x in gt[b["query_index"]][: data.K])) / data.K
-                for r, b in zip(res, params[op])
-            ]
-            published[op] = {"mean_overlap_at_10": round(sum(ov) / len(ov), 4), "min_overlap_at_10": min(ov)}
+            ov = [len(set(r) & set(int(x) for x in gt[b["query_index"]][:k])) / len(r) for r, b in zip(res, params[op])]
+            published[op] = {f"mean_overlap_at_{k}": round(sum(ov) / len(ov), 4), f"min_overlap_at_{k}": min(ov)}
     if published:
         params["published_gt"] = published
-        worst = min(v["mean_overlap_at_10"] for v in published.values())
+        worst = min(v[f"mean_overlap_at_{data.op_k(op)}"] for op, v in published.items())
         if worst < 0.99:
             raise SystemExit(
-                f"our exact top-10 and the published top-100 agree on {worst:.3f} of the ids: a wrong file or metric ({published})"
+                f"our exact answers and the published top-100 agree on {worst:.3f} of the ids: a wrong file or metric ({published})"
             )
     # the share of bindings whose hop is not empty, as the design asks every cross-model table to print (design 3.10, the graph is thin at this size)
     hop = {}
-    for op in ("CM03", "CM04", "CM07"):
+    for op in ("CM03", "CM04", "CM07", "CM12"):
         with_hop = [any(corpus.out.get(s) for s in g["exact"]) for g in golden[op]]
         hop[op] = round(sum(with_hop) / len(with_hop), 4)
     params["hop_nonempty_share"] = hop

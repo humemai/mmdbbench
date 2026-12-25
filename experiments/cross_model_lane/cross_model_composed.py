@@ -45,7 +45,7 @@ from cross_model_engines import InjectedFailure, K  # noqa: E402
 
 BATCH = 5000
 NEO4J_PASSWORD = "dbbenchpass"
-OPS = ("cm01", "cm02", "cm02_exact", "cm03", "cm04", "cm11", "cm06", "cm07", "cm08", "cm09")
+OPS = ("cm01", "cm02", "cm02_exact", "cm03", "cm04", "cm11", "cm12", "cm06", "cm07", "cm08", "cm09")
 REC = "id, title, year, court, cites"
 
 
@@ -76,7 +76,19 @@ class Clock:
 
 
 class Records:
-    PUBLIC = ("load", "get", "bump", "read_bump", "insert", "delete", "filtered", "totals", "all_rows", "close")
+    PUBLIC = (
+        "load",
+        "get",
+        "bump",
+        "read_bump",
+        "insert",
+        "delete",
+        "filtered",
+        "by_court",
+        "totals",
+        "all_rows",
+        "close",
+    )
 
     def __init__(self, path, synchronous):
         import sqlean as sqlite3  # the pinned SQLite, sqlite_pin.py  # inside the method: the registry is read without the client packages
@@ -142,6 +154,17 @@ class Records:
             for r in self.cx.execute(
                 f"SELECT {REC} FROM records WHERE id IN ({','.join('?' * len(ids))}) AND year >= ? ORDER BY cites DESC, id ASC LIMIT {K}",
                 [*ids, year_min],
+            )
+        ]
+
+    def by_court(self, ids):
+        if not ids:
+            return []
+        return [
+            list(r)
+            for r in self.cx.execute(
+                f"SELECT court, count(*) AS n FROM records WHERE id IN ({','.join('?' * len(ids))}) GROUP BY court ORDER BY n DESC, court",
+                list(ids),
             )
         ]
 
@@ -371,6 +394,7 @@ class CmComposed(ceff.EffortMixin, tl.Engine):
         "CM02",
         "CM03",
         "CM04",
+        "CM12",
     )  # CM02: filtered HNSW (the payload index on year) with the ladder, `exact=True` when no rung reaches the floor
     CM02_EXACT = "cm02_exact"
 
@@ -387,7 +411,9 @@ class CmComposed(ceff.EffortMixin, tl.Engine):
 
     OWN_JOB = True
     DESIGN_ROW = None
-    KIND = {op: "glue" for op in ("CM01", "CM02", "CM03", "CM04", "CM11", "CM06", "CM07", "CM08", "CM09", "CM10")}
+    KIND = {
+        op: "glue" for op in ("CM01", "CM02", "CM03", "CM04", "CM11", "CM12", "CM06", "CM07", "CM08", "CM09", "CM10")
+    }
     FORMS = {}
     CANNOT = {}
     CLASS_SETTINGS = {
@@ -533,6 +559,11 @@ class CmComposed(ceff.EffortMixin, tl.Engine):
         seeds = self.vec.top(b["q"], K, exact=True, ids=reach)
         by = self.rec.get(seeds)
         return {"seeds": seeds, "rows": [list(by[i]) for i in seeds]}
+
+    def cm12(self, b):
+        seeds = self.vec.top(b["q"], data.CM12_K)
+        cited = sorted({d for _, d in self.graph.out(seeds)})
+        return {"seeds": seeds, "rows": self.rec.by_court(cited)}
 
     # -- writes: each store's own transaction, in order
     def cm06(self, b):

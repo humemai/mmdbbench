@@ -64,7 +64,7 @@ def prepared(root):
 def test_every_operation_of_the_design_is_a_cell_or_declared():
     for op in cc.READS + cc.WRITES + [cc.TRIAL, *cc.PARKED]:
         assert re.search(rf"\b{op}\b", DESIGN), op
-    assert cc.OPS == ["CM01", "CM02", "CM03", "CM04", "CM11", "CM06", "CM07", "CM08", "CM09"]
+    assert cc.OPS == ["CM01", "CM02", "CM03", "CM04", "CM11", "CM12", "CM06", "CM07", "CM08", "CM09"]
     assert set(cc.LOGICAL) == set(cc.OPS) | {cc.TRIAL} and set(cc.EVIDENCE) == set(cc.LOGICAL)
     for op in cc.OPS + [cc.TRIAL, *cc.PARKED]:
         assert op in PREREG, op
@@ -237,6 +237,61 @@ def test_cm11_accepts_near_ties_only(tmp_path):
     assert not verdict([2, 6, 7])[0]  # the score fits, but the case is not in the reach
     assert not verdict([2, 6])[0]  # one missing
     assert not verdict([2, 6, 6])[0]
+
+
+def test_cm12_matches_a_second_reading_of_the_files(tmp_path):
+    """The expected seeds and rows of CM12 against plain Python over the three files, on a corpus with more than 100 cases."""
+    root = str(tmp_path / "root")
+    data.generate(root, "smoke")
+    params, golden = data.draw_params(root, "smoke")
+    files = data.files_of(root)
+    court = {r[0]: r[3] for r in data.read_gz(files["records"])}
+    out = {}
+    for src, dst in data.read_gz(files["edges"]):
+        out.setdefault(src, set()).add(dst)
+    vec = {r[0]: r[1] for r in data.read_gz(files["vectors"])}
+    grader = cc.Grader(root, params, golden)
+    for i, (b, g) in enumerate(zip(params["CM12"], golden["CM12"])):
+        ranked = sorted((-sum(x * y for x, y in zip(b["q"], v)), k) for k, v in vec.items())
+        seeds = [k for _, k in ranked[:100]]
+        assert g["exact"] == seeds
+        cited = set().union(*(out.get(s, set()) for s in seeds))
+        counts = {}
+        for d in cited:
+            counts[court[d]] = counts.get(court[d], 0) + 1
+        rows = sorted(([c, n] for c, n in counts.items()), key=lambda r: (-r[1], r[0]))
+        assert grader.read("CM12", i, {"seeds": seeds, "rows": rows}) == (True, 1.0, "")
+
+
+def test_cm12_grades_the_count_order_and_not_the_order_among_equal_counts(prepared):
+    params, golden, grader = prepared
+    seeds = golden["CM12"][0]["exact"]
+    rows = grader.corpus.cm12(seeds)
+    ties = sorted(rows, key=lambda r: r[0], reverse=True)
+    ties.sort(key=lambda r: -r[1])  # by count still, the courts of one count in the other order
+    assert grader.read("CM12", 0, {"seeds": seeds, "rows": ties})[0]
+    assert rows[0][1] > rows[-1][1]
+    assert not grader.read("CM12", 0, {"seeds": seeds, "rows": rows[::-1]})[0]
+    assert not grader.read("CM12", 0, {"seeds": seeds, "rows": rows[:-1]})[0]
+    assert not grader.read("CM12", 0, {"seeds": seeds[:10], "rows": grader.corpus.cm12(seeds[:10])})[0]
+
+
+def test_the_ladder_of_cm12_has_no_candidate_list_shorter_than_the_answer(prepared):
+    params, golden, _ = prepared
+
+    class E(_Ladder):
+        EFFORT_OPS = ("CM12",)
+        FORMS = {}
+
+        def cm12(self, b):
+            return {"seeds": list(self.golden["CM12"][self.params["CM12"].index(b)]["exact"]), "rows": []}
+
+    rec = eff.qualify_effort(E(golden, params, None, [40, 50, 100, 200]), "CM12", {}, params, golden)
+    assert rec["ladder"] == [100, 200] and rec["chosen"] == 100
+    lists = E(golden, params, None, [4, 8])
+    lists.EFFORT_IS_CANDIDATES = False  # ArangoDB's nProbe counts lists
+    assert eff.qualify_effort(lists, "CM12", {}, params, golden)["ladder"] == [4, 8]
+    assert not ce.CmArango.EFFORT_IS_CANDIDATES and ce.CmPostgres.EFFORT_IS_CANDIDATES
 
 
 def _store(tmp_path, root, cls):
@@ -551,7 +606,7 @@ def test_the_arangodb_class_keeps_the_record_and_its_vector_in_one_document_and_
 def test_the_arcadedb_classes_keep_the_corpus_as_papers_and_citations_and_print_cm04_as_glue():
     emb, srv = ce.ENGINES["arcadedb_embedded"], ce.ENGINES["arcadedb_server"]
     assert (
-        emb.KIND_OF == {"cm04": "glue"}
+        emb.KIND_OF == {"cm04": "glue", "cm12": "glue"}
         and emb.MODELS["record"] == "node properties"
         and srv.klass == "served"
         and "@sha256:" in srv.IMAGE
@@ -568,7 +623,7 @@ def test_the_neo4j_class_keeps_papers_and_citations_and_is_flagged_stricter():
         and neo.MODELS == {"vector": "built in", "graph": "built in", "record": "node properties"}
     )
     assert (
-        "db.index.vector.queryNodes" in neo.TOP
+        "db.index.vector.queryNodes('paper_emb', 10," in object.__new__(neo).top()
         and bc.flag_of(neo.DESIGN_ROW) == "stricter"
         and not bc.has_check_cell(neo.DESIGN_ROW)
     )
@@ -924,17 +979,17 @@ def test_every_approximate_engine_sends_the_chosen_effort_and_reads_it_back():
         (lb.CmLadybug, r"efs := {v}\b"),
     ):
         e = _bare(cls)
-        want = {"CM01", "CM03", "CM04"}
+        want = {"CM01", "CM03", "CM04", "CM12"}
         if cls in (ce.CmArango, ce.CmSurreal, ce.CmArcadeEmbedded, ce.CmArcadeServer, lb.CmLadybug):
             want = want | {"CM02"}  # the documented filtered index form, exact fallback (#883)
         assert e.EFFORT_KNOB and set(e.EFFORT_OPS) == want, cls
         assert e.set_effort(300) == 300 and e.effort == 300, cls
         text = {
-            ce.CmArango: lambda: e.TOP,
+            ce.CmArango: lambda: e.top(),
             ce.CmSurreal: lambda: e._top(),
-            ce.CmArcadeEmbedded: lambda: e.TOP,
-            ce.CmArcadeServer: lambda: e.TOP,
-            lb.CmLadybug: lambda: e.SEARCH,
+            ce.CmArcadeEmbedded: lambda: e.top(),
+            ce.CmArcadeServer: lambda: e.top(),
+            lb.CmLadybug: lambda: e.search(),
         }[cls]()
         assert re.search(pat.format(v=300), text), (cls, text)
     e = _bare(ce.CmArcadeEmbedded)
@@ -948,11 +1003,11 @@ def test_every_approximate_engine_sends_the_chosen_effort_and_reads_it_back():
         m._vs({"q": [0.0], "year": [1, 2]}, exact=True, filt=True)["$vectorSearch"]["exact"] is True
     )  # the exact form of CM02 is the fallback
     assert max(m.effort_ladder()) == 10000
-    assert comp.CmComposed.EFFORT_KNOB and set(comp.CmComposed.EFFORT_OPS) == {"CM01", "CM02", "CM03", "CM04"}
+    assert comp.CmComposed.EFFORT_KNOB and set(comp.CmComposed.EFFORT_OPS) == {"CM01", "CM02", "CM03", "CM04", "CM12"}
 
 
 def test_a_non_ladder_statement_is_unchanged_until_an_effort_is_set():
-    assert "nProbe" not in _bare(ce.CmArango).TOP and "efSearch" not in _bare(ce.CmArcadeEmbedded).TOP
+    assert "nProbe" not in _bare(ce.CmArango).top() and "efSearch" not in _bare(ce.CmArcadeEmbedded).top()
     assert "<|10,40|>" in _bare(ce.CmSurreal)._top()
 
 
@@ -981,7 +1036,7 @@ def test_pgvector_sets_reads_back_and_expects_the_chosen_ef_search_and_keeps_str
         and e.expected_settings()["hnsw.max_scan_tuples"] == "20000"
     )
     assert "SET hnsw.iterative_scan = strict_order" in open(os.path.join(CM, "cross_model_engines.py")).read()
-    assert set(e.EFFORT_OPS) == {"CM01", "CM02", "CM03", "CM04"}  # the filtered cell searches the index as well
+    assert set(e.EFFORT_OPS) == {"CM01", "CM02", "CM03", "CM04", "CM12"}  # the filtered cell searches the index as well
 
 
 def test_a_timed_cell_applies_the_recorded_effort_and_the_row_carries_the_choice(prepared):

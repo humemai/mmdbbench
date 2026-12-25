@@ -12,6 +12,7 @@ THE ADAPTER INTERFACE (what the harness calls; `CmBase` documents the defaults):
   KIND[op]                               the printed form of a cell: `one`, `txn`, `glue` or `cannot`
   FORMS[op] -> [method names]            the first is the engine's own form, a later one a named rewrite; the default is the lower-case op id (`cm01`)
   cm01(b) .. cm04(b)                     {"seeds": [ids], "rows": [...]}   the read operations (rows as cross_model_data.Corpus builds them)
+  cm11(b), cm12(b)                       as above: graph first then vector; vector top-100, one hop, `(court, count)`
   cm06(b)                                {"paper": [...], "refs": [...]}  read, then update one counter and one validity field, in one transaction
   cm07(b)                                {"seeds": [...]}                 vector top-10, one hop, `views = views + 1` on each touched paper, in one transaction
   cm08(b), cm09(b)                       insert, delete (record, vector, edges), in one transaction
@@ -59,7 +60,7 @@ K = data.K
 # the words of the `MODELS` declaration (docs/methodology.md, the tags of mmdbbench#47)
 HOW = ("built in", "extension (", "separate process (", "separate product (", "none (")
 RECORD = ("document", "table row", "node properties")
-READ_KIND = {"CM01": "one", "CM02": "one", "CM03": "one", "CM04": "one", "CM11": "one"}
+READ_KIND = {"CM01": "one", "CM02": "one", "CM03": "one", "CM04": "one", "CM11": "one", "CM12": "one"}
 TXN_KIND = {"CM06": "txn", "CM07": "txn", "CM08": "txn", "CM09": "txn", "CM10": "txn"}
 
 
@@ -132,13 +133,13 @@ class CmBase:
         ]
 
     # -- the logical text of the vector step: the exact top-K by inner product, ties by id
-    def top_sql(self, filt):
+    def top_sql(self, filt, k=K):
         if filt:
             return (
                 f"SELECT v.id AS id, {self.IP} AS s FROM vectors v JOIN records r ON r.id = v.id WHERE r.year BETWEEN {self.ph} AND {self.ph} "
-                f"ORDER BY s DESC, v.id ASC LIMIT {K}"
+                f"ORDER BY s DESC, v.id ASC LIMIT {k}"
             )
-        return f"SELECT v.id AS id, {self.IP} AS s FROM vectors v ORDER BY s DESC, v.id ASC LIMIT {K}"
+        return f"SELECT v.id AS id, {self.IP} AS s FROM vectors v ORDER BY s DESC, v.id ASC LIMIT {k}"
 
     def _p(self, sql):
         return sql.replace("?", self.ph)
@@ -188,6 +189,16 @@ class CmBase:
         )
         rows = [list(r) for r in self.fetch(sql, [b["id"], b["id"], self.qv(b["q"])])]
         return {"seeds": [r[0] for r in rows], "rows": rows}
+
+    def cm12(self, b):
+        top = self._p(self.top_sql(False, data.CM12_K))
+        sql = (
+            f"WITH top AS ({top}), cited AS (SELECT DISTINCT e.dst AS id FROM top JOIN edges e ON e.src = top.id) "
+            "SELECT 0 AS tag, top.id AS id, CAST(NULL AS VARCHAR) AS court, CAST(NULL AS BIGINT) AS n FROM top "
+            "UNION ALL SELECT 1, NULL, r.court, count(*) FROM cited JOIN records r ON r.id = cited.id GROUP BY r.court ORDER BY tag, n DESC, court"
+        )
+        rows = self.fetch(sql, self.top_params(b, False))
+        return {"seeds": [r[1] for r in rows if r[0] == 0], "rows": [[r[2], r[3]] for r in rows if r[0] == 1]}
 
     # -- transactions
     def rollback(self):
@@ -452,6 +463,7 @@ class CmPostgres(EffortMixin, CmBase, tl.PostgresEngine):
         "CM02",
         "CM03",
         "CM04",
+        "CM12",
     )  # the filtered cell (CM02) searches the index too, with `hnsw.iterative_scan`
     EFFORT_DEFAULT = 40
     EFFORT_MAX = 1000  # `HNSW_MAX_EF_SEARCH` (src/hnsw.h; `pg_settings.max_val` of the pinned image)
@@ -477,12 +489,12 @@ class CmPostgres(EffortMixin, CmBase, tl.PostgresEngine):
     _exact = False  # `cm02_exact`: the filtered cell as an exact scan (no ordering by the bare operator, so the HNSW index is not used)
     CM02_EXACT = "cm02_exact"
 
-    def top_sql(self, filt):
+    def top_sql(self, filt, k=K):
         if self._exact:
-            return CmBase.top_sql(self, filt)
+            return CmBase.top_sql(self, filt, k)
         where = f" WHERE r.year BETWEEN {self.ph} AND {self.ph}" if filt else ""
         join = " JOIN records r ON r.id = v.id" if filt else ""
-        return f"SELECT v.id AS id, {self.IP} AS s FROM vectors v{join}{where} ORDER BY v.v <#> ?::vector LIMIT {K}"
+        return f"SELECT v.id AS id, {self.IP} AS s FROM vectors v{join}{where} ORDER BY v.v <#> ?::vector LIMIT {k}"
 
     def top_params(self, b, filt):
         q = self.qv(b["q"])
@@ -719,11 +731,13 @@ class CmArango(EffortMixin, DocArango):
     FIELDS = "[d.id, d.title, d.year, d.court, d.cites]"
     dim = 0
     EFFORT_KNOB = "nProbe"
+    EFFORT_IS_CANDIDATES = False  # a number of inverted lists, not of candidates
     EFFORT_OPS = (
         "CM01",
         "CM02",
         "CM03",
         "CM04",
+        "CM12",
     )  # CM02: the filtered index form with the ladder, the exact form when no rung reaches the floor
     CM02_EXACT = "cm02_exact"
     ROUND_TRIPS = {
@@ -733,10 +747,9 @@ class CmArango(EffortMixin, DocArango):
         "CM09": "2 AQL statements in one stream transaction (edges, record)",
     }
 
-    @property
-    def TOP(self):
+    def top(self, k=K):
         opt = f", {{nProbe: {int(self.effort)}}}" if self.effort is not None else ""
-        return f"FOR d IN records LET s = APPROX_NEAR_L2(d.embedding, @q{opt}) SORT s LIMIT 10"
+        return f"FOR d IN records LET s = APPROX_NEAR_L2(d.embedding, @q{opt}) SORT s LIMIT {k}"
 
     @property
     def TOP_FILTERED(self):
@@ -758,7 +771,7 @@ class CmArango(EffortMixin, DocArango):
 
     def _read_effort(self):
         return int(
-            re.search(r"nProbe: (\d+)", self.TOP).group(1)
+            re.search(r"nProbe: (\d+)", self.top()).group(1)
         )  # a per-query option: the value in the statement the cells send
 
     def _connect(self):
@@ -857,7 +870,7 @@ class CmArango(EffortMixin, DocArango):
 
     # -- reads
     def cm01(self, b):
-        rows = self.aql(f"{self.TOP} RETURN {self.FIELDS}", q=[float(x) for x in b["q"]])
+        rows = self.aql(f"{self.top()} RETURN {self.FIELDS}", q=[float(x) for x in b["q"]])
         return {"seeds": [r[0] for r in rows], "rows": rows}
 
     def cm02(self, b):
@@ -880,14 +893,14 @@ class CmArango(EffortMixin, DocArango):
 
     def cm03(self, b):
         res = self.aql(
-            f"{self.TOP} LET hop = (FOR v IN 1..1 OUTBOUND d edges RETURN [d.id, v.id, v.title, v.year, v.court, v.cites]) RETURN {{seed: d.id, hop: hop}}",
+            f"{self.top()} LET hop = (FOR v IN 1..1 OUTBOUND d edges RETURN [d.id, v.id, v.title, v.year, v.court, v.cites]) RETURN {{seed: d.id, hop: hop}}",
             q=[float(x) for x in b["q"]],
         )
         return {"seeds": sorted(r["seed"] for r in res), "rows": sorted(h for r in res for h in r["hop"])}
 
     def cm04(self, b):
         res = self.aql(
-            f"LET top = ({self.TOP} RETURN d) LET reach = UNIQUE((FOR d IN top FOR v IN 1..2 OUTBOUND d edges RETURN v)) "
+            f"LET top = ({self.top()} RETURN d) LET reach = UNIQUE((FOR d IN top FOR v IN 1..2 OUTBOUND d edges RETURN v)) "
             "LET picked = (FOR v IN reach FILTER v.year >= @ym AND v._key NOT IN top[*]._key SORT v.cites DESC, v.id ASC LIMIT 10 RETURN [v.id, v.title, v.year, v.court, v.cites]) "
             "RETURN {seeds: top[*].id, rows: picked}",
             q=[float(x) for x in b["q"]],
@@ -903,6 +916,16 @@ class CmArango(EffortMixin, DocArango):
             q=[float(x) for x in b["q"]],
         )
         return {"seeds": [r[0] for r in rows], "rows": rows}
+
+    def cm12(self, b):
+        res = self.aql(
+            f"LET top = ({self.top(data.CM12_K)} RETURN {{_id: d._id, id: d.id}}) "  # no whole document, so no vector, is kept
+            "LET cited = (FOR d IN top FOR v IN 1..1 OUTBOUND d._id edges RETURN DISTINCT {_id: v._id, court: v.court}) "
+            "LET courts = (FOR v IN cited COLLECT court = v.court WITH COUNT INTO n SORT n DESC, court RETURN [court, n]) "
+            "RETURN {seeds: top[*].id, rows: courts}",
+            q=[float(x) for x in b["q"]],
+        )[0]
+        return {"seeds": res["seeds"], "rows": res["rows"]}
 
     # -- transactions (a stream transaction over the collections it touches)
     def _txn(self, read, write, fn):
@@ -933,7 +956,7 @@ class CmArango(EffortMixin, DocArango):
 
     def cm07(self, b):
         def body(t):
-            seeds = list(t.aql.execute(f"{self.TOP} RETURN d.id", bind_vars={"q": [float(x) for x in b["q"]]}))
+            seeds = list(t.aql.execute(f"{self.top()} RETURN d.id", bind_vars={"q": [float(x) for x in b["q"]]}))
             hop = list(
                 t.aql.execute(
                     "FOR s IN @seeds FOR v IN 1..1 OUTBOUND CONCAT('records/', s) edges RETURN DISTINCT v.id",
@@ -950,7 +973,7 @@ class CmArango(EffortMixin, DocArango):
         return self._txn(["records", "edges"], ["records"], body)
 
     def cm07_update_only(self, b):
-        seeds = self.aql(f"{self.TOP} RETURN d.id", q=[float(x) for x in b["q"]])
+        seeds = self.aql(f"{self.top()} RETURN d.id", q=[float(x) for x in b["q"]])
         hop = self.aql(
             "FOR s IN @seeds FOR v IN 1..1 OUTBOUND CONCAT('records/', s) edges RETURN DISTINCT v.id",
             seeds=[str(i) for i in seeds],
@@ -1134,6 +1157,7 @@ class CmSurreal(EffortMixin, DocSurreal):
         "CM02",
         "CM03",
         "CM04",
+        "CM12",
     )  # CM02: the KNN operator with the range conditions, the exact form when no rung reaches the floor
     CM02_EXACT = "cm02_exact"
     ROUND_TRIPS = {
@@ -1269,6 +1293,9 @@ class CmSurreal(EffortMixin, DocSurreal):
     def _top(self):
         return f"SELECT {self.FIELDS}, vector::distance::knn() AS d FROM records WHERE embedding <|10,{self.EF}|> $q ORDER BY d"
 
+    def _top_ids(self, k=K):
+        return f"SELECT VALUE id FROM records WHERE embedding <|{k},{self.EF}|> $q"
+
     def effort_ladder(self):
         return ef_ladder(self.EFFORT_DEFAULT)
 
@@ -1321,7 +1348,7 @@ class CmSurreal(EffortMixin, DocSurreal):
     def cm04(self, b):
         res = self.cx.query(
             f"""RETURN {{
-LET $top = (SELECT VALUE id FROM records WHERE embedding <|10,{self.EF}|> $q);
+LET $top = ({self._top_ids()});
 LET $reach = array::distinct(array::flatten((SELECT VALUE array::concat(->cites->records, ->cites->records->cites->records) FROM $top)));
 RETURN {{ seeds: (SELECT VALUE cid FROM $top), rows: (SELECT cid, title, year, court, cites FROM $reach WHERE year >= $ym AND id NOT IN $top ORDER BY cites DESC, cid ASC LIMIT 10) }};
 }};""",
@@ -1341,6 +1368,17 @@ RETURN {{ seeds: (SELECT VALUE cid FROM $top), rows: (SELECT cid, title, year, c
         rows = [[r["cid"], r["title"], r["year"], r["court"], r["cites"]] for r in res]
         return {"seeds": [r[0] for r in rows], "rows": rows}
 
+    def cm12(self, b):
+        res = self.cx.query(
+            f"""RETURN {{
+LET $top = ({self._top_ids(data.CM12_K)});
+LET $cited = array::distinct(array::flatten((SELECT VALUE ->cites->records FROM $top)));
+RETURN {{ seeds: (SELECT VALUE cid FROM $top), rows: (SELECT court, count() AS n FROM $cited GROUP BY court ORDER BY n DESC, court ASC) }};
+}};""",
+            {"q": [float(x) for x in b["q"]]},
+        ).execute()[-1]
+        return {"seeds": res["seeds"], "rows": [[r["court"], r["n"]] for r in res["rows"]]}
+
     # -- transactions (one BEGIN ... COMMIT per query)
     def cm06(self, b):
         r = self.raw(
@@ -1353,7 +1391,7 @@ RETURN {{ seeds: (SELECT VALUE cid FROM $top), rows: (SELECT cid, title, year, c
     def cm07(self, b):
         r = self.raw(
             f"""BEGIN;
-LET $top = (SELECT VALUE id FROM records WHERE embedding <|10,{self.EF}|> $q);
+LET $top = ({self._top_ids()});
 LET $touched = array::distinct(array::concat($top, array::flatten((SELECT VALUE ->cites->records FROM $top))));
 UPDATE $touched SET views += 1 RETURN NONE;
 RETURN (SELECT VALUE cid FROM $top);
@@ -1526,7 +1564,7 @@ class CmArcadeMixin(EffortMixin):
 
     MODELS = {"vector": "built in", "graph": "built in", "record": "node properties"}
     KIND = {**READ_KIND, **TXN_KIND}
-    KIND_OF = {"cm04": "glue"}
+    KIND_OF = {"cm04": "glue", "cm12": "glue"}
     FORMS = {}
     FIELDS = "id, title, year, court, cites"
     dim = 0
@@ -1536,6 +1574,7 @@ class CmArcadeMixin(EffortMixin):
         "CM02",
         "CM03",
         "CM04",
+        "CM12",
     )  # CM02: `vectorNeighbors` with the `where` option and the ladder, the exact form when no rung reaches the floor
     CM02_EXACT = "cm02_exact"
     ROUND_TRIPS = {
@@ -1545,19 +1584,18 @@ class CmArcadeMixin(EffortMixin):
         "CM09": "1 request (a BEGIN ... COMMIT script)",
     }
 
-    def _vn(self, where=None):
+    def _vn(self, where=None, k=K):
         opts = ([f"efSearch: {int(self.effort)}"] if self.effort is not None else []) + (
             [f"where: '{where}'"] if where else []
         )
-        return f"vectorNeighbors('Paper[embedding]', :q, 10{', {' + ', '.join(opts) + '}' if opts else ''})"
+        return f"vectorNeighbors('Paper[embedding]', :q, {k}{', {' + ', '.join(opts) + '}' if opts else ''})"
 
-    @property
-    def TOP(self):
-        return f"(SELECT expand({self._vn()}))"
+    def top(self, k=K):
+        return f"(SELECT expand({self._vn(k=k)}))"
 
     @property
     def SEEDS(self):
-        return f"Paper WHERE id IN (SELECT id FROM {self.TOP})"
+        return f"Paper WHERE id IN (SELECT id FROM {self.top()})"
 
     def effort_ladder(self):
         return ef_ladder()
@@ -1627,7 +1665,9 @@ class CmArcadeMixin(EffortMixin):
 
     def cm01(self, b):
         rows = self._rows(
-            self.run("sql", f"SELECT {self.FIELDS}, distance FROM {self.TOP} ORDER BY distance ASC, id ASC", self._q(b))
+            self.run(
+                "sql", f"SELECT {self.FIELDS}, distance FROM {self.top()} ORDER BY distance ASC, id ASC", self._q(b)
+            )
         )
         return {"seeds": [r[0] for r in rows], "rows": rows}
 
@@ -1667,7 +1707,7 @@ class CmArcadeMixin(EffortMixin):
     def cm04(self, b):
         q = self._q(b)
         seeds = [
-            r["id"] for r in self.run("sql", f"SELECT id, distance FROM {self.TOP} ORDER BY distance ASC, id ASC", q)
+            r["id"] for r in self.run("sql", f"SELECT id, distance FROM {self.top()} ORDER BY distance ASC, id ASC", q)
         ]  # the one vector search of the operation; the second statement takes its ids (the others search once, #883)
         rows = self.run(
             "sql",
@@ -1686,6 +1726,21 @@ class CmArcadeMixin(EffortMixin):
         )
         rows = self._rows(rows)
         return {"seeds": [r[0] for r in rows], "rows": rows}
+
+    def cm12(self, b):
+        seeds = [
+            r["id"]
+            for r in self.run(
+                "sql", f"SELECT id, distance FROM {self.top(data.CM12_K)} ORDER BY distance ASC, id ASC", self._q(b)
+            )
+        ]  # as CM04: one vector search, then the hop from its ids
+        rows = self.run(
+            "sql",
+            "SELECT court, count(*) AS n FROM (SELECT DISTINCT id, court FROM (SELECT expand(out('CITES')) FROM Paper WHERE id IN :seeds)) "
+            "GROUP BY court ORDER BY n DESC, court",
+            {"seeds": seeds},
+        )
+        return {"seeds": seeds, "rows": [[r["court"], r["n"]] for r in rows]}
 
     # -- transactions (one sqlscript each)
     def cm06(self, b):
@@ -1960,7 +2015,11 @@ class CmBoltMixin:
     CANNOT = {}
     LOAD_ROWS = 1000
     VEC_INDEX = "paper_emb"
-    TOP = ""  # the vector step: yields `node` and the engine's ranking value
+
+    def top(self, k=K):
+        """The vector step: yields `node` and the engine's ranking value."""
+        raise NotImplementedError
+
     RANK = ""  # the order of that value, best first
     dim = 0
 
@@ -2037,7 +2096,7 @@ class CmBoltMixin:
 
     def cm01(self, b):
         rows = self.read_session(
-            f"{self.TOP} RETURN node.id, node.title, node.year, node.court, node.cites ORDER BY {self.RANK}, node.id ASC",
+            f"{self.top()} RETURN node.id, node.title, node.year, node.court, node.cites ORDER BY {self.RANK}, node.id ASC",
             **self._q(b),
         )
         return {"seeds": [r[0] for r in rows], "rows": rows}
@@ -2057,14 +2116,14 @@ class CmBoltMixin:
 
     def cm03(self, b):
         res = self.read_session(
-            f"{self.TOP} OPTIONAL MATCH (node)-[:CITES]->(r:Paper) RETURN node.id, r.id, r.title, r.year, r.court, r.cites ORDER BY node.id ASC, r.id ASC",
+            f"{self.top()} OPTIONAL MATCH (node)-[:CITES]->(r:Paper) RETURN node.id, r.id, r.title, r.year, r.court, r.cites ORDER BY node.id ASC, r.id ASC",
             **self._q(b),
         )
         return {"seeds": sorted({r[0] for r in res}), "rows": [r for r in res if r[1] is not None]}
 
     def cm04(self, b):
         res = self.read_session(
-            f"{self.TOP} WITH collect(node) AS seeds UNWIND seeds AS s OPTIONAL MATCH (s)-[:CITES*1..2]->(r:Paper) WHERE r.year >= $ym AND NOT r IN seeds "
+            f"{self.top()} WITH collect(node) AS seeds UNWIND seeds AS s OPTIONAL MATCH (s)-[:CITES*1..2]->(r:Paper) WHERE r.year >= $ym AND NOT r IN seeds "
             "WITH seeds, collect(DISTINCT r) AS reach UNWIND (CASE WHEN size(reach) = 0 THEN [null] ELSE reach END) AS r "
             f"WITH seeds, r ORDER BY r.cites DESC, r.id ASC LIMIT {K} "
             "RETURN [x IN seeds | x.id] AS seeds, collect(CASE WHEN r IS NULL THEN null ELSE [r.id, r.title, r.year, r.court, r.cites] END) AS rows",
@@ -2099,6 +2158,15 @@ class CmBoltMixin:
         )
         return {"seeds": [r[0] for r in rows], "rows": rows}
 
+    def cm12(self, b):
+        res = self.read_session(
+            f"{self.top(data.CM12_K)} WITH collect(node) AS seeds UNWIND seeds AS s OPTIONAL MATCH (s)-[:CITES]->(r:Paper) WITH seeds, collect(DISTINCT r) AS cited "
+            "UNWIND (CASE WHEN size(cited) = 0 THEN [null] ELSE cited END) AS c WITH seeds, c.court AS court, count(c) AS n ORDER BY n DESC, court "
+            "RETURN [x IN seeds | x.id] AS seeds, collect(CASE WHEN n = 0 THEN null ELSE [court, n] END) AS rows",
+            **self._q(b),
+        )
+        return {"seeds": res[0][0], "rows": res[0][1]} if res else {"seeds": [], "rows": []}
+
     def cm06(self, b):
         def body(tx):
             r = list(
@@ -2115,7 +2183,9 @@ class CmBoltMixin:
 
     def cm07(self, b):
         def body(tx):
-            seeds = [r[0] for r in tx.run(f"{self.TOP} RETURN node.id ORDER BY {self.RANK}, node.id ASC", **self._q(b))]
+            seeds = [
+                r[0] for r in tx.run(f"{self.top()} RETURN node.id ORDER BY {self.RANK}, node.id ASC", **self._q(b))
+            ]
             tx.run(
                 "MATCH (s:Paper) WHERE s.id IN $seeds OPTIONAL MATCH (s)-[:CITES]->(h:Paper) WITH collect(DISTINCT s) + collect(DISTINCT h) AS t "
                 "UNWIND t AS n WITH DISTINCT n SET n.views = n.views + 1",
@@ -2239,7 +2309,6 @@ class CmNeo4j(CmBoltMixin, gb.GraphNeo4j):
     awaited and read back. CM02 is the documented filtered search `SEARCH p IN (VECTOR INDEX .. WHERE ..)` (the index carries `WITH [p.year]`), the exact form (a sort by `vector.similarity.cosine`) when it misses the recall floor. The class: no relaxed setting is documented, the commit syncs: `stricter than the class` on every row, the
     one cell (design 6.6); `SHOW SETTINGS` is read back onto the row. Writes in an explicit transaction; the procedure runs inside it in CM07 (tested in the smoke job)."""
 
-    TOP = "CALL db.index.vector.queryNodes('paper_emb', 10, $q) YIELD node, score"
     EFFORT_NA = "approximate, and the documented procedure `db.index.vector.queryNodes(index, k, vector)` takes no effort setting; recall is checked against the floor only"
     EFFORT_EXACT = False
     RANK = "score DESC"
@@ -2260,6 +2329,10 @@ class CmNeo4j(CmBoltMixin, gb.GraphNeo4j):
         ]
 
     CM02_EXACT = "cm02_exact"
+
+    def top(self, k=K):
+        return f"CALL db.index.vector.queryNodes('paper_emb', {k}, $q) YIELD node, score"
+
     ROUND_TRIPS = {
         "CM06": "1 statement in one explicit transaction",
         "CM07": "2 statements in one explicit transaction (vector search, hop and update)",

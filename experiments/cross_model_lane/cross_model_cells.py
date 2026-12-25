@@ -7,6 +7,7 @@ A cell is (backend, lane, scale, workload, durability class), the key format of 
   CM03 vector top-10, then the papers each hit cites (1 hop)       CM08 insert a paper with its vector and its edges, one transaction
   CM04 vector top-10, 2 hops, year at least Y, the 10 most cited   CM09 delete a paper, its vector and its edges, one transaction, then check it is gone
   CM11 2 hops from a given paper, then the 10 nearest by vector (exact)
+  CM12 vector top-100, one hop, the distinct cited papers counted by court
   CM05 text and vector fused: parked until the text lane runs      CM10 atomicity trial, 40 trials, torn count (untimed: run by `qualify`, no timed cell)
 
 The third step of CM06 and CM07 is "a record update" (a document, a table row, or a node's properties; humemai/mmdbbench#47): what each engine provides natively
@@ -49,6 +50,7 @@ LOGICAL = {
     "CM03": "vector top-10, then the papers each hit cites (1 hop), with attributes",
     "CM04": "vector top-10, then 2 hops, keep year at least Y, return the 10 most cited",
     "CM11": "the papers within 2 citation hops of a given paper, ranked by vector distance, the 10 nearest (exact)",
+    "CM12": "vector top-100, one hop, then the distinct cited papers counted by court",
     "CM06": "read a paper and its references, then update one counter and one validity field, in one transaction",
     "CM07": "vector top-10, one hop, `views = views + 1` on each touched paper, in one transaction",
     "CM08": "insert a paper with its vector and its edges in one transaction",
@@ -61,6 +63,7 @@ EVIDENCE = {
     "CM03": "code",
     "CM04": "code (pattern), designed (filter and order)",
     "CM11": "designed",
+    "CM12": "designed",
     "CM06": "code",
     "CM07": "designed",
     "CM08": "code",
@@ -134,7 +137,7 @@ def cell_list(backends, scale):
 
 
 class Grader:
-    """Checks an answer against the oracle (design 3.10, the answers table). The exact top-10 of every vector step is in the golden file; the rest (the records, the
+    """Checks an answer against the oracle (design 3.10, the answers table). The exact top-k of every vector step (k is 10, and 100 for CM12) is in the golden file; the rest (the records, the
     hop, the filter, the post-state) is recomputed by the harness from the ids the engine returned, from the corpus read once, lazily (it is not needed when the engine
     returned the exact seeds and the golden rows are enough, but the stand-in is small and the real corpus has its own reader, PREREG section 11)."""
 
@@ -149,7 +152,7 @@ class Grader:
         return self._corpus
 
     def seeds_ok(self, op, i, seeds):
-        """(ok, recall, note) of ONE binding: ten distinct ids that exist, each satisfying the filter of CM02. `ok` never depends on the recall: the floor is judged once per
+        """(ok, recall, note) of ONE binding: k distinct ids that exist, each satisfying the filter of CM02. `ok` never depends on the recall: the floor is judged once per
         operation on the mean over its bindings (`ceff.judge`, amendment of 2026-12-19, second), so a single binding under it still passes here and its recall is returned.
         CM11 has no approximate step: every id is in the reach of the start case, and the inner product at each rank is that of the expected id within `data.CM11_EPS`."""
         b, exact = self.params[op][i], self.golden[op][i]["exact"]
@@ -195,6 +198,8 @@ class Grader:
             return c.cm03(seeds)
         if op == "CM04":
             return c.cm04(seeds, b["year_min"])
+        if op == "CM12":
+            return c.cm12(seeds)
         raise ValueError(op)
 
     def read(self, op, i, got):
@@ -204,6 +209,11 @@ class Grader:
             return False, recall, note
         want = _canon(self.expected_rows(op, i, list(got["seeds"])))
         have = _canon(got["rows"])
+        if op == "CM12":  # courts with the same count come in the database's own string order, which is not graded
+            counts = [r[1] for r in have]
+            if counts != sorted(counts, reverse=True):
+                return False, recall, "the rows are not ordered by their count"
+            have = sorted(have, key=lambda r: (-r[1], r[0]))
         if have != want:
             return (
                 False,
@@ -339,6 +349,7 @@ def run_reads(eng, cell, method, params, grader, row, on_cap, cap_s=core.CAP_S, 
             "answer_ok": bool(ok_last and ok_cold and ok_recall),
             "answer_cold_ok": bool(ok_cold),
             "answer_rows": rows_n,
+            "recall_k": data.op_k(op),  # the k of `recall10` and of the two fields under it: 100 for CM12
             "recall10": mean_recall,  # the mean over the bindings, each counted once per pass, then averaged over the passes: what the floor judges
             "recall10_min": worst_recall,  # the worst single binding in any pass, shown beside it
             "recall10_passes": [round(math.fsum(p_) / len(p_), 6) for p_ in pass_recalls],

@@ -70,7 +70,7 @@ def test_surrealdb_follows_edges_with_the_arrow_and_never_filters_the_edge_table
 def test_arcadedb_cm04_searches_once():
     src = inspect.getsource(ce.CmArcadeMixin.cm04)
     assert "STRATEGY BREADTH_FIRST" in src and ":seeds" in src
-    assert src.count("self.TOP") == 1 and "vectorNeighbors" not in src  # one search; the traversal takes its ids
+    assert src.count("self.top()") == 1 and "vectorNeighbors" not in src  # one search; the traversal takes its ids
 
 
 def test_arangodb_and_postgresql_try_the_index_form_first_for_cm02():

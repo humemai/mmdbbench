@@ -67,11 +67,11 @@ def sources(tmp_path_factory):
     _write_edges(d / "edges_1000000.u32", _edges())
     base = real.open_vectors(str(d / "caselaw_base_prefix1M.bin"), N, DIM)
     qs = real.open_vectors(str(d / "caselaw_query_embeddings.bin"), 8, DIM)
-    top = real.topk_batch(base, np.asarray(qs), 20)
+    top = real.topk_batch(base, np.asarray(qs), 100)  # 100 per query as published; the slice has only 64 cases
     with open(d / "caselaw_gt_1M.bin", "wb") as fh:  # the published layout: uint32 (nq, k), the ids, then the scores
-        fh.write(struct.pack("<II", 8, 20))
+        fh.write(struct.pack("<II", 8, len(top[0])))
         fh.write(np.array(top, dtype="<u4").tobytes())
-        fh.write(np.zeros((8, 20), dtype="<f4").tobytes())
+        fh.write(np.zeros((8, len(top[0])), dtype="<f4").tobytes())
     return str(d)
 
 
@@ -206,13 +206,28 @@ def test_prepare_draws_published_queries_and_exact_answers_deterministically(roo
         "CM03",
         "CM04",
         "CM07",
+        "CM12",
     }
+    assert a["published_gt"]["CM12"]["mean_overlap_at_100"] == 1.0 and all(len(g["exact"]) == 64 for g in ga["CM12"])
     assert len({tuple(x["q"][:3]) for x in a["CM01"]}) == len(a["CM01"])  # drawn without repeat
     grader = cc.Grader(root, a, ga)
     exact = ga["CM01"][0]["exact"]
     assert grader.seeds_ok("CM01", 0, exact) == (True, 1.0, "")
     # one of ten wrong neighbours is a recall of 0.9 and no fault of the answer: the floor is judged on the mean over the bindings
     assert grader.seeds_ok("CM01", 0, exact[:9] + [63 if 63 not in exact else 62]) == (True, 0.9, "")
+
+
+def test_the_float32_scan_keeps_a_margin_above_a_top_100(tmp_path):
+    """Row 100 and row 101 of the float32 scan change places in float64: the 101st must survive the scan to be the 100th of the answer."""
+    q = np.array([[1 + 0.99 * 2.0**-24, 1 - 0.99 * 2.0**-25]])  # both components are 1.0 in float32
+    rows = np.zeros((200, 2), dtype=np.float32)
+    rows[:99] = [2, 0]
+    rows[120] = [0, 1]  # float32 1.0, float64 under 1 - 0.4 * 2**-24
+    rows[150] = [1 - 2.0**-24, 0]  # float32 under 1.0, float64 above 1 - 0.1 * 2**-24
+    assert (rows.astype(np.float32) @ q.astype(np.float32).T)[[120, 150], 0].tolist() == [1.0, 1 - 2.0**-24]
+    top = real.topk_batch(rows, q, 100)[0]
+    assert len(top) == 100 and top[-1] == 150 and 120 not in top
+    assert real.topk_batch(rows, q, 10)[0] == list(range(10))
 
 
 def test_a_published_answer_file_that_disagrees_stops_prepare(root, tmp_path):

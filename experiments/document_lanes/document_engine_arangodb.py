@@ -574,6 +574,24 @@ class DocArango(de.DocBase, tl.Engine):
     def d07b(self, k):
         return int(bool(self.col.delete(k, ignore_missing=True, silent=True)))
 
+    def prep_d21(self, key, doc):
+        return ({**doc, "_key": key_of(key)},)
+
+    def d20(self, y, t, c, status):
+        return len(
+            self.aql(
+                "FOR d IN works FILTER d.publication_year == @y AND d.type == @t AND d.cited_by_count >= @c "
+                "UPDATE d WITH {open_access: {oa_status: @s}} IN works RETURN 1",
+                y=y,
+                t=t,
+                c=c,
+                s=status,
+            )
+        )
+
+    def d21(self, doc):
+        self.col.insert(doc, overwrite_mode="replace", silent=True)
+
     def replace_doc(self, key, doc):
         self.col.replace({**doc, "_key": key_of(key)}, silent=True)
 

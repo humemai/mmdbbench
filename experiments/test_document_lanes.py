@@ -57,17 +57,17 @@ def root(tmp_path_factory):
 def test_cells_match_the_design_table():
     ids = re.findall(r"^\| ([^|]+) \| (D\d\d) \|", DESIGN, flags=re.M)
     design = {i: n.strip() for n, i in ids}
-    assert sorted(design) == [f"D{n:02d}" for n in range(1, 20)]
+    assert sorted(design) == [f"D{n:02d}" for n in range(1, 22)]
     mine = {c["id"].rstrip("ab") if c["id"] in ("D04a", "D04b", "D07a", "D07b") else c["id"] for c in dc.BY_ID.values()}
     assert mine == set(design)
     for cid, c in dc.BY_ID.items():
         if cid not in ("D04a", "D04b", "D07a", "D07b", "D02", "D03"):
             assert design[cid] == c["name"], cid
-    # the page's own split: D01 to D07 are OLTP, D08 to D19 are OLAP
-    m = re.search(r"D01 to D07 are OLTP, D08 to D19 are OLAP", DESIGN)
+    # the page's own split: D01 to D07, D20, and D21 are OLTP, D08 to D19 are OLAP
+    m = re.search(r"D01 to D07, D20, and D21 are OLTP, D08 to D19 are OLAP", DESIGN)
     assert m
     oltp = {c["id"][:3] for c in dc.BY_ID.values() if c["lane"] == dc.LANE_OLTP}
-    assert oltp == {"D01", "D02", "D03", "D04", "D05", "D06", "D07"}
+    assert oltp == {"D01", "D02", "D03", "D04", "D05", "D06", "D07", "D20", "D21"}
     assert {c["id"] for c in dc.BY_ID.values() if c["lane"] == dc.LANE_OLAP} == {
         "D08",
         "D09",
@@ -92,8 +92,8 @@ def test_open_definitions_are_marked():
 def test_cell_list_classes():
     cells = dc.cell_list(["sqlite"], "s")
     assert (
-        len({core.cell_id(c) for c in cells}) == len(cells) == 24
-    )  # 21 cells, the check cell D02@strict, and two cells with 8 clients
+        len({core.cell_id(c) for c in cells}) == len(cells) == 26
+    )  # 23 cells, the check cell D02@strict, and two cells with 8 clients
     assert sum(1 for c in cells if c["durability_class"] == "-") == 14
     assert all(
         c["durability_class"] == "bounded" for c in cells if c["workload"] in dc.WRITES and c["workload"] != "D02"
@@ -368,6 +368,29 @@ def test_the_new_analytics_answers_match_a_second_reading(root):
     assert any(w["topics"] == [] for w in ws) and any(w["referenced_works"] == [] for w in ws)
 
 
+def test_the_two_writes_change_what_they_say_and_nothing_else(root):
+    p, golden = data.draw_params(
+        data.files_of(root, "load"), data.files_of(root, "insert"), "smoke", log=lambda *_: None
+    )
+    ws = {i: d for i, d, _ in data.iter_docs(data.files_of(root, "load"))}
+    d07a = {(b["year"], b["type"]) for b in p["D07a"]}
+    for op, ids in zip(p["D20"]["ops"], p["expected_d20"]):
+        assert (op["year"], op["type"]) not in d07a  # D07a deletes other works
+        want = sorted(
+            i
+            for i, w in ws.items()
+            if (w["publication_year"], w["type"]) == (op["year"], op["type"]) and w["cited_by_count"] >= op["cbc_min"]
+        )
+        assert sorted(ids) == want
+        after = data.apply_op("D20", op, golden[want[0]])
+        assert after["open_access"] == {**ws[want[0]]["open_access"], "oa_status": op["status"]}
+    ops = p["D21"]["ops"]
+    assert [o["exists"] for o in ops] == [j % 2 == 0 for j in range(len(ops))]
+    for o in ops:
+        assert (o["key"] in ws) == o["exists"] and o["doc"]["id"] == o["key"]
+        assert not {"keywords", "open_access", "referenced_works"} & set(o["doc"])
+
+
 # ---------------------------------------------------------------- an engine end to end (SQLite of the Python build)
 
 
@@ -383,10 +406,7 @@ def test_sqlite_qualifies_and_runs_every_cell(root, tmp_path, lanes):
     p, g, eng, store = _prepare(root, tmp_path)
     ins = data.files_of(root, "insert")
     eng.open(store, str(tmp_path / "q"), True)
-    forms = {
-        wl: dc.qualify_cell(eng, wl, p, g, ins, "smoke", lambda e: "error")
-        for wl in dc.OLTP_READ + dc.OLAP + dc.OLTP_WRITE
-    }
+    forms = {wl: dc.qualify_cell(eng, wl, p, g, ins, "smoke", lambda e: "error") for wl in dc.QUALIFY_ORDER}
     eng.close()
     assert {w: f["outcome"] for w, f in forms.items()} == {w: "answered" for w in forms}
     rows = []
@@ -407,7 +427,7 @@ def test_sqlite_qualifies_and_runs_every_cell(root, tmp_path, lanes):
             "0",
             lambda row, hard: rows.append(row),
         )
-    assert len(rows) == 24 and all(r["outcome"] == "answered" for r in rows), [
+    assert len(rows) == 26 and all(r["outcome"] == "answered" for r in rows), [
         (r["workload"], r["outcome"], r.get("error"), r.get("answer_note")) for r in rows if r["outcome"] != "answered"
     ]
     assert all(r["harness"] == "document_lanes/1" and r["metrics"] for r in rows)
@@ -480,6 +500,18 @@ def test_a_form_that_does_not_parse_is_cannot_express_and_a_second_form_is_a_rew
     eng.close()
 
 
+def test_d20_qualification_never_passes_when_none_of_its_works_is_left(root, tmp_path):
+    assert dc.QUALIFY_ORDER.index("D20") < dc.QUALIFY_ORDER.index("D07a")  # D07a deletes works on the same copy
+    p, g, eng, store = _prepare(root, tmp_path)
+    ins = data.files_of(root, "insert")
+    eng.open(store, str(tmp_path / "q"), True)
+    for i in p["expected_d20"][0]:
+        eng.d07b(i)
+    f = dc.qualify_cell(eng, "D20", p, g, ins, "smoke", lambda e: "error")
+    eng.close()
+    assert f["outcome"] == "wrong" and f["tried"][0]["note"].endswith(" 0 read back")
+
+
 def test_capabilities_are_run_or_reported(root, tmp_path):
     p, g, eng, store = _prepare(root, tmp_path)
     eng.open(store, str(tmp_path / "c"), True)
@@ -498,12 +530,12 @@ def test_stub_cells_are_not_run_rows(tmp_path, lanes):
     a = type("measured", (), {"backends": f"{name},sqlite", "only": "", "work": str(tmp_path)})()
     cs = document_cli.study_cells(a)
     stub = [(c, f) for c, f in cs if c["backend"] == name]
-    assert len(stub) == 23 and all(f["outcome"] == "not run" and "stub" in f["error"] for _, f in stub)
+    assert len(stub) == 25 and all(f["outcome"] == "not run" and "stub" in f["error"] for _, f in stub)
     ctx = {"work": str(tmp_path), "run_name": "t"}
     driver.static_rows(ctx, stub)
     rows = core.read_rows(os.path.join(str(tmp_path), "rows.jsonl"))
     assert (
-        len(rows) == 23
+        len(rows) == 25
         and {r["outcome"] for r in rows} == {"not run"}
         and all(r["harness"] == "document_lanes/1" for r in rows)
     )

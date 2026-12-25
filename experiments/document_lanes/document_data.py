@@ -177,7 +177,9 @@ class TopN:
 def apply_op(cell, op, doc):
     """The oracle's state of a work after one write: what a read of the whole document must return (None: the work is gone)."""
     d = json.loads(json.dumps(doc))
-    if cell == "D04a":
+    if cell == "D20":
+        d.setdefault("open_access", {})["oa_status"] = op["status"]
+    elif cell == "D04a":
         d.setdefault("open_access", {})["oa_status"] = op["status"]
         d["cited_by_count"] = op["cited_by_count"]
     elif cell == "D04b":
@@ -238,7 +240,7 @@ def draw_params(load_files, insert_files, profile, seed=SEED, log=print):
     by one seeded generator per query, so the same files and seed give the same parameters. Pass 2 computes the expected answer of every read binding.
     """
     p, n = PROFILES[profile], sizes(profile)
-    rngs = {q: random.Random(f"{seed}/{q}") for q in ("D01", "D04a", "D04b", "D05", "D06", "D07b", "bind")}
+    rngs = {q: random.Random(f"{seed}/{q}") for q in ("D01", "D04a", "D04b", "D05", "D06", "D07b", "D21", "bind")}
     res = {
         "D01": _reservoir(rngs["D01"], n["keys"], lambda d: True),
         "D04a": _reservoir(rngs["D04a"], n["keys"], lambda d: True),
@@ -248,6 +250,7 @@ def draw_params(load_files, insert_files, profile, seed=SEED, log=print):
         ),
         "D06": _reservoir(rngs["D06"], n["keys"], lambda d: True),
         "D07b": _reservoir(rngs["D07b"], n["keys"], lambda d: True),
+        "D21": _reservoir(rngs["D21"], n["keys"], lambda d: True),
     }
     floor, (d07a_lo, d07a_hi) = p["floor"], p["d07a"]
     type_year, status_year, topics, doi, cbc = {}, {}, {}, {}, {}
@@ -358,7 +361,7 @@ def draw_params(load_files, insert_files, profile, seed=SEED, log=print):
     combos = sorted(cbc_by_ty)
     b.shuffle(combos)
     for key in combos:
-        if len(d07a) >= n["d07a"]:
+        if len(d07a) >= 2 * n["d07a"]:  # the first half is D07a's, the second D20's, so no predicate is shared
             break
         vs = sorted(cbc_by_ty[key], reverse=True)
         lo, hi = d07a_lo, d07a_hi
@@ -373,6 +376,11 @@ def draw_params(load_files, insert_files, profile, seed=SEED, log=print):
         if pick and key not in used:
             used.add(key)
             d07a.append({"year": key[1], "type": key[0], "cbc_min": pick[0]})
+    d07a, d20 = d07a[: n["d07a"]], d07a[n["d07a"] :]
+    if len(d20) < n["d07a"]:
+        if profile != "micro" and len(d07a) == n["d07a"]:
+            raise SystemExit(f"D20: only {len(d20)} predicates of {n['d07a']} are left after D07a's")
+        d20 = d07a  # the 6-work smoke pool has too few combinations
     params["D07a"] = d07a
     if len(d07a) < n["d07a"]:
         raise SystemExit(
@@ -380,7 +388,7 @@ def draw_params(load_files, insert_files, profile, seed=SEED, log=print):
         )
     # keys and values of the write cells
     golden = {}
-    for q in ("D01", "D04a", "D04b", "D05", "D06", "D07b"):
+    for q in ("D01", "D04a", "D04b", "D05", "D06", "D07b", "D21"):
         its = res[q].items()
         params[q] = {"keys": [i for i, _ in its]}
         for i, d in its:
@@ -428,10 +436,21 @@ def draw_params(load_files, insert_files, profile, seed=SEED, log=print):
         )
     params["D06"]["ops"] = ops10
     params["D07b"]["ops"] = [{"key": k} for k in params["D07b"]["keys"]]
+    params["D20"] = {"ops": [dict(b, status="bench_d20") for b in d20]}
+    # D21: a whole new version per key, half of them absent. It lacks three fields that the loaded work has, which must be gone afterwards.
+    ops21 = []
+    for j, k in enumerate(params["D21"]["keys"]):
+        key = f"https://openalex.org/Wbench21-{j}" if j % 2 == 1 else k
+        doc = {f: v for f, v in golden[k].items() if f not in ("keywords", "open_access", "referenced_works")}
+        ops21.append({"key": key, "doc": dict(doc, id=key, bench_version=2), "exists": key == k})
+    params["D21"]["ops"] = ops21
     # pass 2: expected answers of the read bindings and the matches of D07a
     exp = expected_reads(load_files, params)
     params["expected"] = exp
     params["expected_d07a"] = exp.pop("D07a")
+    params["expected_d20"] = exp.pop("D20")
+    wanted = {i for ids_ in params["expected_d20"] for i in ids_}
+    golden.update((i, d) for i, d, _ in iter_docs(load_files) if i in wanted)
     params["match_counts"] = exp.pop("counts")
     params["floor"], params["d07a_range"] = floor, [d07a_lo, d07a_hi]
     check_floors(params)
@@ -466,6 +485,8 @@ def expected_reads(load_files, params):
     grp = {}
     d07 = {(b["year"], b["type"]): (j, b["cbc_min"]) for j, b in enumerate(K["D07a"])}
     m11 = [[] for _ in K["D07a"]]
+    d20 = {(b["year"], b["type"]): (j, b["cbc_min"]) for j, b in enumerate(K["D20"]["ops"])}
+    m20 = [[] for _ in K["D20"]["ops"]]
     topic_n = {}  # D14: topic id -> [entries, sum of cited_by_count]
     t15 = [TopN(LIMITS["D15"]) for _ in K["D15"]]
     kind = {}  # D16: id -> type of every loaded work
@@ -474,6 +495,9 @@ def expected_reads(load_files, params):
     d18 = [{} for _ in K["D18"]]
     for i, d, _ in iter_docs(load_files):
         t, y, c = d.get("type"), d.get("publication_year"), d.get("cited_by_count")
+        hit20 = d20.get((y, t))
+        if hit20 and c is not None and c >= hit20[1]:
+            m20[hit20[0]].append(i)
         if t is not None and y is not None:
             for j in d08.get((t, y), ()):
                 cnt["D08"][j] += 1
@@ -565,6 +589,7 @@ def expected_reads(load_files, params):
         ],
         "D19": [],
         "D07a": m11,
+        "D20": m20,
     }
     out["D19"] = list(cnt["D19"])
     cited_counts = []
@@ -575,7 +600,7 @@ def expected_reads(load_files, params):
                 by[kind[r]] = by.get(kind[r], 0) + 1
         out["D16"].append([{"type": t, "count": n} for t, n in sorted(by.items(), key=lambda x: (-x[1], x[0]))])
         cited_counts.append(sum(by.values()))
-    out["counts"] = dict(cnt, D07a=[len(m) for m in m11])
+    out["counts"] = dict(cnt, D07a=[len(m) for m in m11], D20=[len(m) for m in m20])
     if params.get("profile") != "micro":
         out["counts"]["D16"] = cited_counts  # the floor of D16 is on the works cited, not on the works that cite
     return out
@@ -616,8 +641,13 @@ def check_floors(params):
     bad = []
     for q, ns in params["match_counts"].items():
         for j, n in enumerate(ns):
-            if (not lo <= n <= hi) if q == "D07a" else n < floor and not (q == "D15" and params["profile"] == "micro"):
-                bad.append(f"{q} {json.dumps(params[q][j], sort_keys=True)} matches {n}")
+            if (
+                (not lo <= n <= hi)
+                if q in ("D07a", "D20")
+                else n < floor and not (q == "D15" and params["profile"] == "micro")
+            ):
+                b = params[q]["ops"][j] if q == "D20" else params[q][j]
+                bad.append(f"{q} {json.dumps(b, sort_keys=True)} matches {n}")
     if bad:
         raise SystemExit(
             f"{len(bad)} drawn bindings are outside their rule (floor {floor}, D07a {lo} to {hi}): " + "; ".join(bad)
@@ -656,11 +686,11 @@ def _synth_countries(i, j):
     return sorted(r.sample(["DE", "KR", "NL", "US"], r.randrange(0, 3)))
 
 
-def synth_work(i, rng):
+def synth_work(i, rng, years=4):
     """One work shaped like an OpenAlex record (nested objects, arrays, explicit nulls, empty arrays). Labelled synthetic: it is not OpenAlex data."""
     wid = f"https://openalex.org/W{9_000_000 + i}"
     has_doi = rng.random() < 0.8
-    year = random.Random(f"year/{i}").randrange(2015, 2019)
+    year = random.Random(f"year/{i}").randrange(2015, 2015 + years)
     kws = [
         {
             "id": f"https://openalex.org/keywords/k{rng.randrange(50)}",
@@ -721,7 +751,7 @@ def synth_work(i, rng):
     }
 
 
-def write_synthetic(root, n_load, n_insert, seed=1, parts=4):
+def write_synthetic(root, n_load, n_insert, seed=1, parts=4, years=4):
     """A data root of synthetic works in `parts` gzip files per part (load, insert), with its manifest. Deterministic for the seed."""
     rng = random.Random(seed)
     for part, n in (("load", n_load), ("insert", n_insert)):
@@ -735,5 +765,5 @@ def write_synthetic(root, n_load, n_insert, seed=1, parts=4):
                 gzip.GzipFile(fileobj=raw, mode="wb", mtime=0) as gz,
             ):
                 for i in range(lo, hi):
-                    gz.write((json.dumps(synth_work(offs + i, rng), separators=(",", ":")) + "\n").encode())
+                    gz.write((json.dumps(synth_work(offs + i, rng, years), separators=(",", ":")) + "\n").encode())
     return write_manifest(root)

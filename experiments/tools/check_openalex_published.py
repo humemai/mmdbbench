@@ -204,12 +204,14 @@ def cmd_stats(a):
             "d07a_type_year_pairs_with_a_10_to_30_cut": d07,
             "seconds": round(time.time() - t0),
         }
-        need = dd.PROFILES["small"]["d07a_ops"] + dd.warm_of(dd.PROFILES["small"]["d07a_ops"])
+        need = 2 * (
+            dd.PROFILES["small"]["d07a_ops"] + dd.warm_of(dd.PROFILES["small"]["d07a_ops"])
+        )  # D07a and D20 share none
         for fam, n in res["values_with_at_least_20_works"].items():
             if n < dd.PROFILES["small"]["K"]:
                 fail(f"{size}: {fam}: {n} values reach {FLOOR} works, {dd.PROFILES['small']['K']} are drawn")
         if d07 < need:
-            fail(f"{size}: D07a: {d07} (type, year) pairs have a cut, {need} predicates are drawn")
+            fail(f"{size}: D07a and D20: {d07} (type, year) pairs have a cut, {need} predicates are drawn")
         out[size] = res
         print(f"{size}: " + json.dumps(res), flush=True)
     summary(out, "stats")
@@ -234,7 +236,7 @@ def cmd_draw(a):
         "match_counts": {q: {"bindings": len(ns), "min": min(ns), "max": max(ns)} for q, ns in counts.items()},
     }
     for q, ns in counts.items():
-        lo, hi = params["d07a_range"] if q == "D07a" else (params["floor"], None)
+        lo, hi = params["d07a_range"] if q in ("D07a", "D20") else (params["floor"], None)
         if min(ns) < lo or (hi is not None and max(ns) > hi):
             fail(f"{a.size}: {q} has a binding outside its rule: {ns}")
     print(json.dumps(res), flush=True)

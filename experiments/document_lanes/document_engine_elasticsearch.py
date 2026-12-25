@@ -1,4 +1,4 @@
-"""Elasticsearch in the document lanes (D01 to D19 over OpenAlex works). A served engine: a container of the pinned image, one container per run,
+"""Elasticsearch in the document lanes (D01 to D21 over OpenAlex works). A served engine: a container of the pinned image, one container per run,
 the Python client `elasticsearch` over HTTP. Registered in `document_engines.py` (`ENGINES`, after `DocBase`: import `document_engines`, not this file); this file is the whole class.
 
 What the class does, and why (the same text is in COMPARATORS.md, "Elasticsearch in the document lanes"):
@@ -23,18 +23,19 @@ What the class does, and why (the same text is in COMPARATORS.md, "Elasticsearch
                 D04b `_update` with a Painless script and `params` (an array element is not reachable by a partial `doc`, which replaces an array whole);
                      `d04b_rewrite` (get, change, index) is the second form    D05 `_update` with a Painless script: append and increment in one update
                 D06 `_update` with `doc` and `upsert` (one request)   D07a `_delete_by_query`   D07b delete by id
+                D20 `_update_by_query` with a script    D21 index API with the id
                 D08 to D11, D13 `_search`: filters in a `bool.filter` (term, range, prefix; no scoring), `sort` on doc values (`id` is a `keyword`), `size` the
                     limit of the query, `track_total_hits: false`, the values read from doc values (`docvalue_fields`, no `_source` fetch)
                 D12 a `terms` aggregation on `type` with `sum` and `avg` of `cited_by_count` as sub-aggregations, `size: 0`
               The harness's own execution of a request is the clock: the request, the response and the parse of its JSON are inside it for every engine.
-  no refresh  no timed write asks for a refresh. The checks after the clock read by key (a realtime GET) or `mget`, and the counts refresh first, outside the clock.
+  refresh     no timed write asks for a refresh, except D07a and D20 (`_delete_by_query` and `_update_by_query` refresh after). The checks after the clock read by key (a realtime GET) or `mget`, and the counts refresh first, outside the clock.
   scans       none: every predicate of D08 to D19 has an index form (inverted index, doc values), so `SCAN_CELLS` is empty.
   durability  class `bounded` (the default of every write cell): `index.translog.durability=async` and `index.translog.sync_interval=1s`; the check cell at `strict`:
               `index.translog.durability=request`. Both are dynamic index settings put on the opened index and READ BACK (`GET /works/_settings?flat_settings=true`),
               and a row says what the engine returned (design 3.0 and 6.6; the loss window of 6.6 is one second, configured, not counted in the audit).
   not run     no multi-document transaction (capability `txn_rollback`: cannot, the reason is the engine's own model), no per-document expiry (capability
               `time_to_live`: cannot, the mapping `_ttl` is refused by the pinned server), text search belongs to the text lane (design 3.4). Nothing else is
-              left out: every one of D01 to D19 has a form, so no cell is `not supported`.
+              left out: every one of D01 to D21 has a form, so no cell is `not supported`.
 """
 
 import json
@@ -223,6 +224,7 @@ class DocElasticsearch(de.DocBase, tl.Engine):
     SCAN_CELLS = set()
     REPLACE_STMT = "PUT /works/_doc/<id> (the index API with an existing id replaces the whole document)"
     FORMS = {"D04b": ["d04b", "d04b_rewrite"]}
+    FORM_NOTES = {"D20": "_update_by_query: each work is changed atomically, the set is not"}
     DESIGN_ROW = "elasticsearch"
     CLASS_SETTINGS = {
         tl.CLASS_BOUNDED: {"index.translog.durability": "async", "index.translog.sync_interval": "1s"},
@@ -547,6 +549,18 @@ class DocElasticsearch(de.DocBase, tl.Engine):
             if status_of(e) == 404:
                 return 0
             raise
+
+    def prep_d20(self, y, t, c, status):
+        self.es.indices.refresh(index=INDEX)  # as D07a: `_update_by_query` searches the last refreshed view
+        return (y, t, c, status)
+
+    def d20(self, y, t, c, status):
+        script = {"source": "ctx._source.open_access.oa_status = params.s", "params": {"s": status}}
+        r = self.es.update_by_query(index=INDEX, script=script, **req_d07a(y, t, c))  # refresh after, as D07a
+        return int(r["total"])
+
+    def d21(self, key, doc):
+        self.es.index(index=INDEX, id=key, document=doc)
 
     def replace_doc(self, key, doc):
         self.es.index(index=INDEX, id=key, document=doc)

@@ -190,7 +190,7 @@
     "Point get, update, insert, and short scan, with one client and with eight at the same time. Latency and throughput.",
     {
      "type": "notRun",
-     "text": "Not run yet in run 26.12. Planned data: YCSB records. Planned queries: YCSB workloads A, C, and E."
+     "text": "Not run yet in run 26.12. Planned data: YCSB records. Planned queries: YCSB workloads A to F."
     }
    ]
   },

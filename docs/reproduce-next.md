@@ -241,7 +241,7 @@ DSS_PATH=../.. ./dbgen -v -f -s 1
 #### YCSB 0.17.0 (key-value lane)
 
 - Size: small.
-- Used for: key-value lane, small size: 1,000,000 records; the timed design is workloads A, C, and E at 1 and 8 clients (amendment of 2026-12-18), and A to F at 1, 8, and 32 clients by option.
+- Used for: key-value lane, small size: 1,000,000 records; the timed design is workloads A to F at 1 and 8 clients (amendment of 2026-12-25), and 32 clients by option.
 - How: download the release; YCSB generates its records at run time, so there are no data files and no seed.
 - Licence: Apache-2.0.
 
@@ -612,7 +612,7 @@ Every query and base vector file was read completely. A row is non-finite when i
 
 ## The next small pass
 
-The next small pass is one kit, `research/studies/small-pass-20261218`. It runs the table, document, key-value, lifecycle, time series, text search, graph, cross-model, and vector lanes at the small size only, in one [mixed parallel pass](#mixed-parallel-pass-one-queue-over-several-lanes). There is no solo pass. Every cell (one database, one operation or query) runs until it has 3 valid runs, or 5 when the first 3 spread by more than 5 percent. The cells with 8 clients run as a second part of the same pass, on bigger workers. The timed runs use commit [`eb2efc45`](https://github.com/humemai/mmdbbench/commit/eb2efc45ab776ab8f67c39245bfd376771cfccfe), and none of their rows is published yet. [Coverage](coverage.md) says what each lane measures and leaves out.
+The next small pass is one kit, `research/studies/small-pass-20261218`. It runs the table, document, key-value, lifecycle, time series, text search, graph, cross-model, and vector lanes at the small size only, in one [mixed parallel pass](#mixed-parallel-pass-one-queue-over-several-lanes). There is no solo pass. Every cell (one database, one operation or query) runs until it has 3 valid runs, or 5 when the first 3 spread by more than 5 percent. The cells with 8 clients run as a second part of the same pass, on bigger workers. Commit [`eb2efc45`](https://github.com/humemai/mmdbbench/commit/eb2efc45ab776ab8f67c39245bfd376771cfccfe) is that of the capped confirm run and the calibration only; the timed runs use a later commit that holds all of [#993](https://github.com/humemai/mmdbbench/issues/993), named in a further amendment when #993 is merged, and no timed run starts before that. [Coverage](coverage.md) says what each lane measures and leaves out.
 
 `config.env` of the kit lists the databases of every lane, and `run_ab.sh` holds the steps: one label per step, `OUT=<label> bash run_ab.sh`, in the order that `README.txt` of the kit gives.
 
@@ -718,7 +718,7 @@ $GL analyze --data-root $ROOT --work $W --profile small --run-name 26.12.1
 
 ## Key-value lane: harness and smoke
 
-The harness of the key-value lane (YCSB 0.17.0 workloads, section 3.9 of [The next design](next-design.md)) is `experiments/key_value_lane`, and its rules are fixed in `experiments/key_value_lane/PREREG-key-value-lane.md` before any timed run. It shares the driver, schedule, and verdict code of the table lanes. A cell is a workload at a client count and, for the workloads that write, the class `bounded`. The timed design is workloads A, C, and E at 1 and 8 clients, and a timed run ends after 120 s or 1,000,000 operations, whichever comes first. Workload A at one client also runs once at `strict`, the check cell. The other workloads and 32 clients are options (`--workloads`, `--clients`). The databases are those of [the next small pass](#the-next-small-pass), each with the durability class set explicitly and read back onto the row; `sync-check` counts the sync calls of a class against its commits.
+The harness of the key-value lane (YCSB 0.17.0 workloads, section 3.9 of [The next design](next-design.md)) is `experiments/key_value_lane`, and its rules are fixed in `experiments/key_value_lane/PREREG-key-value-lane.md` before any timed run. It shares the driver, schedule, and verdict code of the table lanes. A cell is a workload at a client count and, for the workloads that write, the class `bounded`. The timed design is workloads A to F at 1 and 8 clients, and a timed run ends after 120 s or 1,000,000 operations, whichever comes first. Workload A at one client also runs once at `strict`, the check cell. 32 clients is an option (`--clients`), and `--workloads` picks a subset of the six. The databases are those of [the next small pass](#the-next-small-pass), each with the durability class set explicitly and read back onto the row; `sync-check` counts the sync calls of a class against its commits.
 
 YCSB 0.17.0 has no seed, so the harness generates the request stream of each workload once by the rules of the 0.17.0 sources, writes it as a trace file with a SHA-256, and every engine replays that file. The values follow the `dataintegrity=true` template of YCSB, and every read, scan, and the final table are checked against it outside the clock. There are no data files to download.
 

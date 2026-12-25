@@ -79,7 +79,7 @@ def make_engine(name, a, durability=None):
 
 
 def workloads_of(a):
-    """The workload letters of the cells: `--workloads`, else all six when `--only` is given (it names letters), else the timed design. A letter outside A to F, or an `--only` letter that `--workloads` leaves out, is refused: a run never silently has no cells."""
+    """The workload letters of the cells: `--workloads`, else the timed design (all six, so `--only` can name any letter). A letter outside A to F, or an `--only` letter that `--workloads` leaves out, is refused: a run never silently has no cells."""
     given = tuple(x for x in str(getattr(a, "workloads", "")).split(",") if x)
     only = tuple(x for x in str(getattr(a, "only", "")).split(",") if x)
     bad = [x for x in given + only if x not in data.RUN_ORDER]
@@ -90,7 +90,7 @@ def workloads_of(a):
         if missing:
             sys.exit(f"--only {','.join(missing)} is not in --workloads {','.join(given)}: no cell would run")
         return given
-    return tuple(data.RUN_ORDER) if only else kc.TIMED_WORKLOADS
+    return kc.TIMED_WORKLOADS
 
 
 def clients_of(a):
@@ -685,7 +685,7 @@ def parser():
         sp.add_argument(
             "--workloads",
             default="",
-            help="the workload letters of the cells (default: the timed design A, C and E, or all six with --only; any of A to F is available)",
+            help="the workload letters of the cells (default: the timed design, all six, A to F)",
         )
         client_mode_arg(sp)
         if study:
@@ -803,9 +803,7 @@ def parser():
     s.add_argument("--margin-mb", type=int, default=None)
     s.add_argument("--mem-gb", type=int, default=2)
     s.add_argument("--clients", default="1,4")
-    s.add_argument(
-        "--workloads", default="", help="comma list of workload letters (default: A, C and E, or all six with --only)"
-    )
+    s.add_argument("--workloads", default="", help="comma list of workload letters (default: all six, A to F)")
     client_mode_arg(s)
     s.add_argument("--only", default="", help="comma list of workload letters to keep")
     s.add_argument("--parallel", action="store_true")

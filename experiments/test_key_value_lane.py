@@ -517,7 +517,7 @@ def test_workloads_of_through_the_real_parser():
             key_value_cli.parser().parse_args(["solo", "--data-root", "d", "--work", "w", *args])
         )
 
-    assert w() == kc.TIMED_WORKLOADS == ("A", "C", "E")
+    assert w() == kc.TIMED_WORKLOADS == tuple(data.RUN_ORDER)
     assert w("--only", "B") == tuple(data.RUN_ORDER)
     assert w("--workloads", "B,F") == ("B", "F")
     assert w("--workloads", "B,F", "--only", "F") == ("B", "F")
@@ -539,11 +539,11 @@ def test_cell_list_classes():
     )
     assert not kc.is_write({"workload": "C.8clients"}) and kc.is_write({"workload": "A.1clients"})
     assert kc.split_workload("E.32clients") == ("E", 32) and kc.workload_name("F", 4) == "F.4clients"
-    # the default schedule (amendment of 2026-12-18, #788): A, C and E at 1 and 8 clients, the check cell at 1
+    # the default schedule (#993): all six workloads at 1 and 8 clients in the order A, B, C, F, D, E, the check cell at 1
     default = kc.cell_list(["sqlite"])
-    assert [c["workload"] for c in default] == [f"{w}.{n}clients" for w in "ACE" for n in (1, 8)] + ["A.1clients"]
-    assert len(default) == 3 * 2 + 1 and len(kc.cell_list(["duckdb"])) == 3 * 2
-    assert kc.TIMED_WORKLOADS == ("A", "C", "E") and kc.CLIENT_COUNTS == (1, 8)
+    assert [c["workload"] for c in default] == [f"{w}.{n}clients" for w in "ABCFDE" for n in (1, 8)] + ["A.1clients"]
+    assert len(default) == 6 * 2 + 1 and len(kc.cell_list(["duckdb"])) == 6 * 2
+    assert kc.TIMED_WORKLOADS == tuple(data.RUN_ORDER) and kc.CLIENT_COUNTS == (1, 8)
     assert [c["workload"] for c in kc.cell_list(["x"], "s", (2,), data.RUN_ORDER)] == [
         "A.2clients",
         "B.2clients",

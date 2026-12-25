@@ -17,6 +17,7 @@ import table_mongo_queries as mq  # noqa: E402
 import table_native as nat  # noqa: E402
 import table_surreal_queries as sq  # noqa: E402
 import table_tpcc as tpcc  # noqa: E402
+import table_tpch as tpch  # noqa: E402
 
 DAY = datetime.datetime(1996, 1, 2, tzinfo=datetime.timezone.utc)
 ORDER = ("1", "2", "O", "173665.47", "1996-01-02", "5-LOW", "Clerk#1", "0", "c")  # a line of orders.tbl
@@ -74,6 +75,16 @@ def test_a_stored_date_reads_back_as_iso_text_and_a_time_stamp_keeps_its_time():
     assert nat.plain(DAY.replace(hour=13)) == DAY.replace(hour=13)
 
 
+def test_mongodb_get_returns_every_row_of_a_key():
+    class Coll:
+        def find(self, *a, **kw):
+            return iter([{"o_orderkey": 1}, {"o_orderkey": 2}])
+
+    e = engine("mongodb")
+    e.schema, e.handles, e.sess = tpch, {"orders": Coll()}, None
+    assert e.op_get("orders", "o_custkey", 7, "o_orderkey") == [(1,), (2,)]
+
+
 def _leaves(v):
     if isinstance(v, dict):
         v = [x for k, x in v.items() if k != "$regex"]
@@ -100,7 +111,6 @@ def test_surrealql_uses_decimal_and_date_literals():
 def test_surrealdb_stores_a_date_column_as_its_date_type():
     surrealdb = pytest.importorskip("surrealdb")
     import table_engine_surrealdb as ts
-    import table_tpch as tpch
 
     doc = ts.with_id(
         tpch, "orders", dict(zip([c for c, _ in tpch.TABLES["orders"]], engine("surrealdb").adapt_row("orders", ORDER)))

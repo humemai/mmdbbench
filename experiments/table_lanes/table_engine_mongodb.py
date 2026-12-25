@@ -351,7 +351,7 @@ class MongoEngine(nat.NativeMixin, tl.Engine):
         names = [c for c, _ in self.schema.TABLES[table]]
         # every row of the key, as the SQL statement gives them: an order has several lineitems
         docs = self.handles[table].find({keycol: key}, {"_id": 0}, session=self.sess)
-        return [(nat.plain(d[col]),) if col else tuple(nat.plain(d[c]) for c in names) for d in docs]
+        return [(d[col],) if col else tuple(d[c] for c in names) for d in docs]
 
     def op_inc(self, table, col, delta, keycol, key):
         self.handles[table].update_one({keycol: key}, {"$inc": {col: delta}}, session=self.sess)

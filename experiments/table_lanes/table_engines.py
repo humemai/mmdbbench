@@ -1141,7 +1141,7 @@ class ArcadeEngine(al.ArcadeLinks, Engine):
             return None
 
     def query(self, sql):
-        return [al.row_of(d) for d in self.db.query("sql", sql).to_list()]
+        return [tuple(d.values()) for d in self.db.query("sql", sql).to_list()]
 
     def exec(self, sql, params=()):
         """ArcadeDB runs a command inside a transaction only: outside an explicit one, each statement is its own (autocommit)."""
@@ -1167,7 +1167,7 @@ class ArcadeEngine(al.ArcadeLinks, Engine):
     def fetch(self, sql, params=()):
         docs = self.db.query("sql", sql, *params).to_list()
         rows = al.star_rows(sql, docs)
-        return [al.row_of(d) for d in docs] if rows is None else rows
+        return [tuple(d.values()) for d in docs] if rows is None else rows
 
     def link_docs(self, language, text):
         return self.db.query(language, text).to_list()

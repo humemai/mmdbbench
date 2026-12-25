@@ -37,11 +37,6 @@ def bind(cols, row):
 SELECT_STAR = re.compile(r"\s*SELECT \* FROM (\w+)", re.IGNORECASE)
 
 
-def row_of(doc):
-    """A record of an answer as a row; the embedded engine gives a `DATE` as a `date`."""
-    return tuple(nat.plain(v) for v in doc.values())
-
-
 def star_rows(sql, docs):
     """The documents of a `SELECT *` over a table of the lane as tuples in the table's column order, with whatever else a document holds (the lane's link properties)
     after it; None for every other statement. A whole record has no column order over HTTP (a JSON object) or in the native embedded build's answer, and the lane
@@ -51,8 +46,7 @@ def star_rows(sql, docs):
         return None
     cols = [c for c, _ in tpch.TABLES[m[1]]]
     return [
-        tuple(nat.plain(d.get(c)) for c in cols)
-        + tuple(v for k, v in d.items() if k not in cols and not k.startswith("@"))
+        tuple(d.get(c) for c in cols) + tuple(v for k, v in d.items() if k not in cols and not k.startswith("@"))
         for d in docs
     ]
 

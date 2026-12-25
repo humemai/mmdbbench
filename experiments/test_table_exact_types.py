@@ -12,6 +12,7 @@ import pytest
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "table_lanes"))
 
 import table_arcadedb_links as al  # noqa: E402
+import table_cells as cells  # noqa: E402
 import table_engines as tl  # noqa: E402
 import table_mongo_queries as mq  # noqa: E402
 import table_native as nat  # noqa: E402
@@ -83,6 +84,25 @@ def test_mongodb_get_returns_every_row_of_a_key():
     e = engine("mongodb")
     e.schema, e.handles, e.sess = tpch, {"orders": Coll()}, None
     assert e.op_get("orders", "o_custkey", 7, "o_orderkey") == [(1,), (2,)]
+
+
+def test_answer_rows_are_normalised_after_the_clock(monkeypatch):
+    clock = [0.0]
+
+    def slow_plain(v, real=nat.plain):
+        clock[0] += 1  # a second of the fake clock for every value: a timed conversion would show
+        return real(v)
+
+    class Stub:
+        def script(self, stmts):
+            return [(DAY, 1)]
+
+    monkeypatch.setattr(nat, "plain", slow_plain)
+    monkeypatch.setattr(cells.time, "perf_counter", lambda: clock[0])
+    row = cells.run_olap(Stub(), {"workload": "q1"}, "suite", {1: {"stmts": ["SELECT 1"]}}, [["1996-01-02", "1"]], {})
+    assert row["answer_ok"] is True and row["answer_cold_ok"] is True, row["answer_note"]
+    assert row["max_ms"] == 0 and row["cold_ms"] == 0 and clock[0] > 0
+    assert cells._same_row((DAY, 1), ["1996-01-02", "1"])  # the read-backs of the write cells
 
 
 def _leaves(v):

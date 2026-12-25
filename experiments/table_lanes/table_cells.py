@@ -16,6 +16,7 @@ import time
 
 import table_core as core
 import table_engines as engines  # puts experiments/ on sys.path
+import table_native as nat
 import table_tpcc as tpcc
 import table_tpch as tpch
 import hostjob  # noqa: E402
@@ -457,10 +458,11 @@ def run_olap(eng, cell, form, queries, ref, row, cap_s=core.CAP_S, w=core.W_TIME
         if timed:
             memory_peak.window_mark("start")
         try:
-            return _one()
+            rows, dt = _one()
         finally:
             if timed:
                 memory_peak.window_mark("end", 1)
+        return nat.plain_rows(rows), dt  # after the clock
 
     def _one():
         with Watchdog(cap_s, lambda: on_cap and on_cap(time.perf_counter())):
@@ -631,7 +633,7 @@ def _sample(items, n=READBACK_SAMPLE):
 
 def _same_row(got, want):
     """Whether a row of `SELECT *` is the row of the data, on the columns of the data (ArcadeDB's `*` adds its link properties after them)."""
-    return core.rows_equal([list(got)[: len(want)]], [list(want)])[0]
+    return core.rows_equal(nat.plain_rows([list(got)[: len(want)]]), [list(want)])[0]
 
 
 def read_back_orders(eng, rows):
@@ -654,7 +656,7 @@ def read_back_lines(eng, sets):
     )  # the columns of an input line; ArcadeDB's `*` adds its link properties
     for o, lines in _sample(sets):
         got = eng.fetch(f"SELECT * FROM lineitem WHERE l_orderkey = {ph}", (int(o[0]),))
-        if not core.rows_equal([list(r)[:width] for r in got], [list(x) for x in lines])[0]:
+        if not core.rows_equal(nat.plain_rows(list(r)[:width] for r in got), [list(x) for x in lines])[0]:
             bad.append(int(o[0]))
     return not bad, (
         f"the lineitems of {len(bad)} inserted orders differ from the input, first {bad[0]}" if bad else ""

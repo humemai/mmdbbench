@@ -404,7 +404,7 @@ class SurrealEngine(nat.NativeMixin, tl.Engine):
         names = [c for c, _ in tpch.TABLES[table]]
         tgt, where = self._target(table, keycol, "$k")
         rows = self.cx.query(f"SELECT * FROM {tgt}{where}", {"k": key}).execute()[-1]
-        return [(nat.plain(r[col]),) if col else tuple(nat.plain(r[c]) for c in names) for r in rows]
+        return [(r[col],) if col else tuple(r[c] for c in names) for r in rows]
 
     def op_inc(self, table, col, delta, keycol, key):
         tgt, where = self._target(table, keycol, "$k")

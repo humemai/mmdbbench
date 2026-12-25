@@ -209,6 +209,36 @@ def test_cm11_matches_a_second_reading_of_the_files(root, prepared):
         assert g["exact"] == [i for _, i in ranked[: data.K]] and g["exact"]
 
 
+def test_cm11_accepts_near_ties_only(tmp_path):
+    """Case 1 cites 2 to 6, case 7 is outside the reach. Against the query (1, 0): 2 > 3 = 4 (within 1e-5) > 5 > 6, and 7 scores as 3."""
+    scores = {1: 0.0, 2: 0.9, 3: 0.5, 4: 0.500001, 5: 0.3, 6: 0.500002, 7: 0.5}
+
+    class Fake(data.Corpus):
+        def __init__(self):
+            self.out = {1: [2, 3, 4, 5, 6]}
+            self.vec = {i: [s, 0.0] for i, s in scores.items()}
+            self.rec = {i: (f"case {i}", 2000, "c", 0, 0, 0) for i in scores}
+
+    c = Fake()
+    q = [1.0, 0.0]
+    exact = c.cm11(1, q, 3)
+    assert exact == [2, 6, 4]
+    grader = cc.Grader(str(tmp_path), {"CM11": [{"id": 1, "q": q}]}, {"CM11": [{"exact": exact}]})
+    grader._corpus = c
+
+    def verdict(seeds):
+        return grader.seeds_ok("CM11", 0, seeds)[:2]
+
+    assert verdict(exact) == (True, 1.0)
+    assert verdict([2, 4, 6]) == (True, 1.0)  # two near-equal cases swapped
+    assert verdict([2, 6, 3]) == (True, 1.0)  # the last replaced by an equal one
+    assert not verdict([6, 2, 4])[0]  # two clearly different ones swapped
+    assert not verdict([2, 6, 5])[0]  # replaced by a clearly worse one
+    assert not verdict([2, 6, 7])[0]  # the score fits, but the case is not in the reach
+    assert not verdict([2, 6])[0]  # one missing
+    assert not verdict([2, 6, 6])[0]
+
+
 def _store(tmp_path, root, cls):
     e = cls(cpus="0", mem_gb=1, durability=bc.BOUNDED)
     e.load(root, str(tmp_path / "store"))
@@ -612,6 +642,8 @@ def test_the_composed_stack_prints_their_glue_share():
         and emb.OWN_JOB
     )
     assert set(emb.KIND.values()) == {"glue"}
+    # every operation with a timed cell is clocked, or its time would be missing from the glue share
+    assert {k.lower() for k in emb.KIND if k != cc.TRIAL} <= set(cmp_.OPS)
     e = emb.__new__(emb)
     e.clock = cmp_.Clock()
     e.durability, e.settings = bc.BOUNDED, lambda: {}

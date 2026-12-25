@@ -38,6 +38,7 @@ PROFILES = {
 }
 READ_OPS = ["CM01", "CM02", "CM03", "CM04", "CM11"]
 WRITE_OPS = ["CM06", "CM07", "CM08", "CM09"]
+CM11_EPS = 1e-5  # CM11: two cases this close in inner product to the query may swap or replace each other
 RECORD_FIELDS = ["id", "title", "year", "court", "cites", "views", "valid"]
 
 
@@ -260,11 +261,14 @@ class Corpus:
         reach.sort(key=lambda i: (-self.rec[i][3], i))
         return [self.attrs(i) for i in reach[:K]]
 
+    def reach(self, start):
+        """The cases within 2 citation hops of `start` (the cases it cites, and the cases those cite), without `start`."""
+        h1 = set(self.out.get(start, []))
+        return (h1 | {d for h in h1 for d in self.out.get(h, [])}) - {start}
+
     def cm11(self, start, q, k=K):
         """The cases within 2 citation hops of `start` (the cases it cites, and the cases those cite), without `start`, ranked by the exact inner product with `q`, ties by id."""
-        h1 = set(self.out.get(start, []))
-        reach = (h1 | {d for h in h1 for d in self.out.get(h, [])}) - {start}
-        return sorted(reach, key=lambda i: (-ip(q, self.vec[i]), i))[:k]
+        return sorted(self.reach(start), key=lambda i: (-ip(q, self.vec[i]), i))[:k]
 
     def touched_cm07(self, seeds):
         return sorted(set(seeds) | {d for s in seeds for d in self.out.get(s, [])})
@@ -416,8 +420,7 @@ def draw_cm11(corpus, ops, seed):
     rng.shuffle(starts)
 
     def size(i):
-        h1 = set(corpus.out.get(i, []))
-        return len((h1 | {d for h in h1 for d in corpus.out.get(h, [])}) - {i})
+        return len(corpus.reach(i))
 
     picked = []
     for i in starts:

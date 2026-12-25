@@ -495,7 +495,7 @@ Where the expected answers of run 26.12.1 come from, in one place, because older
 
 ## A graph-first cross-model query (2026-12-25)
 
-[#993](https://github.com/humemai/mmdbbench/issues/993). CM01 to CM04 all start with a vector search and then follow the graph. CM11 goes the other way: the graph picks the cases within 2 citation hops of a given case, and the vector ranks them. The candidate set is small, so every database ranks it exactly and the answer is compared id by id. A query that groups the cited cases of a vector top 100 (CM12) is designed in the issue and not built: it needs a top-k parameter and its own recall ladder in every database.
+[#993](https://github.com/humemai/mmdbbench/issues/993). CM01 to CM04 all start with a vector search and then follow the graph. CM11 goes the other way: the graph picks the cases within 2 citation hops of a given case, and the vector ranks them. The candidate set is small, so every database ranks it exactly. Every returned id must be in that set, and at each rank its inner product must be within 1e-5 of the expected one, so only equal or almost equal cases may swap or replace each other. A query that groups the cited cases of a vector top 100 (CM12) is designed in the issue and not built: it needs a top-k parameter and its own recall ladder in every database.
 
 ## Six document analytics queries of our own (2026-12-25)
 

@@ -150,16 +150,11 @@ class Grader:
 
     def seeds_ok(self, op, i, seeds):
         """(ok, recall, note) of ONE binding: ten distinct ids that exist, each satisfying the filter of CM02. `ok` never depends on the recall: the floor is judged once per
-        operation on the mean over its bindings (`ceff.judge`, amendment of 2026-12-19, second), so a single binding under it still passes here and its recall is returned."""
+        operation on the mean over its bindings (`ceff.judge`, amendment of 2026-12-19, second), so a single binding under it still passes here and its recall is returned.
+        CM11 has no approximate step: every id is in the reach of the start case, and the inner product at each rank is that of the expected id within `data.CM11_EPS`."""
         b, exact = self.params[op][i], self.golden[op][i]["exact"]
         if len(seeds) != len(set(seeds)):
             return False, 0.0, "a seed is returned twice"
-        if op == "CM11" and list(seeds) != list(exact):  # no approximate step: the answer is exact, order included
-            return (
-                False,
-                len(set(seeds) & set(exact)) / max(len(exact), 1),
-                f"got {list(seeds)}, expected {list(exact)}",
-            )
         if len(seeds) != len(exact):
             return (
                 False,
@@ -172,7 +167,25 @@ class Grader:
                 return False, 0.0, f"seed {s} does not exist"
             if op == "CM02" and not b["year"][0] <= rec[s][1] <= b["year"][1]:
                 return False, 0.0, f"seed {s} is outside the year range"
+        if op == "CM11":
+            return self._nearest_of_reach(b, list(seeds), list(exact))
         return True, len(set(seeds) & set(exact)) / len(exact), ""
+
+    def _nearest_of_reach(self, b, seeds, exact):
+        """The verdict of CM11 on the right number of distinct ids: the one place where its order and its ties are judged. A right answer has recall 1."""
+        c = self.corpus
+        q = [float(x) for x in b["q"]]
+
+        def score(i):
+            return data.ip(q, [float(x) for x in c.vec[i]])
+
+        reach = c.reach(b["id"])
+        wrong = any(s not in reach for s in seeds) or any(
+            abs(score(s) - score(e)) > data.CM11_EPS for s, e in zip(seeds, exact)
+        )
+        if wrong:
+            return False, len(set(seeds) & set(exact)) / max(len(exact), 1), f"got {seeds}, expected {exact}"
+        return True, 1.0, ""
 
     def expected_rows(self, op, i, seeds):
         c, b = self.corpus, self.params[op][i]

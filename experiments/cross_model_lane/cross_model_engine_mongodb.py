@@ -400,9 +400,14 @@ class CmMongo(ceff.EffortMixin, tl.Engine):
         reach = sorted(set(got[0]["reach"]) - {b["id"]}) if got else []
         stage = self._vs(b, exact=True)
         stage["$vectorSearch"]["filter"] = {"_id": {"$in": reach}}
+        keep = {k: 1 for k in ("title", "year", "court", "cites")}  # as CM01: no vector comes back
         docs = list(
             self.rec.aggregate(
-                [stage, {"$set": {"id": "$_id", "s": {"$meta": "vectorSearchScore"}}}, {"$sort": {"s": -1, "_id": 1}}]
+                [
+                    stage,
+                    {"$project": {"_id": 0, "id": "$_id", **keep, "s": {"$meta": "vectorSearchScore"}}},
+                    {"$sort": {"s": -1, "id": 1}},
+                ]
             )
         )
         rows = [self._row(d) for d in docs]

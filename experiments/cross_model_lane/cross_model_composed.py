@@ -45,7 +45,7 @@ from cross_model_engines import InjectedFailure, K  # noqa: E402
 
 BATCH = 5000
 NEO4J_PASSWORD = "dbbenchpass"
-OPS = ("cm01", "cm02", "cm03", "cm04", "cm06", "cm07", "cm08", "cm09")
+OPS = ("cm01", "cm02", "cm02_exact", "cm03", "cm04", "cm11", "cm06", "cm07", "cm08", "cm09")
 REC = "id, title, year, court, cites"
 
 

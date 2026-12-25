@@ -26,7 +26,7 @@ A roster engine that a lane has no class for is listed in the dry run, never ski
 
 TPC-C: WHAT A READER MUST KNOW
 Text columns that TPC-C declares as char(n) are VARCHAR, or the engine's own text type without a length, in every database.
-ArcadeDB 26.12.1 sometimes returns the wrong row for `ORDER BY ... LIMIT 1` with 4 clients, seen in Delivery. The consistency check after the cell catches it. A run that fails the check is not counted and has no figure. The queue starts the cell again; after 3 wrong runs the cell stops and shows `wrong`. A cell that reaches its 3 valid runs first shows its figure, and its row counts the wrong runs.
+ArcadeDB 26.12.1 sometimes returns the wrong row for `ORDER BY ... LIMIT 1` with 4 clients, seen in Delivery. The consistency check after the cell catches it. A run that fails the check is not counted and has no figure. The queue starts the cell again; after 3 runs that are not counted the cell stops; it shows `wrong` when all 3 were wrong answers and `broken` when another cause is among them. A cell that reaches the valid runs it needs first (3, or 5 when the first 3 spread) shows its figure, and its row counts the wrong runs.
 
 RULES (nothing below changes after the first timed row)
 1. Repetitions: every cell runs until it has 3 valid runs, 5 when its first 3 spread by more than 5 percent. No solo pass. One permuted shared queue; each lane keeps its A/A copy, so the noise floor is measured per lane. A run is void only for a cause outside the harness.

@@ -16,6 +16,7 @@ on:
       - 'experiments/comparator_constraints.json'
       - 'experiments/build_images.sh'
       - 'experiments/*_lane*/**'
+      - 'experiments/humemdb.env'
       - 'experiments/Dockerfile.*'
       - '.github/workflows/pin-freshness.yml'
   workflow_dispatch:

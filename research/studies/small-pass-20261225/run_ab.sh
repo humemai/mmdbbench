@@ -610,6 +610,7 @@ run() {
     case "$OUT" in
     setup | pull)
         docker info > /dev/null || { echo "docker is not up"; return 4; }
+        local t; for t in jq zstd; do command -v "$t" > /dev/null || { echo "$t is missing: graph-inputs needs it"; return 4; }; done
         [ "$OUT" != setup ] || [ "$(free_gb)" -ge "$MIN_FREE_GB" ] || { echo "disk: $(free_gb) GB free on $WORK_ROOT, the kit needs $MIN_FREE_GB"; return 4; }
         if [ "${PAR_LOCAL:-0}" != 1 ]; then
             [ "$HARNESS_SHA" != __SET_AT_SEAL__ ] || { echo "HARNESS_SHA is not set"; return 2; }

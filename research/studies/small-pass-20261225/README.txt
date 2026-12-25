@@ -24,6 +24,10 @@ The engines are passed explicitly per lane in config.env; experiments/small_pass
 The graph lane also runs ArcadeDB embedded JVM without the Graph Analytical View. The two SNB suites have no such arm.
 A roster engine that a lane has no class for is listed in the dry run, never skipped silently; what a database cannot express is a `cannot express` row, shown on the page.
 
+TPC-C: WHAT A READER MUST KNOW
+Text columns that TPC-C declares as char(n) are VARCHAR, or the engine's own text type without a length, in every database.
+ArcadeDB 26.12.1 sometimes returns the wrong row for `ORDER BY ... LIMIT 1` with 4 clients, seen in Delivery. The consistency check after the cell catches it. A run that fails the check is not counted and has no figure. The queue starts the cell again; after 3 wrong runs the cell stops and shows `wrong`. A cell that reaches its 3 valid runs first shows its figure, and its row counts the wrong runs.
+
 RULES (nothing below changes after the first timed row)
 1. Repetitions: every cell runs until it has 3 valid runs, 5 when its first 3 spread by more than 5 percent. No solo pass. One permuted shared queue; each lane keeps its A/A copy, so the noise floor is measured per lane. A run is void only for a cause outside the harness.
 2. Cores: no cell is pinned to chosen cores. A claim asks for a core type (core_type) or nothing. Workers are whole physical cores of one kind (experiments/worker_sets.py): one core for a one-client cell, three for a several-client cell. Nothing runs beside a timed pass.

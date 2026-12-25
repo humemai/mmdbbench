@@ -221,6 +221,8 @@ def load_outcome(root, it, rc):
 
 def end(it, second, seconds=None):
     it["second"], it["seconds"] = second, seconds
+    if it["kind"] == "load" and ".tpcc_" in it["name"]:  # a TPC-C store has no check before the timed cells: nothing follows its load
+        it["followed"] = True
     print(f"{it['lane']} {it['unit']} {label(it)}: first {it['first']}, second {second}", file=sys.stderr)
 
 
@@ -324,8 +326,6 @@ def done(out, rc):
         it = next(i for i in items if i["id"] == cur["id"])
         if it["kind"] == "load":
             second, seconds = load_outcome(root, it, rc)
-            if ".tpcc_" in it["name"]:  # a TPC-C store has no check before the timed cells: nothing follows its load
-                it["followed"] = True
             if second == "loaded" and rc != 0:  # the key-value lane's `load` phase runs `integrity` after it
                 second = f"error (loaded, then the load phase ended with exit {rc})"
             end(it, second, seconds)

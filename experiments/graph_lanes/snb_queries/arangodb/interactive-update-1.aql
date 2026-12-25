@@ -1,0 +1,6 @@
+// Written for mmdbbench from the query's definition (LDBC SNB Interactive v1): LDBC publishes no AQL.
+INSERT {_key: TO_STRING(@personId), id: @personId, label: "Person", firstName: @personFirstName, lastName: @personLastName, gender: @gender, birthday: @birthday, creationDate: @creationDate, locationIP: @locationIP, browserUsed: @browserUsed, speaks: @languages, email: @emails} INTO person;
+INSERT {_from: CONCAT("person/", @personId), _to: CONCAT("place/", @cityId)} INTO IS_LOCATED_IN;
+FOR t IN @tagIds INSERT {_from: CONCAT("person/", @personId), _to: CONCAT("tag/", t)} INTO HAS_INTEREST;
+FOR s IN @studyAt INSERT {_from: CONCAT("person/", @personId), _to: CONCAT("organisation/", s[0]), classYear: s[1]} INTO STUDY_AT;
+FOR w IN @workAt INSERT {_from: CONCAT("person/", @personId), _to: CONCAT("organisation/", w[0]), workFrom: w[1]} INTO WORK_AT

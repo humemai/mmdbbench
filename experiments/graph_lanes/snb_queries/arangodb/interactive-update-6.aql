@@ -1,0 +1,6 @@
+// Written for mmdbbench from the query's definition (LDBC SNB Interactive v1): LDBC publishes no AQL.
+INSERT {_key: TO_STRING(@postId), id: @postId, label: "Post", creationDate: @creationDate, locationIP: @locationIP, browserUsed: @browserUsed, language: @language, content: @content == "" ? null : @content, imageFile: @imageFile == "" ? null : @imageFile, length: @length} INTO message;
+INSERT {_from: CONCAT("message/", @postId), _to: CONCAT("person/", @authorPersonId)} INTO HAS_CREATOR;
+INSERT {_from: CONCAT("forum/", @forumId), _to: CONCAT("message/", @postId)} INTO CONTAINER_OF;
+INSERT {_from: CONCAT("message/", @postId), _to: CONCAT("place/", @countryId)} INTO IS_LOCATED_IN;
+FOR t IN @tagIds INSERT {_from: CONCAT("message/", @postId), _to: CONCAT("tag/", t)} INTO HAS_TAG

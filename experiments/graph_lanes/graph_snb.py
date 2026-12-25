@@ -5,7 +5,8 @@ A data root of its own (`snb_data`), loaded into a store of its own: nothing of 
 
 Query texts (`snb_queries/`): the Cypher of `ldbc_snb_interactive_v1_impls` (Apache-2.0) in `cypher/`; an engine's own file of the same name replaces one, and its
 `rewrite:` line says why; `fixed/` holds the three official texts that give wrong answers on Neo4j itself (IC1, IS7, INS1). `sqlite/` is the reference: the official PostgreSQL texts ported to SQLite. A query an engine cannot run ends `cannot express` with the
-engine's own error.
+engine's own error. ArangoDB (`arangodb/`) and SurrealDB (`surrealdb/`) have languages LDBC publishes no text for: their queries are written from the definitions, and a
+file has a `rewrite:` line only where it is not the engine's plain idiom.
 
 Answers: `qualify` replays the operations of the published validation run in order on a writable copy of the store, updates and reads, and compares every read with its
 published answer; at the end the node and relationship counts must equal the loaded ones plus what the updates add. Only the stand-in's answers come from the SQLite
@@ -34,9 +35,12 @@ for p_ in (HERE, os.path.dirname(HERE), os.path.join(os.path.dirname(HERE), "tab
 
 
 import graph_data as data  # noqa: E402
+import graph_engine_arangodb as arango  # noqa: E402
 import graph_engine_arcadedb as arcadedb  # noqa: E402
 import graph_engine_bolt as bolt  # noqa: E402
 import graph_engine_embedded as embedded  # noqa: E402
+import graph_engine_humemdb as humem  # noqa: E402
+import graph_engine_surrealdb as surreal  # noqa: E402
 import memory_peak  # noqa: E402
 import snb_data as sd  # noqa: E402
 import table_cells as tcells  # noqa: E402
@@ -79,11 +83,25 @@ def query_texts():
         else:
             out += ["SQLite", "", "A breadth-first search over `knows` in `graph_lanes/graph_snb.py`.", ""]
         seen = []
-        for title, port in (("Neo4j", None), ("ArcadeDB", SnbArcade.PORT), ("LadybugDB", SnbLadybug.PORT)):
+        for title, port in (
+            ("Neo4j", None),
+            ("ArcadeDB", SnbArcade.PORT),
+            ("LadybugDB", SnbLadybug.PORT),
+            ("HumemDB", SnbHumemDB.PORT),
+        ):
             text = cypher_text(q, port)[0].rstrip()
+            if (q, port) == ("IC14", SnbHumemDB.PORT):
+                with open(os.path.join(QUERIES, port, file_of(q) + ".sql"), encoding="utf-8") as fh:
+                    out += [title, "", "```sql", fh.read().rstrip(), "```", ""]
+                continue
             same = next((name for name, other in seen if other == text), None)
             seen.append((title, text))
             out += [title, "", f"The text of {same}." if same else f"```cypher\n{text}\n```", ""]
+        for title, port, ext in (("ArangoDB", SnbArango.PORT, "aql"), ("SurrealDB", SnbSurreal.PORT, "surql")):
+            if ext == "surql" and q in ("IC13", "IC14"):
+                out += [title, "", "A search per level from the client (`SnbSurreal._paths`).", ""]
+            else:
+                out += [title, "", f"```{ext}\n{own_text(port, q, ext)[0].rstrip()}\n```", ""]
     return "\n".join(out)
 
 
@@ -682,9 +700,367 @@ class SnbLadybug(_Cypher):
             raise
 
 
+# -- HumemDB: a table per node label and per file of relationships, mapped by one `CREATE PROPERTY GRAPH` (`Post` and `Comment` are also `Message`)
+
+
+def _humem_graph():
+    nodes = []
+    for n in sd.NODES:
+        labels = f"LABEL {n}" + (f" LABEL {sd.SUPER[n]}" if n in sd.SUPER else "")
+        nodes.append(f"{n} {labels}")
+    edges = [
+        f"{f} KEY (src, dst) SOURCE KEY (src) REFERENCES {a} (id) DESTINATION KEY (dst) REFERENCES {b} (id) LABEL {t}"
+        for f, t, a, b, _ in sd.EDGES
+    ]
+    return f"CREATE PROPERTY GRAPH snb VERTEX TABLES ({', '.join(nodes)}) EDGE TABLES ({', '.join(edges)})"
+
+
+class SnbHumemDB(_Cypher):
+    PORT = "humemdb"
+    TYPE = {"int": "INTEGER", "str": "TEXT", "list": "JSON"}
+    BULK_PATH = "`executemany` in one transaction into one SQLite table per node label and relationship file, then `CREATE PROPERTY GRAPH` (which makes the traversal indexes), the name indexes, and `ANALYZE`"
+
+    def load(self, data_dir, store):
+        os.makedirs(store, exist_ok=True)
+        path = os.path.join(store, self.FILE)
+        for suffix in ("", "-wal", "-shm"):
+            if os.path.exists(path + suffix):
+                os.remove(path + suffix)
+        self._connect(path)
+        cx = self.cx
+        t0 = time.time()
+        with cx.transaction():
+            for n in sd.NODES:
+                cols = sd.columns(n)
+                defs = ", ".join(f"{c} {self.TYPE[k]}" + (" PRIMARY KEY" if c == "id" else "") for c, k in cols)
+                cx.execute(f"CREATE TABLE {n} ({defs})")
+                lists = [i for i, (_, k) in enumerate(cols) if k == "list"]
+                rows = ([json.dumps(v) if i in lists else v for i, v in enumerate(r)] for r in sd.rows(data_dir, n))
+                for chunk in sd.batched(rows):
+                    cx.executemany(f"INSERT INTO {n} VALUES ({', '.join('?' * len(cols))})", chunk)
+            for f, _, a, b, prop in sd.EDGES:
+                extra = f", {prop} INTEGER" if prop else ""
+                cx.execute(
+                    f"CREATE TABLE {f} (src INTEGER NOT NULL REFERENCES {a}(id), dst INTEGER NOT NULL REFERENCES {b}(id){extra}, PRIMARY KEY (src, dst))"
+                )
+                for chunk in sd.batched(sd.rows(data_dir, f)):
+                    cx.executemany(f"INSERT INTO {f} VALUES ({', '.join('?' * (3 if prop else 2))})", chunk)
+        cx.executescript(_humem_graph())
+        for label, prop in INDEXED:
+            for n in [label] if label in sd.NODES else [x for x, s in sd.SUPER.items() if s == label]:
+                cx.execute(f"CREATE INDEX ix_{n}_{prop} ON {n} ({prop})")
+        cx.execute("ANALYZE")
+        cx.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchall()
+        build_s = time.time() - t0
+        counts = self.snb_counts()
+        self.close()
+        check_counts("humemdb load", counts, manifest_counts(data_dir))
+        return {
+            "build_s": build_s,
+            "rows": counts,
+            "store_apparent_bytes": os.path.getsize(path),
+            "bulk_path": self.BULK_PATH,
+            "indexes": ["the traversal indexes of `CREATE PROPERTY GRAPH`, and the names the queries look up"],
+        }
+
+    def humem_sql(self, text, params):
+        """One SQL statement; HumemDB takes `?` parameters only, and a list goes as JSON text."""
+        values = [params[n] for n in re.findall(r"\$(\w+)", text)]
+        return self.cx.execute(
+            re.sub(r"\$\w+", "?", text), [json.dumps(v) if isinstance(v, list) else v for v in values]
+        )
+
+    def rewrite_of(self, q):
+        if q == "IC14":
+            return re.search(r"^-- rewrite: (.*)$", self.ic14_sql(), re.M).group(1)
+        return super().rewrite_of(q)
+
+    def ic14_sql(self):
+        with open(os.path.join(QUERIES, self.PORT, file_of("IC14") + ".sql"), encoding="utf-8") as fh:
+            return fh.read()
+
+    def snb_rows(self, q, params):
+        if q == "IC14":  # SQL: Cypher cannot return the shortest paths
+            return [(json.loads(p), w) for p, w in self.humem_sql(self.ic14_sql(), params).fetchall()]
+        rows = super().snb_rows(q, params)
+        if q == "IC1":  # a list property of a mapped table is read as its JSON text
+            rows = [(*r[:8], json.loads(r[8]), json.loads(r[9]), *r[10:]) for r in rows]
+        return rows
+
+    def cypher_rows(self, text, params):
+        return self._rows(text, params)
+
+    def cy_write(self, text, params):
+        for key in ("studyAt", "workAt"):  # HumemDB fixes a value's type from a key of a map, not from a list's element
+            if key in params:
+                params = {**params, key: [{"id": i, "year": y} for i, y in params[key]]}
+        with self.cx.transaction():  # one update is one transaction
+            for t in text.split(";\n"):
+                statement = "\n".join(x for x in t.split("\n") if not x.startswith("//")).strip()
+                if statement.startswith("UPDATE "):  # SQL: Cypher cannot write a list property of a mapped table
+                    self.humem_sql(statement, params)
+                elif statement:
+                    self._rows(statement, params)
+
+
+# -- engines with their own language: LDBC publishes no text for it, so each query is written from its definition
+
+
+def own_text(folder, q, ext):
+    """(text, why it is not the engine's plain idiom, or None) of one query in `snb_queries/<folder>/`."""
+    with open(os.path.join(QUERIES, folder, f"{file_of(q)}.{ext}"), encoding="utf-8") as fh:
+        text = fh.read()
+    why = re.search(r"^(?://|--) rewrite: (.*)$", text, re.M)
+    return text, why.group(1) if why else None
+
+
+def statements(text):
+    """The statements of an update file (`;` at the end of a line), without its comment lines."""
+    body = "\n".join(x for x in text.split("\n") if not x.startswith(("//", "--")))
+    return [s.strip() for s in body.split(";\n") if s.strip()]
+
+
+class _Own(Snb):
+    def rewrite_of(self, q):
+        return own_text(self.PORT, q, self.FORM)[1]
+
+
+class SnbArango(_Own):
+    """A collection per super label and per relationship type; `label` tells a post from a comment."""
+
+    FORM = "aql"
+    PORT = "arangodb"
+    DOCS = list(dict.fromkeys(x.lower() for x in BASES.values()))
+    AQL_INDEXES = [("person", "firstName"), ("tag", "name"), ("tagclass", "name"), ("place", "name")]
+    BULK_PATH = "`POST /_api/import` through `import_bulk`, a collection per node super label and per relationship type, batches of 5,000, indexes after the load"
+
+    def index_plan(self):
+        return ["the key of each document and the edge index on _from and _to", "names (persistent)"]
+
+    def read_input(self, data_dir):
+        return data_dir
+
+    def fill(self, db, root):
+        for c in self.DOCS:
+            db.create_collection(c, sync=False)
+        for c in sd.TYPES:
+            db.create_collection(c, edge=True, sync=False)
+
+        def put(name, docs):
+            for chunk in sd.batched(docs):
+                r = db.collection(name).import_bulk(chunk, halt_on_error=True, details=False, sync=False)
+                if r.get("errors") or r.get("created") != len(chunk):
+                    raise RuntimeError(f"the import into {name} answered {r}")
+
+        for label in sd.NODES:
+            names = [c for c, _ in sd.columns(label)]
+            put(
+                BASES[label].lower(),
+                ({"_key": str(r[0]), "label": label, **dict(zip(names, r))} for r in sd.rows(root, label)),
+            )
+        for f, kind, a, b, prop in sd.EDGES:
+            ends = BASES[a].lower(), BASES[b].lower()
+            put(
+                kind,
+                (
+                    {"_from": f"{ends[0]}/{r[0]}", "_to": f"{ends[1]}/{r[1]}", **({prop: r[2]} if prop else {})}
+                    for r in sd.rows(root, f)
+                ),
+            )
+        for c, field in self.AQL_INDEXES:
+            db.collection(c).add_persistent_index(fields=[field], name=f"ix_{field}")
+        check_counts("arangodb load", self.stored_counts(db), manifest_counts(root))
+
+    def stored_counts(self, db):
+        out = {}
+        for label in sd.NODES:
+            out[label] = list(
+                db.aql.execute(
+                    f"FOR d IN {BASES[label].lower()} FILTER d.label == @label COLLECT WITH COUNT INTO n RETURN n",
+                    bind_vars={"label": label},
+                )
+            )[0]
+        out.update({t: db.collection(t).count() for t in sd.TYPES})
+        return out
+
+    def snb_counts(self):
+        return self.stored_counts(self.db)
+
+    def _binds(self, db, text, params):
+        used = {
+            k: v for k, v in params.items() if re.search(rf"@{k}\b", text)
+        }  # AQL refuses a value the text does not name
+        return list(db.aql.execute(text, bind_vars=used, batch_size=10000))
+
+    def snb_rows(self, q, params):
+        rows = self._binds(self.db, own_text(self.PORT, q, "aql")[0], params)
+        return rows
+
+    def snb_update(self, q, params):
+        names = self.DOCS + sd.TYPES
+        tx = self.db.begin_transaction(write=names)  # one update is one transaction
+        try:
+            for s in statements(own_text(self.PORT, q, "aql")[0]):
+                self._binds(tx, s, params)
+            tx.commit_transaction()
+        except BaseException:
+            with contextlib.suppress(Exception):
+                tx.abort_transaction()
+            raise
+
+    def aql(self, q, params):
+        return self.answer(q, params)
+
+
+def _surreal_vars(q, p):
+    """The parameters of one query, and the record ids it names (`$p` the person, `$m` the message, and so on)."""
+    rid = surreal._rid
+    v = dict(p)
+    if "personId" in p:
+        v["p"] = rid("person", p["personId"])
+    for key in ("messageId", "postId", "commentId"):
+        if key in p:
+            v["m"] = rid("message", p[key])
+    for key, name, table in (
+        ("person1Id", "p1", "person"),
+        ("person2Id", "p2", "person"),
+        ("forumId", "forum", "forum"),
+        ("moderatorPersonId", "moderator", "person"),
+        ("authorPersonId", "author", "person"),
+        ("cityId", "city", "place"),
+        ("countryId", "country", "place"),
+    ):
+        if key in p:
+            v[name] = rid(table, p[key])
+    if "tagIds" in p:
+        v["tags"] = [rid("tag", i) for i in p["tagIds"]]
+    if q == "INS1":
+        v["study"] = [{"at": rid("organisation", i), "year": y} for i, y in p["studyAt"]]
+        v["work"] = [{"at": rid("organisation", i), "year": y} for i, y in p["workAt"]]
+    if q == "INS7":
+        v["parent"] = rid("message", p["replyToPostId"] + p["replyToCommentId"] + 1)
+    return v
+
+
+class SnbSurreal(_Own):
+    """A table per super label and a relation table per type; the record id is the node's id, `key` holds it as a number."""
+
+    FORM = "surql"
+    PORT = "surrealdb"
+    TABLES = list(dict.fromkeys(x.lower() for x in BASES.values()))
+    SQL_INDEXES = [("person", "firstName"), ("tag", "name"), ("tagclass", "name"), ("place", "name")]
+
+    def rewrite_of(self, q):
+        if q in ("IC13", "IC14"):
+            return "one statement per level from the client, as the SQLite reference searches"
+        return own_text(self.PORT, q, "surql")[1]
+
+    def index_plan(self):
+        return ["the record id is the key", "the graph pointers of the relation tables", "names"]
+
+    def _load_data(self, root):
+        for t in self.TABLES:
+            self._retry(f"DEFINE TABLE {t} SCHEMALESS")
+        for t in sd.TYPES:
+            self._retry(f"DEFINE TABLE {t} TYPE RELATION SCHEMALESS")
+        rid = surreal._rid
+        for label in sd.NODES:
+            names = [c for c, _ in sd.columns(label)][1:]
+            table = BASES[label].lower()
+            for chunk in sd.batched(sd.rows(root, label)):
+                docs = [
+                    {
+                        "id": rid(table, r[0]),
+                        "key": r[0],
+                        "label": label,
+                        **{n: v for n, v in zip(names, r[1:]) if v is not None},
+                    }
+                    for r in chunk
+                ]
+                self._retry(f"INSERT INTO {table} $rows RETURN NONE", {"rows": docs})
+        for f, kind, a, b, prop in sd.EDGES:
+            x, y = BASES[a].lower(), BASES[b].lower()
+            for chunk in sd.batched(sd.rows(root, f)):
+                edges = [{"in": rid(x, r[0]), "out": rid(y, r[1]), **({prop: r[2]} if prop else {})} for r in chunk]
+                self._retry(f"INSERT RELATION INTO {kind} $rows RETURN NONE", {"rows": edges})
+        for table, field in self.SQL_INDEXES:
+            self._define_index(f"ix_{table}_{field}", table, field)
+        counts = self.counts()
+        check_counts(f"{self.name} load", counts, manifest_counts(root))
+        return counts
+
+    def counts(self):
+        def count(text):
+            with surreal.surreal_common.verify_timeout(self.cx):  # the load's check: not the client's 30 s
+                r = self._last(text)
+            return int(r[0]["n"]) if r else 0
+
+        out = {
+            label: count(f"SELECT count() AS n FROM {BASES[label].lower()} WHERE label = '{label}' GROUP ALL")
+            for label in sd.NODES
+        }
+        out.update({t: count(f"SELECT count() AS n FROM {t} GROUP ALL") for t in sd.TYPES})
+        return out
+
+    def snb_counts(self):
+        return self.counts()
+
+    def snb_rows(self, q, params):
+        if q in ("IC13", "IC14"):
+            return self._paths(q, params["person1Id"], params["person2Id"])
+        return self._last(own_text(self.PORT, q, "surql")[0], _surreal_vars(q, params))
+
+    def _paths(self, q, a, b):
+        rid = surreal._rid
+        dist, frontier, parents = {a: 0}, [a], {}
+        while frontier and b not in dist:
+            level = dist[frontier[0]] + 1
+            found = self._last(
+                "SELECT key, array::concat(->KNOWS->person.key, <-KNOWS<-person.key) AS friends FROM $f",
+                {"f": [rid("person", k) for k in frontier]},
+            )
+            frontier = []
+            for row in found:
+                for y in row["friends"]:
+                    if y not in dist:
+                        dist[y] = level
+                        frontier.append(y)
+                    if dist[y] == level:
+                        parents.setdefault(y, []).append(row["key"])
+        if q == "IC13":
+            return [(dist.get(b, -1),)]
+        if b not in dist:
+            return []
+
+        def back(n):
+            return [[a]] if n == a else [p + [n] for x in parents[n] for p in back(x)]
+
+        def weight(x, y):
+            posts = self._last(
+                "RETURN array::flatten($x<-HAS_CREATOR<-(message WHERE label = 'Comment')->REPLY_OF->message).filter(|$m| array::first($m->HAS_CREATOR->person) = $y).map(|$m| $m.label)",
+                {"x": rid("person", x), "y": rid("person", y)},
+            )
+            return sum(1.0 if label == "Post" else 0.5 for label in posts)
+
+        return [(p, float(sum(weight(x, y) + weight(y, x) for x, y in zip(p, p[1:])))) for p in back(b)]
+
+    def snb_update(self, q, params):
+        self._txn(statements(own_text(self.PORT, q, "surql")[0]), _surreal_vars(q, params))
+
+    def surql(self, q, params):
+        return self.answer(q, params)
+
+
 # ---------------------------------------------------------------- the classes: an SNB class is the lane's class of the same name with the methods above in front
 
-_MIXINS = [(SnbArcade, arcadedb.CLASSES), (SnbNeo4j, bolt.CLASSES), (SnbLadybug, embedded.CLASSES)]
+_MIXINS = [
+    (SnbArcade, arcadedb.CLASSES),
+    (SnbNeo4j, bolt.CLASSES),
+    (SnbLadybug, embedded.CLASSES),
+    (SnbHumemDB, humem.CLASSES),
+    (SnbArango, arango.CLASSES),
+    (SnbSurreal, surreal.CLASSES),
+]
 ENGINES = {}
 
 

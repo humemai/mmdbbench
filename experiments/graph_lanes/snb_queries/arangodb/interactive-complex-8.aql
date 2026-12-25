@@ -1,0 +1,7 @@
+// Written for mmdbbench from the query's definition (LDBC SNB Interactive v1): LDBC publishes no AQL.
+FOR m IN 1 INBOUND CONCAT("person/", @personId) HAS_CREATOR
+  FOR c IN 1 INBOUND m REPLY_OF
+    FOR p IN 1 OUTBOUND c HAS_CREATOR
+      SORT c.creationDate DESC, c.id
+      LIMIT 20
+      RETURN [p.id, p.firstName, p.lastName, c.creationDate, c.id, c.content]

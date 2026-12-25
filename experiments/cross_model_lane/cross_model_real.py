@@ -615,6 +615,7 @@ def draw_params_real(root, profile="small", seed=data.SEED):
         with_hop = [any(corpus.out.get(s) for s in g["exact"]) for g in golden[op]]
         hop[op] = round(sum(with_hop) / len(with_hop), 4)
     params["hop_nonempty_share"] = hop
+    params["CM11"], golden["CM11"] = data.draw_cm11(corpus, ops, seed)
     params["answers_sha256"] = hashlib.sha256(json.dumps(golden, sort_keys=True).encode()).hexdigest()
     return params, golden
 

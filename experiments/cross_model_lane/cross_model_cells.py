@@ -6,6 +6,7 @@ A cell is (backend, lane, scale, workload, durability class), the key format of 
   CM02 vector top-10 restricted by a year range (exact candidates) CM07 vector top-10, one hop, `views = views + 1` on each touched paper, one transaction
   CM03 vector top-10, then the papers each hit cites (1 hop)       CM08 insert a paper with its vector and its edges, one transaction
   CM04 vector top-10, 2 hops, year at least Y, the 10 most cited   CM09 delete a paper, its vector and its edges, one transaction, then check it is gone
+  CM11 2 hops from a given paper, then the 10 nearest by vector (exact)
   CM05 text and vector fused: parked until the text lane runs      CM10 atomicity trial, 40 trials, torn count (untimed: run by `qualify`, no timed cell)
 
 The third step of CM06 and CM07 is "a record update" (a document, a table row, or a node's properties; humemai/mmdbbench#47): what each engine provides natively
@@ -47,6 +48,7 @@ LOGICAL = {
     "CM02": "vector top-10 restricted by a record attribute (a year range), exact candidate set",
     "CM03": "vector top-10, then the papers each hit cites (1 hop), with attributes",
     "CM04": "vector top-10, then 2 hops, keep year at least Y, return the 10 most cited",
+    "CM11": "the papers within 2 citation hops of a given paper, ranked by vector distance, the 10 nearest (exact)",
     "CM06": "read a paper and its references, then update one counter and one validity field, in one transaction",
     "CM07": "vector top-10, one hop, `views = views + 1` on each touched paper, in one transaction",
     "CM08": "insert a paper with its vector and its edges in one transaction",
@@ -58,6 +60,7 @@ EVIDENCE = {
     "CM02": "code",
     "CM03": "code",
     "CM04": "code (pattern), designed (filter and order)",
+    "CM11": "designed",
     "CM06": "code",
     "CM07": "designed",
     "CM08": "code",
@@ -147,7 +150,8 @@ class Grader:
 
     def seeds_ok(self, op, i, seeds):
         """(ok, recall, note) of ONE binding: ten distinct ids that exist, each satisfying the filter of CM02. `ok` never depends on the recall: the floor is judged once per
-        operation on the mean over its bindings (`ceff.judge`, amendment of 2026-12-19, second), so a single binding under it still passes here and its recall is returned."""
+        operation on the mean over its bindings (`ceff.judge`, amendment of 2026-12-19, second), so a single binding under it still passes here and its recall is returned.
+        CM11 has no approximate step: every id is in the reach of the start case, and the inner product at each rank is that of the expected id within `data.CM11_EPS`."""
         b, exact = self.params[op][i], self.golden[op][i]["exact"]
         if len(seeds) != len(set(seeds)):
             return False, 0.0, "a seed is returned twice"
@@ -163,11 +167,29 @@ class Grader:
                 return False, 0.0, f"seed {s} does not exist"
             if op == "CM02" and not b["year"][0] <= rec[s][1] <= b["year"][1]:
                 return False, 0.0, f"seed {s} is outside the year range"
+        if op == "CM11":
+            return self._nearest_of_reach(b, list(seeds), list(exact))
         return True, len(set(seeds) & set(exact)) / len(exact), ""
+
+    def _nearest_of_reach(self, b, seeds, exact):
+        """The verdict of CM11 on the right number of distinct ids: the one place where its order and its ties are judged. A right answer has recall 1."""
+        c = self.corpus
+        q = [float(x) for x in b["q"]]
+
+        def score(i):
+            return data.ip(q, [float(x) for x in c.vec[i]])
+
+        reach = c.reach(b["id"])
+        wrong = any(s not in reach for s in seeds) or any(
+            abs(score(s) - score(e)) > data.CM11_EPS for s, e in zip(seeds, exact)
+        )
+        if wrong:
+            return False, len(set(seeds) & set(exact)) / max(len(exact), 1), f"got {seeds}, expected {exact}"
+        return True, 1.0, ""
 
     def expected_rows(self, op, i, seeds):
         c, b = self.corpus, self.params[op][i]
-        if op in ("CM01", "CM02"):
+        if op in ("CM01", "CM02", "CM11"):
             return c.cm01(seeds)
         if op == "CM03":
             return c.cm03(seeds)

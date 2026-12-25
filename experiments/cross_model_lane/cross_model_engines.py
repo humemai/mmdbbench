@@ -59,7 +59,7 @@ K = data.K
 # the words of the `MODELS` declaration (docs/methodology.md, the tags of mmdbbench#47)
 HOW = ("built in", "extension (", "separate process (", "separate product (", "none (")
 RECORD = ("document", "table row", "node properties")
-READ_KIND = {"CM01": "one", "CM02": "one", "CM03": "one", "CM04": "one"}
+READ_KIND = {"CM01": "one", "CM02": "one", "CM03": "one", "CM04": "one", "CM11": "one"}
 TXN_KIND = {"CM06": "txn", "CM07": "txn", "CM08": "txn", "CM09": "txn", "CM10": "txn"}
 
 
@@ -179,6 +179,15 @@ class CmBase:
         )
         rows = self.fetch(sql, [*self.top_params(b, False), b["year_min"]])
         return {"seeds": [r[1] for r in rows if r[0] == 0], "rows": [list(r[1:]) for r in rows if r[0] == 1]}
+
+    def cm11(self, b):
+        sql = self._p(
+            "WITH h1 AS (SELECT dst AS id FROM edges WHERE src = ?), h2 AS (SELECT e.dst AS id FROM h1 JOIN edges e ON e.src = h1.id), "
+            "reach AS (SELECT id FROM h1 UNION SELECT id FROM h2) SELECT r.id, r.title, r.year, r.court, r.cites FROM reach "
+            f"JOIN vectors v ON v.id = reach.id JOIN records r ON r.id = reach.id WHERE r.id <> ? ORDER BY {self.IP} DESC, r.id ASC LIMIT {K}"
+        )
+        rows = [list(r) for r in self.fetch(sql, [b["id"], b["id"], self.qv(b["q"])])]
+        return {"seeds": [r[0] for r in rows], "rows": rows}
 
     # -- transactions
     def rollback(self):
@@ -886,6 +895,15 @@ class CmArango(EffortMixin, DocArango):
         )[0]
         return {"seeds": res["seeds"], "rows": res["rows"]}
 
+    def cm11(self, b):
+        rows = self.aql(
+            "LET reach = UNIQUE((FOR v IN 1..2 OUTBOUND CONCAT('records/', @k) edges RETURN v)) "
+            f"FOR d IN reach FILTER d._key != @k LET s = L2_DISTANCE(d.embedding, @q) SORT s, d.id LIMIT {K} RETURN {self.FIELDS}",
+            k=str(b["id"]),
+            q=[float(x) for x in b["q"]],
+        )
+        return {"seeds": [r[0] for r in rows], "rows": rows}
+
     # -- transactions (a stream transaction over the collections it touches)
     def _txn(self, read, write, fn):
         t = self.db.begin_transaction(read=read, write=write, allow_implicit=False)
@@ -1314,6 +1332,15 @@ RETURN {{ seeds: (SELECT VALUE cid FROM $top), rows: (SELECT cid, title, year, c
             "rows": [[r["cid"], r["title"], r["year"], r["court"], r["cites"]] for r in res["rows"]],
         }
 
+    def cm11(self, b):
+        res = self.cx.query(
+            f"SELECT {self.FIELDS}, vector::similarity::cosine(embedding, $q) AS s FROM array::distinct(array::concat($rid->cites->records, $rid->cites->records->cites->records)) "
+            f"WHERE id != $rid ORDER BY s DESC, cid ASC LIMIT {K}",
+            {"q": [float(x) for x in b["q"]], "rid": self._rid(b["id"])},
+        ).execute()[-1]
+        rows = [[r["cid"], r["title"], r["year"], r["court"], r["cites"]] for r in res]
+        return {"seeds": [r[0] for r in rows], "rows": rows}
+
     # -- transactions (one BEGIN ... COMMIT per query)
     def cm06(self, b):
         r = self.raw(
@@ -1649,6 +1676,16 @@ class CmArcadeMixin(EffortMixin):
             {"seeds": seeds, "ym": b["year_min"]},
         )
         return {"seeds": seeds, "rows": self._rows(rows)}
+
+    def cm11(self, b):
+        rows = self.run(
+            "sql",
+            f"SELECT {self.FIELDS} FROM (TRAVERSE out('CITES') FROM (SELECT FROM Paper WHERE id = :id) WHILE $depth <= 2 STRATEGY BREADTH_FIRST) "
+            f"WHERE $depth >= 1 AND id <> :id ORDER BY vectorCosineSimilarity(embedding, :q) DESC, id ASC LIMIT {K}",
+            {**self._q(b), "id": b["id"]},
+        )
+        rows = self._rows(rows)
+        return {"seeds": [r[0] for r in rows], "rows": rows}
 
     # -- transactions (one sqlscript each)
     def cm06(self, b):
@@ -2052,6 +2089,15 @@ class CmBoltMixin:
                 raise
             finally:
                 tx.close()
+
+    def cm11(self, b):
+        rows = self.read_session(
+            "MATCH (s:Paper {id: $id})-[:CITES*1..2]->(p:Paper) WHERE p <> s WITH DISTINCT p "
+            f"RETURN p.id, p.title, p.year, p.court, p.cites ORDER BY {self.cosine()} DESC, p.id ASC LIMIT {K}",
+            **self._q(b),
+            id=b["id"],
+        )
+        return {"seeds": [r[0] for r in rows], "rows": rows}
 
     def cm06(self, b):
         def body(tx):

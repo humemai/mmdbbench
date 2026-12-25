@@ -767,18 +767,13 @@ def study_cells(a):
     out = []
     for c, f in _study_cells(a):
         key = data.BY_SCALE[c["scale"]]
-        cfg = tc.split_workload(c["workload"])[1]
-        out.append(
-            (
-                c,
-                core.over_cap_form(
-                    a.work,
-                    f"{c['backend']}.{cfg}.{key}" + (".vec" if tc.split_workload(c["workload"])[0] == "T08" else ""),
-                    f,
-                )
-                or f,
-            )
-        )
+        cls, cfg = tc.split_workload(c["workload"])
+        name = f"{c['backend']}.{cfg}.{key}"
+        form = core.over_cap_form(a.work, name + (".vec" if cls == "T08" else ""), f)
+        # `qualify` ends at a plain store that does not open, before it reaches the hybrid one
+        if not form and cls == "T08" and (core.load_over_cap(a.work, name) or {}).get("step") == "qualify":
+            form = core.over_cap_form(a.work, name, f)
+        out.append((c, form or f))
     return out
 
 

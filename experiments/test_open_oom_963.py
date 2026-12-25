@@ -7,6 +7,7 @@ import json
 import os
 import signal
 import sys
+import time
 import types
 
 import pytest
@@ -160,3 +161,50 @@ def test_the_record_of_an_earlier_check_does_not_stop_the_next_one(tmp_path):
     assert core.load_over_cap_for_qualify(str(tmp_path), "e") is None and core.load_over_cap(str(tmp_path), "e") is None
     core.write_json_atomic(core.load_over_cap_path(str(tmp_path), "e"), {"name": "e"})  # a load over its limit stays
     assert core.load_over_cap_for_qualify(str(tmp_path), "e") == {"name": "e"}
+
+
+def test_the_record_of_a_check_leaves_the_table_oltp_cells_and_the_solo_rows(tmp_path):
+    rec = {"name": "e", "step": "qualify", "outcome": "out of memory", "error": "x", "cap_s": None, "scale": None}
+    core.write_json_atomic(core.load_over_cap_path(str(tmp_path), "e"), rec)
+    cells = [({"backend": "e", "lane": lane}, {}) for lane in ("table_oltp", "table_olap", "graph_oltp")]
+    got = [f.get("outcome") for _, f in core.with_load_over_cap(str(tmp_path), cells)]
+    assert got == [None, "out of memory", "out of memory"]
+    assert core.without_over_cap_loads(str(tmp_path), [{"backend": "e"}]) == [{"backend": "e"}]
+    notes = core.over_cap_notes(str(tmp_path))[1]
+    assert "Stores that did not open" in notes and "Loads over" not in notes
+
+
+def test_a_process_killed_in_the_open_leaves_the_name_of_its_server_to_be_removed(tmp_path, monkeypatch, killed):
+    removed = []
+    monkeypatch.setattr(core, "remove_server_detached", lambda eng: removed.append((eng.cname, eng.run_vol)))
+
+    class Served(Eng):
+        def open(self, *a):
+            self.cname, self.run_vol = "c1", "v1"
+            time.sleep(1)
+            super().open()
+
+    eng = Served(killed)
+    monkeypatch.setattr(memory_peak, "container_oom_state", lambda n: {"kills": 0, "flag": False})
+
+    def body():
+        core.open_loaded(eng, eng.open, str(tmp_path), "e")
+
+    assert core.qualify_supervised(str(tmp_path), "e", str(tmp_path / "forms_e.json"), body) == 0
+    assert removed == [("c1", "v1")]
+
+
+def test_an_open_that_raises_closes_the_engine(tmp_path):
+    closed = []
+
+    class Broken(Eng):
+        def open(self, *a):
+            raise ConnectionError("never ready")
+
+        def close(self):
+            closed.append(True)
+
+    eng = Broken(None)
+    with pytest.raises(ConnectionError):
+        core.open_loaded(eng, eng.open, str(tmp_path), "e")
+    assert closed == [True]

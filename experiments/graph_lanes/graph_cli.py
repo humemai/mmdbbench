@@ -278,7 +278,6 @@ def _qualify_loop(a):
         _remove_running(a)  # a record left by a stopped run must never end a new child
         if os.path.exists(_opening_path(a)):
             os.remove(_opening_path(a))
-        kills = core.memory_peak.oom_kill_count()
         child = ctx.Process(target=_qualify_child, args=(a,))
         child.start()
         killed = False
@@ -291,10 +290,7 @@ def _qualify_loop(a):
                 break
         running = _read_running(a)
         _remove_running(a)
-        if child.exitcode and core.record_unopened(
-            _opening_path(a),
-            core.stopped_outcome(fallback="error", before={"cgroup": kills}) == "out of memory",
-        ):
+        if child.exitcode and core.record_unopened(_opening_path(a)):
             _release_killed(a)
             return 0
         if not killed and child.exitcode != QUALIFY_CAPPED and child.exitcode and running and _killed_form(a, running):

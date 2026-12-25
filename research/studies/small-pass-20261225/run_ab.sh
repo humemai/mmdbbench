@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The small-size run of MMDBBench (humemai/mmdbbench#794, #993): ONE shared queue over every lane and suite (experiments/mixed_pass.py), every cell until it has 3 valid runs
 # (5 when the first 3 spread over 5 percent). The rules are in README.txt, the claims in claims.tsv. The Worker starts it as `bash ./run_ab.sh` with OUT=<label>, one claim per label.
-# The workers follow from the cores of the claim (experiments/worker_sets.py). The host gives QUEUE_BUDGET_GB and QUEUE_MARGIN_MB (no defaults).
+# The workers follow from the cores of the claim (experiments/worker_sets.py). The memory budget follows from the host's memory (config.env, QUEUE_BUDGET_GB).
 # The pass is split over two hosts by lane (config.env, LANES_GRAPH): setup, pull, envs, smoke, answers, audit, confirm-capped, dry-run and the mixed-* steps are
 # labels `<step>.graph` and `<step>.rest` and work on the lanes of that group; every other label names its lane.
 # Labels:
@@ -74,7 +74,7 @@ pinned_harness() {
     worker_cpus
 }
 need_shape() {
-    : "${QUEUE_BUDGET_GB:?QUEUE_BUDGET_GB is given by the host}" "${QUEUE_MARGIN_MB:?QUEUE_MARGIN_MB is given by the host}"
+    : "${QUEUE_BUDGET_GB:?config.env sets QUEUE_BUDGET_GB}" "${QUEUE_MARGIN_MB:?config.env sets QUEUE_MARGIN_MB}"
 }
 EXP() { echo "$HARNESS/experiments"; }
 # a data label runs its steps under the memory cap of a timed cell, or not at all: asked once, at the start of the label, with the harness's own probe

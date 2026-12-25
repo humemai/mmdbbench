@@ -123,7 +123,7 @@ Files: `src/ConcStudy` (modes seed, cell, many), `src/Common`, `run_all.sh`.
 
 The smoke is a rehearsal of the harness (26.11.1 on 2026-12-07, 26.12.1 on 2026-12-17), never a result: `OUT=smoke bash run_ab.sh` compiles with both JDKs, seeds the templates, runs the dry run on both JDKs (2 valid kills per kill point, 6 controls, one 15 s heavy cell, one 15 s many-small cell) and the scorer on its output. Every verdict of it is INCOMPLETE or meaningless by design.
 
-It also runs in CI: `.github/workflows/vector-crash-rehearsal.yml`, weekly and on dispatch, on a clean runner with Temurin 21 and 25 (`fetch_jars.sh`, `prep.sh`, `OUT=smoke run_ab.sh`, then the repro below). The job summary says it is a rehearsal and prefixes every scorer line with `REHEARSAL, NOT A RESULT`. On a pull request that touches this folder, only the fetch, the compile and the template seeding run.
+It also runs in CI: `.github/workflows/vector-crash-rehearsal.yml`, daily and on dispatch, on a clean runner with Zulu 21 and 25 (`fetch_jars.sh`, `prep.sh`, `OUT=smoke run_ab.sh`, then the repro below). The job summary says it is a rehearsal and prefixes every scorer line with `REHEARSAL, NOT A RESULT`. On a pull request that touches this folder, only the fetch, the compile and the template seeding run.
 
 ### Repro of `null_rows` (A3)
 

@@ -40,9 +40,7 @@ def repo_text():
 
 def test_every_pin_of_the_audit_is_a_pin_of_the_repo():
     text = repo_text()
-    missing = [
-        v for k, v in audit.PINS.items() if k not in ("falkordb", "milvus") and v not in text
-    ]  # those two have no adapter outside the audit
+    missing = [v for v in audit.PINS.values() if v not in text]
     missing += [
         r
         for reqs in audit.REQUIREMENTS.values()
@@ -105,7 +103,6 @@ def test_a_load_that_did_not_run_gives_no_verdict_and_errors_are_shown():
     assert audit.verdict(a, b) == "not measured: no query succeeded; 7 query errors, first: boom"
     assert audit.verdict(a, {**b, "queries": 3}) == "ok; 7 query errors, first: boom"
     assert audit.verdict(a, share_row("0-11", not_loaded=True)) == "not measured: not loaded"
-    assert audit.Memgraph.query is audit.Served.query
 
 
 def test_placements_of_one_size_stay_apart_and_a_lone_failure_shows_its_error():

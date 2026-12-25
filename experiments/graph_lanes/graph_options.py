@@ -28,16 +28,6 @@ OPTIONS = {
         "property_columns": "not applicable",
         "source": "this kit: a reference engine on plain tables, no graph option",
     },
-    "duckdb": {
-        "option": None,
-        "arms": ARM_DEFAULT,
-        "creation": "none: tables and the indexes of `graph_engines.index_plan`",
-        "default": "the engine's own storage",
-        "keep_current": "not applicable",
-        "memory": "not applicable",
-        "property_columns": "not applicable",
-        "source": "this kit: a reference engine on plain tables, no graph option",
-    },
     "humemdb": {
         "option": None,
         "arms": ARM_DEFAULT,

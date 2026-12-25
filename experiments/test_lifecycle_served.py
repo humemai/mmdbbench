@@ -447,9 +447,6 @@ def test_neo4j_one_write_transaction_is_the_record_statement_and_the_two_ledger_
     assert text.startswith("UNWIND $rows") and p == {"rows": [[1, 0, "c", "j", "t", "2001-01-01"]]}
 
 
-# ---------------------------------------------------------------- the Memgraph class
-
-
 # ---------------------------------------------------------------- the ArangoDB class
 
 
@@ -537,9 +534,6 @@ def test_a_wait_for_a_server_whose_container_has_exited_ends_at_once_with_the_lo
 
     with pytest.raises(RuntimeError, match="container is not running: abc Exited .*cannot write the lock file"):
         eng.wait_connect(refuse)
-
-
-# ---------------------------------------------------------------- the CrateDB class (no multi-statement transaction, #336 option A)
 
 
 # ---------------------------------------------------------------- the ArcadeDB class
@@ -812,22 +806,6 @@ def test_qdrant_rows_carry_the_stored_vector_bytes_and_set_ledger_restores_the_m
     assert got == row and data.check_row(data.SEED, got, 16) == []
     eng.set_ledger(7, 9)
     assert (eng._a, eng._b) == (7, 9) and eng.cl.calls == [("upsert", "ledger", 2, True)]
-
-
-# ---------------------------------------------------------------- the Chroma class (embedded, no multi-statement transaction, vector part present)
-
-
-class _FakeCollection:
-    def __init__(self, calls, name):
-        self.calls, self.name = calls, name
-
-    def __getattr__(self, call):
-        if call in ("add", "update", "delete", "get", "count", "query"):
-            return lambda *a, **kw: (
-                self.calls.append((self.name, call)),
-                {"ids": [], "metadatas": [{"v": 5}, {"v": 7}][:0]},
-            )[1]
-        raise AttributeError(call)
 
 
 def test_a_served_container_carries_the_driver_run_owner_label_that_cleanup_run_matches(

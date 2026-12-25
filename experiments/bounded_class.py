@@ -3,7 +3,7 @@
 Two classes are registered. `bounded` is the class of every timed write: no sync on the commit path, the engine or the operating system flushes in
 the background, the flush interval 1 s or less wherever the engine has one. `strict` (an acknowledged commit is on stable storage before it is
 acknowledged) is the check cell, one small cell per write lane family, run solo at the small size beside its `@bounded` twin. An engine with no setting that loosens the commit
-(DuckDB, LadybugDB, Neo4j, Chroma, Qdrant) has only its one cell, flagged `stricter`. An engine whose class cannot be reached (LanceDB) is flagged
+(DuckDB, LadybugDB, Neo4j, Qdrant) has only its one cell, flagged `stricter`. An engine whose class cannot be reached is flagged
 `class unreachable`. A read-only cell commits nothing and has no class (`-`); its engine is still opened in the default class.
 
 `ROWS` holds the cells of the two tables of section 6.6 of `docs/next-design.md` for the engines of these kits, generated from that page and never typed.
@@ -37,7 +37,7 @@ ROWS = {
         "strict": "`txWalFlush=1`, data-only sync at every commit",
     },
     "sqlite": {
-        "label": "SQLite (also under sqlite-vec)",
+        "label": "SQLite",
         "bounded": "WAL, `synchronous=NORMAL`",
         "window": "until the next WAL checkpoint: 1,000 pages by default (`wal_autocheckpoint`), about 4 MB of WAL; no time bound at a low write rate",
         "fits_1s": "no",
@@ -124,22 +124,6 @@ ROWS = {
         "flag": "none",
         "strict": "`waitForSync=true`",
     },
-    "memgraph": {
-        "label": "Memgraph",
-        "bounded": "WAL on, `--storage-wal-file-flush-every-n-tx=100000` set explicitly",
-        "window": "100,000 transactions (`--storage-wal-file-flush-every-n-tx`, read back), no time bound",
-        "fits_1s": "no",
-        "flag": "none",
-        "strict": "flush every transaction",
-    },
-    "cratedb": {
-        "label": "CrateDB",
-        "bounded": "`translog.durability='ASYNC'`, `translog.sync_interval='1s'`",
-        "window": "1 s (configured; the default is 5 s); the audit counted the 5 s interval, not 1 s",
-        "fits_1s": "yes",
-        "flag": "none",
-        "strict": "translog `REQUEST`",
-    },
     "elasticsearch": {
         "label": "Elasticsearch",
         "bounded": "`index.translog.durability=async`, `index.translog.sync_interval=1s`",
@@ -148,14 +132,6 @@ ROWS = {
         "flag": "none",
         "strict": "`index.translog.durability=request`",
     },
-    "questdb": {
-        "label": "QuestDB",
-        "bounded": "`cairo.commit.mode=nosync` (the vendor default; `async` is not counted)",
-        "window": "OS writeback, no time bound (documented: the operating system writes the data to the disk later)",
-        "fits_1s": "no",
-        "flag": "none",
-        "strict": "`cairo.commit.mode=sync`",
-    },
     "redis": {
         "label": "Redis",
         "bounded": "`appendonly yes`, `appendfsync everysec`",
@@ -163,22 +139,6 @@ ROWS = {
         "fits_1s": "yes",
         "flag": "none",
         "strict": "AOF `appendfsync always`",
-    },
-    "chroma": {
-        "label": "Chroma",
-        "bounded": "none: no relaxed setting exposed",
-        "window": "none: syncs at every commit",
-        "fits_1s": "not applicable",
-        "flag": "stricter than the class",
-        "strict": "fsync at commit, not configurable",
-    },
-    "lancedb": {
-        "label": "LanceDB",
-        "bounded": "none: class unreachable, unconfirmed",
-        "window": "not verified (no sync at commit was counted; no documented background flush)",
-        "fits_1s": "not verified",
-        "flag": "class unreachable",
-        "strict": "cannot reach strict",
     },
     "qdrant": {
         "label": "Qdrant",
@@ -408,19 +368,15 @@ def sync_check_for(key, cls, calls, commits, group_commit_shown=False):
 
 def count_sync_calls(child_code, commits, workdir, cpus="14,15"):
     """Count the durability calls of a short untimed pass: `child_code` (Python source) runs in a child under `strace -f` and must print one JSON line
-    `{"t0": epoch seconds, "t1": epoch seconds}` around its `commits` single-statement autocommit writes. The parser and the window rule are those of
-    the durability audit (`experiments/durability_audit/audit.py`). Returns {"calls", "commits", "tracer"}, or {"status": "not run", "reason"} when no
+    `{"t0": epoch seconds, "t1": epoch seconds}` around its `commits` single-statement autocommit writes. The parser is
+    `sync_trace.py`. Returns {"calls", "commits", "tracer"}, or {"status": "not run", "reason"} when no
     tracer can run here. The tracer slows every call: the count is a count and never a timing."""
     import shutil
 
     if shutil.which("strace") is None:
         return {"status": "not run", "reason": "strace is not installed on this host"}
-    here = os.path.dirname(os.path.abspath(__file__))
-    sys.path.insert(0, os.path.join(here, "durability_audit"))
-    try:
-        import audit
-    finally:
-        sys.path.pop(0)
+    import sync_trace
+
     os.makedirs(workdir, exist_ok=True)
     log = os.path.join(workdir, "strace.log")
     argv = [
@@ -436,7 +392,7 @@ def count_sync_calls(child_code, commits, workdir, cpus="14,15"):
         "-o",
         log,
         "-e",
-        f"trace={audit.TRACE}",
+        f"trace={sync_trace.TRACE}",
         sys.executable,
         "-I",
         "-c",
@@ -453,12 +409,12 @@ def count_sync_calls(child_code, commits, workdir, cpus="14,15"):
     if r.returncode or not window or not os.path.exists(log):
         return {"status": "not run", "reason": ("the traced child failed: " + (r.stderr or r.stdout)[-400:]).strip()}
     with open(log, errors="replace") as fh:
-        summ = audit.summarize(fh, [("commits", window["t0"], window["t1"])])
+        summ = sync_trace.summarize(fh, [("commits", window["t0"], window["t1"])])
     return {
         "calls": summ["commits"]["total_sync_calls"],
         "commits": commits,
         "counts": summ["commits"]["counts"],
-        "tracer": "strace -f (experiments/durability_audit/audit.py parser)",
+        "tracer": "strace -f (experiments/sync_trace.py parser)",
     }
 
 

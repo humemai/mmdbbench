@@ -245,6 +245,7 @@ VECTOR_DATASETS = {
 SHARED = [
     "experiments/table_lanes/table_*.py",
     "experiments/bounded_class.py",
+    "experiments/sync_trace.py",
     "experiments/adapter_ci.py",
     "experiments/arcadedb_build.py",
     "experiments/net_retry.py",

@@ -3,30 +3,6 @@
   "started": "2026-11-25",
   "constraints": [
     {
-      "backend": "Milvus",
-      "component": "etcd and MinIO of the Milvus standalone compose",
-      "supported_versions": "the compose files of v3.0.3 and v3.0.6 both name quay.io/coreos/etcd:v3.5.25 and milvusdb/minio:RELEASE.2024-12-18T13-15-44Z; a supported range beyond the named releases was not looked for",
-      "source_url": "https://github.com/milvus-io/milvus/blob/v3.0.3/deployments/docker/standalone/docker-compose.yml",
-      "date_read": "2026-11-30",
-      "lanes": "the Milvus arms (not run in the 26.12.1 small pass)"
-    },
-    {
-      "backend": "PostgreSQL",
-      "component": "Apache AGE (graph arm, cross-model arm)",
-      "supported_versions": "PostgreSQL 11 to 17 and 18; no PostgreSQL 19 release (a PG19/v1.8.0-rc0 tag exists in the repository, no release); a PGDG postgresql-19-age package was not found",
-      "source_url": "https://github.com/apache/age#readme",
-      "date_read": "2026-11-25",
-      "lanes": "graph (pgage_graph), cross-model (pg_age_e2); the AGE image alone stays on PostgreSQL 18, plain PostgreSQL and pgvector run on 19 (2026-12-12)"
-    },
-    {
-      "backend": "PostgreSQL",
-      "component": "PGDG package postgresql-18-age 1.8.0~rc0 (bookworm)",
-      "supported_versions": "1.8.0~rc0-2.pgdg12+2 depends on postgresql-18 (>> 18.7); 1.8.0~rc0-2.pgdg12+1 depends on postgresql-18 (no version bound); both still served",
-      "source_url": "https://apt.postgresql.org/pub/repos/apt/dists/bookworm-pgdg/main/binary-amd64/Packages.gz",
-      "date_read": "2026-11-25",
-      "lanes": "graph, cross-model (Dockerfile.pgage); read while preparing the PR, not in the audit"
-    },
-    {
       "backend": "PostgreSQL",
       "component": "pgvector",
       "supported_versions": "0.8.7 is the newest tag; images 0.8.7-pg18 (PG_VERSION 18.7-1.pgdg12+2, built 2026-11-12) and 0.8.7-pg19 (2026-11-20) exist; the vector lane runs the pg19 image, the AGE image is built FROM the pg18 one",
@@ -60,14 +36,6 @@
     },
     {
       "backend": "DuckDB",
-      "component": "duckpgq (community extension, graph arm)",
-      "supported_versions": "builds exist for DuckDB v1.4.4, v1.5.0, v1.5.4, v1.5.6, v2.0.0, v2.0.1; no build for v1.4.5 or v1.5.5; on 2.x the grammar parses only after SET active_grammar_extensions = ['duckpgq'] (laptop probe 2026-11-25, in memory; the repo's lane queries were not run)",
-      "source_url": "https://github.com/duckdb/community-extensions/blob/main/extensions/duckpgq/description.yml",
-      "date_read": "2026-11-25",
-      "lanes": "graph (duckpgq_graph, l2 and l2olap), cross-model (duckdb_e2); one DuckDB version per page, so every DuckDB arm moves together"
-    },
-    {
-      "backend": "DuckDB",
       "component": "vss (core extension, vector arm)",
       "supported_versions": "a build for every DuckDB version checked, 2.0.1 included (3685131eac)",
       "source_url": "https://extensions.duckdb.org/v2.0.1/linux_amd64/vss.duckdb_extension.gz",
@@ -76,11 +44,11 @@
     },
     {
       "backend": "SQLite",
-      "component": "SQLite library of python:3.12-slim (Dockerfile.bench) and sqlite-vec 0.1.9",
-      "supported_versions": "the library is 3.46.1 and is not a pin; a newer SQLite needs a compiled SQLite or another binding. sqlite-vec has no SQLite version ceiling that was found (README text on versions: not found)",
+      "component": "SQLite library of python:3.12-slim (Dockerfile.bench)",
+      "supported_versions": "the library is 3.46.1 and is not a pin; a newer SQLite needs a compiled SQLite or another binding.",
       "source_url": "https://sqlite.org/changes.html",
       "date_read": "2026-11-25",
-      "lanes": "tables, time series, vectors, cross-model (composed embedded arm), lifecycle"
+      "lanes": "tables, time series, vectors, cross-model, lifecycle"
     },
     {
       "backend": "SurrealDB",
@@ -113,14 +81,6 @@
       "source_url": "https://github.com/LadybugDB/ladybug/releases",
       "date_read": "2026-12-22",
       "lanes": "graph, vectors, cross-model, lifecycle"
-    },
-    {
-      "backend": "CrateDB",
-      "component": "6.5 minor (psycopg over the PostgreSQL wire)",
-      "supported_versions": "6.5.0 announces wire protocol 15 (from 14), maps byte to int2, normalises operands in the planner and rewrites count(DISTINCT) on strings; psycopg 3.3.9 against 6.5: not found, not tested",
-      "source_url": "https://docs.cratedb.com/projects/crate-reference/en/latest/appendices/release-notes/6.5.0.html",
-      "date_read": "2026-11-25",
-      "lanes": "tables (TPC-H analytics); vectors and time series not in the 26.12.1 small pass"
     },
     {
       "backend": "Redis",
@@ -156,11 +116,11 @@
     },
     {
       "backend": "PostgreSQL",
-      "component": "psycopg 3.3.9 (client of the PostgreSQL, pgvector, AGE and CrateDB arms)",
+      "component": "psycopg 3.3.9 (client of the PostgreSQL and pgvector arms)",
       "supported_versions": "Python 3.10 or later; 3.3.9 notes are fixes (the 3.3.7 and 3.3.8 notes were not read)",
       "source_url": "https://www.psycopg.org/psycopg3/docs/news.html",
       "date_read": "2026-11-25",
-      "lanes": "tables, vectors, graph (AGE), CrateDB tables"
+      "lanes": "tables, vectors"
     },
     {
       "backend": "ArangoDB",
@@ -173,68 +133,12 @@
   ],
   "exceptions": [
     {
-      "backend": "PostgreSQL + Apache AGE (pgage_graph, pg_age_e2)",
-      "pinned": "18.7 (pgvector 0.8.7-pg18 base, AGE 1.8.0)",
-      "latest_release": "19.0 (2026-11-19); the AGE base image pgvector/pgvector 0.8.7-pg18 stays at 0.8.7 because only the -pg18 tags fit (pgvector 1.0.0 is the latest release of the extension, and the vector lane runs it on PostgreSQL 19)",
-      "reason": "Apache AGE supports PostgreSQL up to 18 and has no PostgreSQL 19 release, and it is packaged per major (postgresql-18-age), so the AGE image alone stays on 18.7 until PGDG carries a PostgreSQL 19 build. Plain PostgreSQL (postgres, postgres_tuned, postgres_ts) and pgvector run on 19.0. The PostgreSQL version is written on every row",
-      "date": "2026-12-12",
-      "decided_by": "the owner, 2026-12-12: drop the rule that the PostgreSQL arms move as one major (humemai/mmdbbench#103d)"
-    },
-    {
-      "backend": "CrateDB (cratedb_tpc)",
-      "pinned": "6.4.7",
-      "latest_release": "6.5.2 (2026-11-24); 6.5.1 (2026-11-04)",
-      "reason": "6.5 rewrites the planner for TPC-H analytics and announces wire protocol 15; psycopg against 6.5 was not tested. 6.5.1 and 6.5.2 move only after a smoke clears them on the TPC-H analytics (6.5.1 passed a group-by and count(DISTINCT) smoke as a candidate on 2026-11-24, which is not that). Notes of 6.5.2 read 2026-12-07: a missed error on the wire after parse, bind and execute with no sync, logical replication fixes, a privilege check on pg_catalog.pg_index, a JVM option disabled for CVE-2026-114938; it lists no planner change and does not mention TPC-H. 6.4.8, the patch of the pinned line (2026-11-24), is the same CVE mitigation and lists no fix. The cratedb_tpc rows of the 26.12.1 small pass are measured at 6.4.7",
-      "date": "2026-11-25",
-      "decided_by": "the owner, by \"I go with your recommendations\" on the proposal of humemai/mmdbbench#114"
-    },
-    {
-      "backend": "QuestDB, LanceDB (no landed rows)",
-      "pinned": "10.0.1, 0.39.0",
-      "latest_release": "10.3.0, 0.42.1",
-      "reason": "no rows on the page, so a new pin loses no old number; each takes the latest compatible release at its first landing (TimescaleDB stays on its pg18 build in the 2026-12-12 move of plain PostgreSQL and pgvector to 19). Notes read 2026-12-07: TimescaleDB 2.32.2 (2026-12-01) is bug fixes (a planner and execution snapshot race, a crash in vectorized aggregation with polymorphic functions, job scheduler fixes) and no change of a default; LanceDB 0.42.0 and 0.42.1 (2026-11-30) are one backport fix each (SDK correctness, Blob V2 direct reads); QuestDB 10.2.0 was named before and its notes were not read again",
-      "date": "2026-11-25",
-      "decided_by": "the owner, by \"I go with your recommendations\" on the proposal of humemai/mmdbbench#114"
-    },
-    {
-      "backend": "FalkorDB, Milvus (not run in the 26.12.1 small pass)",
-      "pinned": "6.0.1, v3.0.3",
-      "latest_release": "6.2.1, v3.0.7",
-      "reason": "not run in this pass (#114 comment of 2026-11-23). FalkorDB 6.2 also switches its default image from Redis to Valkey, and a Valkey image cannot read Redis 7.4+ save files, so it is decided on its own. Milvus v3.0.7 (2026-11-30, notes of v3.0.4 to v3.0.7 read 2026-12-07) changes defaults: SVS on by default in Linux x86-64 builds, the Bounded consistency staleness from 5 s to 60 s, the gRPC client keep-alive timeout from 20 s to 2 s, Import V3 on once every node runs 3.0.7, and removes the milvus_proxy_resource_group_* metrics, so a move is a measurement of its own",
-      "date": "2026-11-25",
-      "decided_by": "the owner, by \"I go with your recommendations\" on the proposal of humemai/mmdbbench#114"
-    },
-    {
-      "backend": "falkordb (client of the FalkorDB arms)",
-      "pinned": "falkordb==1.7.1",
-      "latest_release": "1.8.2 (2026-11-11)",
-      "reason": "FalkorDB is not run in the 26.12.1 small pass and its server stays 6.0.1 (6.2.x changes the default image to Valkey); a client moves with its server. Notes of 1.8.x not read",
-      "date": "2026-11-25",
-      "decided_by": "decided by the 2026-11-24 latest-compatible directive (humemai/mmdbbench#175)"
-    },
-    {
-      "backend": "pymilvus with minio, azure-storage-blob and ml-dtypes (clients of the Milvus arms)",
-      "pinned": "pymilvus[bulk_writer]==3.0.2, minio==7.2.20, azure-storage-blob==12.31.0, ml-dtypes==0.6.0",
-      "latest_release": "3.0.4, 7.2.20, 12.31.1, 0.7.0",
-      "reason": "Milvus is not run in this pass; Milvus's compatibility table names pymilvus 3.0.2 for the v3.0.3 server. `minio`, `azure-storage-blob` and `ml-dtypes` are its `bulk_writer` dependencies and stay with it. pymilvus 3.0.4 (2026-11-30, notes read 2026-12-07) is the SDK that Milvus names for its v3.0.7 server; it adds Struct external_field mappings, conditional upsert and Global Cluster DNS SRV resolution (dnspython becomes a core dependency), so the SDK and the server move together",
-      "date": "2026-11-25",
-      "decided_by": "decided by the 2026-11-24 latest-compatible directive (humemai/mmdbbench#175)"
-    },
-    {
       "backend": "arcadedb-driver on the client line",
       "pinned": "arcadedb-driver==0.2.0",
       "latest_release": "0.4.0 (2026-11-05)",
       "reason": "unused by any cell: the served ArcadeDB arms run the official driver layer (0.4.0); left at 0.2.0 on purpose (DECISIONS #259 (2))",
       "date": "2026-11-25",
       "decided_by": "decided by the 2026-11-24 latest-compatible directive (humemai/mmdbbench#175)"
-    },
-    {
-      "backend": "Memgraph server (memgraph_graph, memgraph_dense, memgraph_e2)",
-      "pinned": "3.14.0",
-      "latest_release": "3.15.0 (as read 2026-12-13)",
-      "reason": "the landed rows of the page carry memgraph 3.14.0 (12 rows in runs/26.12/page.json), and a row does not land next to another pin of its engine. 3.15.0 (notes read 2026-12-13, first 100000 characters of the page) is a minor with breaking changes: a database other than `memgraph` is read-only without a license, `*KSHORTEST` with one lambda changes meaning, a pattern naming a bound variable and edge-property comparisons changed semantics in 3.14.0 already and 3.15.0 changes TTL, runtime settings persistence and text search term handling; its vector-index items are fixes only. A move needs the Memgraph graph, dense and cross-model cells measured again and the lane smoke. Lifts when 26.12.1 lands: the pin moves at the start of the next run.",
-      "date": "2026-12-13",
-      "decided_by": "the proposal of humemai/mmdbbench#175 (2026-12-07): no pin moves under rows already measured; applied to the behind pins in humemai/mmdbbench#637"
     },
     {
       "backend": "sqlean.py (the SQLite of the SQLite arms, pinned to the SQLite inside HumemDB)",

@@ -16,7 +16,7 @@
   smoke        every step on a tiny stand-in data root: every cell once per engine, then the cells and outcomes table
 
 Run with the engines' packages in one environment, for example
-  uv run --no-project --with duckdb==2.0.1 --with sqlean.py==3.54.1.0 python -I graph_lanes/graph_cli.py ...
+  uv run --no-project --with sqlean.py==3.54.1.0 python -I graph_lanes/graph_cli.py ...
 """
 
 import argparse
@@ -165,7 +165,7 @@ def cmd_print_queries(a):
     out = [
         "# SQL text of the graph cells",
         "",
-        "Written by us from the logical definitions (`graph_lanes/graph_cells.py`); one text for SQLite and DuckDB.",
+        "Written by us from the logical definitions (`graph_lanes/graph_cells.py`).",
         "",
     ]
     for q in gc.QUERIES:
@@ -849,7 +849,6 @@ def installed(name):
     """Whether the engine can run here: its Python package, and docker for a served engine."""
     served = getattr(ENGINES.get(name), "klass", "") == "served"
     pkg = {
-        "duckdb": "duckdb",
         "neo4j": "neo4j",
         "arangodb": "arango",
         "ladybugdb": "ladybug",

@@ -12,7 +12,6 @@ argument, the async executor's own spelling, the served container's JAVA_OPTS, t
 import sys
 from pathlib import Path
 
-import pytest
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -26,42 +25,9 @@ def test_the_embedded_jvm_argument_follows_the_class():
     assert B.ARCADE_STRICT_TX_WAL_FLUSH == 1
 
 
-def test_the_async_executors_own_spelling_is_the_one_that_matches():
-    """The executor's writers ignore txWalFlush and stamp their own flush, so a load through it is told separately."""
-    assert B.arcade_async_sync("strict") == "yes_nometadata" and B.arcade_async_sync("relaxed") == "no"
-
-
-def test_the_strings_classify_and_the_full_sync_one_is_still_strict():
-    assert B.durability_class(B.DURABILITY_ARCADEDB_STRICT) == "strict"
-    assert B.durability_class(B.DURABILITY_ARCADEDB_STRICT_FULL_SYNC) == "strict"  # the full-sync rows
-    assert B.durability_class(B.DURABILITY_ARCADEDB) == "relaxed"
-    assert B.DURABILITY_ARCADEDB_STRICT.startswith("txWalFlush=1:")
-    assert B.DURABILITY_ARCADEDB_STRICT_FULL_SYNC == "txWalFlush=2: the WAL is flushed and synced at every commit"
-    assert B.at_class(B.DURABILITY_ARCADEDB, "strict") == B.DURABILITY_ARCADEDB_STRICT
-
-
 class _GC:
     def __init__(self, v):
         self.TX_WAL_FLUSH = type("V", (), {"getValue": staticmethod(lambda: v)})()
-
-
-@pytest.mark.parametrize(
-    "value,want",
-    [(0, B.DURABILITY_ARCADEDB), (1, B.DURABILITY_ARCADEDB_STRICT), (2, B.DURABILITY_ARCADEDB_STRICT_FULL_SYNC)],
-)
-def test_the_readback_reports_the_value_the_engine_answers_with(monkeypatch, value, want):
-    import types
-
-    fake = types.SimpleNamespace(JClass=lambda name: _GC(value))
-    monkeypatch.setitem(sys.modules, "jpype", fake)
-    assert B.arcade_durability_readback() == want
-
-
-def test_the_readback_names_a_value_that_is_neither_class(monkeypatch):
-    import types
-
-    monkeypatch.setitem(sys.modules, "jpype", types.SimpleNamespace(JClass=lambda name: _GC(7)))
-    assert "neither class" in B.arcade_durability_readback()
 
 
 def test_no_lane_still_asks_for_the_full_sync():

@@ -47,7 +47,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from hostjob import JOB_LABEL  # noqa: E402  the label of a host job's containers (humem-ops#971)
 
-CODE_FILES = ["build_images.sh", "Dockerfile.pgage", "Dockerfile.mongosearch", "Dockerfile.composed", "adapter_ci.py"]
+CODE_FILES = ["build_images.sh", "Dockerfile.mongosearch", "Dockerfile.composed", "adapter_ci.py"]
 # the images the lanes start are pinned in the adapters themselves
 CODE_FILES += sorted(os.path.relpath(p, HERE) for p in glob.glob(os.path.join(HERE, "*_lane*", "*engine*.py")))
 DOC = "COMPARATORS.md"
@@ -84,7 +84,6 @@ def _digests(text):
 
 _PKGS_BLOCK = re.compile(r"declare -A PKGS=\((.*?)^\)", re.S | re.M)
 _PKGS_ENTRY = re.compile(r'^\s*\[([a-z0-9-]+)\]="([^"]*)"', re.M)
-_PG_MAJOR = re.compile(r"postgresql-(\d+)-age")
 
 
 def _pkg_targets(build_images_text):
@@ -188,40 +187,6 @@ def check_runtime(code):
                 bad.append(
                     f"dbbench:{target} carries {dist} {have}, pinned at {want} in build_images.sh -- the image predates the pin"
                 )
-
-    # dbbench:pg-age's pin is a Dockerfile apt package, not a PKGS line, and it
-    # is the one that actually went stale, so it gets its own probe.
-    dockerfile = code.get("Dockerfile.pgage", "")
-    want_major = _PG_MAJOR.search(dockerfile)
-    if want_major and "pg-age" in present:
-        out, err = _docker(
-            [
-                "run",
-                "--rm",
-                *JOB_LABEL,
-                "--entrypoint",
-                "sh",
-                "dbbench:pg-age",
-                "-c",
-                "postgres --version; dpkg-query -W -f='${Package}\n' 'postgresql-*-age' 2>/dev/null",
-            ]
-        )
-        if out is None:
-            bad.append(f"dbbench:pg-age could not be read ({err})")
-        else:
-            checked += 1
-            got_major = re.search(r"PostgreSQL\)?\s+(\d+)", out)
-            if not got_major:
-                bad.append(f"dbbench:pg-age did not report a PostgreSQL version: {out!r}")
-            elif got_major.group(1) != want_major.group(1):
-                bad.append(
-                    f"dbbench:pg-age runs PostgreSQL {got_major.group(1)}, "
-                    f"Dockerfile.pgage pins {want_major.group(1)} -- this is the "
-                    f"shape of F90, where AGE 1.7.0 built edges 65x slower than "
-                    f"1.8.0 and censored a two-hour cell"
-                )
-    elif want_major:
-        notes.append("dbbench:pg-age is not built on this host")
 
     print(f"{checked} runtime version(s) read out of the images themselves")
     for line in notes:

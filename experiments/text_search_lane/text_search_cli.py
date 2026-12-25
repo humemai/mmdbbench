@@ -663,7 +663,7 @@ def _durability_body(a):
         ):  # its calls happen in a process the client tracer cannot see: zero there is not a count
             counted = {
                 "status": "not run",
-                "reason": f"{a.backend} is a served engine: its calls are counted on the server side by experiments/durability_audit, not under the client tracer",
+                "reason": f"{a.backend} is a served engine: its calls are counted on the server side by the durability audit (docs/durability-audit.md), not under the client tracer",
             }
         else:
             counted = bc.count_sync_calls(

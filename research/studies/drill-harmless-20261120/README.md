@@ -1,1 +1,0 @@
-Harmless study for the real-process drills of humem-ops#252 (laptop) and #429 (mini). It sleeps 8 seconds and appends one row to ab/ab.txt. Safe to run at any time; deleting the folder is safe once the drills have passed.

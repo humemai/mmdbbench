@@ -101,7 +101,7 @@ def cell_list(backends, scale, tpcc_warehouses=0):
 
 
 # The count of durability calls against commits (design 3.0), untimed: a child process commits `n` single rows under a tracer. In-process engines only;
-# a served engine is counted on the server side by experiments/durability_audit.
+# a served engine is counted on the server side by the durability audit (docs/durability-audit.md).
 SYNC_CHILD = """
 import json, sys, time
 sys.path[:0] = {paths!r}
@@ -160,7 +160,7 @@ def durability_check(backend, cpus, work, commits=300, log=print):
             if "NotImplementedError" in r.stderr:
                 return {
                     "status": "not run",
-                    "reason": f"{backend} is a served engine: its calls are counted on the server side by experiments/durability_audit, not under this tracer",
+                    "reason": f"{backend} is a served engine: its calls are counted on the server side by the durability audit (docs/durability-audit.md), not under this tracer",
                 }
             return {"status": "not run", "reason": ("the read-back child failed: " + r.stderr[-400:]).strip()}
         got = json.loads(lines[-1])

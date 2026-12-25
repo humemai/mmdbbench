@@ -233,10 +233,10 @@ def cmd_durability(a):
     os.makedirs(a.work, exist_ok=True)
     if (
         de.ENGINES[a.backend].klass == "served"
-    ):  # a served engine's calls are counted on the server side (experiments/durability_audit), not under this tracer
+    ):  # a served engine's calls are counted on the server side (docs/durability-audit.md), not under this tracer
         out = {
             "status": "not run",
-            "reason": f"{a.backend} is a served engine: its calls are counted on the server side by experiments/durability_audit, not under this tracer",
+            "reason": f"{a.backend} is a served engine: its calls are counted on the server side by the durability audit (docs/durability-audit.md), not under this tracer",
         }
     else:
         out = dc.tcells.durability_check(a.backend, a.cpus, a.work, a.commits)

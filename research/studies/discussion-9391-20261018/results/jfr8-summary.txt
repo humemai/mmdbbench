@@ -1,3 +1,0 @@
- jdk.ExecutionSample                      7358         81870
- jdk.ThreadPark                             38          1372
- jdk.JavaMonitorEnter                        0             0

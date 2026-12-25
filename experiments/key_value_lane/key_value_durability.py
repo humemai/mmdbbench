@@ -18,7 +18,7 @@ UNREACHABLE = "class unreachable"
 # (design 6.6 engine name, `bounded` setting, loss window, window within 1 s, flag), copied from the first two generated tables of docs/next-design.md 6.6
 DESIGN_ROWS = {
     "sqlite": (
-        "SQLite (also under sqlite-vec)",
+        "SQLite",
         "WAL, synchronous=NORMAL",
         "until the next WAL checkpoint: 1,000 pages by default (wal_autocheckpoint), about 4 MB of WAL; no time bound at a low write rate",
         "no",

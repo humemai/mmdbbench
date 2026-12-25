@@ -27,7 +27,7 @@ A ratio above 1 means the engine syncs more than one file per commit (a log and 
 - **Read-back.** Every row carries the value read from the running engine (see the table). Where the engine has no read-back for the setting, the table says so.
 - **Host rules.** Everything ran under `nice -n 10` on cores 4 to 11, one engine at a time. Data directories are on disk under `~/build-scratch`, never on tmpfs (the script refuses a tmpfs data directory).
 
-The audit is reproduced with `uv run python audit.py run <engine>` in `experiments/durability_audit/`. The raw JSON of every run is in `experiments/durability_audit/results/`, and the tables below are generated from those files by `report.py`.
+The audit ran once, before the engines were compared. Its code, the raw JSON of every run, and the script that generated the tables below are in the repository at commit [`a407ee24`](https://github.com/humemai/mmdbbench/blob/a407ee24/experiments/durability_audit/); they are no longer on `main`.
 
 ## Results
 

@@ -165,7 +165,7 @@ The audit of every comparator pin against the latest and the latest compatible r
 | CrateDB (`cratedb_tpc`) | 6.4.6 `sha256:e7bded34…` | 6.4.7 `sha256:978bd9be5585…` | patch | 6.5.1 `sha256:674f6cb6097e…` only after a smoke (candidate, not pinned) |
 | SurrealDB server (`surrealdb_*_server`) | v3.2.4 `sha256:6a500236…` | v3.2.6 `sha256:516880cf27ee…` | patch (two) | the delete study of #483 is not repeated by the smoke; the smoke deleted 12 times and found nothing left |
 | LadybugDB (`ladybug_*`, composed embedded) | `ladybug==0.22.0` | `ladybug==0.22.3` | patch (three) | moves the digest of `dbbench:client` and `dbbench:dense`, so every comparator's client image changes |
-| DuckDB (`duckdb`, `duckdb_vss_dense`, `duckdb_e2`, `duckpgq_graph`) | `duckdb==1.5.6` | `duckdb==2.0.1` | major | the adapters set `active_grammar_extensions` after `LOAD duckpgq` (`bench_common.duckpgq_enable`); smoked, and the repo's own graph arm answers the same on 2.0.1 as on 1.5.6 |
+| DuckDB (`duckdb`, `duckdb_vss_dense`, `duckdb_e2`, `duckpgq_graph`) | `duckdb==1.5.6` | `duckdb==2.0.1` | major | the adapters set `active_grammar_extensions` after `LOAD duckpgq`; smoked, and the repo's own graph arm answers the same on 2.0.1 as on 1.5.6 |
 
 The full digests (the same text is `server_image` in `runner.BACKENDS` or the `FROM` of a Dockerfile):
 

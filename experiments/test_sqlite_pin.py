@@ -52,11 +52,10 @@ def test_arms_import_the_pinned_module():
     here = os.path.dirname(os.path.abspath(__file__))
     stock = [
         "l3d_dense.py",
-        "durability_audit",
         "l5_lifecycle_embedded.py",
         os.path.join("vector_lane", "engines.py"),
         "audit_cell_cores.py",
-    ]  # sqlite-vec, Chroma, the durability audit and the cell-core audit keep the stock module on purpose
+    ]  # the cell-core audit keeps the stock module on purpose
     bad = []
     for root, _, files in os.walk(here):
         if any(x in root for x in ("results", "evidence", "fixtures", "pilot164")):

@@ -107,24 +107,6 @@
     "arcadedb-driver": {
       "exception": "arcadedb-driver on the client line"
     },
-    "falkordb": {
-      "exception": "falkordb (client of the FalkorDB arms)"
-    },
-    "lancedb": {
-      "exception": "QuestDB, LanceDB (no landed rows)"
-    },
-    "pymilvus": {
-      "exception": "pymilvus with minio, azure-storage-blob and ml-dtypes (clients of the Milvus arms)"
-    },
-    "minio": {
-      "exception": "pymilvus with minio, azure-storage-blob and ml-dtypes (clients of the Milvus arms)"
-    },
-    "azure-storage-blob": {
-      "exception": "pymilvus with minio, azure-storage-blob and ml-dtypes (clients of the Milvus arms)"
-    },
-    "ml-dtypes": {
-      "exception": "pymilvus with minio, azure-storage-blob and ml-dtypes (clients of the Milvus arms)"
-    },
     "sqlean.py": {
       "exception": "sqlean.py (the SQLite of the SQLite arms, pinned to the SQLite inside HumemDB)"
     },
@@ -156,16 +138,10 @@
       "own": "the official ArcadeDB driver layer of the served arms and its locked dependencies"
     }
   },
-  "apt": {
-    "postgresql-18-age": {
-      "source": "apt",
-      "url": "https://apt.postgresql.org/pub/repos/apt/dists/bookworm-pgdg/main/binary-amd64/Packages.gz",
-      "exception": "PostgreSQL + Apache AGE (pgage_graph, pg_age_e2)"
-    }
-  },
+  "apt": {},
   "floating": {
     "python:3.12-slim": {
-      "note": "the base of the client and dense images, a build base and not a comparator: its SQLite library (3.46.1) is not what the SQLite arms run since 2026-12-18 (sqlite_pin.py, sqlean.py); sqlite-vec and Chroma keep the stock module"
+      "note": "the base of the client and dense images, a build base and not a comparator: its SQLite library (3.46.1) is not what the SQLite arms run since 2026-12-18 (sqlite_pin.py, sqlean.py)"
     }
   }
 }

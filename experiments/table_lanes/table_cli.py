@@ -517,24 +517,6 @@ def cmd_parallel(a):
     return 0
 
 
-def cmd_import_solo(a):
-    """Reuse the valid solo rows of an earlier pass as the solo column (PREREG-pass-2 section 7). The file's SHA-256 must be the one given."""
-    if core.sha256_file(a.source) != a.source_sha256:
-        print("IMPORT_FAIL: the file differs from the given SHA-256", file=sys.stderr)
-        return 2
-    path = p(a.work, "rows.jsonl")
-    have = {r.get("run_id") for r in core.read_rows(path)} if os.path.exists(path) else set()
-    keep = [
-        r
-        for r in analyze.valid(core.read_rows(a.source), "solo")
-        if r.get("role") == "data" and r.get("run_id") not in have
-    ]
-    for r in keep:
-        core.append_row(path, dict(r, reused_from=a.source_sha256[:16]))
-    print(f"imported {len(keep)} solo rows of {len({core.cell_id(r) for r in keep})} cells from {a.source_sha256[:16]}")
-    return 0
-
-
 def cmd_analyze(a):
     rows = core.read_rows(p(a.work, "rows.jsonl"))
     sched = (
@@ -782,11 +764,6 @@ def parser():
     s = sub.add_parser("parallel")
     common(s, True)
     s.set_defaults(f=cmd_parallel)
-    s = sub.add_parser("import-solo")
-    common(s)
-    s.add_argument("--source", required=True)
-    s.add_argument("--source-sha256", required=True)
-    s.set_defaults(f=cmd_import_solo)
     s = sub.add_parser("analyze")
     common(s, True)
     s.set_defaults(f=cmd_analyze)

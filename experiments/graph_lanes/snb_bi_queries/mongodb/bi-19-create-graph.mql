@@ -1,0 +1,39 @@
+// Written for mmdbbench from the query's definition (LDBC SNB BI): LDBC publishes no MongoDB text.
+// rewrite: MongoDB runs no Cypher; the weighted graph of the official run is a collection here, built in the load by one pipeline
+{
+  "aggregate": "message",
+  "pipeline": [
+                {"$match": {"label": "Comment"}},
+                {"$lookup": {"from": "message", "localField": "replyOf", "foreignField": "id", "as": "to"}},
+                {"$unwind": "$to"},
+                {
+                  "$lookup": {
+                               "from": "knows",
+                               "localField": "creator",
+                               "foreignField": "src",
+                               "let": {"other": "$to.creator"},
+                               "pipeline": [{"$match": {"$expr": {"$eq": ["$dst", "$$other"]}}}],
+                               "as": "k"
+                             }
+                },
+                {"$match": {"k": {"$ne": []}}},
+                {
+                  "$group": {
+                              "_id": {
+                                       "a": {"$min": ["$creator", "$to.creator"]},
+                                       "b": {"$max": ["$creator", "$to.creator"]}
+                                     },
+                              "n": {"$sum": 1}
+                            }
+                },
+                {
+                  "$project": {
+                                "_id": 0,
+                                "a": "$_id.a",
+                                "b": "$_id.b",
+                                "w": {"$toInt": {"$max": [{"$round": [{"$subtract": [40, {"$sqrt": "$n"}]}, 0]}, 1]}}
+                              }
+                },
+                {"$out": "weight19"}
+              ]
+}

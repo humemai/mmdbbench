@@ -1,0 +1,130 @@
+// Written for mmdbbench from the query's definition (LDBC SNB BI): LDBC publishes no MongoDB text.
+// rewrite: MongoDB runs no Cypher; the official query as one aggregation pipeline over the lane's documents
+// `@endMonth` is 12 times the year of the end date plus its month, set by the client.
+{
+  "aggregate": "place",
+  "pipeline": [
+                {"$match": {"name": "@country", "label": "Country"}},
+                {"$lookup": {"from": "place", "localField": "id", "foreignField": "partOf", "as": "city"}},
+                {"$unwind": "$city"},
+                {"$lookup": {"from": "person", "localField": "city.id", "foreignField": "city", "as": "p"}},
+                {"$unwind": "$p"},
+                {"$match": {"p.creationDate": {"$lt": "@endDate"}}},
+                {
+                  "$lookup": {
+                               "from": "message",
+                               "localField": "p.id",
+                               "foreignField": "creator",
+                               "pipeline": [{"$match": {"creationDate": {"$lt": "@endDate"}}}, {"$count": "n"}],
+                               "as": "m"
+                             }
+                },
+                {
+                  "$match": {
+                              "$expr": {
+                                         "$lt": [
+                                                  {"$ifNull": [{"$arrayElemAt": ["$m.n", 0]}, 0]},
+                                                  {
+                                                    "$add": [
+                                                              {
+                                                                "$subtract": [
+                                                                               "@endMonth",
+                                                                               {
+                                                                                 "$add": [
+                                                                                           {
+                                                                                             "$multiply": [
+                                                                                                            12,
+                                                                                                            {
+                                                                                                              "$year": {
+                                                                                                                         "$toDate": {
+                                                                                                                                      "$toLong": "$p.creationDate"
+                                                                                                                                    }
+                                                                                                                       }
+                                                                                                            }
+                                                                                                          ]
+                                                                                           },
+                                                                                           {
+                                                                                             "$month": {
+                                                                                                         "$toDate": {
+                                                                                                                      "$toLong": "$p.creationDate"
+                                                                                                                    }
+                                                                                                       }
+                                                                                           }
+                                                                                         ]
+                                                                               }
+                                                                             ]
+                                                              },
+                                                              1
+                                                            ]
+                                                  }
+                                                ]
+                                       }
+                            }
+                },
+                {
+                  "$lookup": {
+                               "from": "message",
+                               "localField": "p.id",
+                               "foreignField": "creator",
+                               "pipeline": [
+                                             {
+                                               "$lookup": {
+                                                            "from": "likes",
+                                                            "localField": "id",
+                                                            "foreignField": "message",
+                                                            "as": "l"
+                                                          }
+                                             },
+                                             {"$unwind": "$l"},
+                                             {
+                                               "$lookup": {
+                                                            "from": "person",
+                                                            "localField": "l.person",
+                                                            "foreignField": "id",
+                                                            "pipeline": [
+                                                                          {
+                                                                            "$match": {
+                                                                                        "creationDate": {
+                                                                                                          "$lt": "@endDate"
+                                                                                                        }
+                                                                                      }
+                                                                          }
+                                                                        ],
+                                                            "as": "by"
+                                                          }
+                                             },
+                                             {"$unwind": "$by"},
+                                             {"$project": {"_id": 0, "by": "$by.id"}}
+                                           ],
+                               "as": "liked"
+                             }
+                },
+                {
+                  "$group": {
+                              "_id": null,
+                              "zombies": {"$push": "$p.id"},
+                              "rows": {"$push": {"id": "$p.id", "likers": "$liked.by"}}
+                            }
+                },
+                {"$unwind": "$rows"},
+                {
+                  "$project": {
+                                "_id": 0,
+                                "id": "$rows.id",
+                                "zombie": {
+                                            "$size": {
+                                                       "$filter": {
+                                                                    "input": "$rows.likers",
+                                                                    "cond": {"$in": ["$$this", "$zombies"]}
+                                                                  }
+                                                     }
+                                          },
+                                "total": {"$size": "$rows.likers"}
+                              }
+                },
+                {"$set": {"score": {"$cond": [{"$gt": ["$total", 0]}, {"$divide": ["$zombie", "$total"]}, 0.0]}}},
+                {"$sort": {"score": -1, "id": 1}},
+                {"$limit": 100},
+                {"$project": {"_id": 0, "r": ["$id", "$zombie", "$total", "$score"]}}
+              ]
+}

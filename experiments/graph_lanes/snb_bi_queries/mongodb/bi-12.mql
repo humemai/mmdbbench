@@ -1,0 +1,32 @@
+// Written for mmdbbench from the query's definition (LDBC SNB BI): LDBC publishes no MongoDB text.
+// rewrite: MongoDB runs no Cypher; the official query as one aggregation pipeline over the lane's documents
+{
+  "aggregate": "message",
+  "pipeline": [
+                {"$match": {"label": "Post", "language": {"$in": "@languages"}}},
+                {
+                  "$graphLookup": {
+                                    "from": "message",
+                                    "startWith": "$id",
+                                    "connectFromField": "id",
+                                    "connectToField": "replyOf",
+                                    "as": "replies"
+                                  }
+                },
+                {"$project": {"_id": 0, "m": {"$concatArrays": [["$$ROOT"], "$replies"]}}},
+                {"$unwind": "$m"},
+                {
+                  "$match": {
+                              "m.content": {"$exists": true},
+                              "m.length": {"$lt": "@lengthThreshold"},
+                              "m.creationDate": {"$gt": "@startDate"}
+                            }
+                },
+                {"$group": {"_id": "$m.creator", "n": {"$sum": 1}}},
+                {"$unionWith": {"coll": "person", "pipeline": [{"$project": {"_id": "$id", "n": {"$literal": 0}}}]}},
+                {"$group": {"_id": "$_id", "messages": {"$sum": "$n"}}},
+                {"$group": {"_id": "$messages", "people": {"$sum": 1}}},
+                {"$sort": {"people": -1, "_id": -1}},
+                {"$project": {"_id": 0, "r": ["$_id", "$people"]}}
+              ]
+}

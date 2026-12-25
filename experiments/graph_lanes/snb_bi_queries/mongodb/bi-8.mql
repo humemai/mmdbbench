@@ -1,0 +1,90 @@
+// Written for mmdbbench from the query's definition (LDBC SNB BI): LDBC publishes no MongoDB text.
+// rewrite: MongoDB runs no Cypher; the official query as one aggregation pipeline over the lane's documents
+{
+  "aggregate": "tag",
+  "pipeline": [
+                {"$match": {"name": "@tag"}},
+                {"$lookup": {"from": "has_interest", "localField": "id", "foreignField": "tag", "as": "i"}},
+                {
+                  "$lookup": {
+                               "from": "has_tag",
+                               "localField": "id",
+                               "foreignField": "tag",
+                               "pipeline": [
+                                             {
+                                               "$lookup": {
+                                                            "from": "message",
+                                                            "localField": "message",
+                                                            "foreignField": "id",
+                                                            "pipeline": [
+                                                                          {
+                                                                            "$match": {
+                                                                                        "creationDate": {
+                                                                                                          "$gt": "@startDate",
+                                                                                                          "$lt": "@endDate"
+                                                                                                        }
+                                                                                      }
+                                                                          }
+                                                                        ],
+                                                            "as": "m"
+                                                          }
+                                             },
+                                             {"$unwind": "$m"},
+                                             {"$project": {"_id": 0, "creator": "$m.creator"}}
+                                           ],
+                               "as": "m"
+                             }
+                },
+                {
+                  "$project": {
+                                "_id": 0,
+                                "item": {
+                                          "$concatArrays": [
+                                                             {
+                                                               "$map": {
+                                                                         "input": "$i",
+                                                                         "in": {"p": "$$this.person", "s": 100}
+                                                                       }
+                                                             },
+                                                             {
+                                                               "$map": {
+                                                                         "input": "$m",
+                                                                         "in": {"p": "$$this.creator", "s": 1}
+                                                                       }
+                                                             }
+                                                           ]
+                                        }
+                              }
+                },
+                {"$unwind": "$item"},
+                {"$group": {"_id": "$item.p", "score": {"$sum": "$item.s"}}},
+                {"$lookup": {"from": "knows", "localField": "_id", "foreignField": "src", "as": "k"}},
+                {
+                  "$project": {
+                                "_id": 0,
+                                "item": {
+                                          "$concatArrays": [
+                                                             [{"p": "$_id", "own": "$score", "friends": 0}],
+                                                             {
+                                                               "$map": {
+                                                                         "input": "$k",
+                                                                         "in": {
+                                                                                 "p": "$$this.dst",
+                                                                                 "own": 0,
+                                                                                 "friends": "$score"
+                                                                               }
+                                                                       }
+                                                             }
+                                                           ]
+                                        }
+                              }
+                },
+                {"$unwind": "$item"},
+                {"$group": {"_id": "$item.p", "own": {"$sum": "$item.own"}, "friends": {"$sum": "$item.friends"}}},
+                {"$match": {"own": {"$gt": 0}}},
+                {"$set": {"total": {"$add": ["$own", "$friends"]}}},
+                {"$sort": {"total": -1, "_id": 1}},
+                {"$limit": 100},
+                {"$project": {"_id": 0, "r": ["$_id", "$own", "$friends"]}}
+              ]
+}

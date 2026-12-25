@@ -1,0 +1,114 @@
+// Written for mmdbbench from the query's definition (LDBC SNB BI): LDBC publishes no MongoDB text.
+// rewrite: MongoDB runs no Cypher; the official query as one aggregation pipeline over the lane's documents
+// `@dateAEnd` and `@dateBEnd` are a day after the dates, set by the client.
+{
+  "aggregate": "tag",
+  "pipeline": [
+                {"$match": {"name": "@tagA"}},
+                {"$lookup": {"from": "has_tag", "localField": "id", "foreignField": "tag", "as": "h"}},
+                {"$unwind": "$h"},
+                {
+                  "$lookup": {
+                               "from": "message",
+                               "localField": "h.message",
+                               "foreignField": "id",
+                               "pipeline": [{"$match": {"creationDate": {"$gte": "@dateA", "$lt": "@dateAEnd"}}}],
+                               "as": "m"
+                             }
+                },
+                {"$unwind": "$m"},
+                {"$group": {"_id": "$m.creator", "n": {"$sum": 1}}},
+                {"$group": {"_id": null, "people": {"$push": {"p": "$_id", "n": "$n"}}}},
+                {"$set": {"all": "$people.p"}},
+                {"$unwind": "$people"},
+                {"$lookup": {"from": "knows", "localField": "people.p", "foreignField": "src", "as": "k"}},
+                {
+                  "$match": {
+                              "$expr": {
+                                         "$lte": [
+                                                   {"$size": {"$setIntersection": ["$k.dst", "$all"]}},
+                                                   "@maxKnowsLimit"
+                                                 ]
+                                       }
+                            }
+                },
+                {"$project": {"_id": 0, "p": "$people.p", "a": "$people.n"}},
+                {
+                  "$unionWith": {
+                                  "coll": "tag",
+                                  "pipeline": [
+                                                {"$match": {"name": "@tagB"}},
+                                                {
+                                                  "$lookup": {
+                                                               "from": "has_tag",
+                                                               "localField": "id",
+                                                               "foreignField": "tag",
+                                                               "as": "h"
+                                                             }
+                                                },
+                                                {"$unwind": "$h"},
+                                                {
+                                                  "$lookup": {
+                                                               "from": "message",
+                                                               "localField": "h.message",
+                                                               "foreignField": "id",
+                                                               "pipeline": [
+                                                                             {
+                                                                               "$match": {
+                                                                                           "creationDate": {
+                                                                                                             "$gte": "@dateB",
+                                                                                                             "$lt": "@dateBEnd"
+                                                                                                           }
+                                                                                         }
+                                                                             }
+                                                                           ],
+                                                               "as": "m"
+                                                             }
+                                                },
+                                                {"$unwind": "$m"},
+                                                {"$group": {"_id": "$m.creator", "n": {"$sum": 1}}},
+                                                {
+                                                  "$group": {
+                                                              "_id": null,
+                                                              "people": {"$push": {"p": "$_id", "n": "$n"}}
+                                                            }
+                                                },
+                                                {"$set": {"all": "$people.p"}},
+                                                {"$unwind": "$people"},
+                                                {
+                                                  "$lookup": {
+                                                               "from": "knows",
+                                                               "localField": "people.p",
+                                                               "foreignField": "src",
+                                                               "as": "k"
+                                                             }
+                                                },
+                                                {
+                                                  "$match": {
+                                                              "$expr": {
+                                                                         "$lte": [
+                                                                                   {
+                                                                                     "$size": {
+                                                                                                "$setIntersection": [
+                                                                                                                      "$k.dst",
+                                                                                                                      "$all"
+                                                                                                                    ]
+                                                                                              }
+                                                                                   },
+                                                                                   "@maxKnowsLimit"
+                                                                                 ]
+                                                                       }
+                                                            }
+                                                },
+                                                {"$project": {"_id": 0, "p": "$people.p", "b": "$people.n"}}
+                                              ]
+                                }
+                },
+                {"$group": {"_id": "$p", "a": {"$max": "$a"}, "b": {"$max": "$b"}}},
+                {"$match": {"a": {"$ne": null}, "b": {"$ne": null}}},
+                {"$set": {"total": {"$add": ["$a", "$b"]}}},
+                {"$sort": {"total": -1, "_id": 1}},
+                {"$limit": 20},
+                {"$project": {"_id": 0, "r": ["$_id", "$a", "$b"]}}
+              ]
+}

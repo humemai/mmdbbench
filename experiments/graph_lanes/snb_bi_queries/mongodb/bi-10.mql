@@ -1,0 +1,78 @@
+// Written for mmdbbench from the query's definition (LDBC SNB BI): LDBC publishes no MongoDB text.
+// rewrite: MongoDB runs no Cypher; the official query as one aggregation pipeline over the lane's documents
+{
+  "aggregate": "person",
+  "pipeline": [
+                {"$match": {"id": "@personId"}},
+                {
+                  "$graphLookup": {
+                                    "from": "knows",
+                                    "startWith": "$id",
+                                    "connectFromField": "dst",
+                                    "connectToField": "src",
+                                    "maxDepth": 3,
+                                    "depthField": "d",
+                                    "as": "e"
+                                  }
+                },
+                {"$unwind": "$e"},
+                {"$group": {"_id": "$e.dst", "depth": {"$min": "$e.d"}}},
+                {"$match": {"depth": {"$gte": 2}, "_id": {"$ne": "@personId"}}},
+                {"$lookup": {"from": "person", "localField": "_id", "foreignField": "id", "as": "p"}},
+                {"$unwind": "$p"},
+                {"$lookup": {"from": "place", "localField": "p.city", "foreignField": "id", "as": "city"}},
+                {"$unwind": "$city"},
+                {
+                  "$lookup": {
+                               "from": "place",
+                               "localField": "city.partOf",
+                               "foreignField": "id",
+                               "pipeline": [{"$match": {"name": "@country"}}],
+                               "as": "country"
+                             }
+                },
+                {"$unwind": "$country"},
+                {"$lookup": {"from": "message", "localField": "_id", "foreignField": "creator", "as": "m"}},
+                {"$unwind": "$m"},
+                {
+                  "$lookup": {
+                               "from": "has_tag",
+                               "localField": "m.id",
+                               "foreignField": "message",
+                               "pipeline": [
+                                             {
+                                               "$lookup": {
+                                                            "from": "tag",
+                                                            "localField": "tag",
+                                                            "foreignField": "id",
+                                                            "as": "t"
+                                                          }
+                                             },
+                                             {"$unwind": "$t"},
+                                             {
+                                               "$lookup": {
+                                                            "from": "tagclass",
+                                                            "localField": "t.type",
+                                                            "foreignField": "id",
+                                                            "as": "c"
+                                                          }
+                                             },
+                                             {
+                                               "$project": {
+                                                             "_id": 0,
+                                                             "name": "$t.name",
+                                                             "tagClass": {"$arrayElemAt": ["$c.name", 0]}
+                                                           }
+                                             }
+                                           ],
+                               "as": "h"
+                             }
+                },
+                {"$match": {"h.tagClass": "@tagClass"}},
+                {"$unwind": "$h"},
+                {"$group": {"_id": {"friend": "$_id", "name": "$h.name"}, "n": {"$sum": 1}}},
+                {"$sort": {"n": -1, "_id.name": 1, "_id.friend": 1}},
+                {"$limit": 100},
+                {"$project": {"_id": 0, "r": ["$_id.friend", "$_id.name", "$n"]}}
+              ]
+}

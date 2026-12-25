@@ -1,0 +1,32 @@
+// Written for mmdbbench from the query's definition (LDBC SNB BI): LDBC publishes no MongoDB text.
+// rewrite: MongoDB runs no Cypher; the official query as one aggregation pipeline over the lane's documents
+{
+  "aggregate": "tag",
+  "pipeline": [
+                {"$match": {"name": "@tag"}},
+                {"$lookup": {"from": "has_interest", "localField": "id", "foreignField": "tag", "as": "i"}},
+                {"$unwind": "$i"},
+                {"$lookup": {"from": "knows", "localField": "i.person", "foreignField": "src", "as": "k"}},
+                {"$unwind": "$k"},
+                {"$group": {"_id": "$k.dst", "interested": {"$push": "$i.person"}}},
+                {"$set": {"other": "$interested"}},
+                {"$unwind": "$interested"},
+                {"$unwind": "$other"},
+                {"$match": {"$expr": {"$ne": ["$interested", "$other"]}}},
+                {"$group": {"_id": {"a": "$interested", "b": "$other"}, "n": {"$sum": 1}}},
+                {"$sort": {"n": -1, "_id.a": 1, "_id.b": 1}},
+                {
+                  "$lookup": {
+                               "from": "knows",
+                               "localField": "_id.b",
+                               "foreignField": "src",
+                               "let": {"a": "$_id.a"},
+                               "pipeline": [{"$match": {"$expr": {"$eq": ["$dst", "$$a"]}}}],
+                               "as": "known"
+                             }
+                },
+                {"$match": {"known": {"$size": 0}}},
+                {"$limit": 20},
+                {"$project": {"_id": 0, "r": ["$_id.a", "$_id.b", "$n"]}}
+              ]
+}

@@ -1176,6 +1176,9 @@ class SnbMongo(_Own):
         join.close()
         return files
 
+    def after_indexes(self):
+        """What a suite builds from the loaded graph, inside the clock of the load."""
+
     def load(self, data_dir, store):
         os.makedirs(store, exist_ok=True)
         tmp = os.path.join(store, "ndjson")
@@ -1197,6 +1200,7 @@ class SnbMongo(_Own):
             mongo.mb.import_files(self.cname, mongo.DBNAME, files, self.cpus, False)
             for coll, keys, opts in self.indexes():
                 self.db[coll].create_index([(k, 1) for k in keys], **opts)
+            self.after_indexes()
             build = time.time() - t0
             counts = self.snb_counts()
             check_counts("mongodb load", counts, manifest_counts(data_dir))

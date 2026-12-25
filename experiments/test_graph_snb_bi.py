@@ -1,7 +1,8 @@
 """LDBC SNB BI in the graph OLAP lane (experiments/graph_lanes/graph_snb_bi.py, humemai/mmdbbench#993): off by default, the stand-in answered by the SQLite
 reference, and every graph database registered with the 20 queries and a text for each.
 
-No docker, no JVM and no server here; the engines themselves are checked by the adapter smoke (`adapter_ci.graph_suite_check`).
+No JVM and no server here, and docker only for the MongoDB comparison (skipped without its image); the engines themselves are checked by the adapter smoke
+(`adapter_ci.graph_suite_check`).
 """
 
 import argparse
@@ -45,7 +46,7 @@ def test_every_database_has_the_twenty_queries():
         assert sorted(eng.FORMS) == sorted(bi.IDS), name
         assert all(callable(getattr(eng, forms[0])) for forms in eng.FORMS.values()), name
     text = bi.query_texts()
-    for title in ("Neo4j", "ArcadeDB", "LadybugDB", "HumemDB", "ArangoDB", "SurrealDB"):
+    for title in ("Neo4j", "ArcadeDB", "LadybugDB", "HumemDB", "ArangoDB", "SurrealDB", "MongoDB"):
         assert title in text
 
 
@@ -67,6 +68,48 @@ def test_the_reference_answers_the_stand_in(root, tmp_path):
     forms = json.load(open(os.path.join(work, "forms_sqlite.json")))
     assert sorted(forms) == sorted(bi.IDS)
     assert {f["outcome"] for f in forms.values()} <= {"answered", "rewrite"}, forms
+
+
+def _with_rows(sqlite):
+    """Parameters of BI16 and BI17 that give rows on the loaded data: the drawn ones of a small stand-in can all answer nothing, which would compare nothing."""
+    q = sqlite.cx.execute
+    name, day = q(
+        "SELECT t.name, m.creationDate / 86400000, count(*) n FROM Tag t JOIN Message_hasTag_Tag mt ON mt.TagId = t.id JOIN Message m USING (MessageId) "
+        "GROUP BY 1, 2 ORDER BY n DESC, 1, 2"
+    ).fetchone()[:2]
+    ms = day * bi.DAY
+    yield "BI16", {"tagA": name, "dateA": ms, "tagB": name, "dateB": ms, "maxKnowsLimit": 4}
+    for (tag,) in q("SELECT name FROM Tag ORDER BY name").fetchall():
+        if sqlite.sql("BI17", {"tag": tag, "delta": 0}):
+            yield "BI17", {"tag": tag, "delta": 0}
+            return
+    raise AssertionError("no tag gives BI17 a row")
+
+
+def test_mongodb_answers_as_the_reference(tmp_path):
+    """Every binding of every query, compared with the SQLite reference on a stand-in, in a MongoDB container."""
+    mongo, sqlite = bi.ENGINES["mongodb"], bi.ENGINES["sqlite"](cpus="0-1", mem_gb=2)
+    why = mongo.unavailable_reason()
+    if why:
+        pytest.skip(why)
+    root = str(tmp_path / "root")
+    bi.generate(root, "smoke")
+    sqlite.load(root, str(tmp_path / "sqlite"))
+    sqlite.open(str(tmp_path / "sqlite"), str(tmp_path / "sqlite" / "run"), False)
+    eng = mongo(cpus="0-1", mem_gb=4)
+    store = str(tmp_path / "mongodb")
+    eng.load(root, store)
+    try:
+        eng.open(store, str(tmp_path / "run"), False)
+        cases = [(q, p) for q, ps in bi.bindings(root).items() for p in ps] + list(_with_rows(sqlite))
+        for q, p in cases:
+            want = sqlite.sql(q, p)
+            assert getattr(eng, eng.form(q))(q, p) == want, (q, p)
+    finally:
+        eng.close()
+        with open(os.path.join(store, "store.json")) as fh:
+            snb.mongo.tl._sh("docker", "volume", "rm", "-f", json.load(fh)["volume"], check=False)
+        sqlite.close()
 
 
 def test_an_arcadedb_row_says_embedded_or_server():

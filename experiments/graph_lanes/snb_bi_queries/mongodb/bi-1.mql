@@ -1,0 +1,83 @@
+// Written for mmdbbench from the query's definition (LDBC SNB BI): LDBC publishes no MongoDB text.
+// rewrite: MongoDB runs no Cypher; the official query as one aggregation pipeline over the lane's documents
+{
+  "aggregate": "message",
+  "pipeline": [
+                {"$match": {"creationDate": {"$lt": "@datetime"}}},
+                {
+                  "$facet": {
+                              "all": [{"$count": "n"}],
+                              "rows": [
+                                        {"$match": {"content": {"$exists": true}}},
+                                        {
+                                          "$group": {
+                                                      "_id": {
+                                                               "year": {
+                                                                         "$year": {
+                                                                                    "$toDate": {
+                                                                                                 "$toLong": "$creationDate"
+                                                                                               }
+                                                                                  }
+                                                                       },
+                                                               "comment": {"$eq": ["$label", "Comment"]},
+                                                               "category": {
+                                                                             "$switch": {
+                                                                                          "branches": [
+                                                                                                        {
+                                                                                                          "case": {
+                                                                                                                    "$lt": [
+                                                                                                                             "$length",
+                                                                                                                             40
+                                                                                                                           ]
+                                                                                                                  },
+                                                                                                          "then": 0
+                                                                                                        },
+                                                                                                        {
+                                                                                                          "case": {
+                                                                                                                    "$lt": [
+                                                                                                                             "$length",
+                                                                                                                             80
+                                                                                                                           ]
+                                                                                                                  },
+                                                                                                          "then": 1
+                                                                                                        },
+                                                                                                        {
+                                                                                                          "case": {
+                                                                                                                    "$lt": [
+                                                                                                                             "$length",
+                                                                                                                             160
+                                                                                                                           ]
+                                                                                                                  },
+                                                                                                          "then": 2
+                                                                                                        }
+                                                                                                      ],
+                                                                                          "default": 3
+                                                                                        }
+                                                                           }
+                                                             },
+                                                      "n": {"$sum": 1},
+                                                      "average": {"$avg": "$length"},
+                                                      "total": {"$sum": "$length"}
+                                                    }
+                                        },
+                                        {"$sort": {"_id.year": -1, "_id.comment": 1, "_id.category": 1}}
+                                      ]
+                            }
+                },
+                {"$unwind": "$rows"},
+                {
+                  "$project": {
+                                "_id": 0,
+                                "r": [
+                                       "$rows._id.year",
+                                       "$rows._id.comment",
+                                       "$rows._id.category",
+                                       "$rows.n",
+                                       "$rows.average",
+                                       "$rows.total",
+                                       {"$divide": ["$rows.n", {"$arrayElemAt": ["$all.n", 0]}]}
+                                     ]
+                              }
+                }
+              ]
+}

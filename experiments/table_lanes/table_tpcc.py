@@ -391,6 +391,14 @@ class TpccSession:
                 except Unused:
                     self.dialect.rollback(self.eng)
                     return kind, "rolled back", retries, time.perf_counter() - t0, []
+                except client_runner.WrongAnswer:
+                    # the read counts only if the database lets its transaction stand: one that it refuses at commit is run again like any conflict
+                    try:
+                        self.dialect.commit(self.eng)
+                    except Exception as e:
+                        if self.dialect.is_conflict(self.eng, e):
+                            raise
+                    raise
                 self.dialect.commit(self.eng)
                 return kind, "committed", retries, time.perf_counter() - t0, done
             except Exception as e:
@@ -409,6 +417,12 @@ class TpccSession:
     def close(self):
         self.eng.client_close()
 
+    def found(self, rows, what, key):
+        """`rows`, the answer to a read whose row must exist. No row, or a NULL first value (a sum over no rows), is a wrong answer of the database."""
+        if not rows or rows[0][0] is None:
+            raise client_runner.WrongAnswer(f"TPC-C: no row in {what} for the key {key}, which must have one")
+        return rows
+
     def rows(self, table, cols, eq):
         """For the check: the rows of the table with `eq`, as tuples in the order of `cols`."""
         where = " WHERE " + " AND ".join(f"{c} = ?" for c in eq) if eq else ""
@@ -423,17 +437,20 @@ class TpccSession:
             + self.dialect.first_name_order,
             (w, d, p["c_last"]),
         )
+        self.found(rows, "customer", (w, d, p["c_last"]))
         return rows[(len(rows) - 1) // 2][0]
 
     def new_order(self, p, done):  # Clause 2.4.2
         w, d, c = p["w"], p["d"], p["c_id"]
-        self.q("SELECT w_tax FROM warehouse WHERE w_id = ?", (w,))
+        self.found(self.q("SELECT w_tax FROM warehouse WHERE w_id = ?", (w,)), "warehouse", (w,))
         # the write comes first, so the district row is taken before it is read
         self.x("UPDATE district SET d_next_o_id = d_next_o_id + 1 WHERE d_w_id = ? AND d_id = ?", (w, d))
-        o = self.q("SELECT d_next_o_id, d_tax FROM district WHERE d_w_id = ? AND d_id = ?", (w, d))[0][0] - 1
-        self.q(
+        district = self.q("SELECT d_next_o_id, d_tax FROM district WHERE d_w_id = ? AND d_id = ?", (w, d))
+        o = self.found(district, "district", (w, d))[0][0] - 1
+        customer = self.q(
             "SELECT c_discount, c_last, c_credit FROM customer WHERE c_w_id = ? AND c_d_id = ? AND c_id = ?", (w, d, c)
         )
+        self.found(customer, "customer", (w, d, c))
         local = int(all(s == w for _, s, _ in p["lines"]))
         self.x(
             "INSERT INTO orders (o_id, o_d_id, o_w_id, o_c_id, o_entry_d, o_carrier_id, o_ol_cnt, o_all_local) VALUES (?, ?, ?, ?, ?, NULL, ?, ?)",
@@ -444,9 +461,10 @@ class TpccSession:
             found = self.q("SELECT i_price, i_name, i_data FROM item WHERE i_id = ?", (item,))
             if not found:
                 raise Unused
-            have, dist = self.q(
+            stock = self.q(
                 f"SELECT s_quantity, s_dist_{d:02d}, s_data FROM stock WHERE s_i_id = ? AND s_w_id = ?", (item, supply)
-            )[0][:2]
+            )
+            have, dist = self.found(stock, "stock", (item, supply))[0][:2]
             have = have - qty if have >= qty + 10 else have - qty + 91
             self.x(
                 "UPDATE stock SET s_quantity = ?, s_ytd = s_ytd + ?, s_order_cnt = s_order_cnt + 1, s_remote_cnt = s_remote_cnt + ? "
@@ -462,26 +480,30 @@ class TpccSession:
     def payment(self, p, done):  # Clause 2.5.2
         w, d, cw, cd, amount = p["w"], p["d"], p["c_w"], p["c_d"], self.dialect.money(p["amount"])
         self.x("UPDATE warehouse SET w_ytd = w_ytd + ? WHERE w_id = ?", (amount, w))
-        w_name = self.q(
+        warehouse = self.q(
             "SELECT w_name, w_street_1, w_street_2, w_city, w_state, w_zip FROM warehouse WHERE w_id = ?", (w,)
-        )[0][0]
+        )
+        w_name = self.found(warehouse, "warehouse", (w,))[0][0]
         self.x("UPDATE district SET d_ytd = d_ytd + ? WHERE d_w_id = ? AND d_id = ?", (amount, w, d))
-        d_name = self.q(
+        district = self.q(
             "SELECT d_name, d_street_1, d_street_2, d_city, d_state, d_zip FROM district WHERE d_w_id = ? AND d_id = ?",
             (w, d),
-        )[0][0]
+        )
+        d_name = self.found(district, "district", (w, d))[0][0]
         c = self._customer(cw, cd, p)
         self.x(
             "UPDATE customer SET c_balance = c_balance - ?, c_ytd_payment = c_ytd_payment + ?, c_payment_cnt = c_payment_cnt + 1 "
             "WHERE c_w_id = ? AND c_d_id = ? AND c_id = ?",
             (amount, amount, cw, cd, c),
         )
-        credit = self.q(
+        customer = self.q(
             "SELECT c_credit, c_first, c_middle, c_last, c_balance FROM customer WHERE c_w_id = ? AND c_d_id = ? AND c_id = ?",
             (cw, cd, c),
-        )[0][0]
+        )
+        credit = self.found(customer, "customer", (cw, cd, c))[0][0]
         if credit == "BC":
-            old = self.q("SELECT c_data FROM customer WHERE c_w_id = ? AND c_d_id = ? AND c_id = ?", (cw, cd, c))[0][0]
+            data_row = self.q("SELECT c_data FROM customer WHERE c_w_id = ? AND c_d_id = ? AND c_id = ?", (cw, cd, c))
+            old = self.found(data_row, "customer", (cw, cd, c))[0][0]
             data = f"{c} {cd} {cw} {d} {w} {amount:.2f} {old}"[:500]
             self.x("UPDATE customer SET c_data = ? WHERE c_w_id = ? AND c_d_id = ? AND c_id = ?", (data, cw, cd, c))
         self.x(
@@ -492,17 +514,18 @@ class TpccSession:
     def order_status(self, p, done):  # Clause 2.6.2
         w, d = p["w"], p["d"]
         c = self._customer(w, d, p)
-        self.q(
+        customer = self.q(
             "SELECT c_balance, c_first, c_middle, c_last FROM customer WHERE c_w_id = ? AND c_d_id = ? AND c_id = ?",
             (w, d, c),
         )
+        self.found(customer, "customer", (w, d, c))
         last = self.q(
             "SELECT o_id, o_entry_d, o_carrier_id FROM orders WHERE o_w_id = ? AND o_d_id = ? AND o_c_id = ? ORDER BY o_id DESC LIMIT 1",
             (w, d, c),
         )
         self.q(
             "SELECT ol_i_id, ol_supply_w_id, ol_quantity, ol_amount, ol_delivery_d FROM order_line WHERE ol_w_id = ? AND ol_d_id = ? AND ol_o_id = ?",
-            (w, d, last[0][0]),
+            (w, d, self.found(last, "orders of the customer", (w, d, c))[0][0]),
         )
 
     def delivery(self, p, done):  # Clause 2.7.4, the ten districts in one database transaction
@@ -516,7 +539,8 @@ class TpccSession:
             o = oldest[0][0]
             key = (w, d, o)
             self.x("DELETE FROM new_order WHERE no_w_id = ? AND no_d_id = ? AND no_o_id = ?", key)
-            c = self.q("SELECT o_c_id FROM orders WHERE o_w_id = ? AND o_d_id = ? AND o_id = ?", key)[0][0]
+            order = self.q("SELECT o_c_id FROM orders WHERE o_w_id = ? AND o_d_id = ? AND o_id = ?", key)
+            c = self.found(order, "orders", key)[0][0]
             self.x(
                 "UPDATE orders SET o_carrier_id = ? WHERE o_w_id = ? AND o_d_id = ? AND o_id = ?", (p["carrier"], *key)
             )
@@ -524,9 +548,10 @@ class TpccSession:
                 "UPDATE order_line SET ol_delivery_d = ? WHERE ol_w_id = ? AND ol_d_id = ? AND ol_o_id = ?",
                 (RUN_STAMP, *key),
             )
-            total = self.q(
+            lines = self.q(
                 "SELECT sum(ol_amount) FROM order_line WHERE ol_w_id = ? AND ol_d_id = ? AND ol_o_id = ?", key
-            )[0][0]
+            )
+            total = self.found(lines, "order_line", key)[0][0]
             self.x(
                 "UPDATE customer SET c_balance = c_balance + ?, c_delivery_cnt = c_delivery_cnt + 1 WHERE c_w_id = ? AND c_d_id = ? AND c_id = ?",
                 (self.dialect.money(round(float(total), 2)), w, d, c),
@@ -535,7 +560,8 @@ class TpccSession:
 
     def stock_level(self, p, done):  # Clause 2.8.2
         w, d = p["w"], p["d"]
-        nxt = self.q("SELECT d_next_o_id FROM district WHERE d_w_id = ? AND d_id = ?", (w, d))[0][0]
+        district = self.q("SELECT d_next_o_id FROM district WHERE d_w_id = ? AND d_id = ?", (w, d))
+        nxt = self.found(district, "district", (w, d))[0][0]
         self.dialect.stock_level(self.q, w, d, nxt - 20, nxt, p["threshold"])
 
 

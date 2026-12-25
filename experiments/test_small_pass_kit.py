@@ -7,6 +7,8 @@ import re
 import subprocess
 import sys
 
+import pytest
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 KIT = os.path.join(HERE, "..", "research", "studies", "small-pass-20261225")
 for p in (HERE, os.path.join(HERE, "text_search_lane"), os.path.join(HERE, "table_lanes")):
@@ -77,6 +79,36 @@ def shell_function(name):
     return text[start : text.index("\n}\n", start) + 2]
 
 
+def test_the_two_host_groups_are_every_lane_once():
+    """One setting: the graph group's lanes; the other group is the rest of LANES, so no lane is left out or in both."""
+    c = config()
+    graph = c["LANES_GRAPH"].split()
+    assert set(graph) == GRAPH_SUITES | {"graph"} and len(set(graph)) == len(graph)
+    assert set(graph) <= set(c["LANES"].split()) and len(set(c["LANES"].split())) == len(c["LANES"].split())
+    seen = {}
+    for r in claims():
+        step, _, suffix = r["out"].partition(".")
+        if suffix:
+            assert suffix == r["group"], r["out"]
+            seen.setdefault(step, set()).add(suffix)
+        else:
+            assert (r["lane"] in graph) == (r["group"] == "graph"), r["out"]
+        for a in filter(None, r["after"].split(",")):
+            assert next(x for x in claims() if x["out"] == a)["group"] == r["group"], (r["out"], a)
+    assert seen.pop("mixed-par-clients") == {"rest"}  # the graph lanes have no several-client cell
+    assert set(map(frozenset, seen.values())) == {frozenset({"graph", "rest"})}, seen
+
+
+@pytest.mark.parametrize(
+    "out, code",
+    [("setup", 2), ("mixed-par", 2), ("kv-data.rest", 2), ("setup.mini", 2)],
+)
+def test_a_label_names_its_group_exactly_when_it_works_on_many_lanes(out, code):
+    env = {**os.environ, "PAR_LOCAL": "1", "OUT": out}
+    p = subprocess.run(["bash", os.path.join(KIT, "run_ab.sh")], env=env, capture_output=True, text=True, timeout=60)
+    assert p.returncode == code, p.stdout + p.stderr
+
+
 def test_the_two_snb_suites_run_the_roster_without_the_arm_that_has_no_view():
     c = config()
     assert c["SNB_BACKENDS"].split(",") == [b for b in c["GL_BACKENDS"].split(",") if not b.endswith("_nogav")]
@@ -90,9 +122,10 @@ def test_every_claim_is_a_label_of_the_kit_and_comes_after_the_claims_it_needs()
     arms = re.findall(r"^    ([a-z_*|\- ]+?)\)", run_ab[run_ab.index("\nrun() {") :], re.M)
     patterns = [p.strip() for a in arms for p in a.split("|") if p.strip() != "*"]
     for n, r in enumerate(rows):
-        assert any(fnmatch.fnmatchcase(r["out"], p) for p in patterns), r["out"]
+        step = r["out"].removesuffix(".graph").removesuffix(".rest")
+        assert any(fnmatch.fnmatchcase(step, p) for p in patterns), r["out"]
         assert set(filter(None, r["after"].split(","))) <= set(labels[:n]), (r["out"], r["after"])
-        assert r["timed"] == ("yes" if r["out"].startswith("mixed-par") else "no"), r["out"]
+        assert r["timed"] == ("yes" if step.startswith("mixed-par") else "no"), r["out"]
         assert float(r["est_hours"]) > 0
 
 

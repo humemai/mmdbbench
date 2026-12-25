@@ -69,7 +69,7 @@ def _marks(folder):
         return json.load(f)
 
 
-@pytest.mark.parametrize("kind", ["load", "cell", "query", "not finished", "oom"])
+@pytest.mark.parametrize("kind", ["load", "cell", "query", "not finished", "oom", "wrong"])
 def test_a_table_calibration_run_that_ended_censored_is_finished(tmp_path, monkeypatch, kind):
     monkeypatch.setenv("MMDB_HARNESS_COMMIT", "0" * 40)
     monkeypatch.setattr(mp, "check_env", lambda lanes: None)
@@ -97,7 +97,7 @@ def test_a_served_table_cell_whose_server_peak_was_not_read_keeps_the_cap(tmp_pa
     assert peaks[bad] == lane.schedule["peaks_mb"][bad]
 
 
-@pytest.mark.parametrize("kind", ["crash", "wrong"])
+@pytest.mark.parametrize("kind", ["crash"])
 def test_a_table_calibration_run_that_failed_stays_missing(tmp_path, monkeypatch, kind):
     lane, bad = _table(tmp_path, monkeypatch, kind)
     with pytest.raises(sq.QueueError, match="calibration is incomplete") as e:

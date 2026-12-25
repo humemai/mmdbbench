@@ -23,7 +23,7 @@ The rules (issue #378, design decided with the owner on 2026-12-06):
 * Memory (#878): the memory limit of a timed run is 1.2 times one calibration peak, a guess. The first run of a cell that ends for memory below the cell's full cap (`queue["full_mb"]`)
   is invalid with a reason that starts `MEMORY_END_PREFIX`; it is not one of the cell's own invalid runs, and the cell's memory need rises to the full cap for every later run of it.
   An end at the full cap is the cell's outcome `out of memory`: the driver records it as a finished run without a figure, so it is not repeated.
-* Stops: a cell whose runs are invalid for its own reason `MAX_OWN_INVALID` (3) times (a crash, a wrong answer, out of memory; not a reason that starts
+* Stops: a cell whose runs are invalid for its own reason `MAX_OWN_INVALID` (3) times (a crash, settings that differ, out of memory; not a reason that starts
   with "foreign", which is the host's) is broken: no more runs of it, reported under `broken` with the reasons, and the pass goes on for the others. The pass also stops, with the cells reported short and the reason under `stopped`, when `MAX_STALL` blocks in a row
   give no new valid run of a short cell (#589).
 * Record: per run, the runs that overlapped it and for how long, and the share of the run during which all workers were busy (`busy_fraction`).
@@ -65,7 +65,8 @@ SETTLING_OUTCOMES = (
     "out of memory",
     "over the limit",
     "not finished",
-)  # a finished run with one of these outcomes SETTLES its cell (#878): the cell is over its limit, out of memory at its full cap, or never finishes, so no further run of it is started, in the timed pass, in a restart, in every lane (a hopeless cell would otherwise cost hours three times)
+    "wrong",
+)  # a finished run with one of these outcomes SETTLES its cell (#878): the cell is over its limit, out of memory at its full cap, never finishes, or answered wrong (the database's own fault, never noise), so no further run of it is started, in the timed pass, in a restart, in every lane
 MARKS_FILE = "peaks_censored.json"  # beside a lane's peaks.json: {cell: outcome} of the peaks that come from a censored calibration run
 
 
@@ -824,6 +825,8 @@ def run_queue(
                         settled[rec["cell"]] = rec[
                             "settled"
                         ]  # `finish` names the outcome of a run that settles its cell (`SETTLING_OUTCOMES`)
+                        if rec.get("twin") in needed:  # the A/A copy and its cell are one cell to a wrong answer
+                            settled.setdefault(rec["twin"], rec["settled"])
                         log(
                             f"queue: {rec['cell']} is settled by its first run: {rec['settled']}, no further run is started"
                         )

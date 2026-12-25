@@ -270,7 +270,6 @@ def mkctx(a):
         "claim_cpus": a.solo_cpus,
         "run_name": a.run_name,
         "allow_foreign": a.allow_foreign,
-        "wrong_is_finding": True,  # a wrong answer is a result of this lane: the row stays valid and carries no timing figure (#878)
         "served_backends": driver.served_of(le.ENGINES),
         "static_row": lambda c, f: not_run_row(c, f["error"]),
         "gate_c": 70.0,

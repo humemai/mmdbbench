@@ -7,6 +7,7 @@ import dataclasses
 import hashlib
 import json
 import os
+import platform
 import random
 import shutil
 import time
@@ -108,6 +109,7 @@ def base_row(arm, ds_id, rep, mode, extra):
         "job": os.environ.get("VECLANE_JOB"),
         "role": os.environ.get("VECLANE_ROLE", "data"),
         "error": None,
+        "host": platform.node(),
         "harness_commit": row_provenance.harness_commit(),  # what wrote this row (#878); the engine's version and image come with its own fields
     }
     for col, var in (

@@ -528,6 +528,9 @@ def valid_settled(rows_path, log_path, mixed_pass=None):
                 out.setdefault(rec["cell"], outcome)
     for x in finished_without_row(queue_run.read_log(log_path), mixed_pass):
         out.setdefault(x["cell"], x["outcome"])
+    for cell, outcome in list(out.items()):
+        if outcome == "wrong":
+            out.setdefault(queue_run.twin_of(cell), outcome)
     return out
 
 
@@ -860,7 +863,13 @@ def cmd_verdict(a):
         for why in invalid.get(cid, []):
             counts[why] = counts.get(why, 0) + 1
         censor = [verdict.run_outcome(r, None) for r in runs if verdict.run_outcome(r, None) in verdict.CENSORED]
-        if censor:
+        every = sorted(
+            rs + (valid.get(ctl["copy"], []) if cid == ctl.get("cell") else []), key=lambda r: r.get("_end", 0.0)
+        )  # one wrong run of the cell or of its A/A copy ends it as `wrong`
+        wrong_at = next((i for i, r in enumerate(every) if verdict.run_outcome(r, None) == "wrong"), None)
+        if wrong_at is not None:
+            outcome, fig = "wrong", {"n": 0, "index_mean": None, "index_sd": None}
+        elif censor:
             outcome, fig = (
                 censor[0],
                 {"n": 0, "index_mean": None, "index_sd": None},
@@ -885,6 +894,10 @@ def cmd_verdict(a):
                 "reasons": sorted(set(invalid.get(cid, []))),
             }
         )
+        if wrong_at is not None:
+            fig["right_before_wrong"] = sum(
+                1 for r in every[:wrong_at] if verdict.run_outcome(r, None) not in verdict.CENSORED
+            )
         fig["spread_over_limit"] = verdict.spread_flag([verdict.run_figure(r) for r in rs], rule_holder)
         durability = engines.bc.durability_of([*rs, *refused.get(cid, [])])
         if durability:
@@ -912,6 +925,11 @@ def cmd_verdict(a):
         mine = [second[x] for x in fig["runs_used"] if x in second]
         if mine:
             changed[cid] = verdict.changes_figure(mine, rule_holder)
+            # one wrong run ends the entry as `wrong`: also one the figure is not read from, or one of the A/A copy
+            ran = [second[x] for x in ((r.get("exec_id") or r.get("job")) for r in every) if x in second]
+            changed[cid] = verdict.changes_figure(
+                [*mine, *(r for r in ran if r.get("outcome") == "wrong" and r not in mine)], rule_holder
+            )
     rpath = getattr(a, "result", None) or os.path.join(a.out_dir, "result.json")
     pass_result = json.load(open(rpath, encoding="utf-8")) if os.path.exists(rpath) else {}
     lane = getattr(a, "lane", None)

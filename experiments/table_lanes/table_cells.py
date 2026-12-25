@@ -937,6 +937,8 @@ def run_envelope(cell, eng, store, run_dir, claim_cpus, emit, writable, body, ha
                 body(row, on_cap)
             except OpOverCap:  # an operation that came back after the cap is over cap, however long the client waits
                 on_cap(time.perf_counter())
+            except client_runner.WrongAnswer as e:
+                row.update({"outcome": "wrong", "answer_ok": False, "answer_note": str(e)[:600], "metrics": {}})
     except SystemExit:
         # the run is being stopped (a SIGTERM turned into SystemExit): the engine still closes, so a container does not outlive the run (#370)
         try:

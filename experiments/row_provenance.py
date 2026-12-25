@@ -6,6 +6,7 @@ two versions or two images of one engine, would report a figure that no single b
 """
 
 import os
+import platform
 
 ENV = "MMDB_HARNESS_COMMIT"  # set by a runner that has no git checkout (a wheel, a copied folder); else `git rev-parse HEAD` of this folder
 _cache = {}
@@ -61,6 +62,7 @@ def harness_commit():
 def stamp(row, image=None):
     """Put the provenance on a row (never over a value the row already has). Returns the row."""
     row.setdefault("harness_commit", harness_commit())
+    row.setdefault("host", platform.node())  # the run is split over hosts: rows of different hosts are never compared
     if image and not row.get("image"):
         row["image"] = image
     return row

@@ -127,7 +127,7 @@ def relevance_figures(rows):
 
 def _own_label(reason):
     r = str(reason or "")
-    return "wrong" if r == "wrong answer" else "error" if r in ("errored", "no row") else r
+    return "error" if r in ("errored", "no row") else r
 
 
 def verdicts(rows, classes=None, rule=None):
@@ -135,9 +135,9 @@ def verdicts(rows, classes=None, rule=None):
 
     EVERY scheduled cell is in the result (#878), with its outcome and the count of its runs per outcome (`outcomes`). A cell is read from its first finished
     runs in finish order (3, or 5 when the first 3 spread by more than 5 percent: `sq.runs_used`). A run that answered has a figure. A run that finished without one (over
-    its limit, not finished, out of memory, cannot express, or a wrong answer in the lifecycle lane, where it is a finding) is censored: when one of the runs that are used
+    its limit, not finished, out of memory, cannot express, or a wrong answer) is censored: when one of the runs that are used
     is such a run the cell shows that outcome and no figure, and the spread rule does not apply. A cell whose runs were invalid for their own reason `MAX_OWN_INVALID`
-    times is broken: `wrong` when every one of them was a wrong answer (no figure), else `broken`. A cell the pass did not run (`static` rows, or no run at all) shows
+    times is broken. ONE wrong run of a cell or of its copy makes it `wrong`, and `right_before_wrong` counts the runs that answered before it. A cell the pass did not run (`static` rows, or no run at all) shows
     that row's outcome or `not run`. The A/A control compares the control cell with its copy (`core.AA_SUFFIX`), permuted with all the others. Rows of more than one harness commit,
     or of more than one version or image of an engine, are refused (`row_provenance.refuse_mix`, #878)."""
     rows = [
@@ -162,6 +162,16 @@ def verdicts(rows, classes=None, rule=None):
         elif own_invalid(r):
             own.setdefault(k, []).append(r)
     statics = {core.row_key(r): r for r in rows if r.get("mode") == "static"}
+    extra_wrong = {}  # a filler is never data for a figure, but a wrong answer in one is still the database's
+    for r in rows:
+        if (
+            r.get("mode") == "parallel"
+            and r.get("role") == "data"
+            and r.get("extra_run")
+            and r.get("valid")
+            and r.get("outcome") == "wrong"
+        ):
+            extra_wrong.setdefault(core.row_key(r), []).append(r)
     sched = rule or {}
     keys = set(runs) | set(own) | set(statics) | set(sched.get("cells", {})) | set(sched.get("needed", {}))
     cells = {}
@@ -183,10 +193,21 @@ def verdicts(rows, classes=None, rule=None):
             counts[lab] = counts.get(lab, 0) + 1
         censor = [r.get("outcome") for r in first if r.get("outcome") not in ANSWERED]
         broken = len(bad) >= sq.MAX_OWN_INVALID and len(rs) < owed
-        if censor:
+        # one wrong run of the cell or of its A/A copy, used by the figure or not, ends the cell as `wrong`
+        every = sorted(
+            rs
+            + runs.get(key + core.AA_SUFFIX, [])
+            + extra_wrong.get(key, [])
+            + extra_wrong.get(key + core.AA_SUFFIX, []),
+            key=lambda r: r.get("t1") or r.get("t0", 0.0),
+        )
+        wrong_at = next((i for i, r in enumerate(every) if r.get("outcome") == "wrong"), None)
+        if wrong_at is not None:
+            outcome = "wrong"
+        elif censor:
             outcome = censor[0]
         elif broken:
-            outcome = "wrong" if all(_own_label(r.get("invalid_reason")) == "wrong" for r in bad) else "broken"
+            outcome = "broken"
         elif not rs and key in statics:
             outcome = statics[key].get("outcome") or "not run"
         elif not rs:
@@ -227,9 +248,18 @@ def verdicts(rows, classes=None, rule=None):
                     r.get("run_id") or r.get("queue_job") or r.get("job") for r in first
                 ],  # a restart reuses a queue job (#733)
                 "short": len(rs) < owed
-                and not censor,  # 3 runs, 5 when the first 3 spread (#689); a cell settled by a run over its limit is not short (#878)
+                and not censor
+                and wrong_at
+                is None,  # 3 runs, 5 when the first 3 spread (#689); a cell settled by a run over its limit is not short (#878)
             }
         )
+        if wrong_at is not None:
+            fig["right_before_wrong"] = sum(1 for r in every[:wrong_at] if r.get("outcome") in ANSWERED)
+            bad_run = every[wrong_at]  # it may be a run of the copy or a filler, which nothing else here names
+            fig["wrong_run"] = {
+                "run": bad_run.get("run_id") or bad_run.get("queue_job") or bad_run.get("job"),
+                "why": bad_run.get("answer_note"),
+            }
         durability = bc.durability_of([*rs, *bad, *([statics[key]] if key in statics else [])])
         if durability:
             fig["durability"] = durability

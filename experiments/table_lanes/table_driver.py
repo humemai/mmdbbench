@@ -486,25 +486,23 @@ def _descendants(pid):
     return out
 
 
-WRONG_ANSWER = "wrong answer"  # the invalid reason of a run whose answer, cold or in any timed repetition, differs from the reference (#878)
-
-
 def judge(row, ctx):
     """The reason a run is invalid, or None (PREREG section 10).
 
     The child's own verdict comes first (#878): a row that says `valid: false` with a reason (the cache drop failed, say) is invalid for that reason, never
-    stored as valid. A run with a wrong answer is invalid for its own reason, so the cell stops after `MAX_OWN_INVALID` of them and shows `wrong`, no figure;
-    in the lifecycle lane (`ctx["wrong_is_finding"]`) a wrong answer is the finding itself: the row stays valid and the lane's cell code leaves its timing out."""
+    stored as valid. A run with a wrong answer (or a failed consistency check) is a finished run with no figure, like one over its limit: the database's own
+    fault, never noise, so no host reason voids it. In the timed pass it settles its cell as `wrong` (`sq.SETTLING_OUTCOMES`). In a calibration it is a finished
+    calibration: the memory it used is the peak, and the timed run decides the outcome."""
     if row.get("invalid_reason") == "no row":
         return "no row"
     if row.get("valid") is False:
         return str(row.get("invalid_reason") or "invalid")
     if row.get("outcome") == "error":
         return "errored"
-    if row.get("outcome") == "wrong" and not ctx.get("wrong_is_finding"):
-        return WRONG_ANSWER
     if row.get("settings_ok") is False:
         return "settings differ"
+    if row.get("outcome") == "wrong":
+        return None
     f = row.get("foreign_cores_mean")
     if f is not None and f > core.FOREIGN_CORES and not ctx.get("allow_foreign"):
         return f"foreign CPU {f:.2f} cores"
@@ -636,10 +634,17 @@ def have_valid(ctx, cells, mixed_pass=None):
 def have_settled(ctx, cells, mixed_pass=None):
     """{cell: outcome} of the cells a finished run of this pass already settled (`sq.SETTLING_OUTCOMES`): a restart starts none of their jobs (#878)."""
     out = {}
-    for c, rs in have_rows(ctx, cells, mixed_pass).items():
+    for c, rs in have_rows(
+        ctx, cells, mixed_pass, fillers=True
+    ).items():  # a filler that settled its cell settles it after a restart too
         hit = [r["outcome"] for r in rs if r.get("outcome") in sq.SETTLING_OUTCOMES]
         if hit:
             out[c] = hit[0]
+    for c, outcome in list(out.items()):
+        if outcome == "wrong":  # the A/A copy and its cell are one cell to a wrong answer
+            out.setdefault(
+                c.removesuffix(core.AA_SUFFIX) if c.endswith(core.AA_SUFFIX) else c + core.AA_SUFFIX, outcome
+            )
     return out
 
 
@@ -649,7 +654,7 @@ def have_figures(ctx, cells, mixed_pass=None):
     return {c: [core.run_figure(r) for r in v] for c, v in have_rows(ctx, cells, mixed_pass).items()}
 
 
-def have_rows(ctx, cells, mixed_pass=None):
+def have_rows(ctx, cells, mixed_pass=None, fillers=False):
     out = {}
     for r in sorted(
         core.read_rows(os.path.join(ctx["work"], "rows.jsonl")), key=lambda r: r.get("t1") or r.get("t0", 0.0)
@@ -658,7 +663,7 @@ def have_rows(ctx, cells, mixed_pass=None):
             r.get("mode") == "parallel"
             and r.get("role") == "data"
             and r.get("valid")
-            and not r.get("extra_run")
+            and (fillers or not r.get("extra_run"))
             and r.get("run") == ctx.get("run_name")
             and r.get("mixed_pass") == mixed_pass
             and core.row_key(r) in cells
@@ -785,6 +790,8 @@ def lane_hooks(ctx, cfg, schedule, cells_by_id, peaks, calibration=False, row_ex
             row["min_limit_mib"] = peaks[
                 job["cell"]
             ]  # the memory the cell's calibration run needed, file cache included: what the limit was learned from (#901)
+        if row.get("outcome") == "wrong":
+            rec["throttle_reason"] = None  # heat does not make an answer wrong: the queue's backstop must not void it
         reason = judge(row, ctx) or rec.get(
             "throttle_reason"
         )  # the throttle bound is decided before the row is persisted (#596)
@@ -835,6 +842,9 @@ def lane_hooks(ctx, cfg, schedule, cells_by_id, peaks, calibration=False, row_ex
                 rec["settled"] = row[
                     "outcome"
                 ]  # the first such run settles the cell: the queue starts no more of it (#878)
+                if row["outcome"] == "wrong":
+                    cell, aa = job["cell"], core.AA_SUFFIX
+                    rec["twin"] = cell.removesuffix(aa) if cell.endswith(aa) else cell + aa
         return reason
 
     return start, finish

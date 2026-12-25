@@ -4,7 +4,8 @@ Ours, not TPC-certified. There are no keying or think times (Clause 5.2.5) and n
 
 The parameters of every transaction are made ahead from a seed (`stream`), so every database runs the same transactions; `STREAM_SHA256` publishes their checksums.
 The transactions (`TpccSession`) are logical steps with one SQL text per statement. What a database gives is the lane's own engine interface (`client_connect` or
-`client_thread_copy` to open a session, `begin`, `commit`, `rollback`, `fetch`, `exec`, `is_conflict`), and what differs between SQL dialects is in `Dialect`.
+`client_thread_copy` to open a session, `begin`, `commit`, `rollback`, `fetch`, `exec`, `is_conflict`), and what differs between SQL dialects is in `Dialect`. The engines
+that take no SQL (MongoDB, ArangoDB, SurrealDB) run the same steps over documents (`table_tpcc_docs.py`).
 A transaction the database refuses because another one was writing is sent again, at most `MAX_TRIES` times, and both the retries and the transactions that never
 went through are counted on the row. After the cell the twelve consistency conditions of Clause 3.3.2 are checked (`tpcc_data.check_rows`).
 
@@ -12,6 +13,7 @@ went through are counted on the row. After the cell the twelve consistency condi
 """
 
 import argparse
+import datetime
 import hashlib
 import json
 import os
@@ -20,6 +22,7 @@ import shutil
 import sys
 import time
 import types
+from decimal import Decimal
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 for p_ in (os.path.dirname(HERE), HERE):
@@ -97,9 +100,22 @@ INDEXES = [
 ]
 
 
+PRIMARY_KEYS = {table: () for table in TABLES} | {
+    t: tuple(cols) for t, cols, unique in INDEXES if unique
+}  # HISTORY has none
+
+
+def utc(text):
+    """A time stamp of the data or of the stream as a `datetime` in UTC."""
+    return datetime.datetime.fromisoformat(text).replace(tzinfo=datetime.timezone.utc)
+
+
 def read_table(path, table, as_decimal=False):
-    """One tuple per line of a tpcc_data.py file (`|` delimited, no trailing delimiter, NULL is the empty field)."""
+    """One tuple per line of a tpcc_data.py file (`|` delimited, no trailing delimiter, NULL is the empty field). With `as_decimal`, money and
+    rates are exact decimals and time stamps are `datetime` values in UTC, for a database that stores those types."""
     conv = {"int": int, "dec": float, "rate": float}
+    if as_decimal:
+        conv.update(dec=Decimal, rate=Decimal, stamp=utc)
     kinds = [conv.get(k, str) for _, k in TABLES[table]]
     with open(path, encoding="ascii") as fh:
         for line in fh:
@@ -110,7 +126,12 @@ def read_table(path, table, as_decimal=False):
 
 
 SCHEMA = types.SimpleNamespace(
-    TABLES=TABLES, LOAD_ORDER=tpcc_data.TABLES, INDEXES=INDEXES, read_table=read_table, TPCC=True
+    TABLES=TABLES,
+    LOAD_ORDER=tpcc_data.TABLES,
+    INDEXES=INDEXES,
+    PRIMARY_KEYS=PRIMARY_KEYS,
+    read_table=read_table,
+    TPCC=True,
 )
 
 
@@ -241,10 +262,17 @@ class Dialect:
 
     isolation = "serializable (one writer)"
     dump_tail = ""
+    stored_types = None  # how money and dates are stored, where the row says it (the SQL engines' types are humemai/mmdbbench#1001)
     first_name_order = "c_first"  # byte order, so position n/2 is the same customer on every database (SQLite, DuckDB and ArcadeDB compare that way)
 
     def open(self, eng):
         pass
+
+    def commit(self, eng):
+        eng.commit()
+
+    def rollback(self, eng):
+        eng.rollback()
 
     def is_conflict(self, eng, exc):
         return eng.is_conflict(exc)
@@ -299,13 +327,28 @@ class ArcadeDB(Dialect):
         )[0][0]
 
 
+def document_engines():
+    """{engine: (dialect, session)} of the engines that take no SQL (table_tpcc_docs.py, which builds on this module)."""
+    import table_tpcc_docs
+
+    return table_tpcc_docs.ENGINES
+
+
 def dialect(name):
+    if name in document_engines():
+        return document_engines()[name][0]()
     if name.startswith("arcadedb"):
         return ArcadeDB()
     return {"duckdb": DuckDB, "humemdb": HumemDB, "postgresql": PostgreSQL}.get(name, Dialect)()
 
 
 # ---------------------------------------------------------------- the transactions
+
+
+def session(eng):
+    """One client of a TPC-C cell on the open engine."""
+    documents = document_engines()
+    return (documents[eng.name][1] if eng.name in documents else TpccSession)(eng)
 
 
 class Unused(Exception):
@@ -335,13 +378,13 @@ class TpccSession:
                 try:
                     getattr(self, kind)(p, done)
                 except Unused:
-                    self.eng.rollback()
+                    self.dialect.rollback(self.eng)
                     return kind, "rolled back", retries, time.perf_counter() - t0, []
-                self.eng.commit()
+                self.dialect.commit(self.eng)
                 return kind, "committed", retries, time.perf_counter() - t0, done
             except Exception as e:
                 try:
-                    self.eng.rollback()
+                    self.dialect.rollback(self.eng)
                 except Exception:  # noqa: BLE001 - a failed commit has already ended the transaction
                     pass
                 if not self.dialect.is_conflict(self.eng, e):
@@ -354,6 +397,11 @@ class TpccSession:
 
     def close(self):
         self.eng.client_close()
+
+    def rows(self, table, cols, eq):
+        """For the check: the rows of the table with `eq`, as tuples in the order of `cols`."""
+        where = " WHERE " + " AND ".join(f"{c} = ?" for c in eq) if eq else ""
+        return self.q(f"SELECT {', '.join(cols)} FROM {table}{where}{self.dialect.dump_tail}", tuple(eq.values()))
 
     def _customer(self, w, d, p):
         if "c_id" in p:
@@ -486,11 +534,11 @@ def process_client(backend, ctor, state):
     eng = table_engines.ENGINES[backend](**ctor)
     eng.__dict__.update(state)
     eng.client_connect(True)
-    return TpccSession(eng)
+    return session(eng)
 
 
 def thread_client(engine):
-    return TpccSession(engine.client_thread_copy())
+    return session(engine.client_thread_copy())
 
 
 def opener(eng, mode):
@@ -515,18 +563,16 @@ _PARTS = {
 
 
 def warehouses_of(eng):
-    return int(eng.fetch("SELECT count(*) FROM warehouse")[0][0])
+    return len(session(eng).rows("warehouse", ["w_id"], {}))
 
 
 def check(eng, warehouses, delivered=None):
     """The twelve consistency conditions on the database as it stands; the list of failures."""
-    session_dialect = dialect(eng.name)
+    reader = session(eng)
 
     def rows(table):
-        cols = ", ".join(c for c, _ in TABLES[table])
+        cols = [c for c, _ in TABLES[table]]
         part = _PARTS[table]
-        where = " WHERE " + " AND ".join(f"{c} = {eng.ph}" for c in part) if part else ""
-        sql = f"SELECT {cols} FROM {table}{where}{session_dialect.dump_tail}"
         if not part:
             keys = [()]
         elif len(part) == 1:
@@ -534,7 +580,7 @@ def check(eng, warehouses, delivered=None):
         else:
             keys = [(w, d) for w in range(1, warehouses + 1) for d in range(1, tpcc_data.DISTRICTS + 1)]
         for key in keys:
-            for r in eng.fetch(sql, key):
+            for r in reader.rows(table, cols, dict(zip(part, key))):
                 yield ["" if v is None else str(v) for v in r]
 
     return tpcc_data.check_rows(warehouses, rows, delivered)
@@ -644,6 +690,7 @@ def run_cell(eng, cell, row, transactions=TRANSACTIONS, warm=WARM):
             "failed_transactions": failed,
             "transactions": by_type,
             "isolation": dialect(eng.name).isolation,
+            **({"stored_types": types_} if (types_ := dialect(eng.name).stored_types) else {}),
             "tpcc_warehouses": warehouses,
             "tpcc_stream_sha256": hashlib.sha256(_lines(warm_list + timed)).hexdigest(),
             "tpcc_note": NOTE,

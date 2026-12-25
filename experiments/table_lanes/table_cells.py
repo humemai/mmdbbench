@@ -826,6 +826,8 @@ def execute(cell, eng, store, run_dir, forms, queries, ws, answers_dir, ref_dir,
             if "pending_check" not in row:  # else the driver checks, in a process of its own, after this one has ended
                 row["outcome"] = "answered" if row.get("answer_ok") else "wrong"
 
+    if tpcc.is_tpcc(cell["workload"]):
+        eng.schema = tpcc.SCHEMA  # an engine that reads its collections or tables from the schema opens the TPC-C ones
     return run_limited(cell, eng, store, run_dir, claim_cpus, emit, is_write(cell), body)
 
 

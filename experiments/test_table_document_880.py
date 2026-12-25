@@ -466,13 +466,14 @@ def test_the_arcadedb_d01_returns_the_row_as_it_came():
 def test_surrealdb_and_arangodb_take_a_row_by_the_whole_primary_key_only():
     import table_engine_arangodb as ta
     import table_engine_surrealdb as ts
+    import table_tpch as tpch
 
     assert ts.SurrealEngine._target("orders", "o_orderkey", "$k") == ("type::record('orders', $k)", "")
     assert ts.SurrealEngine._target("lineitem", "l_orderkey", "$k") == ("lineitem", " WHERE l_orderkey = $k")
     assert ta.ArangoEngine._by("customer", "c_custkey", 5) == ("d._key", "5")
     assert ta.ArangoEngine._by("lineitem", "l_orderkey", 5) == ("d.l_orderkey", 5)
-    assert ta.with_key("orders", {"o_orderkey": 9})["_key"] == "9" and "_key" not in ta.with_key(
-        "lineitem", {"l_orderkey": 9, "l_linenumber": 1}
+    assert ta.with_key(tpch, "orders", {"o_orderkey": 9})["_key"] == "9" and "_key" not in ta.with_key(
+        tpch, "lineitem", {"l_orderkey": 9, "l_linenumber": 1}
     )
     assert "a lookup by key is a record fetch" in read("table_lanes/table_engine_surrealdb.py")
 

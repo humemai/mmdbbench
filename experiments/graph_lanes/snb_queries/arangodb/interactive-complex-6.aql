@@ -8,6 +8,6 @@ FOR f IN friends
     FOR name IN names
       FILTER name != @tagName
       COLLECT tagName = name WITH COUNT INTO postCount
-      SORT postCount DESC, tagName
+      SORT postCount DESC, TO_HEX(tagName)
       LIMIT 10
       RETURN [tagName, postCount]

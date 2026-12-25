@@ -2,7 +2,7 @@
 FOR f, e, p IN 1..3 ANY CONCAT("person/", @personId) KNOWS OPTIONS {order: "bfs", uniqueVertices: "global"}
   FILTER f.firstName == @firstName
   LET distance = LENGTH(p.edges)
-  SORT distance, f.lastName, f.id
+  SORT distance, TO_HEX(f.lastName), f.id  // TO_HEX: code point order, not the server's locale collation
   LIMIT 20
   LET city = FIRST(FOR c IN 1 OUTBOUND f IS_LOCATED_IN RETURN c.name)
   LET unis = (FOR u, s IN 1 OUTBOUND f STUDY_AT FOR c IN 1 OUTBOUND u IS_LOCATED_IN RETURN [u.name, s.classYear, c.name])

@@ -832,6 +832,13 @@ class SnbArango(_Own):
     PORT = "arangodb"
     DOCS = list(dict.fromkeys(x.lower() for x in BASES.values()))
     AQL_INDEXES = [("person", "firstName"), ("tag", "name"), ("tagclass", "name"), ("place", "name")]
+    WRITTEN = tuple(
+        DOCS + sd.TYPES
+    )  # what an update writes: the collections whose durability a run sets and reads back
+    CLASS_SETTINGS = {
+        arango.bc.BOUNDED: {"waitForSync": dict.fromkeys(WRITTEN, False)},
+        arango.bc.STRICT: {"waitForSync": dict.fromkeys(WRITTEN, True)},
+    }
     BULK_PATH = "`POST /_api/import` through `import_bulk`, a collection per node super label and per relationship type, batches of 5,000, indexes after the load"
 
     def index_plan(self):
@@ -897,8 +904,7 @@ class SnbArango(_Own):
         return rows
 
     def snb_update(self, q, params):
-        names = self.DOCS + sd.TYPES
-        tx = self.db.begin_transaction(write=names)  # one update is one transaction
+        tx = self.db.begin_transaction(write=list(self.WRITTEN))  # one update is one transaction
         try:
             for s in statements(own_text(self.PORT, q, "aql")[0]):
                 self._binds(tx, s, params)

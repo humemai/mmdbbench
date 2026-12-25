@@ -5,6 +5,6 @@ FOR f IN 1 ANY CONCAT("person/", @personId) KNOWS
     FOR t IN 1 OUTBOUND m HAS_TAG
       COLLECT name = t.name AGGREGATE postCount = SUM(m.creationDate >= @startDate ? 1 : 0), before = SUM(m.creationDate < @startDate ? 1 : 0)
       FILTER postCount > 0 AND before == 0
-      SORT postCount DESC, name
+      SORT postCount DESC, TO_HEX(name)
       LIMIT 10
       RETURN [name, postCount]

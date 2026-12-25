@@ -5,6 +5,6 @@ FOR f IN friends
     FILTER w.workFrom < @workFromYear
     FOR country IN 1 OUTBOUND o IS_LOCATED_IN
       FILTER country.name == @countryName
-      SORT w.workFrom, f.id, o.name DESC
+      SORT w.workFrom, f.id, TO_HEX(o.name) DESC
       LIMIT 10
       RETURN [f.id, f.firstName, f.lastName, o.name, w.workFrom]

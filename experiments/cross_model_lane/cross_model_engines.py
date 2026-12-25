@@ -912,9 +912,9 @@ class CmArango(EffortMixin, DocArango):
         return {"seeds": res["seeds"], "rows": res["rows"]}
 
     def cm11(self, b):
-        # the distinct step is over ids; a record is read once, where its vector is ranked
+        # the distinct step is over the ids on the edges, so the traversal loads no record; a record is read once, where its vector is ranked
         rows = self.aql(
-            "LET reach = UNIQUE((FOR v IN 1..2 OUTBOUND CONCAT('records/', @k) edges RETURN v._id)) "
+            "LET reach = UNIQUE((FOR v, e IN 1..2 OUTBOUND CONCAT('records/', @k) edges RETURN e._to)) "
             "FOR i IN reach FILTER i != CONCAT('records/', @k) LET d = DOCUMENT(i) "
             f"LET s = L2_DISTANCE(d.embedding, @q) SORT s, d.id LIMIT {K} RETURN {self.FIELDS}",
             k=str(b["id"]),

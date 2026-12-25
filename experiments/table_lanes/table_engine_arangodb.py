@@ -49,9 +49,9 @@ def cpu_count(spec):
     return hostjob.cores_of(spec)
 
 
-def with_key(table, doc):
+def with_key(schema, table, doc):
     """The document with its `_key` set to the primary key where that is one column (ArangoDB's key is a string), so a lookup by key is a lookup by `_key` (humemai/mmdbbench#880)."""
-    pk = tpch.PRIMARY_KEYS[table]
+    pk = schema.PRIMARY_KEYS[table]
     if len(pk) == 1:
         doc["_key"] = str(doc[pk[0]])
     return doc
@@ -63,6 +63,7 @@ class ArangoEngine(nat.NativeMixin, tl.Engine):
     klass = "served"
     has_txn = True
     TXN_CHECK = True
+    TPCC = True
     FORM = "aql"
     DESIGN_ROW = "arangodb"
     CLASS_SETTINGS = {
@@ -77,7 +78,7 @@ class ArangoEngine(nat.NativeMixin, tl.Engine):
         self.txn = None  # the open stream transaction between `begin` and `commit` or `rollback`
 
     def index_plan(self):
-        return [f"persistent {t}({', '.join(c)}){' unique' if u else ''}" for t, c, u in tpch.INDEXES]
+        return [f"persistent {t}({', '.join(c)}){' unique' if u else ''}" for t, c, u in self.schema.INDEXES]
 
     # ------------------------------------------------------------ the container
     def _env(self):
@@ -157,12 +158,12 @@ class ArangoEngine(nat.NativeMixin, tl.Engine):
             self.sysdb.create_database(DBNAME)
             self._connect()
             version = self.db.version()
-            for t in tpch.LOAD_ORDER:
+            for t in self.schema.LOAD_ORDER:
                 col = self.db.create_collection(t, sync=False)
-                names = [c for c, _ in tpch.TABLES[t]]
+                names = [c for c, _ in self.schema.TABLES[t]]
                 batch, n = [], 0
-                for row in tpch.read_table(os.path.join(data_dir, f"{t}.tbl"), t, as_decimal=False):
-                    batch.append(with_key(t, dict(zip(names, row))))
+                for row in self.schema.read_table(os.path.join(data_dir, f"{t}.tbl"), t, as_decimal=False):
+                    batch.append(with_key(self.schema, t, dict(zip(names, row))))
                     n += 1
                     if len(batch) >= BATCH:
                         self._import(col, batch)
@@ -174,7 +175,7 @@ class ArangoEngine(nat.NativeMixin, tl.Engine):
                 if col.count() != want:
                     raise SystemExit(f"{t}: stored {col.count()} of {want} rows, the load lost records")
             t_ix = time.time()
-            for t, cols, uniq in tpch.INDEXES:
+            for t, cols, uniq in self.schema.INDEXES:
                 self.db.collection(t).add_persistent_index(
                     fields=list(cols), unique=uniq, name=tpch.index_name(t, cols, uniq)
                 )
@@ -215,10 +216,15 @@ class ArangoEngine(nat.NativeMixin, tl.Engine):
         self.clone_checked(r)
         self._start(self.run_vol)
         self._connect()
-        for (
-            t
-        ) in tpch.LOAD_ORDER:  # the class of the run, set explicitly on every collection and read back in `settings`
+        for t in (
+            self.schema.LOAD_ORDER
+        ):  # the class of the run, set explicitly on every collection and read back in `settings`
             self.db.collection(t).configure(sync=self.CLASS_SETTINGS[self.durability]["waitForSync"])
+
+    def reopen(self, run_dir, run_vol):
+        self.run_vol = run_vol
+        self._start(run_vol)
+        self._connect()
 
     def close(self):
         try:
@@ -227,8 +233,11 @@ class ArangoEngine(nat.NativeMixin, tl.Engine):
         finally:
             self.client = self.db = None
             if getattr(self, "cname", None):
-                tl.remove_container(self.cname, check=False)
-            if getattr(self, "run_vol", None):
+                if self.keep_store:
+                    self._stop()  # a clean stop: the write-ahead log is on disk when the check's server starts on the volume
+                else:
+                    tl.remove_container(self.cname, check=False)
+            if getattr(self, "run_vol", None) and not self.keep_store:
                 tl._sh("docker", "volume", "rm", "-f", self.run_vol, check=False)
 
     def _options(self):
@@ -244,11 +253,11 @@ class ArangoEngine(nat.NativeMixin, tl.Engine):
 
     def settings(self):
         o = self._options()
-        sync = {bool(self.db.collection(t).properties().get("sync")) for t in tpch.LOAD_ORDER}
+        sync = {bool(self.db.collection(t).properties().get("sync")) for t in self.schema.LOAD_ORDER}
         out = {
             "waitForSync": sync.pop() if len(sync) == 1 else "mixed",
             "rocksdb.sync-interval": o.get("rocksdb.sync-interval"),
-            "collections": len(tpch.LOAD_ORDER),
+            "collections": len(self.schema.LOAD_ORDER),
         }
         for k in (
             "rocksdb.block-cache-size",
@@ -262,7 +271,7 @@ class ArangoEngine(nat.NativeMixin, tl.Engine):
         return out
 
     def expected_settings(self):
-        return {**self.CLASS_SETTINGS[self.durability], "collections": len(tpch.LOAD_ORDER)}
+        return {**self.CLASS_SETTINGS[self.durability], "collections": len(self.schema.LOAD_ORDER)}
 
     def settings_ok(self):
         ok, bad = super().settings_ok()
@@ -289,9 +298,9 @@ class ArangoEngine(nat.NativeMixin, tl.Engine):
     def op_insert(self, table, docs):
         col = (self.txn or self.db).collection(table)
         if len(docs) == 1:
-            col.insert(with_key(table, dict(docs[0])), silent=True)
+            col.insert(with_key(self.schema, table, dict(docs[0])), silent=True)
         else:
-            res = col.insert_many([with_key(table, dict(d)) for d in docs], silent=True)
+            res = col.insert_many([with_key(self.schema, table, dict(d)) for d in docs], silent=True)
             bad = [r for r in res if isinstance(r, Exception)] if isinstance(res, list) else []
             if bad:
                 raise RuntimeError(f"{len(bad)} of {len(docs)} documents rejected, first: {bad[0]}")
@@ -303,7 +312,7 @@ class ArangoEngine(nat.NativeMixin, tl.Engine):
         return ("d._key", str(key)) if tpch.whole_key(table, keycol) else (f"d.{keycol}", key)
 
     def op_get(self, table, keycol, key, col):
-        names = [c for c, _ in tpch.TABLES[table]]
+        names = [c for c, _ in self.schema.TABLES[table]]
         by, k = self._by(table, keycol, key)
         rows = self.aql(f"FOR d IN {table} FILTER {by} == @k RETURN d", k=k)
         return [(r[col],) if col else tuple(r[c] for c in names) for r in rows]
@@ -343,7 +352,7 @@ class ArangoEngine(nat.NativeMixin, tl.Engine):
         return getattr(exc, "error_code", None) == 1200  # ERROR_ARANGO_CONFLICT, "write-write conflict"
 
     def begin(self):
-        tables = list(tpch.LOAD_ORDER)
+        tables = list(self.schema.LOAD_ORDER)
         self.txn = self.db.begin_transaction(read=tables, write=tables)
 
     def commit(self):

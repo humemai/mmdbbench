@@ -53,13 +53,14 @@ CONFLICT_MARKS = (
 CONFLICT_TRIES = 8
 INDEX_WAIT_S = 4 * 3600
 INDEX_POLL_S = 2.0
-PK = tpch.PRIMARY_KEYS
 
 
-def record_key(table, doc):
-    """The record id of a row: its primary key (one column: the value; two: the array of both)."""
-    k = [doc[c] for c in PK[table]]
-    return k[0] if len(k) == 1 else k
+def with_id(schema, table, doc):
+    """The row with its record id, the primary key (one column: the value; more: their array); a table without one (TPC-C's HISTORY) gets the server's."""
+    k = [doc[c] for c in schema.PRIMARY_KEYS[table]]
+    if k:
+        doc["id"] = k[0] if len(k) == 1 else k
+    return doc
 
 
 class Ref:
@@ -105,6 +106,8 @@ class SurrealEngine(nat.NativeMixin, tl.Engine):
     klass = "served"
     has_txn = True
     TXN_CHECK = True
+    TPCC = True
+    txn = None  # the transaction a TPC-C client holds open (table_tpcc_docs.py)
     FORM = "surrealql"
     DESIGN_ROW = "surrealdb_served"
     SYNC_OPTION = {tl.CLASS_BOUNDED: "1s", tl.CLASS_STRICT: "every"}
@@ -123,7 +126,7 @@ class SurrealEngine(nat.NativeMixin, tl.Engine):
     def index_plan(self):
         return [
             f"DEFINE INDEX {tpch.index_name(t, c, u)} ON {t} FIELDS {', '.join(c)}{' UNIQUE' if u else ''}"
-            for t, c, u in tpch.INDEXES
+            for t, c, u in self.schema.INDEXES
         ]
 
     # ------------------------------------------------------------ the container
@@ -241,13 +244,12 @@ class SurrealEngine(nat.NativeMixin, tl.Engine):
             self._start(vol)
             self.retries = 0
             version = str(self.cx.version()).replace("surrealdb-", "")
-            for t in tpch.LOAD_ORDER:
-                names = [c for c, _ in tpch.TABLES[t]]
+            for t in self.schema.LOAD_ORDER:
+                names = [c for c, _ in self.schema.TABLES[t]]
                 batch, n = [], 0
-                for row in tpch.read_table(os.path.join(data_dir, f"{t}.tbl"), t, as_decimal=False):
+                for row in self.schema.read_table(os.path.join(data_dir, f"{t}.tbl"), t, as_decimal=False):
                     d = dict(zip(names, row))
-                    d["id"] = record_key(t, d)
-                    batch.append(d)
+                    batch.append(with_id(self.schema, t, d))
                     n += 1
                     if len(batch) >= BATCH:
                         self._retry(f"INSERT INTO {t} $docs RETURN NONE", {"docs": batch})
@@ -261,7 +263,7 @@ class SurrealEngine(nat.NativeMixin, tl.Engine):
                 if stored != want:
                     raise SystemExit(f"{t}: stored {stored} of {want} rows, the load lost records")
             t_ix = time.time()
-            for t, cols, uniq in tpch.INDEXES:
+            for t, cols, uniq in self.schema.INDEXES:
                 self._define_index(tpch.index_name(t, cols, uniq), t, cols, uniq)
             index_s = time.time() - t_ix
             self.cx.close()
@@ -297,6 +299,10 @@ class SurrealEngine(nat.NativeMixin, tl.Engine):
         self.clone_checked(r)
         self._start(self.run_vol)
 
+    def reopen(self, run_dir, run_vol):
+        self.run_vol = run_vol
+        self._start(run_vol)
+
     def close(self):
         try:
             if self.cx:
@@ -307,8 +313,12 @@ class SurrealEngine(nat.NativeMixin, tl.Engine):
         finally:
             self.cx = self.db = None
             if getattr(self, "cname", None):
+                if (
+                    self.keep_store
+                ):  # a clean stop: the log flushed every second is on disk when the check's server starts
+                    tl._sh("docker", "stop", "-t", "120", self.cname, check=False)
                 tl.remove_container(self.cname, check=False)
-            if getattr(self, "run_vol", None):
+            if getattr(self, "run_vol", None) and not self.keep_store:
                 tl._sh("docker", "volume", "rm", "-f", self.run_vol, check=False)
 
     def run_stats(self):
@@ -355,7 +365,7 @@ class SurrealEngine(nat.NativeMixin, tl.Engine):
 
     # ------------------------------------------------------------ the OLTP statements
     def op_insert(self, table, docs):
-        batch = [{**d, "id": record_key(table, d)} for d in docs]
+        batch = [with_id(self.schema, table, dict(d)) for d in docs]
         self._write(f"INSERT INTO {table} $docs RETURN NONE", {"docs": batch})
 
     @staticmethod
@@ -537,13 +547,12 @@ class SurrealEmbeddedEngine(SurrealEngine):
         self._open_store(path)
         self.retries = 0
         version = self.version()
-        for t in tpch.LOAD_ORDER:
-            names = [c for c, _ in tpch.TABLES[t]]
+        for t in self.schema.LOAD_ORDER:
+            names = [c for c, _ in self.schema.TABLES[t]]
             batch, n = [], 0
-            for row in tpch.read_table(os.path.join(data_dir, f"{t}.tbl"), t, as_decimal=False):
+            for row in self.schema.read_table(os.path.join(data_dir, f"{t}.tbl"), t, as_decimal=False):
                 d = dict(zip(names, row))
-                d["id"] = record_key(t, d)
-                batch.append(d)
+                batch.append(with_id(self.schema, t, d))
                 n += 1
                 if len(batch) >= BATCH:
                     self._retry(f"INSERT INTO {t} $docs RETURN NONE", {"docs": batch})
@@ -557,7 +566,7 @@ class SurrealEmbeddedEngine(SurrealEngine):
             if stored != want:
                 raise SystemExit(f"{t}: stored {stored} of {want} rows, the load lost records")
         t_ix = time.time()
-        for t, cols, uniq in tpch.INDEXES:
+        for t, cols, uniq in self.schema.INDEXES:
             self._define_index(tpch.index_name(t, cols, uniq), t, cols, uniq)
         index_s = time.time() - t_ix
         self.close()
@@ -582,6 +591,9 @@ class SurrealEmbeddedEngine(SurrealEngine):
             os.path.join(store, self.DIRNAME), dst
         )  # every run works on a copy of the loaded store (a SurrealKV store is locked by the process that opens it)
         self._open_store(dst)
+
+    def reopen(self, run_dir, run_vol):
+        self._open_store(os.path.join(run_dir, self.DIRNAME))
 
     def client_mode(self, writes):
         return "threads"  # one process holds the store

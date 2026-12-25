@@ -56,6 +56,10 @@ class MongoEngine(nat.NativeMixin, tl.Engine):
     klass = "served"
     has_txn = True
     TXN_CHECK = True
+    TPCC = True
+    read_concern = (
+        None  # `begin` asks for it: `snapshot` in a TPC-C cell (table_tpcc_docs.py), the server's default elsewhere
+    )
     REPLSET = "rs0"
     FORM = "mql"
     DESIGN_ROW = "mongodb"
@@ -76,7 +80,7 @@ class MongoEngine(nat.NativeMixin, tl.Engine):
         self.sess = None  # the driver session of the open transaction, between `begin` and `commit` or `rollback`
 
     def index_plan(self):
-        return [f"{t}({', '.join(c)}){' unique' if u else ''}" for t, c, u in tpch.INDEXES]
+        return [f"{t}({', '.join(c)}){' unique' if u else ''}" for t, c, u in self.schema.INDEXES]
 
     # ------------------------------------------------------------ the container
     def _start(self, volume):
@@ -195,11 +199,11 @@ class MongoEngine(nat.NativeMixin, tl.Engine):
         try:
             self._start(vol)
             version = self.cl.server_info()["version"]
-            for t in tpch.LOAD_ORDER:
+            for t in self.schema.LOAD_ORDER:
                 coll = self.db.get_collection(t, write_concern=pymongo.WriteConcern(w=1, j=False))
-                names = [c for c, _ in tpch.TABLES[t]]
+                names = [c for c, _ in self.schema.TABLES[t]]
                 batch, n = [], 0
-                for row in tpch.read_table(os.path.join(data_dir, f"{t}.tbl"), t, as_decimal=False):
+                for row in self.schema.read_table(os.path.join(data_dir, f"{t}.tbl"), t, as_decimal=False):
                     batch.append(dict(zip(names, row)))
                     n += 1
                     if len(batch) >= BATCH:
@@ -213,7 +217,7 @@ class MongoEngine(nat.NativeMixin, tl.Engine):
                 if stored != want:
                     raise SystemExit(f"{t}: stored {stored} of {want} rows, the load lost records")
             t_ix = time.time()
-            for t, cols, uniq in tpch.INDEXES:
+            for t, cols, uniq in self.schema.INDEXES:
                 self.db[t].create_index([(c, 1) for c in cols], name=tpch.index_name(t, cols, uniq), unique=uniq)
             index_s = time.time() - t_ix
             self.cl.close()
@@ -256,6 +260,11 @@ class MongoEngine(nat.NativeMixin, tl.Engine):
             raise
         self._handles()
 
+    def reopen(self, run_dir, run_vol):
+        self.run_vol = run_vol
+        self._start(run_vol)
+        self._handles()
+
     def close(self):
         try:
             if self.cl:
@@ -264,8 +273,11 @@ class MongoEngine(nat.NativeMixin, tl.Engine):
             self.cl = self.db = None
             self.handles = {}
             if getattr(self, "cname", None):
-                tl.remove_container(self.cname, check=False)
-            if getattr(self, "run_vol", None):
+                if self.keep_store:
+                    self._stop()  # a clean stop: the journal is on disk when the check's server starts on the volume
+                else:
+                    tl.remove_container(self.cname, check=False)
+            if getattr(self, "run_vol", None) and not self.keep_store:
                 tl._sh("docker", "volume", "rm", "-f", self.run_vol, check=False)
 
     def version(self):
@@ -292,7 +304,7 @@ class MongoEngine(nat.NativeMixin, tl.Engine):
         return {
             **self.CLASS_SETTINGS[self.durability],
             "wiredTigerCacheSizeGB": cache_gb(self.mem_gb),
-            "collections": len(tpch.LOAD_ORDER),
+            "collections": len(self.schema.LOAD_ORDER),
             "replica_set_members": 1,
         }
 
@@ -310,7 +322,7 @@ class MongoEngine(nat.NativeMixin, tl.Engine):
             self.handles[table].insert_many([dict(d) for d in docs], ordered=False, session=self.sess)
 
     def op_get(self, table, keycol, key, col):
-        names = [c for c, _ in tpch.TABLES[table]]
+        names = [c for c, _ in self.schema.TABLES[table]]
         d = self.handles[table].find_one({keycol: key}, {"_id": 0}, session=self.sess)
         if d is None:
             return []
@@ -344,7 +356,7 @@ class MongoEngine(nat.NativeMixin, tl.Engine):
         from pymongo import WriteConcern
 
         wc = WriteConcern(w=1, j=(self.durability == tl.CLASS_STRICT))
-        self.handles = {t: self.db.get_collection(t, write_concern=wc) for t in tpch.LOAD_ORDER}
+        self.handles = {t: self.db.get_collection(t, write_concern=wc) for t in self.schema.LOAD_ORDER}
 
     def client_close(self):
         self.cl.close()
@@ -358,7 +370,12 @@ class MongoEngine(nat.NativeMixin, tl.Engine):
         from pymongo import WriteConcern
 
         self.sess = self.cl.start_session()
-        self.sess.start_transaction(write_concern=WriteConcern(w=1, j=(self.durability == tl.CLASS_STRICT)))
+        from pymongo.read_concern import ReadConcern
+
+        self.sess.start_transaction(
+            read_concern=ReadConcern(self.read_concern),
+            write_concern=WriteConcern(w=1, j=(self.durability == tl.CLASS_STRICT)),
+        )
 
     def commit(self):
         sess, self.sess = self.sess, None

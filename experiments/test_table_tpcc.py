@@ -1,6 +1,6 @@
-"""The TPC-C transactions of the table lane (humemai/mmdbbench#993) at 1 warehouse with few transactions: SQLite, HumemDB and DuckDB, and no network.
+"""The TPC-C transactions of the table lane (humemai/mmdbbench#993) at 1 warehouse with few transactions: SQLite, HumemDB, DuckDB and embedded SurrealDB, and no network.
 
-A database whose package is not installed is skipped. PostgreSQL and ArcadeDB need their server or their JVM and are not run here.
+A database whose package is not installed is skipped. PostgreSQL, ArcadeDB, MongoDB, ArangoDB and served SurrealDB need their server or their JVM and are not run here.
 """
 
 import argparse
@@ -23,8 +23,9 @@ import table_core as core  # noqa: E402
 import table_driver as driver  # noqa: E402
 import table_engines as engines  # noqa: E402
 import table_tpcc as tpcc  # noqa: E402
+import table_tpcc_docs as tpcc_docs  # noqa: E402
 
-PACKAGE = {"sqlite": "sqlean", "humemdb": "humemdb", "duckdb": "duckdb"}
+PACKAGE = {"sqlite": "sqlean", "humemdb": "humemdb", "duckdb": "duckdb", "surrealdb_embedded": "surrealdb"}
 
 
 def test_the_streams_are_the_published_ones():
@@ -117,11 +118,20 @@ def test_the_customer_of_a_last_name_is_the_middle_one_in_byte_order(loaded):
     eng = _open(loaded, "names")
     try:
         # byte order is Bbb, Zzz, aaa, so the middle one is Zzz; a locale order (aaa, Bbb, Zzz) would take Bbb
+        session = tpcc.session(eng)
         for c, first in ((1, "aaa"), (2, "Bbb"), (3, "Zzz")):
-            eng.exec(
-                f"UPDATE customer SET c_last = 'MIXEDCASE', c_first = '{first}' WHERE c_w_id = 1 AND c_d_id = 1 AND c_id = {c}"
-            )
-        assert tpcc.TpccSession(eng)._customer(1, 1, {"c_last": "MIXEDCASE"}) == 3
+            names = {"c_last": "MIXEDCASE", "c_first": first}
+            if loaded[0] == "surrealdb_embedded":
+                session.change("customer", {"c_w_id": 1, "c_d_id": 1, "c_id": c}, names)
+            else:
+                eng.exec(
+                    f"UPDATE customer SET c_last = 'MIXEDCASE', c_first = '{first}' WHERE c_w_id = 1 AND c_d_id = 1 AND c_id = {c}"
+                )
+        if loaded[0] == "surrealdb_embedded":  # its transactions pick the customer inside their query
+            vars = {"w": 1, "d": 1}
+            picked = session._block([*session._pick({"c_last": "MIXEDCASE"}, "w", "d", vars), "$c"], vars)
+            assert 3 in picked
+        assert session._customer(1, 1, {"c_last": "MIXEDCASE"}) == 3
     finally:
         eng.close()
 
@@ -131,9 +141,9 @@ def test_a_new_order_with_an_unused_item_leaves_nothing(loaded):
     try:
         txn = copy.deepcopy(next(x for x in tpcc.stream(1, 100) if x[0] == "new_order"))
         txn[1]["lines"][-1][0] = tpcc.tpcc_data.ITEMS + 1
-        assert tpcc.TpccSession(eng).op(txn)[1] == "rolled back"
+        assert tpcc.session(eng).op(txn)[1] == "rolled back"
         assert tpcc.check(eng, 1) == []
-        assert eng.fetch("SELECT count(*) FROM orders")[0][0] == 30000
+        assert len(tpcc.session(eng).rows("orders", ["o_id"], {})) == 30000
     finally:
         eng.close()
 
@@ -146,11 +156,18 @@ class LostNextOrderId(tpcc.TpccSession):
         self.x("UPDATE district SET d_next_o_id = d_next_o_id - 1 WHERE d_w_id = ? AND d_id = ?", (p["w"], p["d"]))
 
 
+class LostNextOrderIdInDocuments(tpcc_docs.SurrealScriptSession):
+    def new_order(self, p, done):
+        super().new_order(p, done)
+        self.change("district", {"d_w_id": p["w"], "d_id": p["d"]}, incs={"d_next_o_id": -1})
+
+
 def test_a_lost_update_of_the_next_order_id_is_caught(loaded):
     eng = _open(loaded, "lost")
     try:
         txn = next(x for x in tpcc.stream(1, 100) if x[0] == "new_order" and not x[1].get("rollback"))
-        assert LostNextOrderId(eng).op(txn)[1] == "committed"
+        broken = LostNextOrderIdInDocuments if loaded[0] == "surrealdb_embedded" else LostNextOrderId
+        assert broken(eng).op(txn)[1] == "committed"
         assert any(b.startswith("2:") for b in tpcc.check(eng, 1))
     finally:
         eng.close()

@@ -109,17 +109,16 @@ def make_engine(name, a, durability=None):
 
 def cmd_load(a):
     """One load with its index build, under the limit of its size (`core.load_supervised`), enforced from outside the process that loads."""
-    name = a.backend + (".tpcc" if a.tpcc else "")
+    scale = tpcc.scale_of(a.tpcc) if a.tpcc else scale_tag(manifest_for(a)[0])
+    name = core.store_name({"backend": a.backend, "workload": "tpcc" if a.tpcc else "", "scale": scale})
     if a.tpcc and not engines.ENGINES[a.backend].TPCC:
         print(a.backend, "has no TPC-C transactions in this lane")
         return 1
     os.makedirs(a.work, exist_ok=True)  # `load --tpcc` needs no `prepare` before it
-    return core.load_supervised(
-        a.work, name, p(a.work, "store", name), scale_tag(manifest_for(a)[0]), lambda: _load_body(a)
-    )
+    return core.load_supervised(a.work, name, p(a.work, "store", name), scale, lambda: _load_body(a, name, scale))
 
 
-def _load_body(a):
+def _load_body(a, name, scale):
     m, _ = manifest_for(a)
     probs = [] if a.tpcc else core.verify_inputs(a.data_root, m)
     if probs:
@@ -127,21 +126,27 @@ def _load_body(a):
         return 1
     eng = make_engine(a.backend, a)
     core.track_resources(eng)
-    store = p(a.work, "store", a.backend + (".tpcc" if a.tpcc else ""))
+    store = p(a.work, "store", name)
     if a.tpcc:
         eng.schema = tpcc.SCHEMA
-        data = tpcc.data_dir(a.work, a.warehouses)
+        data = tpcc.data_dir(a.work, a.tpcc)
+        inputs = os.path.join(data, "tpcc.json")  # the generator's manifest: seed, C_LOAD and the SHA-256 of every file
     else:
         data = os.path.join(a.data_root, "data")
+        inputs = a.manifest or os.path.join(HERE, "inputs_small.json")
     info = eng.load(data, store)
     info.update(
         {
             "backend": a.backend,
-            "scale": scale_tag(m),
-            "manifest_sha256": core.sha256_file(a.manifest or os.path.join(HERE, "inputs_small.json")),
+            "scale": scale,
+            "manifest_sha256": core.sha256_file(inputs),
             "ts_utc": core.now_utc(),
         }
     )
+    if a.tpcc:
+        with open(inputs) as fh:
+            made = json.load(fh)
+        info.update({"warehouses": a.tpcc, "data_sha256": {k: v["sha256"] for k, v in made["files"].items()}})
     core.write_load(store, info, eng)
     print(a.backend, "loaded in", round(info["build_s"], 1), "s", info["rows"])
     return 0
@@ -394,7 +399,7 @@ def _study_cells(a):
     only = set(a.only.split(",")) if a.only else None
     m, _ = manifest_for(a)
     tag = scale_tag(m)
-    for c in cells.cell_list(a.backends.split(","), tag, getattr(a, "tpcc", False)):
+    for c in cells.cell_list(a.backends.split(","), tag, getattr(a, "tpcc", 0)):
         if only and c["workload"] not in only:
             continue
         f = {}
@@ -670,8 +675,10 @@ def parser():
             sp.add_argument("--only", default="", help="comma list of workloads to keep (smoke)")
             sp.add_argument(
                 "--tpcc",
-                action="store_true",
-                help="add the TPC-C cells (table_tpcc.py; off by default); each engine needs `load --tpcc` first",
+                type=int,
+                default=0,
+                metavar="WAREHOUSES",
+                help="add the TPC-C cells (table_tpcc.py; off by default) at 10 (small) or 100 (large) warehouses; each engine needs `load --tpcc` first",
             )
             sp.add_argument("--solo-cpus", default="0-11")
             sp.add_argument(
@@ -719,9 +726,12 @@ def parser():
     common(s)
     s.add_argument("--backend", required=True, choices=BACKENDS)
     s.add_argument(
-        "--tpcc", action="store_true", help="load the TPC-C store (generated into the work folder) instead of TPC-H"
+        "--tpcc",
+        type=int,
+        default=0,
+        metavar="WAREHOUSES",
+        help="load the TPC-C store (generated into the work folder) instead of TPC-H: 10 warehouses is the small size, 100 the large one",
     )
-    s.add_argument("--warehouses", type=int, default=10, help="with --tpcc: 10 is the small size, 100 the large one")
     s.set_defaults(f=cmd_load)
     s = sub.add_parser("qualify")
     common(s)

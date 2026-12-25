@@ -37,7 +37,7 @@ OLTP_WRITE = ["insert", "update", "delete", "read_modify_write", "tpch_rf1", "tp
 CHECK_WORKLOAD = "read_modify_write"
 
 
-def cell_list(backends, scale, with_tpcc=False):
+def cell_list(backends, scale, tpcc_warehouses=0):
     """Every cell of the study for the given engines. Reads and analytics have no durability class (`-`); writes run in the one class, `bounded`, and the check
     workload also at `strict` for an engine that has a relaxed setting to compare with (an engine that is stricter than the class has only the one cell)."""
     cells = []
@@ -85,13 +85,14 @@ def cell_list(backends, scale, with_tpcc=False):
                         "durability_class": engines.CLASS_STRICT,
                     }
                 )
-        if with_tpcc and b in engines.ENGINES and engines.ENGINES[b].TPCC:
+        if tpcc_warehouses and b in engines.ENGINES and engines.ENGINES[b].TPCC:
             for n in tpcc.CLIENT_COUNTS:
                 cells.append(
                     {
                         "backend": b,
                         "lane": LANE_OLTP,
-                        "scale": scale,
+                        "scale": tpcc.scale_of(tpcc_warehouses),
+                        "tpcc_warehouses": tpcc_warehouses,
                         "workload": tpcc.workload_of(n),
                         "durability_class": engines.CLASS_BOUNDED,
                     }
@@ -822,7 +823,8 @@ def execute(cell, eng, store, run_dir, forms, queries, ws, answers_dir, ref_dir,
         else:
             row["exec_t0"] = time.time()
             row.update(run_oltp(eng, cell, ws, row))
-            row["outcome"] = "answered" if row.get("answer_ok") else "wrong"
+            if "post_check" not in row:  # else `run_envelope` checks, after the cell's figures are read
+                row["outcome"] = "answered" if row.get("answer_ok") else "wrong"
 
     return run_limited(cell, eng, store, run_dir, claim_cpus, emit, is_write(cell), body)
 
@@ -945,17 +947,28 @@ def run_envelope(cell, eng, store, run_dir, claim_cpus, emit, writable, body, ha
         row.update(eng.run_stats())
     except Exception:
         pass
+    ru = resource.getrusage(resource.RUSAGE_SELF)
+    wall_s = time.time() - t_start
+    # a check of the whole database (TPC-C) runs here: every memory and CPU figure above is read, so the harness's own work is in none of them
+    post_check = row.pop("post_check", None)
+    if post_check:
+        try:
+            post_check(row)
+            row["outcome"] = "answered" if row["answer_ok"] else "wrong"
+        except Exception as e:
+            row.update(
+                {"outcome": "error", "error": f"the check after the cell: {type(e).__name__}: {e}"[:600], "metrics": {}}
+            )
     try:
         eng.close()
     except Exception as e:
         row["close_error"] = str(e)[:200]
-    ru = resource.getrusage(resource.RUSAGE_SELF)
     row.update(
         cov.end(row.get("exec_t0"), row.get("exec_t1"))
     )  # the timed part only: not the close of the engine after it
     row.update(
         {
-            "wall_s": time.time() - t_start,
+            "wall_s": wall_s,
             "cpu_s": ru.ru_utime + ru.ru_stime,
             "maxrss_mib": ru.ru_maxrss / 1024.0,
             "io_blocks": ru.ru_inblock + ru.ru_oublock,

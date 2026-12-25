@@ -952,6 +952,15 @@ class ArcadeEngine(al.ArcadeLinks, Engine):
     # `ALTER DATABASE` that reads back at once and takes effect only after a reopen (design 6.6).
     DESIGN_ROW = "arcadedb"
     CLASS_SETTINGS = {CLASS_BOUNDED: {"txWalFlush": 0}, CLASS_STRICT: {"txWalFlush": 1}}
+    isolation = None  # the isolation level `begin` asks for; None is the engine's default
+
+    def begin(self):
+        if not self.isolation:
+            return super().begin()
+        self._tx = True
+        self.db.command(
+            "sql", f"BEGIN ISOLATION {self.isolation}"
+        )  # the SQL statement: the same on the JVM and the native build
 
     def _lib(self):
         import _arcadedb_import
@@ -1066,13 +1075,6 @@ class ArcadeEngine(al.ArcadeLinks, Engine):
     def rollback(self):
         self._tx = False
         return self.db.rollback()
-
-    def set_isolation(self, level):
-        """The transaction isolation of the open database (TPC-C cells)."""
-        java = (
-            self.db._java_db
-        )  # the enum is reached through its current value, so this file imports no JPype of its own
-        java.setTransactionIsolationLevel(java.getTransactionIsolationLevel().valueOf(level))
 
     def probe_commit(self, i):
         self.db.begin()

@@ -207,6 +207,7 @@ class Dialect:
 
     isolation = "serializable (one writer)"
     dump_tail = ""
+    first_name_order = "c_first"  # byte order, so position n/2 is the same customer on every database (SQLite, DuckDB and ArcadeDB compare that way)
 
     def open(self, eng):
         pass
@@ -224,12 +225,18 @@ class Dialect:
         return run(STOCK_LEVEL_JOIN, (w, d, low, high, w, threshold))[0][0]
 
 
+class HumemDB(Dialect):
+    # HumemDB's `transaction()` takes BEGIN IMMEDIATE, also for a transaction that only reads (humemai/humemdb#1016): the cell runs it as it is
+    isolation = "serializable (one writer; read-only transactions take the write lock too, humemai/humemdb#1016)"
+
+
 class DuckDB(Dialect):
     isolation = "snapshot"  # TPC-C is serializable under snapshot isolation (Fekete et al., TODS 2005)
 
 
 class PostgreSQL(Dialect):
     isolation = "serializable"  # Clause 3.4.1 asks for it between the four read-write and Order-Status transactions
+    first_name_order = 'c_first COLLATE "C"'  # not the database's locale, which sorts mixed case differently
 
     def begin(self, eng, read_only):
         eng.exec("BEGIN ISOLATION LEVEL SERIALIZABLE")
@@ -240,7 +247,7 @@ class ArcadeDB(Dialect):
     dump_tail = " LIMIT 100000000"  # the server cuts an answer without a LIMIT at 20,000 rows
 
     def open(self, eng):
-        eng.set_isolation("REPEATABLE_READ")
+        eng.isolation = "REPEATABLE_READ"  # `begin` asks for it
 
     def is_conflict(self, eng, exc):
         # two New-Orders that read the same next order id: the commit of the second is refused on the unique index of ORDER, before the district record is compared
@@ -261,7 +268,7 @@ class ArcadeDB(Dialect):
 def dialect(name):
     if name.startswith("arcadedb"):
         return ArcadeDB()
-    return {"duckdb": DuckDB, "postgresql": PostgreSQL}.get(name, Dialect)()
+    return {"duckdb": DuckDB, "humemdb": HumemDB, "postgresql": PostgreSQL}.get(name, Dialect)()
 
 
 # ---------------------------------------------------------------- the transactions
@@ -319,7 +326,8 @@ class TpccSession:
             return p["c_id"]
         # Clause 2.5.2.2: of the customers with this last name, in the order of C_FIRST, the one at position n/2 rounded up
         rows = self.q(
-            "SELECT c_id, c_first FROM customer WHERE c_w_id = ? AND c_d_id = ? AND c_last = ? ORDER BY c_first",
+            "SELECT c_id, c_first FROM customer WHERE c_w_id = ? AND c_d_id = ? AND c_last = ? ORDER BY "
+            + self.dialect.first_name_order,
             (w, d, p["c_last"]),
         )
         return rows[(len(rows) - 1) // 2][0]
@@ -465,7 +473,7 @@ _PARTS = {
     "warehouse": ("w_id",),
     "district": ("d_w_id",),
     "customer": ("c_w_id", "c_d_id"),
-    "history": ("h_w_id", "h_d_id"),
+    "history": (),  # it has no index: one pass over the whole table
     "orders": ("o_w_id", "o_d_id"),
     "new_order": ("no_w_id", "no_d_id"),
     "order_line": ("ol_w_id", "ol_d_id"),
@@ -483,18 +491,28 @@ def check(eng, warehouses, delivered=None):
     def rows(table):
         cols = ", ".join(c for c, _ in TABLES[table])
         part = _PARTS[table]
-        where = " AND ".join(f"{c} = {eng.ph}" for c in part)
-        sql = f"SELECT {cols} FROM {table} WHERE {where}{session_dialect.dump_tail}"
-        for w in range(1, warehouses + 1):
-            for key in [(w,)] if len(part) == 1 else [(w, d) for d in range(1, tpcc_data.DISTRICTS + 1)]:
-                for r in eng.fetch(sql, key):
-                    yield ["" if v is None else str(v) for v in r]
+        where = " WHERE " + " AND ".join(f"{c} = {eng.ph}" for c in part) if part else ""
+        sql = f"SELECT {cols} FROM {table}{where}{session_dialect.dump_tail}"
+        if not part:
+            keys = [()]
+        elif len(part) == 1:
+            keys = [(w,) for w in range(1, warehouses + 1)]
+        else:
+            keys = [(w, d) for w in range(1, warehouses + 1) for d in range(1, tpcc_data.DISTRICTS + 1)]
+        for key in keys:
+            for r in eng.fetch(sql, key):
+                yield ["" if v is None else str(v) for v in r]
 
     return tpcc_data.check_rows(warehouses, rows, delivered)
 
 
 def is_tpcc(workload):
     return workload.split(".")[0] == "tpcc"
+
+
+def scale_of(warehouses):
+    """The scale name of the TPC-C cells and of their store: the small size is 10 warehouses, the large one 100 (it takes the large limits of the harness)."""
+    return "tpcc_small" if warehouses <= 10 else "tpcc_large"
 
 
 def workload_of(clients):
@@ -511,9 +529,14 @@ def _pct(xs, q):
 
 
 def run_cell(eng, cell, row, transactions=TRANSACTIONS, warm=WARM):
-    """Run the mix once with the cell's number of clients, then check. Fills `row`."""
+    """Run the mix once with the cell's number of clients. Fills `row`, and leaves the check of the database in `row["post_check"]`, which the caller runs after
+    it has read the cell's memory and CPU figures: `post_check(row)` sets `answer_ok` and `answer_note`."""
     clients = clients_of(cell["workload"])
     warehouses = warehouses_of(eng)
+    if cell.get("tpcc_warehouses", warehouses) != warehouses:
+        raise RuntimeError(
+            f"the store holds {warehouses} warehouses, the cell asks for {cell['tpcc_warehouses']}: load it again"
+        )
     warm_list, timed = stream(warehouses, warm, "warm"), stream(warehouses, transactions)
     mode = eng.client_mode(True)
     # run_s=0: every transaction of the stream runs exactly once
@@ -524,12 +547,17 @@ def run_cell(eng, cell, row, transactions=TRANSACTIONS, warm=WARM):
     for a in everything:
         for key in a[4]:
             delivered[key] = delivered.get(key, 0) + 1
-    bad = check(eng, warehouses, delivered)
     want = sum(bool(p.get("rollback")) for _, p in warm_list + timed)
     rolled, failed = (sum(a[1] == s for a in everything) for s in ("rolled back", "failed"))
     lost = sum(a[1] == "failed" and bool(p.get("rollback")) for (i, a), p in _paired(got, warm_list, timed))
-    if rolled != want - lost:
-        bad.append(f"{rolled} New-Order transactions rolled back, the stream has {want} that must")
+
+    def post_check(row):
+        bad = check(eng, warehouses, delivered)
+        if rolled != want - lost:
+            bad.append(f"{rolled} New-Order transactions rolled back, the stream has {want} that must")
+        row["answer_ok"] = not bad
+        row["answer_note"] = "; ".join(bad[:5]) + (f" ({len(bad)} violations)" if len(bad) > 5 else "")
+
     by_type = {}
     for t in MIX:
         mine = [a for a in answers if a[0] == t]
@@ -542,7 +570,8 @@ def run_cell(eng, cell, row, transactions=TRANSACTIONS, warm=WARM):
             "p95_ms": _pct(lat, 0.95),
         }
     lat = sorted(a[3] for a in answers if a[1] != "failed")
-    metrics = {"median_ms": _pct(lat, 0.5), "ops_per_s": got["ops_per_s"]}
+    # a transaction that never went through is not throughput
+    metrics = {"median_ms": _pct(lat, 0.5), "ops_per_s": len(lat) / got["wall_s"] if got["wall_s"] else None}
     row.update(
         {
             "ops": len(answers),
@@ -560,8 +589,7 @@ def run_cell(eng, cell, row, transactions=TRANSACTIONS, warm=WARM):
             "tpcc_warehouses": warehouses,
             "tpcc_stream_sha256": hashlib.sha256(_lines(warm_list + timed)).hexdigest(),
             "tpcc_note": NOTE,
-            "answer_ok": not bad,
-            "answer_note": "; ".join(bad[:5]) + (f" ({len(bad)} violations)" if len(bad) > 5 else ""),
+            "post_check": post_check,
             "metrics": metrics,
         }
     )

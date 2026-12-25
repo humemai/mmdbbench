@@ -564,11 +564,11 @@ def check_env(lanes):
 
 
 def refuse_mixed_parts(cells, cfg, part):
-    """An 8-client cell and its server may each use a full share, so beside other runs on one-client workers they would take their neighbours' CPUs."""
+    """A cell with several clients and its server may each use a full share, so beside other runs on one-client workers they would take their neighbours' CPUs."""
     clients = [k for k in cells if core.is_client_cell(split_key(k)[1])]
     if part is None and cfg.n > 1 and clients:
         raise sq.QueueError(
-            f"{len(clients)} 8-client cells (first: {clients[0]}) need their own workers: run `--part one` and `--part clients`"
+            f"{len(clients)} cells with several clients (first: {clients[0]}) need their own workers: run `--part one` and `--part clients`"
         )
 
 

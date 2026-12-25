@@ -9,6 +9,7 @@ import json
 import math
 import mmap
 import os
+import re
 import random
 import statistics
 import signal
@@ -989,9 +990,9 @@ OLTP_LANES_WITHOUT_FORMS = ("table_oltp",)
 
 
 def store_name(cell):
-    """The store a cell runs on: the engine's, or its TPC-C store (another data set)."""
+    """The store a cell (or a row) runs on: the engine's, or its TPC-C store of that size (another data set, `tpcc_small` or `tpcc_large`)."""
     tpcc = str(cell.get("workload", "")).split(".")[0] == "tpcc"
-    return cell["backend"] + (".tpcc" if tpcc else "")
+    return f"{cell.get('backend')}.{cell['scale']}" if tpcc else cell.get("backend")
 
 
 def with_load_over_cap(work, cells_with_forms):
@@ -1013,7 +1014,8 @@ def without_over_cap_loads(work, rows):
         for r in recs
         if r.get("step") != "qualify"  # the load is whole, and the cells an earlier open answered are still to run
     }
-    return [r for r in rows if (r.get("backend"), None) not in bad and (r.get("backend"), r.get("scale")) not in bad]
+    # a record named by a store holds for the rows of that store only; one named `backend.scale` for the rows of that backend and scale
+    return [r for r in rows if (store_name(r), None) not in bad and (r.get("backend"), r.get("scale")) not in bad]
 
 
 def write_load(store, info, eng):
@@ -1695,14 +1697,14 @@ def row_key(row):
     return cell_id(row) + (AA_SUFFIX if row.get("aa_copy") else "")
 
 
-CLIENT_CELL_SUFFIX = (
-    ".8clients"  # the end of the workload name of a cell with 8 clients at once, in every lane that has one (#898)
-)
+CLIENT_CELL_SUFFIX = re.compile(
+    r"\.\d+clients$"
+)  # the end of the workload name of a cell with several clients at once: `.8clients` (#898), and `.4clients` and `.16clients` of TPC-C
 
 
 def is_client_cell(cid):
-    """True for the id of an 8-client cell (`backend/lane/scale/<workload>.8clients@durability`) and for its A/A copy: a mixed pass runs these apart, on bigger workers."""
-    return cid.removesuffix(AA_SUFFIX).split("@")[0].endswith(CLIENT_CELL_SUFFIX)
+    """True for the id of a cell with several clients (`backend/lane/scale/<workload>.<n>clients@durability`) and for its A/A copy: a mixed pass runs these apart, on bigger workers."""
+    return bool(CLIENT_CELL_SUFFIX.search(cid.removesuffix(AA_SUFFIX).split("@")[0]))
 
 
 def aa_cell(cells, queued):

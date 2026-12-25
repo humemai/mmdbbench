@@ -173,6 +173,7 @@ def verdicts(rows, classes=None, rule=None):
             rs, run_figure_of, rule
         )  # 3 runs, 5 when the first 3 spread; no schedule is the rule before #689 (5)
         owed = sq.runs_owed([run_figure_of(r) for r in rs], rule)
+        failed = sum(r.get("failed_transactions") or 0 for r in rs)  # TPC-C: transactions that never went through
         flagged = [r for r in first if r.get("window_flag")]  # a lifecycle run that answered and carries a flag (#915)
         counts = {}
         for r in rs:
@@ -234,6 +235,8 @@ def verdicts(rows, classes=None, rule=None):
             fig["durability"] = durability
         if key in statics and not rs:
             fig["error"] = statics[key].get("error")
+        if failed:
+            fig["failed_transactions"] = failed
         if flagged:
             fig["window_flag"] = flagged[0]["window_flag"]
             fig["lost_age_ms_max"] = max(r["lost_age_ms_max"] for r in flagged)
@@ -256,9 +259,10 @@ def verdicts(rows, classes=None, rule=None):
 
 
 def _flag_note(c):
-    if not c.get("window_flag"):
-        return ""
-    return f"; {c['window_flag']} (oldest lost {c['lost_age_ms_max']:.0f} ms)"
+    out = f"; **{c['failed_transactions']} transactions failed**" if c.get("failed_transactions") else ""
+    if c.get("window_flag"):
+        out += f"; {c['window_flag']} (oldest lost {c['lost_age_ms_max']:.0f} ms)"
+    return out
 
 
 def table(v):

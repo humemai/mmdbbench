@@ -344,9 +344,6 @@ class ArcadeServerEngine(al.ArcadeLinks, tl.Engine):
     def _end(self, verb):
         self._http(f"/api/v1/{verb}/{ARCADE_DB}", None, session=True)
 
-    def set_isolation(self, level):
-        self.isolation = level
-
     def commit(self):
         try:
             self._end("commit")

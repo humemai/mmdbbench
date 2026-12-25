@@ -3,6 +3,7 @@
 
   make-synth   a stand-in data root (the five tables of `graph_data`): the smoke data of the lane, never a study input
   make-lsqb    a data root of LSQB (its own schema); with one, every command runs the nine LSQB cells and no other (`graph_lsqb`)
+  make-snb-bi  a data root of LDBC SNB BI (`graph_snb_bi`): every command then runs BI1 to BI20
   make-snb     a data root of LDBC SNB Interactive v1 (the whole schema, `graph_snb`): every command then runs IC1 to IC14, IS1 to IS7 and INS1 to INS8
   make-ldbc    a data root from the pinned LDBC SNB Interactive v1 SF1 files (`graph_ldbc`), whole or the N best-connected persons
   check-data   verify the data root against its SHA-256 manifest (`inputs.json`)
@@ -46,6 +47,7 @@ import graph_data as data  # noqa: E402
 import graph_engines as ge  # noqa: E402
 import graph_lsqb as lsqb  # noqa: E402
 import graph_snb as snb  # noqa: E402
+import graph_snb_bi as snb_bi  # noqa: E402
 import snb_data  # noqa: E402
 import graph_writes as writes  # noqa: E402
 import graph_options as options  # noqa: E402
@@ -69,7 +71,8 @@ def setup():
 ENGINES = {**ge.ENGINES, **ge.STUBS}
 lsqb.add_reference(ge.GraphSQLite)
 snb.add_reference(ge.GraphSQLite)
-SUITES = {lsqb.SUITE: lsqb, snb.SUITE: snb}  # the suites with a data root of their own
+snb_bi.add_reference(ge.GraphSQLite)
+SUITES = {lsqb.SUITE: lsqb, snb.SUITE: snb, snb_bi.SUITE: snb_bi}  # the suites with a data root of their own
 
 
 def _number(text):
@@ -78,7 +81,8 @@ def _number(text):
 
 
 def suite_of(root):
-    return snb.SUITE if snb.suite_of(root) == snb.SUITE else lsqb.suite_of(root)
+    own = snb.suite_of(root)
+    return own if own in (snb.SUITE, snb_bi.SUITE) else lsqb.suite_of(root)
 
 
 BACKENDS = list(ge.ENGINES) + list(ge.STUBS)
@@ -109,6 +113,8 @@ def make_engine(name, a, durability=None):
 
 
 def scale_of(a):
+    if suite_of(a.data_root) == snb_bi.SUITE:
+        return snb_bi.scale_name(a.data_root, a.profile)
     if suite_of(a.data_root) == snb.SUITE:
         return snb.scale_name(a.data_root, a.profile)
     return lsqb.scale_name(a.data_root, a.profile)
@@ -141,6 +147,12 @@ def cmd_make_lsqb(a):
     return 0
 
 
+def cmd_make_snb_bi(a):
+    man = snb_bi.build(a.snapshot, a.parameters, a.data_root, a.sf, a.per_variant)
+    print(f"{a.data_root}: LDBC SNB BI SF{a.sf}, {man['tables']}")
+    return 0
+
+
 def cmd_make_snb(a):
     man = snb_data.build(a.snb_dir, a.validation, a.data_root, a.sf, a.per_query, a.upto)
     print(f"{a.data_root}: LDBC SNB Interactive v1 SF{a.sf}, {man['tables']}")
@@ -163,6 +175,8 @@ def cmd_prepare(a):
     os.makedirs(a.work, exist_ok=True)
     if suite_of(a.data_root) == snb.SUITE:
         params, golden = snb.draw_params(a.data_root, a.work)
+    elif suite_of(a.data_root) == snb_bi.SUITE:
+        params, golden = snb_bi.draw_params(a.data_root, a.work)
     elif suite_of(a.data_root) == lsqb.SUITE:
         params, golden = lsqb.draw_params(a.data_root)
     else:
@@ -199,7 +213,7 @@ def cmd_print_queries(a):
         c = gc.BY_ID[q]
         out += [f"## {q} {c['name']} ({c['lane']})", "", c["logical"], "", "```sql", ge.sql_text(q), "```", ""]
     suite = suite_of(a.data_root) if a.data_root else None
-    mine = {lsqb.SUITE: lsqb, snb.SUITE: snb}.get(suite)
+    mine = SUITES.get(suite)
     text = mine.query_texts() if mine else "\n".join(out)
     if a.out:
         open(a.out, "w").write(text)
@@ -612,7 +626,7 @@ def _qualify_once(a):
     if "ops_root" in params:
         eng.close()
         _qualify_snb(a, params, forms, fpath, ppath, partial)
-    for q in [q for q in gc.QUERIES + gc.LSQB if q in params]:
+    for q in [q for q in gc.QUERIES + gc.LSQB + gc.BI if q in params]:
         if q in forms:
             continue
 
@@ -1044,7 +1058,7 @@ def _smoke(a, lock):
     table = outcome_table(
         core.read_rows(p(sub.work, "rows.jsonl")),
         backends,
-        {lsqb.SUITE: gc.LSQB, snb.SUITE: snb.IDS}.get(a.suite, gc.ALL),
+        {lsqb.SUITE: gc.LSQB, snb.SUITE: snb.IDS, snb_bi.SUITE: gc.BI}.get(a.suite, gc.ALL),
     )
     open(p(sub.work, "smoke_outcomes.md"), "w").write(table + "\n")
     print("\nOutcomes of one run of each cell (stand-in smoke data, never a result of the study):\n")
@@ -1119,7 +1133,7 @@ def parser():
     s.add_argument("--data-root", required=True)
     s.add_argument("--profile", default="smoke", choices=sorted(data.PROFILES))
     s.add_argument(
-        "--suite", default="lanes", choices=["lanes", *SUITES], help="lsqb or snb: that suite's schema and cells"
+        "--suite", default="lanes", choices=["lanes", *SUITES], help="lsqb, snb, or snb_bi: that suite's schema and cells"
     )
     s.set_defaults(f=cmd_make_synth)
     s = sub.add_parser("make-lsqb")
@@ -1141,6 +1155,13 @@ def parser():
     s.add_argument("--per-query", type=int, default=20, help="published reads checked for each read query")
     s.add_argument("--upto", type=int, default=50_000, help="the operations of the validation file that are replayed")
     s.set_defaults(f=cmd_make_snb)
+    s = sub.add_parser("make-snb-bi")
+    s.add_argument("--data-root", required=True)
+    s.add_argument("--snapshot", required=True, help="the `initial_snapshot` folder of an unpacked bi-sf<N>-composite-merged-fk archive")
+    s.add_argument("--parameters", required=True, help="the unpacked `parameters-sf<N>` folder of the published BI parameters")
+    s.add_argument("--sf", required=True, type=_number, help="the scale factor of both, such as 0.1 or 1")
+    s.add_argument("--per-variant", type=int, default=5, help="bindings of each parameter file")
+    s.set_defaults(f=cmd_make_snb_bi)
     s = sub.add_parser("make-ldbc")
     s.add_argument("--data-root", required=True)
     s.add_argument(

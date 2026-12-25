@@ -157,13 +157,16 @@ for q_ in sd.IDS:
         "params": "published",
     }
 WRITES |= set(sd.INS)
+BI = [f"BI{i}" for i in range(1, 21)]  # LDBC SNB BI, only on an SNB BI data root (`graph_snb_bi`)
+for q_ in BI:
+    BY_ID[q_] = {"id": q_, "lane": LANE_OLAP, "name": f"LDBC SNB {q_}", "suite": f"LDBC SNB BI Q{q_[2:]}", "params": "published"}
 ALL = (
     QUERIES + writes.IDS
 )  # every cell of the two lanes; `QUERIES` are the reads, which have a binding and an expected answer
 
 
 def scale_name(profile, suite="lanes"):
-    return f"{'lsqb' if suite == 'lsqb' else 'snb'}_{profile}"
+    return f"{ {'lsqb': 'lsqb', 'snb_bi': 'snbbi'}.get(suite, 'snb') }_{profile}"
 
 
 def cell_list(backends, scale):
@@ -173,6 +176,7 @@ def cell_list(backends, scale):
 
     out = []
     lsqb = scale.startswith("lsqb_")
+    bi = scale.startswith("snbbi_")
     for b in backends:
         if scale.startswith("snbiv1_"):  # the reads, and the updates in the class `bounded`
             out += [
@@ -188,9 +192,9 @@ def cell_list(backends, scale):
             continue
         out += [
             {"backend": b, "lane": BY_ID[q]["lane"], "scale": scale, "workload": q, "durability_class": bc.NO_CLASS}
-            for q in (LSQB if lsqb else QUERIES)
+            for q in (LSQB if lsqb else BI if bi else QUERIES)
         ]
-        if lsqb:  # read-only
+        if lsqb or bi:  # read-only
             continue
         cls = ge.ENGINES.get(b)
         if cls is None or not hasattr(cls, "w_add") or b.endswith("_nogav"):
@@ -311,6 +315,7 @@ def run_query(eng, cell, form, params, golden, row, on_cap, cap_s=core.CAP_S, w=
     if BY_ID[q]["lane"] == LANE_OLTP:
         return run_point_query(eng, cell, form, params, golden, row, on_cap, cap_s)
     binds, exp = params[q], golden[q]
+    equal = getattr(eng, "equal", data.equal)  # SNB BI answers are not rows of integers
 
     def one(b):
         with tcells.Watchdog(cap_s, lambda: on_cap and on_cap(time.perf_counter())):
@@ -325,7 +330,7 @@ def run_query(eng, cell, form, params, golden, row, on_cap, cap_s=core.CAP_S, w=
     for b, e in zip(binds, exp):
         r, dt = one(b)
         cold.append(dt)
-        ok_cold &= data.equal(r, e)
+        ok_cold &= equal(r, e)
     memory_peak.count_calls()  # the cold pass is over: the timed executions are the CPU figure
     reps = 1 if max(cold) > core.COLD_REDUCE_S else w
     times, ok_all, rows_n = [], bool(ok_cold), []
@@ -335,7 +340,7 @@ def run_query(eng, cell, form, params, golden, row, on_cap, cap_s=core.CAP_S, w=
             r, dt = one(b)
             times.append(dt * 1000)
             res.append(r)
-        ok_all &= all(data.equal(r, e) for r, e in zip(res, exp))
+        ok_all &= all(equal(r, e) for r, e in zip(res, exp))
         rows_n = [len(r) for r in res]
     row.update(
         {
@@ -389,6 +394,8 @@ def execute(cell, eng, store, run_dir, forms, params, golden, claim_cpus, emit):
             )
             return
         row.update({"form": f["form"], "form_outcome": f["outcome"]})
+        if f.get("why"):
+            row["form_why"] = f["why"]
         run_query(eng, cell, f["form"], params, golden, row, on_cap)
         row["outcome"] = f["outcome"] if row["answer_ok"] else "wrong"
 
@@ -452,13 +459,16 @@ def qualify_query(eng, q, params, golden, classify, cap_s=core.CAP_S, on_cap=Non
                         if track:
                             track(None, None)
                 nrows += len(r)
-                ok &= data.equal(r, golden[q][bi])
+                ok &= getattr(eng, "equal", data.equal)(r, golden[q][bi])
                 if not ok:
                     break
             tried.append({"form": form, "status": "ok" if ok else "wrong", "rows": nrows})
             if ok:
-                rewrite = k > 0 or form in getattr(eng, "REWRITE_FORMS", ())
-                return {"form": form, "outcome": "rewrite" if rewrite else "answered", "tried": tried}
+                why = getattr(eng, "rewrite_of", lambda _: None)(q)  # SNB BI: a text of the engine's own, and why
+                rewrite = why or k > 0 or form in getattr(eng, "REWRITE_FORMS", ())
+                out = {"form": form, "outcome": "rewrite" if rewrite else "answered", "tried": tried}
+                why = why or getattr(eng, "note_of", lambda _: None)(q)
+                return {**out, "why": why} if why else out
             kinds.add("wrong")
         except NotImplementedError as e:
             tried.append({"form": form, "status": "error", "error": f"{type(e).__name__}: {e}"[:400]})

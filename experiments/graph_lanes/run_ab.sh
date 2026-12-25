@@ -4,6 +4,7 @@
 # Environment: GL_DATA (the data root this study reads: load/ and inputs.json), GL_WORK (the study folder), GL_RUN (run name, YY.MM),
 # HUMEM_HOST_CPUS (the solo lane's cpus, default 0-11), GL_MEM_GB (memory cap of one cell, default 24: two caps fit in 48 GB), GL_PROFILE (small by default),
 # GL_SUITE=snb (off by default): the same for LDBC SNB Interactive v1 (real files: `graph_cli.py make-snb`).
+# GL_SUITE=snb_bi (off by default): the same for LDBC SNB BI (real files: `graph_cli.py make-snb-bi`).
 # GL_SUITE=lsqb (off by default): `inputs` writes LSQB's stand-in instead, and every later phase runs the nine LSQB cells on it; give it its own GL_DATA and GL_WORK (real files: `graph_cli.py make-lsqb`).
 # GL_BACKENDS, GL_ONLY (comma list of cells for `solo`), Parallel pass (shared queue, humemai/mmdbbench#378): the workers follow from the cores (HUMEM_HOST_CPUS, else the affinity; worker_sets.py). QUEUE_BUDGET_GB, QUEUE_MARGIN_MB, no defaults (the pass refuses to start without them); QUEUE_PEAK_FALLBACK_GB (optional, `plan` only). QUEUE_CALIBRATION_FIRST_GB (optional, with it, `plan` only): a cell with no measured peak is first calibrated at this smaller cap in GiB so several calibration runs fit the budget at once, and again at the fallback cap if it goes over (#676).
 # `inputs` writes the STAND-IN data root (the loader of the pinned LDBC files is the next step of the lane, #330): a study on it is never a result.

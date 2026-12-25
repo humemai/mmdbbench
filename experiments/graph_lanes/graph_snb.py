@@ -639,6 +639,13 @@ class SnbArcade(_Cypher):
 class SnbLadybug(_Cypher):
     PORT = "ladybug"
     TYPE = {"int": "INT64", "str": "STRING", "list": "STRING[]"}
+    TEMPORAL = {}  # column -> type, for a suite that stores instants as the engine's own type (`graph_snb_bi`)
+
+    def file_rows(self, name, records):
+        return records
+
+    def after_load(self):
+        """Statements after the `COPY`s, inside the clock of the load."""
 
     def load(self, data_dir, store):
         os.makedirs(store, exist_ok=True)
@@ -656,17 +663,17 @@ class SnbLadybug(_Cypher):
                         w.writerow(f"[{','.join(v)}]" if isinstance(v, list) else v for v in r)
 
             for label in sd.NODES:
-                put(label, sd.rows(data_dir, label))
+                put(label, self.file_rows(label, sd.rows(data_dir, label)))
             for e in sd.EDGES:
-                put(e[0], sd.rows(data_dir, e[0]))
+                put(e[0], self.file_rows(e[0], sd.rows(data_dir, e[0])))
             self._db(path)
             t0 = time.time()
             for label in sd.NODES:
-                cols = ", ".join(f"{c} {self.TYPE[k]}" for c, k in sd.columns(label))
+                cols = ", ".join(f"{c} {self.TEMPORAL.get(c) or self.TYPE[k]}" for c, k in sd.columns(label))
                 self.cx.execute(f"CREATE NODE TABLE {label}({cols}, PRIMARY KEY(id))")
             for t, es in pairs.items():
                 ends = ", ".join(f"FROM {a} TO {b}" for _, _, a, b, _ in es)
-                prop = "".join(f", {p} INT64" for p in dict.fromkeys(e[4] for e in es if e[4]))
+                prop = "".join(f", {p} {self.TEMPORAL.get(p, 'INT64')}" for p in dict.fromkeys(e[4] for e in es if e[4]))
                 self.cx.execute(f"CREATE REL TABLE {t}({ends}{prop})")
             options = "header=false, quote='\"', escape='\"', parallel=false, auto_detect=false"
             for label in sd.NODES:
@@ -675,6 +682,7 @@ class SnbLadybug(_Cypher):
                 for f, _, a, b, _ in es:
                     pair = f", from='{a}', to='{b}'" if len(es) > 1 else ""
                     self.cx.execute(f"COPY {t} FROM '{tmp}/{f}.csv' ({options}{pair})")
+            self.after_load()
             build_s = time.time() - t0
         counts = self.snb_counts()
         self.close()

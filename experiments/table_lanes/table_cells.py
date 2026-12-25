@@ -449,6 +449,7 @@ class Watchdog:
 
 def run_olap(eng, cell, form, queries, ref, row, cap_s=core.CAP_S, w=core.W_TIMED, on_cap=None, full=None):
     n = int(cell["workload"][1:])
+    row["stored_types"] = getattr(eng, "STORED_TYPES", None)
     stmts = tpch.apply_form(queries[n]["stmts"], form)
     eng.query_no = n  # an engine with a language of its own (table_native.py) runs its translation of query n
 
@@ -661,6 +662,7 @@ def read_back_lines(eng, sets):
 
 
 def run_oltp(eng, cell, ws, row):
+    row["stored_types"] = getattr(eng, "STORED_TYPES", None)
     w = cell["workload"]
     if tpcc.is_tpcc(w):
         return tpcc.run_cell(eng, cell, row)

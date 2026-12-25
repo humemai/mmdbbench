@@ -120,19 +120,19 @@ QUERIES = {
     7: (
         "sql",
         f"""SELECT supp_nation, cust_nation, l_year, sum(rev) AS revenue FROM (
-  SELECT l_supp.s_nation.n_name AS supp_nation, l_order.o_cust.c_nation.n_name AS cust_nation, l_shipdate.substring(0, 4) AS l_year, {REV} AS rev FROM lineitem
+  SELECT l_supp.s_nation.n_name AS supp_nation, l_order.o_cust.c_nation.n_name AS cust_nation, l_shipdate.format('yyyy') AS l_year, {REV} AS rev FROM lineitem
   WHERE l_shipdate >= '1995-01-01' AND l_shipdate <= '1996-12-31') WHERE (supp_nation = 'FRANCE' AND cust_nation = 'GERMANY') OR (supp_nation = 'GERMANY' AND cust_nation = 'FRANCE')
   GROUP BY supp_nation, cust_nation, l_year ORDER BY supp_nation, cust_nation, l_year""",
     ),
     8: (
         "sql",
-        f"""SELECT o_year, b / t AS mkt_share FROM (SELECT l_order.o_orderdate.substring(0, 4) AS o_year, sum(CASE WHEN l_supp.s_nation.n_name = 'BRAZIL' THEN {REV} ELSE 0 END) AS b, sum({REV}) AS t FROM lineitem
+        f"""SELECT o_year, b / t AS mkt_share FROM (SELECT l_order.o_orderdate.format('yyyy') AS o_year, sum(CASE WHEN l_supp.s_nation.n_name = 'BRAZIL' THEN {REV} ELSE 0 END) AS b, sum({REV}) AS t FROM lineitem
   WHERE l_part.p_type = 'ECONOMY ANODIZED STEEL' AND l_order.o_orderdate >= '1995-01-01' AND l_order.o_orderdate <= '1996-12-31' AND l_order.o_cust.c_nation.n_region.r_name = 'AMERICA'
-  GROUP BY l_order.o_orderdate.substring(0, 4)) ORDER BY o_year""",
+  GROUP BY l_order.o_orderdate.format('yyyy')) ORDER BY o_year""",
     ),
     9: (
         "sql",
-        f"""SELECT nation, o_year, sum(amount) AS sum_profit FROM (SELECT l_supp.s_nation.n_name AS nation, l_order.o_orderdate.substring(0, 4) AS o_year,
+        f"""SELECT nation, o_year, sum(amount) AS sum_profit FROM (SELECT l_supp.s_nation.n_name AS nation, l_order.o_orderdate.format('yyyy') AS o_year,
   {REV} - l_ps.ps_supplycost * l_quantity AS amount FROM lineitem WHERE l_part.p_name LIKE '%green%') GROUP BY nation, o_year ORDER BY nation, o_year DESC""",
     ),
     10: (

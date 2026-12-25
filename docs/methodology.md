@@ -15,6 +15,19 @@ This page is the entry point to the rules of the next run, the next small pass (
 9. **Warm-up is declared.** Each database starts its queries with its own files dropped from the page cache. In the lifecycle lane only the cold reopen does so: its warm reopen, the recovery after a kill, and the queries after each growth step run on the cache as the run left it. Redis serves its data from memory. Each lane's rule file says which executions are warm-up and which are timed.
 10. **Mistakes are corrected in the open.** A mistake found later is corrected by a dated change, by the same rule for every database. An error in a setup is fixed and the cell is rerun on the same release. The earlier result and the reason go into the [changelog](changelog.md), and old rows stay visible. A fix inside a database counts only as a new tagged release. A change of a rule is dated in [Decisions](decisions.md).
 
+## Money and dates
+
+In the table lanes each database stores a column in the type its own documentation gives for that kind of value: an exact decimal for money and a date type for dates where it has one. A database without them uses its closest type. Each row records the types (`stored_types`), and the answers are checked the same way for every database ([#1001](https://github.com/humemai/mmdbbench/issues/1001)).
+
+| Database | Money | TPC-H dates | TPC-C time stamps | Vendor page |
+|---|---|---|---|---|
+| PostgreSQL, DuckDB | `DECIMAL(15,2)` | `DATE` | `TIMESTAMP` | [PostgreSQL](https://www.postgresql.org/docs/current/datatype-numeric.html), [DuckDB](https://duckdb.org/docs/stable/sql/data_types/numeric) |
+| ArcadeDB | `DECIMAL` | `DATE` | `DATETIME` | [data types](https://docs.arcadedb.com/arcadedb/reference/datatypes.html) |
+| MongoDB | `Decimal128` | BSON `date` | BSON `date` | [monetary data](https://www.mongodb.com/docs/manual/tutorial/model-monetary-data/), [BSON types](https://www.mongodb.com/docs/manual/reference/bson-types/#date) |
+| SurrealDB | `decimal` | `date` | `datetime` | [numbers](https://surrealdb.com/docs/surrealql/datamodel/numbers), [dates and times](https://surrealdb.com/docs/reference/query-language/language-primitives/data-types/dates-and-times) |
+| SQLite, HumemDB | `REAL` (no decimal type) | `TEXT` (no date type) | `TEXT` | [datatypes](https://www.sqlite.org/datatype3.html) |
+| ArangoDB | double (no decimal type) | ISO text (no date type) | ISO text | [data types](https://docs.arangodb.com/stable/concepts/data-structure/documents/) |
+
 ## Memory and cores
 
 - No run is pinned to cores of its own. A job asks only for a core type. All runs are placed on all performance cores, and each has a CPU quota with a 10 ms period ([decision](decisions.md#a-cell-is-not-pinned-to-cores-of-its-own-2026-12-24)). Efficiency cores stay idle.

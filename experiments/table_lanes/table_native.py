@@ -45,9 +45,16 @@ def date_plus(iso, days=0, months=0):
     return (d + datetime.timedelta(days=days)).isoformat()
 
 
+def plain(v):
+    """A stored date as the driver gives it (a `date`, or a `datetime` at midnight) as the ISO text the lane's answers and update files hold."""
+    if isinstance(v, datetime.datetime):
+        v = v.date()
+    return v.isoformat() if isinstance(v, datetime.date) else v
+
+
 def to_rows(docs, cols, scalar=False):
     """Row tuples in the order of `cols`. A query with no GROUP BY (`scalar`) returns one row of NULLs when nothing matched, as SQL does."""
-    rows = [tuple(d.get(c) for c in cols) for d in docs]
+    rows = [tuple(plain(d.get(c)) for c in cols) for d in docs]
     if scalar and not rows:
         return [tuple(None for _ in cols)]
     return rows

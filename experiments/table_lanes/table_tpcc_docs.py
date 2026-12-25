@@ -27,7 +27,6 @@ class Exact(tpcc.Dialect):
 
 
 class Mongo(Exact):
-    stored_types = "money and rates `Decimal128`, dates BSON `date`"
     isolation = "snapshot (read concern `snapshot`; committed at the class's write concern w:1, and MongoDB promises a majority-committed snapshot only at w:majority)"
 
     def open(self, eng):
@@ -39,7 +38,6 @@ class Mongo(Exact):
 
 class Arango(tpcc.Dialect):
     exact = False
-    stored_types = "money and rates double, dates ISO text: ArangoDB has no exact decimal type and no date type"
     isolation = "snapshot (stream transaction on a single server)"
 
     def begin(self, eng, read_only):
@@ -47,7 +45,6 @@ class Arango(tpcc.Dialect):
 
 
 class Surreal(Exact):
-    stored_types = "money and rates `decimal`, dates `datetime`"
     isolation = "snapshot (SurrealDB offers no SERIALIZABLE on SurrealKV)"
 
     def begin(self, eng, read_only):

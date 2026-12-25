@@ -1,7 +1,7 @@
 """The 22 TPC-H queries as MongoDB aggregation pipelines (the validation parameters of `qgen -d`), for the table-lane class `MongoEngine` (humemai/mmdbbench#328).
 
-Pure data: no import of pymongo, so a test can check the shape of every pipeline without a server. One collection per TPC-H table, the schema of the lane's other classes (dates are ISO text,
-decimals are doubles). A join is `$lookup` (the vendor's equality join, on an indexed field of the joined collection), a correlated subquery is a `$lookup` with a `pipeline` and `let`,
+Pure data: no import of pymongo, so a test can check the shape of every pipeline without a server. One collection per TPC-H table, money is `Decimal128` and dates are BSON dates: a constant
+here is a Python `Decimal` or `datetime`, which the class's codec sends in those types (`table_engine_mongodb.exact_codec`). A join is `$lookup` (the vendor's equality join, on an indexed field of the joined collection), a correlated subquery is a `$lookup` with a `pipeline` and `let`,
 a scalar subquery over the whole set is `$setWindowFields` with the default window (the whole partition), a `NOT IN` or `NOT EXISTS` is a `$lookup` whose result must be empty.
 Every one of the 22 queries has a form in the aggregation framework (https://www.mongodb.com/docs/manual/reference/operator/aggregation-pipeline/ , 9.0), so no query of this class is
 `cannot express`; a wrong answer is `wrong` and a server error is `error`.
@@ -9,7 +9,10 @@ Every one of the 22 queries has a form in the aggregation framework (https://www
 Each entry: (collection, pipeline, columns of the select list in order, scalar, parameters the translation relies on). `scalar` is a query without GROUP BY.
 """
 
+from decimal import Decimal
+
 from table_native import date_plus
+from table_tpch import utc as day
 
 STAGES = {"$match", "$group", "$sort", "$limit", "$project", "$lookup", "$unwind", "$addFields", "$setWindowFields"}
 
@@ -33,12 +36,12 @@ def join(frm, local, foreign, as_, pipeline=None, let=None):
 
 
 def year(path):
-    return {"$toInt": {"$substrBytes": [path, 0, 4]}}
+    return {"$year": path}
 
 
 def between(field, lo, hi):
-    """lo <= field < hi on ISO text."""
-    return {field: {"$gte": lo, "$lt": hi}}
+    """lo <= field < hi on a date column, the bounds as ISO text."""
+    return {field: {"$gte": day(lo), "$lt": day(hi)}}
 
 
 def build():
@@ -47,7 +50,7 @@ def build():
     q[1] = (
         "lineitem",
         [
-            {"$match": {"l_shipdate": {"$lte": date_plus("1998-12-01", days=-90)}}},
+            {"$match": {"l_shipdate": {"$lte": day(date_plus("1998-12-01", days=-90))}}},
             {
                 "$group": {
                     "_id": {"f": "$l_returnflag", "s": "$l_linestatus"},
@@ -130,14 +133,18 @@ def build():
         [
             {"$match": {"c_mktsegment": "BUILDING"}},
             *join(
-                "orders", "c_custkey", "o_custkey", "o", pipeline=[{"$match": {"o_orderdate": {"$lt": "1995-03-15"}}}]
+                "orders",
+                "c_custkey",
+                "o_custkey",
+                "o",
+                pipeline=[{"$match": {"o_orderdate": {"$lt": day("1995-03-15")}}}],
             ),
             *join(
                 "lineitem",
                 "o.o_orderkey",
                 "l_orderkey",
                 "l",
-                pipeline=[{"$match": {"l_shipdate": {"$gt": "1995-03-15"}}}],
+                pipeline=[{"$match": {"l_shipdate": {"$gt": day("1995-03-15")}}}],
             ),
             {
                 "$group": {
@@ -218,7 +225,7 @@ def build():
             {
                 "$match": {
                     **between("l_shipdate", "1994-01-01", "1995-01-01"),
-                    "l_discount": {"$gte": 0.05, "$lte": 0.07},
+                    "l_discount": {"$gte": Decimal("0.05"), "$lte": Decimal("0.07")},
                     "l_quantity": {"$lt": 24},
                 }
             },
@@ -239,7 +246,7 @@ def build():
                 "s.s_suppkey",
                 "l_suppkey",
                 "l",
-                pipeline=[{"$match": {"l_shipdate": {"$gte": "1995-01-01", "$lte": "1996-12-31"}}}],
+                pipeline=[{"$match": {"l_shipdate": {"$gte": day("1995-01-01"), "$lte": day("1996-12-31")}}}],
             ),
             *join("orders", "l.l_orderkey", "o_orderkey", "o"),
             *join("customer", "o.o_custkey", "c_custkey", "c"),
@@ -281,7 +288,7 @@ def build():
                 "l.l_orderkey",
                 "o_orderkey",
                 "o",
-                pipeline=[{"$match": {"o_orderdate": {"$gte": "1995-01-01", "$lte": "1996-12-31"}}}],
+                pipeline=[{"$match": {"o_orderdate": {"$gte": day("1995-01-01"), "$lte": day("1996-12-31")}}}],
             ),
             *join("customer", "o.o_custkey", "c_custkey", "c"),
             *join("nation", "c.c_nationkey", "n_nationkey", "n1"),
@@ -388,7 +395,7 @@ def build():
                 }
             },
             {"$setWindowFields": {"output": {"total": {"$sum": "$value"}}}},
-            {"$match": {"$expr": {"$gt": ["$value", {"$multiply": ["$total", 0.0001]}]}}},
+            {"$match": {"$expr": {"$gt": ["$value", {"$multiply": ["$total", Decimal("0.0001")]}]}}},
             {"$sort": {"value": -1}},
             {"$project": {"_id": 0, "ps_partkey": "$_id", "value": 1}},
         ],
@@ -469,7 +476,7 @@ def build():
                     "total": {"$sum": rev()},
                 }
             },
-            {"$project": {"_id": 0, "promo_revenue": {"$divide": [{"$multiply": [100.0, "$promo"]}, "$total"]}}},
+            {"$project": {"_id": 0, "promo_revenue": {"$divide": [{"$multiply": [100, "$promo"]}, "$total"]}}},
         ],
         ["promo_revenue"],
         True,
@@ -549,9 +556,9 @@ def build():
             lk("lineitem", "p_partkey", "l_partkey", "l"),
             {"$addFields": {"avg_qty": {"$avg": "$l.l_quantity"}}},
             {"$unwind": "$l"},
-            {"$match": {"$expr": {"$lt": ["$l.l_quantity", {"$multiply": [0.2, "$avg_qty"]}]}}},
+            {"$match": {"$expr": {"$lt": ["$l.l_quantity", {"$multiply": [Decimal("0.2"), "$avg_qty"]}]}}},
             {"$group": {"_id": None, "total": {"$sum": "$l.l_extendedprice"}}},
-            {"$project": {"_id": 0, "avg_yearly": {"$divide": ["$total", 7.0]}}},
+            {"$project": {"_id": 0, "avg_yearly": {"$divide": ["$total", Decimal("7.0")]}}},
         ],
         ["avg_yearly"],
         True,
@@ -653,7 +660,7 @@ def build():
                     "$expr": {
                         "$and": [
                             {"$gt": [{"$size": "$l"}, 0]},
-                            {"$gt": ["$ps.ps_availqty", {"$multiply": [0.5, {"$sum": "$l.l_quantity"}]}]},
+                            {"$gt": ["$ps.ps_availqty", {"$multiply": [Decimal("0.5"), {"$sum": "$l.l_quantity"}]}]},
                         ]
                     }
                 }

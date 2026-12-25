@@ -78,6 +78,7 @@ class DocArcadeServer(tas.ArcadeServerEngine, de.DocArcade):
     name = "arcadedb_server"
     klass = "served"
     OWN_JOB = False
+    PARSE_FLOAT = float  # the documents hold doubles (the table class reads its `DECIMAL` money as `Decimal`)
     EXTRA_DEPS = []
     JAVA = ""
     ARCADEDB_BUILD = "jvm"

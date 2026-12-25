@@ -8,7 +8,7 @@ on an indexed column, or by `IN` over a `LET` set. A query that has no such form
 
   image       the pinned `surrealdb/surrealdb@sha256:c53cdf22...` (v4.1.4), the digest of every served SurrealDB arm of the repository (the document lanes' `IMAGE`).
   tables      one table per TPC-H table in the database `tpch`, one record per row with the table's column names as fields. The record id is the primary key (the key of the table, or the
-              array of the two columns of `partsupp` and `lineitem`), so a lookup by key is a record fetch. Dates are ISO text and decimals floats, as in the other native classes.
+              array of the two columns of `partsupp` and `lineitem`), so a lookup by key is a record fetch. Money is `decimal` and a date column is `date` (`VALUES`, the vendor pages there).
   indexes     the lane's one list (`table_tpch.INDEXES`) as `DEFINE INDEX`, the unique ones `UNIQUE`, built after the load with `CONCURRENTLY` and polled until `ready`.
   load        `INSERT INTO t $docs RETURN NONE`, 1,000 records per statement; a statement the server rejects as a transient transaction conflict is sent again (at most 8 attempts), row counts checked.
   durability  class `bounded`: the storage path option `sync=1s` (a flush of the write-ahead log every 1 s); the check cell at `strict`: `sync=every` (the sync of every commit, the engine's own default).
@@ -61,8 +61,18 @@ def record_key(table, doc, schema=tpch):
     return (k[0] if len(k) == 1 else k) if k else None
 
 
+def plain_date(value):
+    """A `datetime` at midnight as the SDK's `PlainDate`, which SurrealDB stores as its `date` type (a calendar day; a `datetime` value would be an instant)."""
+    from surrealdb import PlainDate
+
+    return PlainDate.from_date(value)
+
+
 def with_id(schema, table, doc):
-    """The row with its record id; a table without a primary key gets the server's."""
+    """The row as it is stored: a date column as a SurrealDB `date`, and its record id; a table without a primary key gets the server's."""
+    for c, k in schema.TABLES[table]:
+        if k == "date":
+            doc[c] = plain_date(doc[c])
     if (key := record_key(table, doc, schema)) is not None:
         doc["id"] = key
     return doc
@@ -112,6 +122,10 @@ class SurrealEngine(nat.NativeMixin, tl.Engine):
     has_txn = True
     TXN_CHECK = True
     TPCC = True
+    # money `decimal` (https://surrealdb.com/docs/surrealql/datamodel/numbers), dates `date`
+    # (https://surrealdb.com/docs/reference/query-language/language-primitives/data-types/dates-and-times); `with_id` makes the date
+    STORED_TYPES = "money and rates `decimal`, dates `date`, time stamps `datetime`"
+    VALUES = tpch.EXACT
     txn = None  # the transaction a TPC-C client holds open (table_tpcc_docs.py)
     FORM = "surrealql"
     DESIGN_ROW = "surrealdb_served"
@@ -252,9 +266,7 @@ class SurrealEngine(nat.NativeMixin, tl.Engine):
             for t in self.schema.LOAD_ORDER:
                 names = [c for c, _ in self.schema.TABLES[t]]
                 batch, n = [], 0
-                for row in self.schema.read_table(
-                    os.path.join(data_dir, f"{t}.tbl"), t, as_decimal=getattr(self.schema, "TPCC", False)
-                ):
+                for row in self.schema.read_table(os.path.join(data_dir, f"{t}.tbl"), t, as_decimal=True):
                     d = dict(zip(names, row))
                     batch.append(with_id(self.schema, t, d))
                     n += 1
@@ -392,7 +404,7 @@ class SurrealEngine(nat.NativeMixin, tl.Engine):
         names = [c for c, _ in tpch.TABLES[table]]
         tgt, where = self._target(table, keycol, "$k")
         rows = self.cx.query(f"SELECT * FROM {tgt}{where}", {"k": key}).execute()[-1]
-        return [(r[col],) if col else tuple(r[c] for c in names) for r in rows]
+        return [(nat.plain(r[col]),) if col else tuple(nat.plain(r[c]) for c in names) for r in rows]
 
     def op_inc(self, table, col, delta, keycol, key):
         tgt, where = self._target(table, keycol, "$k")
@@ -557,9 +569,7 @@ class SurrealEmbeddedEngine(SurrealEngine):
         for t in self.schema.LOAD_ORDER:
             names = [c for c, _ in self.schema.TABLES[t]]
             batch, n = [], 0
-            for row in self.schema.read_table(
-                os.path.join(data_dir, f"{t}.tbl"), t, as_decimal=getattr(self.schema, "TPCC", False)
-            ):
+            for row in self.schema.read_table(os.path.join(data_dir, f"{t}.tbl"), t, as_decimal=True):
                 d = dict(zip(names, row))
                 batch.append(with_id(self.schema, t, d))
                 n += 1

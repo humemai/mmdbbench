@@ -8,8 +8,8 @@ design says document engines run the TPC tables as collections with `$lookup` (d
   image       the pinned `mongo@sha256:d1abe5d5...` (9.0.9, the pin of the document lanes and of the durability audit), `mongod` as a single-node replica set (`--replSet rs0`, one member
               `127.0.0.1:27017`, initiated at the first start; a multi-document transaction needs a replica set, see below), `--wiredTigerCacheSizeGB` the vendor's own default proportion of the cap (50 percent of the memory minus 1 GB, at least 0.25 GB), `--memory`
               = the cap, the cell's cpuset. The container's port is published on 127.0.0.1 only; no access control (as in every other lane).
-  collections one per TPC-H table in the database `tpch`, one document per row with the table's column names as fields, no `_id` of our own (the server adds an ObjectId). `date` columns are ISO
-              text, as in SQLite and ArcadeDB (the registered rules fold the date arithmetic the same way, `date_plus`); decimals are doubles.
+  collections one per TPC-H table in the database `tpch`, one document per row with the table's column names as fields, no `_id` of our own (the server adds an ObjectId). money is `Decimal128` and
+              a `date` column is a BSON date (the midnight of the day, UTC), the types the vendor gives for them (`VALUES`, the links there).
   indexes     the lane's one list (`table_tpch.INDEXES`): the unique ones are unique indexes (compound for `partsupp` and `lineitem`), the others plain indexes, all built after the load.
               MongoDB has every kind of index of the list, so none is skipped.
   load        `insert_many(ordered=False)` of 20,000 documents per call at write concern `{w: 1, j: false}` (the driver's bulk form, the same rows as the other classes, read from the `.tbl` files
@@ -53,7 +53,7 @@ def cache_gb(mem_gb):
 
 
 def exact_codec():
-    """The codec of the driver that writes Python `Decimal` as `Decimal128` and reads it back as `Decimal` (money of the TPC-C store)."""
+    """The codec of the driver that writes Python `Decimal` as `Decimal128` and reads it back as `Decimal` (money of the TPC-H and TPC-C stores)."""
     from bson.codec_options import CodecOptions, TypeCodec, TypeRegistry
     from bson.decimal128 import Decimal128
 
@@ -75,6 +75,11 @@ class MongoEngine(nat.NativeMixin, tl.Engine):
     has_txn = True
     TXN_CHECK = True
     TPCC = True
+    STORED_TYPES = "money and rates `Decimal128`, dates and time stamps BSON `date`"
+    VALUES = (
+        tpch.EXACT
+    )  # money `Decimal128`, dates BSON `date` (https://www.mongodb.com/docs/manual/tutorial/model-monetary-data/,
+    # https://www.mongodb.com/docs/manual/reference/bson-types/#date)
     read_concern = (
         None  # `begin` asks for it: `snapshot` in a TPC-C cell (table_tpcc_docs.py), the server's default elsewhere
     )
@@ -223,9 +228,7 @@ class MongoEngine(nat.NativeMixin, tl.Engine):
                 )
                 names = [c for c, _ in self.schema.TABLES[t]]
                 batch, n = [], 0
-                for row in self.schema.read_table(
-                    os.path.join(data_dir, f"{t}.tbl"), t, as_decimal=getattr(self.schema, "TPCC", False)
-                ):
+                for row in self.schema.read_table(os.path.join(data_dir, f"{t}.tbl"), t, as_decimal=True):
                     batch.append(dict(zip(names, row)))
                     n += 1
                     if len(batch) >= BATCH:
@@ -334,7 +337,8 @@ class MongoEngine(nat.NativeMixin, tl.Engine):
     def run_query(self, n, stmts):
         coll, pipeline, cols, scalar, tokens = mq.QUERIES[n]
         nat.check_params(n, stmts, tokens)
-        return nat.to_rows(self.db[coll].aggregate(pipeline, allowDiskUse=True), cols, scalar)
+        # the handle's codec writes the pipeline's decimals as `Decimal128` and reads them back
+        return nat.to_rows(self.handles[coll].aggregate(pipeline, allowDiskUse=True), cols, scalar)
 
     # ------------------------------------------------------------ the OLTP statements
     def op_insert(self, table, docs):
@@ -348,7 +352,7 @@ class MongoEngine(nat.NativeMixin, tl.Engine):
         d = self.handles[table].find_one({keycol: key}, {"_id": 0}, session=self.sess)
         if d is None:
             return []
-        return [(d[col],)] if col else [tuple(d[c] for c in names)]
+        return [(nat.plain(d[col]),)] if col else [tuple(nat.plain(d[c]) for c in names)]
 
     def op_inc(self, table, col, delta, keycol, key):
         self.handles[table].update_one({keycol: key}, {"$inc": {col: delta}}, session=self.sess)

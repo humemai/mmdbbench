@@ -155,9 +155,13 @@ def cmd_prepare(a):
 
 
 def cmd_print_queries(a):
-    if a.data_root and not os.path.isfile(p(a.data_root, "inputs.json")):
-        print(f"{a.data_root} has no inputs.json: nothing is printed")
-        return 1
+    if a.data_root:
+        try:
+            with open(p(a.data_root, "inputs.json")) as fh:
+                json.load(fh)["generator"]
+        except (OSError, TypeError, KeyError, ValueError) as err:
+            print(f"{a.data_root} has no readable inputs.json ({err!r}): nothing is printed")
+            return 1
     out = [
         "# SQL text of the graph cells",
         "",

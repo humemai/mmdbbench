@@ -590,16 +590,26 @@ class LsqbArcade(Lsqb):
     def batch_body(self, plan, store):
         """The server takes the upload while the client makes it, so the two times cannot be told apart: the file is written before the clock, then streamed."""
         path = os.path.join(store, "batch.jsonl")
+
+        def drop(fh, end=0):  # keeps the harness's file out of the page cache, which the load's memory peak counts
+            os.posix_fadvise(fh.fileno(), 0, end, os.POSIX_FADV_DONTNEED)
+
         with open(path, "w") as fh:
-            for line in itertools.chain(arcadedb.vertex_lines(plan), arcadedb.edge_lines(plan)):
+            for i, line in enumerate(itertools.chain(arcadedb.vertex_lines(plan), arcadedb.edge_lines(plan)), 1):
                 fh.write(json.dumps(line) + "\n")
+                if i % 200_000 == 0:  # a page is dropped only once it is on disk
+                    fh.flush()
+                    os.fdatasync(fh.fileno())
+                    drop(fh)
             fh.flush()
-            os.fsync(fh.fileno())  # out of the page cache, so the load's memory peak does not count the harness's file
-            os.posix_fadvise(fh.fileno(), 0, 0, os.POSIX_FADV_DONTNEED)
+            os.fdatasync(fh.fileno())
+            drop(fh)
 
         def body():
             with open(path, "rb") as fh:
-                yield from iter(lambda: b"".join(fh.readlines(1 << 20)), b"")
+                for chunk in iter(lambda: b"".join(fh.readlines(1 << 20)), b""):
+                    yield chunk
+                    drop(fh, fh.tell())
 
         return body()
 

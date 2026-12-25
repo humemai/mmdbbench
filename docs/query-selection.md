@@ -351,7 +351,7 @@ LDBC also restricts how implementations are written (spec 9.4.5 and 9.5.5.3; ver
 
 Each engine runs its own idiomatic language, with the indexes its vendor documents.
 
-MMDBBench already has most of the machinery ([PROTOCOL.md](https://github.com/humemai/mmdbbench/blob/main/experiments/PROTOCOL.md), section 2): answer digests, numeric declarations per query and never per engine, exact counts, total orders for every LIMIT, and one undirected rule for every graph dialect. What is missing:
+MMDBBench already has most of the machinery ([PROTOCOL.md](https://github.com/humemai/mmdbbench/blob/freeze-2026-12-07/experiments/PROTOCOL.md), section 2): answer digests, numeric declarations per query and never per engine, exact counts, total orders for every LIMIT, and one undirected rule for every graph dialect. What is missing:
 
 - a written specification per query, outside the code;
 - expected results on a validation dataset, with their checksums published before the runs and the files with the release ([changed on 2026-12-24](decisions.md#one-release-with-the-code-the-rules-and-the-results-2026-12-24));
@@ -363,7 +363,7 @@ Some engines can answer a query only after a rewrite. A rewrite is allowed only 
 
 - **R1:** a join written with the language's documented join construct (`$lookup`, an AQL `FOR ... FILTER`, a SurrealQL subquery).
 - **R2:** an undirected pattern written as the union of both directions.
-- **R3:** relationship isomorphism written as vertex inequality in a simple graph. The harness already does this for FalkorDB and LadybugDB (`REPEATS_RELATIONSHIPS` in [l2_graph.py](https://github.com/humemai/mmdbbench/blob/main/experiments/l2_graph.py)).
+- **R3:** relationship isomorphism written as vertex inequality in a simple graph. The harness already does this for FalkorDB and LadybugDB (`REPEATS_RELATIONSHIPS` in [l2_graph.py](https://github.com/humemai/mmdbbench/blob/freeze-2026-12-07/experiments/l2_graph.py)).
 - **R4:** LIMIT with ties resolved by the specification's total order.
 - **R5:** date arithmetic through the documented function.
 
@@ -391,7 +391,7 @@ How aggregates and rankings treat these outcomes:
 
 ### How the page shows absences today, and what changes
 
-**Today** ([PAGE-SPEC.md](https://github.com/humemai/mmdbbench/blob/main/experiments/PAGE-SPEC.md), [PROTOCOL.md](https://github.com/humemai/mmdbbench/blob/main/experiments/PROTOCOL.md)):
+**Today** ([PAGE-SPEC.md](https://github.com/humemai/mmdbbench/blob/freeze-2026-12-07/experiments/PAGE-SPEC.md), [PROTOCOL.md](https://github.com/humemai/mmdbbench/blob/freeze-2026-12-07/experiments/PROTOCOL.md)):
 
 - A cell that ran and did not finish prints its outcome:
   - `>2 h` and the other caps;
@@ -445,12 +445,12 @@ HumemAI maintains the Python bindings of ArcadeDB and a fork of the ArcadeDB eng
 
 | # | Shortfall | Where | Fix under the rules |
 |---|---|---|---|
-| 1 | The three extra document analytics were chosen so that every engine answers without a join, because ArcadeDB's SQL has no ad hoc join | [l1_tpc.py](https://github.com/humemai/mmdbbench/blob/main/experiments/l1_tpc.py) docstring | run TPC-H's 22; ArcadeDB's join queries become `n/e` or a listed rewrite (N1) |
-| 2 | LSQB Q6 and Q9 were excluded at the full SF1 network after ArcadeDB's own first touch was measured, with the remark that dropping them "brings eight engines home, including both of ours" | `TIER_EXCLUDED` in [graph_common.py](https://github.com/humemai/mmdbbench/blob/main/experiments/graph_common.py) | keep every listed query and show `>cap` (N2) |
+| 1 | The three extra document analytics were chosen so that every engine answers without a join, because ArcadeDB's SQL has no ad hoc join | [l1_tpc.py](https://github.com/humemai/mmdbbench/blob/freeze-2026-12-07/experiments/l1_tpc.py) docstring | run TPC-H's 22; ArcadeDB's join queries become `n/e` or a listed rewrite (N1) |
+| 2 | LSQB Q6 and Q9 were excluded at the full SF1 network after ArcadeDB's own first touch was measured, with the remark that dropping them "brings eight engines home, including both of ours" | `TIER_EXCLUDED` in [graph_common.py](https://github.com/humemai/mmdbbench/blob/freeze-2026-12-07/experiments/graph_common.py) | keep every listed query and show `>cap` (N2) |
 | 3 | The cap rule's reference includes the slowest ArcadeDB arm, "so no ArcadeDB arm is censored by the rule" | PROTOCOL.md section 2 | a cap from the median engine or a fixed number (N5) |
-| 4 | The cross-model recall target is a fixed 0.95, but the search breadth (ef) that every engine not tuned inside the cell searches at is the smallest at which ArcadeDB's embedded arm reaches it, from an untimed sweep of ArcadeDB alone, so an engine that reaches the target sooner searches wider than it needs to | `SEARCH_EF` in [e2_hybrid.py](https://github.com/humemai/mmdbbench/blob/main/experiments/e2_hybrid.py) | each engine's own smallest breadth that reaches the fixed target (N5) |
+| 4 | The cross-model recall target is a fixed 0.95, but the search breadth (ef) that every engine not tuned inside the cell searches at is the smallest at which ArcadeDB's embedded arm reaches it, from an untimed sweep of ArcadeDB alone, so an engine that reaches the target sooner searches wider than it needs to | `SEARCH_EF` in [e2_hybrid.py](https://github.com/humemai/mmdbbench/blob/freeze-2026-12-07/experiments/e2_hybrid.py) | each engine's own smallest breadth that reaches the fixed target (N5) |
 | 5 | Served ArcadeDB is measured through the benchmark's own minimal HTTP client, with the vendor driver as a twin; the others use their vendors' clients | [methodology](methodology.md) | the vendor client for every engine as the headline, or a minimal client for all (N3) |
-| 6 | ArcadeDB has four arms per table, and the page bolds the best value per column | [PAGE-SPEC.md](https://github.com/humemai/mmdbbench/blob/main/experiments/PAGE-SPEC.md) | one arm per engine for bold and ranking (N6) |
+| 6 | ArcadeDB has four arms per table, and the page bolds the best value per column | [PAGE-SPEC.md](https://github.com/humemai/mmdbbench/blob/freeze-2026-12-07/experiments/PAGE-SPEC.md) | one arm per engine for bold and ranking (N6) |
 | 7 | The cross-model and lifecycle operations are ours, designed around the category ArcadeDB belongs to (the e2 docstring calls it "the thesis experiment") | `e2_hybrid.py`, `l5_lifecycle.py` | derive the memory workload from framework code (N1) |
 | 8 | No conflict-of-interest statement on the page or in the documentation | README, `docs/` | none: N7 was dropped on 2026-11-30, and the method disclosures stay |
 | 9 | The effort spent per engine is not recorded; the queries were tuned by people who know ArcadeDB's planner | for example the LSQB text note in `graph_common.py` | a tuning log per engine (N3) |
@@ -562,7 +562,7 @@ Missing:
 | high usage | S | TSBS high-cpu-all (12 hours, `usage_user > 90`, every host), with a narrower projection |
 | grouped, ordered, limited | A | TSBS groupby-orderby-limit uses minute buckets before a random end time; here hour buckets in a fixed window |
 
-TSBS draws a random host and window for each query instance. The lane uses one fixed host and one fixed start ([l4_tsbs.py](https://github.com/humemai/mmdbbench/blob/main/experiments/l4_tsbs.py)).
+TSBS draws a random host and window for each query instance. The lane uses one fixed host and one fixed start ([l4_tsbs.py](https://github.com/humemai/mmdbbench/blob/freeze-2026-12-07/experiments/l4_tsbs.py)).
 
 Missing: ingest concurrent with queries, cpu-max-all, the single-groupby variants with five metrics and eight hosts, recent windows, downsampling, gap filling, and correlation.
 

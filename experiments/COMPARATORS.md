@@ -278,6 +278,8 @@ The weekly report of 2026-12-21 found four pins behind with no exception line. A
 
 **The LadybugDB smoke** (untimed, laptop, 2026-12-22, 0.23.1 against 0.24.0 on the same harness and pyarrow 27.0.0): graph (`G01` to `G09`), cross-model (`CM01` to `CM10`) and lifecycle (growth, kill) through `adapter_ci.py`: every cell has the same outcome, form, row count and chosen effort, the golden answer files are byte-identical, and the 10 kills lose nothing on either. `ladybug_e2` hybrid and atomicity (5,000 products, 60 operations): the answer digests of the retrieval and the hop (`res_retrieval_docs_digest`, `res_retrieval_hops_digest`) are equal, recall 1.0 on both, no torn state on either. The composed SQLite + LanceDB + LadybugDB stack differs only in the LanceDB half (calibration recall 0.9615 against 0.9565 and 0.9675 against 0.962, which LanceDB's own index build moves between runs). Dense (`l3d`, SIFT, 20,000 documents, two runs per version, M 32, ef_construction 100): recall at 10 and ef_search 50, 100, 200 and 400 is 0.9957, 0.9994, 1.0, 0.9999 and 0.9942, 0.9984, 0.9999, 1.0 on 0.23.1, and 0.9941, 0.9995, 1.0, 0.9999 and 0.9921, 0.9983, 0.9999, 1.0 on 0.24.0: inside the spread of two runs of one version. The inner-product behaviour (the extension ranks by the dot product itself) is unchanged. Every LadybugDB arm is still measured again in the next pass.
 
+The ArcadeDB server the lanes start is the released 26.12.1 image, `arcadedata/arcadedb@sha256:6d1f66511614` (`lifecycle_lane/lifecycle_engines.py`).
+
 ## Retired pins
 
 | Engine | Pin | Replaced by |

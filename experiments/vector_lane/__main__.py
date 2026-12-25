@@ -1,4 +1,4 @@
-"""Command line of the vector lane: plan, check-data, build, cell, run-plan, verdict, smoke. See docs/reproduce.md and PREREG-vector-lane.md."""
+"""Command line of the vector lane: plan, check-data, build, cell, run-plan, verdict, smoke. See docs/reproduce-vector.md and PREREG-vector-lane.md."""
 
 import argparse
 import hashlib

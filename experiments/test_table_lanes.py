@@ -889,7 +889,7 @@ def _cli():
 def test_every_command_of_the_guide_section_parses_with_the_real_parser():
     import shlex
 
-    guide = open(os.path.join(HERE, "..", "docs", "reproduce.md"), encoding="utf-8").read()
+    guide = open(os.path.join(HERE, "..", "docs", "reproduce-next.md"), encoding="utf-8").read()
     sec = guide.split("### table_lanes: the table lanes")[1].split("\n### ")[0]
     study = re.search(r'^STUDY="([^"]+)"', sec, re.M).group(1)
     cmds = [ln for ln in sec.splitlines() if "$TL " in ln]

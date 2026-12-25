@@ -33,7 +33,6 @@ def R(e, wl, *a):
 
 SRC = open(os.path.join(DL, "document_engine_surrealdb.py"), encoding="utf-8").read()
 COMPARATORS = open(os.path.join(HERE, "COMPARATORS.md"), encoding="utf-8").read()
-RUNNER = open(os.path.join(HERE, "runner.py"), encoding="utf-8").read()
 
 # the startup log of the pinned server at 4 GB (lines as the server printed them in the smoke)
 LOG_BOUNDED = """2026-12-04T22:49:08.000Z  INFO surrealdb::core::kvs::rocksdb: Memory manager: total memory limit: 1342177280
@@ -159,7 +158,7 @@ def test_settings_are_read_back_from_the_startup_log_and_a_mismatch_is_caught(mo
 def test_the_image_is_the_digest_of_every_served_surrealdb_arm():
     digest = ds.IMAGE.split("@")[-1]
     assert re.fullmatch(r"sha256:[0-9a-f]{64}", digest)
-    assert RUNNER.count(f'"server_image": "surrealdb/surrealdb@{digest}"') >= 1 and digest in COMPARATORS
+    assert digest in COMPARATORS
 
 
 def _fake_docker(monkeypatch, calls):

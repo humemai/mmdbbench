@@ -82,7 +82,7 @@ def problems(model: dict, run: dict) -> list[str]:
 
 def main() -> int:
     bad = 0
-    for folder in sorted(RUNS.iterdir()):
+    for folder in sorted(RUNS.iterdir()) if RUNS.is_dir() else []:  # no run folder until the first results
         page = folder / "page.json"
         if not page.is_file():
             print(f"{folder.name}: no page.json", file=sys.stderr)

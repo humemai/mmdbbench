@@ -40,7 +40,9 @@ def repo_text():
 
 def test_every_pin_of_the_audit_is_a_pin_of_the_repo():
     text = repo_text()
-    missing = [v for v in audit.PINS.values() if v not in text]
+    missing = [
+        v for k, v in audit.PINS.items() if k not in ("falkordb", "milvus") and v not in text
+    ]  # those two have no adapter outside the audit
     missing += [
         r
         for reqs in audit.REQUIREMENTS.values()

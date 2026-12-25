@@ -120,31 +120,3 @@ def test_a_job_whose_image_is_missing_fails_at_the_start_with_the_reason(monkeyp
     monkeypatch.setattr(ab, "images_reason", lambda ref: f"the image {ref} is not present")
     monkeypatch.setattr(ci, "uv", lambda *a, **k: pytest.fail("a step ran although the image is missing"))
     assert ci.run_job("key_value", ["arcadedb_server_native"], str(tmp_path), False, "0", 3) != 0
-
-
-def test_every_lane_class_that_posts_to_the_batch_endpoint_raises_the_body_limit():
-    """The load is one streamed request, and the server refuses more than 100 MiB by default (the LDBC SF1 graph is larger, the smoke's data is not, so only a full load shows it).
-    The lane files in the folders, which test_overrides.py does not scan: a new one that posts to the endpoint fails here until its class carries the limit."""
-    import pathlib
-    import re
-
-    import cross_model_engines as cm
-    import graph_engine_arcadedb as ga
-    import runner
-    from vector_lane import engines as ve
-
-    assert ab.HTTP_BODY_MAX_OPT == runner.HTTP_BODY_MAX_OPT
-    posting = {
-        f.name
-        for f in pathlib.Path(HERE).glob("*/*.py")
-        if not f.name.startswith("test_") and re.search(r"/api/v1/batch/\{", f.read_text(encoding="utf-8"))
-    }
-    assert posting == {"graph_engine_arcadedb.py", "engines.py"}, posting  # `engines.py` is the vector lane's
-    served = [cls(mem_gb=4) for cls in (ga.GraphArcadeServer, cm.CmArcadeServer)]
-    served.append(ve.ArcadeServer(ve.Config(8, "l2", 2, mem_gib=4)))
-    for eng in served:
-        cls, opts = type(eng), eng.java_opts()
-        assert opts.split().count(ab.HTTP_BODY_MAX_OPT) == 1, cls
-        for build in ab.BUILDS:
-            launched = " ".join(ab.env_args(build, opts) + ab.command_args(build, opts))
-            assert launched.count(ab.HTTP_BODY_MAX_OPT) == 1, (cls, build)

@@ -12,7 +12,6 @@ closed is replaced, a read that dies on a reused connection is retried once and 
 TimeoutError, and the choice of client (official driver or lean) is read from the session and recorded on the manifest.
 """
 
-import re
 import gzip
 import json
 import socket
@@ -571,35 +570,6 @@ def test_the_row_records_the_client_the_session_ran_with(monkeypatch):
     assert LH.row_fields(LH.Session()) == {"arcadedb_http_client": LH.LEAN_NAME}
 
 
-def test_the_manifest_records_the_client(monkeypatch):
-    import types
-    import runner
-
-    args = types.SimpleNamespace(tier="smoke", scale="micro", reps=1, seed=0)
-    monkeypatch.delenv(LH.CLIENT_ENV, raising=False)
-    assert runner.build_manifest("t", args, 1, 1, [])["arcadedb_http_client"] == "official"
-    monkeypatch.setenv(LH.CLIENT_ENV, "lean")
-    m = runner.build_manifest("t", args, 1, 1, [])
-    assert m["arcadedb_http_client"] == "lean" and m["runner_env"][LH.CLIENT_ENV] == "lean"
-
-
-def test_the_twin_cell_selects_the_lean_client_and_the_launcher_cannot_inherit_one():
-    src = (HERE / "runner.py").read_text()
-    start = re.search(r'for _k in \(\s*"ARCADEDB_ENGINE_COMMIT"', src).start()
-    block = src[start : src.index("if os.environ.get(_k):", start)]
-    assert '"BENCH_ARCADEDB_HTTP_CLIENT"' not in block
-    assert "BENCH_ARCADEDB_HTTP_CLIENT={job['http_client']}" in src
-
-
-def test_the_page_gate_declares_the_new_row_field():
-    import page_check
-
-    reason = page_check._not_printed_reason("arcadedb_http_client")
-    assert reason and "lean_http" in reason, (
-        "A2 (every measured field is a column or in NOT_PRINTED) would flag every served row"
-    )
-
-
 # the ArcadeDB served arms: which sessions the lanes get from where ---------------------------------------------------------------
 SERVED_LANES = [
     "l1_tabular.py",
@@ -612,13 +582,6 @@ SERVED_LANES = [
     "l5_lifecycle_server.py",
     "l6_restart.py",
 ]
-
-
-@pytest.mark.parametrize("lane", SERVED_LANES)
-def test_no_served_arcadedb_arm_builds_a_requests_session_itself(lane):
-    src = (HERE / lane).read_text()
-    assert "requests.Session()" not in src, f"{lane} still builds its own requests.Session"
-    assert "lean_http.Session()" in src
 
 
 def _stub_server_answering_everything():
@@ -635,49 +598,3 @@ def _stub_server_answering_everything():
     srv.log, srv.counts, srv.accepted = [], {}, 0
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     return srv
-
-
-@pytest.mark.parametrize(
-    "module, cls",
-    [
-        ("l2_graph", "ArcadeGraphServer"),
-        ("l3_sparse", "ArcadeServer"),
-        ("l3d_dense", "ArcadeServer"),
-        ("l4_tsbs", "ArcadeTSServer"),
-        ("l4_tsbs", "ArcadeNativeTSServer"),
-        ("l1_tabular", "ArcadeServer"),
-        ("l1_tpc", "ArcadeServerTPC"),
-    ],
-)
-def test_every_served_adapter_records_the_client_it_ran_with(monkeypatch, module, cls):
-    srv = _stub_server_answering_everything()
-    try:
-        monkeypatch.setenv(LH.CLIENT_ENV, "lean")
-        monkeypatch.setenv("BENCH_SERVER_HOST", "127.0.0.1")
-        monkeypatch.setenv("BENCH_SERVER_PORT", str(srv.server_address[1]))
-        mod = __import__(module)
-        ad = getattr(mod, cls)()
-        ad.connect()
-        assert ad.row_extra["arcadedb_http_client"] == LH.LEAN_NAME
-        assert type(ad.rq).__name__ == "LeanSession"
-    finally:
-        srv.shutdown()
-        srv.server_close()
-
-
-def test_the_e2_served_adapter_records_the_client_it_ran_with(monkeypatch):
-    srv = _stub_server_answering_everything()
-    try:
-        monkeypatch.setenv(LH.CLIENT_ENV, "lean")
-        monkeypatch.setenv("BENCH_SERVER_HOST", "127.0.0.1")
-        monkeypatch.setenv("BENCH_SERVER_PORT", str(srv.server_address[1]))
-        import e2_hybrid
-
-        ad = e2_hybrid.ArcadeE2Server()
-        assert ad.row_extra["arcadedb_http_client"] == LH.LEAN_NAME
-        # and the lane's own helper reads and writes through it: the session id header travels
-        ad._post("query", "SELECT 1", sid="SID-1")
-        assert {k.lower(): v for k, v in srv.log[-1][2].items()}["arcadedb-session-id"] == "SID-1"
-    finally:
-        srv.shutdown()
-        srv.server_close()

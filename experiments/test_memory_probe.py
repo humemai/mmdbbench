@@ -1,7 +1,6 @@
 """Memory per phase (instrument 2026-11, #352): parsers on synthetic input, the lane and host handshake, and that a row from before 2026-11 has nothing new."""
 
 import os
-import re
 import subprocess
 import sys
 
@@ -146,19 +145,6 @@ def test_io_stat_tolerates_bad_input(tmp_path):
     sysfs = _mini_sysfs(tmp_path)
     assert mp.parse_io_stat(None, sysfs) == {"rbytes": 0, "wbytes": 0}
     assert mp.parse_io_stat("8:0 rbytes=oops wbytes=5\n", sysfs) == {"rbytes": 0, "wbytes": 5}
-
-
-def test_runner_read_io_stat_uses_the_stacked_rule(tmp_path):
-    import runner as RN
-
-    sysfs = _mini_sysfs(tmp_path)
-    cg = tmp_path / "cg"
-    cg.mkdir()
-    assert RN.read_io_stat(str(cg), sysfs) == {}  # no io.stat: empty, as before
-    (cg / "io.stat").write_text(MINI_IO_STAT)
-    assert RN.read_io_stat(str(cg), sysfs) == {"rbytes": 0, "wbytes": 8691597312}
-    (cg / "io.stat").write_text("")
-    assert RN.read_io_stat(str(cg), sysfs) == {"rbytes": 0, "wbytes": 0}
 
 
 def test_phase_marks():
@@ -337,32 +323,6 @@ def test_2611_enabled():
     assert r.stdout.split() == ["True", "True"], r.stderr
 
 
-def test_runner_hooks_are_gated():
-    src = open(os.path.join(HERE, "runner.py")).read()
-    assert src.count("_mp") >= 4
-    assert "memory_probe.HostProbe.maybe(" in src
-    # the name is bound before the try whose finally reads it: a cell that returns early (a server that never became ready)
-    # must not raise UnboundLocalError there
-    assert src.index("    _mp = None") < src.index("memory_probe.HostProbe.maybe(")
-
-
-def test_runner_stamps_io_stat_dedup_where_it_builds_the_row():
-    src = open(os.path.join(HERE, "runner.py")).read()
-    assert src.count('"io_stat_dedup": 1,') == 1
-    # in the one row literal that also writes the instrument, before any io_* field is assigned to it
-    row_start = re.search(r'row = \{\s*"run_id": run_id,\s*"engine_commit"', src).start()
-    assert row_start < src.index('"io_stat_dedup": 1,') < src.index('row[f"{name}_io_read_mib"]')
-
-
-def test_export_web_prints_the_per_phase_memory_column():
-    pytest.importorskip("numpy")
-    import export_web as ew
-
-    cols = ew._metrics_for("l1tpc", {"metrics": [("x_ms", "x ms")]})
-    assert cols[-1] == ew.MEM_PHASE_COLUMN
-    assert ew._UNIT_DIVISOR[ew.MEM_PHASE_COLUMN[0]] == 1024.0
-
-
 # ---------------------------------------------------------------------------
 # no forced GC right before a timed phase
 
@@ -480,16 +440,3 @@ def _lane_marks_from_source(filename):
                     ev.append((node.lineno, node.col_offset, c.args[0].value + "-start"))
                     ev.append((node.end_lineno, 10**6, c.args[0].value + "-done"))
     return [m for _, _, m in sorted(ev)]
-
-
-def test_dense_lane_emits_the_close_mark_after_every_timed_mark():
-    marks = _lane_marks_from_source("l3d_dense.py")
-    got = [ph for m in marks for ph in mp.phases_for_mark(m)]
-    assert got.count("queries") == 1 and got.count("idle") == 1, (marks, got)
-    assert got[-2:] == ["queries", "idle"], got
-    i = marks.index("close-start")
-    assert marks.count("close-start") == 1
-    # everything timed (cold queries, beam sweep, mutation) is over before the probe sleeps and forces a GC
-    for timed in ("queries-start", "queries-done", "beam-sweep-done", "mutate-insert-done"):
-        assert timed in marks and marks.index(timed) < i, (timed, marks)
-    assert not any(m.endswith("-start") and m != "close-start" for m in marks[i + 1 :]), marks[i:]

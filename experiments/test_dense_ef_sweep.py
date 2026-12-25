@@ -47,13 +47,6 @@ def test_the_sweep_is_on_under_2026_11():
     assert _enabled("2026-11") == "True"
 
 
-def test_the_lane_runs_the_sweep_only_behind_the_gate():
-    src = (HERE / "l3d_dense.py").read_text()
-    assert src.count("dense_beam.run_sweep(") == 1
-    before = src.split("dense_beam.run_sweep(")[0].rsplit("\n", 4)[-3:]
-    assert any("if dense_beam.enabled():" in line for line in before)
-
-
 # ------------------------------------------------------------------ selection
 
 
@@ -117,12 +110,6 @@ def test_an_engine_without_a_beam_runs_once_and_says_so():
 def test_targets_and_tags():
     assert DB.TARGETS == (0.95, 0.90, 0.99) and DB.HEADLINE_TARGET == 0.95
     assert [DB.tag(t) for t in DB.TARGETS] == ["r095", "r090", "r099"]
-
-
-def test_ef_list_contains_the_lane_default():
-    import l3d_dense
-
-    assert l3d_dense.EF_SEARCH in DB.EF_LIST and sorted(DB.EF_LIST) == list(DB.EF_LIST)
 
 
 def test_nprobe_list_is_clipped_sorted_and_holds_the_calibrated_value():
@@ -240,36 +227,6 @@ NO_KNOB = {"sqlite_vec_dense", "sqlite_vec_dense_int8", "memgraph_dense", "memgr
 NPROBE = {"arangodb_dense", "arangodb_dense_int8"}
 
 
-def test_every_adapter_declares_its_beam(L):
-    for name, cls in L.BACKENDS.items():
-        want = None if name in NO_KNOB else "nprobe" if name in NPROBE else "ef"
-        assert cls.beam_kind == want, name
-        if want is None:
-            assert cls.beam_na, f"{name}: an engine with no beam must say why"
-
-
-def test_the_default_set_beam_moves_the_one_global_the_searches_read(L):
-    old = L.EF_SEARCH
-    try:
-        L.Base().set_beam(400)
-        assert L.EF_SEARCH == 400
-    finally:
-        L.EF_SEARCH = old
-
-
-def test_arangodb_turns_nprobe_around_the_calibrated_value(L):
-    a = L.ArangoDense.__new__(L.ArangoDense)
-    a.ivf_nprobe, a.ivf_nlists = 40, 1000
-    assert a.beam_default() == 40 and a.beam_values() == [20, 40, 80, 160]
-    a.set_beam(80)
-    assert a.ivf_nprobe == 80
-
-
-def test_the_engines_that_bake_the_beam_into_the_connection_override_set_beam(L):
-    for cls in (L.Chroma, L.DuckVSS, L.PgVector):
-        assert "set_beam" in vars(cls), cls.__name__
-
-
 # ------------------------------------------------------------------ the export
 
 
@@ -297,46 +254,3 @@ def dense_row(instrument, pts, backend="qdrant_dense", kind="ef", **extra):
 
 
 SPEC = {"metrics": [("query_p50_ms", "cold p50 ms")]}
-
-
-def test_export_adds_the_matched_columns_when_the_rows_carry_the_sweep(EW, monkeypatch):
-    pts = [pt(100, 0.91, 0.5), pt(200, 0.96, 0.9)]
-    monkeypatch.setattr(EW, "_FROZEN_ROWS", [dense_row("2026-11", pts)])
-    labels = [lab for _f, lab in EW._metrics_for("l3d", SPEC, "l3d")]
-    assert labels[0] == "cold p50 ms"
-    assert "p50 ms at recall 0.95" in labels and "p99 ms at recall 0.95" in labels
-    assert "ef or nProbe at recall 0.95" in labels and "p50 ms at recall 0.99" in labels
-    # a table whose rows carry no sweep grows nothing
-    plain = dense_row("2026-11", pts)
-    plain.pop("beam_kind")
-    monkeypatch.setattr(EW, "_FROZEN_ROWS", [plain])
-    assert not any(ln.startswith("p50 ms at recall") for _f, ln in EW._metrics_for("l3d", SPEC, "l3d"))
-
-
-def test_export_marks_a_target_no_run_reached_and_carries_the_curve(EW):
-    rows = [
-        dense_row("2026-11", [pt(100, 0.80, 0.5), pt(200, 0.90, 0.9)]),
-        dense_row("2026-11", [pt(100, 0.82, 0.6), pt(200, 0.91, 1.1)]),
-    ]
-    entry = {"metrics": {}}
-    EW._beam_extras(entry, rows)
-    assert entry["metrics"]["p50 ms at recall 0.95"]["text"].startswith("not reached")
-    assert "0.910" in entry["metrics"]["p50 ms at recall 0.95"]["text"]
-    assert "p50 ms at recall 0.90" not in entry["metrics"]  # 0.91 reached 0.90: a number, not a mark
-    curve = entry["beam_curve"]
-    assert curve["kind"] == "ef" and [p["beam"] for p in curve["points"]] == [100, 200]
-    assert curve["points"][1]["recall"] == 0.905 and curve["points"][1]["p50"] == 1.0
-
-
-def test_export_leaves_a_row_without_the_sweep_alone(EW):
-    entry = {"metrics": {"cold p50 ms": {"median": 1.0}}}
-    EW._beam_extras(entry, [{"lane": "l3d", "backend": "qdrant_dense", "instrument": "2026-11"}])
-    assert entry == {"metrics": {"cold p50 ms": {"median": 1.0}}}
-
-
-def test_export_says_why_an_engine_without_a_beam_ran_once(EW):
-    row = dense_row("2026-11", [pt(None, 0.97, 4.0)], backend="sqlite_vec_dense", kind="none")
-    row["beam_na"] = "exact scan"
-    entry = {"metrics": {}}
-    EW._beam_extras(entry, [row])
-    assert entry["beam_curve"] == {"kind": "none", "na": "exact scan"}

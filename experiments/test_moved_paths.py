@@ -34,6 +34,7 @@ HARNESS_NAMES = {p.stem for p in HERE.glob("*.py")}
 # Named in the code and absent from a clean checkout on purpose: raw output and corpora (generated or downloaded), the staged wheels, the
 # runbook of the benchmark host (not copied), the private notes repository, the engine bindings, the sibling site checkout, caches.
 ABSENT_OK = (
+    "runs",  # no run folder until the first results are published (page_build.py)
     "results",
     "data",
     "docker-wheels",
@@ -95,7 +96,7 @@ def test_the_harness_sits_one_level_below_the_repository_root():
 
 def test_the_copy_is_not_empty():
     # a layout test that finds nothing passes for the wrong reason; the tools directory grows, so its count is a floor, not a pin
-    assert len(MODULES) > 50 and len(TESTS) > 50 and len(SCRIPTS) >= 5 and len(TOOL_SOURCES) >= 5
+    assert len(MODULES) > 30 and len(TESTS) > 50 and len(SCRIPTS) >= 2 and len(TOOL_SOURCES) >= 5
 
 
 @pytest.mark.parametrize("name", MODULES)

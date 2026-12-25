@@ -13,7 +13,7 @@ Agent memory is becoming an important workload. An agent keeps what it learns as
 
 ## Run it yourself
 
-One cell for one engine on a clean checkout, with `uv` and nothing else: `e2` takes about 10 seconds. The guide has the commands, the datasets with source and checksum, the environment variables, the time and memory of each small cell, and how to compare your row with the published ones: [docs/reproduce.md](docs/reproduce.md) (<https://docs.humem.ai/mmdbbench/latest/reproduce/>). A weekly workflow runs its first cell on a clean runner, so the commands stay true.
+[docs/reproduce-next.md](docs/reproduce-next.md) (<https://docs.humem.ai/mmdbbench/latest/reproduce-next/>) has the datasets with their checksums and the commands of every lane.
 
 ## Lanes
 
@@ -34,18 +34,18 @@ MMDBBench has twelve lanes. A lane is one shape of data and one kind of workload
 | cross-model | vector search, graph hop and record read or write in one operation |
 | lifecycle | growth, maintenance, clean restart and recovery after a kill |
 
-OLTP means many small operations measured as latency and throughput. OLAP means few large queries measured as time to answer. Sizes are `small` and `large`. Query ids, evidence names and directory names follow [docs/naming.md](docs/naming.md), the one page that states the scheme. The design of every lane is in [docs/next-design.md](docs/next-design.md), and [docs/reproduce-next.md](docs/reproduce-next.md) tells you how to get every dataset of the small size and check it by SHA-256 (the manifest is `datasets/manifest.json`). The results page keeps the 26.12 run with the lane names it was measured under.
+OLTP means many small operations measured as latency and throughput. OLAP means few large queries measured as time to answer. Sizes are `small` and `large`. Query ids, evidence names and directory names follow [docs/naming.md](docs/naming.md), the one page that states the scheme. The design of every lane is in [docs/next-design.md](docs/next-design.md), and [docs/reproduce-next.md](docs/reproduce-next.md) tells you how to get every dataset of the small size and check it by SHA-256 (the manifest is `datasets/manifest.json`).
 
 ## Which databases
 
-The next timed pass runs 4 multi-model databases on all seven models (ArcadeDB, ArangoDB, SurrealDB, and HumemDB) and, for each model, the reference databases that are most popular for it (PostgreSQL, DuckDB, SQLite, MongoDB, Neo4j, LadybugDB, Qdrant, Elasticsearch, TimescaleDB, and Redis). The list per model, the reasons, and the databases that are no longer run are in [The next design](docs/next-design.md#61-roster-per-lane) and [Decisions](docs/decisions.md#the-database-list-of-the-next-timed-pass-2026-12-18). The maintainer of this benchmark works on ArcadeDB and maintains HumemDB, and both are on the list for that reason. The published 26.12 results keep the engines they were measured with.
+The next timed pass runs 4 multi-model databases on all seven models (ArcadeDB, ArangoDB, SurrealDB, and HumemDB) and, for each model, the reference databases that are most popular for it (PostgreSQL, DuckDB, SQLite, MongoDB, Neo4j, LadybugDB, Qdrant, Elasticsearch, TimescaleDB, and Redis). The list per model, the reasons, and the databases that are no longer run are in [The next design](docs/next-design.md#61-roster-per-lane) and [Decisions](docs/decisions.md#the-database-list-of-the-next-timed-pass-2026-12-18). The maintainer of this benchmark works on ArcadeDB and maintains HumemDB, and both are on the list for that reason.
 
 ## Status
 
-The benchmark code is in [`experiments/`](experiments/): the runner, the engine adapters, the landing and page generators, the gates and the pins. It was copied in steps from
+The benchmark code is in [`experiments/`](experiments/): the lanes with their engine adapters, the page builder, the checks and the pins. It was copied in steps from
 [humemai/arcadedb-embedded-python](https://github.com/humemai/arcadedb-embedded-python), which is now archived, and [experiments/PROVENANCE.md](experiments/PROVENANCE.md) names the origin commit of every copy. The benchmark lives in this repository, and new work and new issues go here. The frozen artifact of the SciPy 2026 paper on the Python bindings, `benchmarks/python-bindings`, stays in the archived repository, which remains the citation target of that paper. The Python bindings of ArcadeDB are developed in [ArcadeData/arcadedb-python](https://github.com/ArcadeData/arcadedb-python) (`uv add arcadedb`). The results are published on the project page above.
 Small self-contained studies that run today live under `experiments/`, starting with the [SQL acceptance corpus](experiments/sql-corpus/README.md) and the [vector index crash and concurrency study](experiments/vector_crash/README.md).
-The results page keeps the 26.12 run exactly as measured, with the `2026-11` instrument described in [docs/methodology.md](docs/methodology.md). Runs are named `YY.MM`, each run says whether it compares with earlier ones, and a run adds rows and never overwrites old ones. The next run is a redesign: its lanes, datasets, queries, and how runs are named are in [docs/next-design.md](docs/next-design.md), which changes nothing in the 26.12 run.
+Results of earlier runs are archived in the [releases](https://github.com/humemai/mmdbbench/releases) and under the DOI [10.5281/zenodo.23481288](https://doi.org/10.5281/zenodo.23481288). The code of run 26.12 and its table of rows are at the tag [`freeze-2026-12-07`](https://github.com/humemai/mmdbbench/tree/freeze-2026-12-07). Runs are named `YY.MM`, each run says whether it compares with earlier ones, and a run adds rows and never overwrites old ones. The design of the next run is in [docs/next-design.md](docs/next-design.md).
 
 ## Citing MMDBBench
 

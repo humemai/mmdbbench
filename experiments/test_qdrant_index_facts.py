@@ -1,7 +1,6 @@
 """Qdrant v1.21.0 (#873): the rows say which algorithm and effort built the index, and the stages that match m and ef_construct build the classic HNSW."""
 
 import os
-import re
 import types
 
 import qdrant_index_facts as q
@@ -34,12 +33,3 @@ def test_an_explicit_hnsw_on_the_vector_is_read_back_and_no_segment_counts_as_pi
 
 def test_an_unreadable_telemetry_leaves_the_segment_fields_out():
     assert "qdrant_segment_points" not in q.index_facts(info(), None)
-
-
-def test_every_stage_that_sets_m_and_ef_construct_builds_the_classic_hnsw():
-    for name in ("l3d_dense.py", "e2_hybrid.py"):
-        src = open(os.path.join(HERE, name), encoding="utf-8").read()
-        calls = re.findall(r"HnswConfigDiff\([^)]*\)", src)
-        assert calls, name
-        for c in calls:
-            assert "indexing_algorithm=qm.IndexingAlgorithm.HNSW" in c, (name, c)

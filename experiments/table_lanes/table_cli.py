@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The table lanes: one command for every step of the study (see PREREG-pass-1.md and docs/reproduce.md, cell `table_lanes`).
+"""The table lanes: one command for every step of the study (see PREREG-pass-1.md and docs/reproduce-next.md, cell `table_lanes`).
 
   check-data   verify the input files against their SHA-256 manifest
   prepare      write the seeded worksets (keys, update sets) next to the study

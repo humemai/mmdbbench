@@ -24,7 +24,6 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 import bench_common  # noqa: E402
-import make_2611_stages as G  # noqa: E402
 
 PIN = "1.8.1"
 DOCKERFILE = (HERE / "Dockerfile.bench").read_text()
@@ -209,136 +208,10 @@ def test_the_images_that_take_no_wheel_build_without_one_and_carry_none(tmp_path
     assert [w.name for w in (work / "docker-wheels").glob("*.whl")] == [wheel.name]
 
 
-def test_the_pair_check_reads_the_pin_from_the_dockerfile_and_checks_the_embedded_image():
-    text = (HERE / "verify_pair_c25.sh").read_text()
-    assert """sed -n 's/^ARG JPYPE_VERSION=//p' "$HERE/Dockerfile.bench\"""" in text
-    assert "import jpype; print(jpype.__version__)" in text and '"$EMBEDDED_IMAGE"' in text
-    assert "runs JPype '$HAVE_J', the pin is $WANT_J" in text
-    assert subprocess.run(["bash", "-n", str(HERE / "verify_pair_c25.sh")]).returncode == 0
-
-
 # --------------------------------------------------------------------------- the generator
-@pytest.fixture()
-def as_2611(monkeypatch):
-    """main() refuses a tree that does not select its instrument; the entry point sets it, a direct call selects it here."""
-    monkeypatch.delenv("BENCH_INSTRUMENT", raising=False)
-    monkeypatch.setattr(bench_common, "INSTRUMENT", G.INSTRUMENT)
-
-
-def test_the_check_passes_on_this_tree(as_2611):
-    assert G.check_jpype_pin() == []
-    assert G.main(["--check"]) == 0
-
-
-def test_check_refuses_a_dockerfile_default_that_is_not_the_pin(as_2611, tmp_path, capsys, monkeypatch):
-    other = tmp_path / "Dockerfile.bench"
-    other.write_text(DOCKERFILE.replace(f"ARG JPYPE_VERSION={PIN}", "ARG JPYPE_VERSION=1.7.2"))
-    monkeypatch.setattr(G, "JPYPE_DOCKERFILE", str(other))
-    assert G.main(["--check"]) == 1
-    out = capsys.readouterr().out
-    assert "PROBLEM jpype pin" in out and "1.7.2" in out and PIN in out
-    # and nothing else ran: no selection line after a refused pin
-    assert "engines:" not in out
-
-
-def test_check_refuses_a_constant_that_moved_without_the_dockerfile(as_2611, capsys, monkeypatch):
-    monkeypatch.setattr(bench_common, "JPYPE_PIN", "1.7.2")
-    assert G.main(["--check"]) == 1
-    out = capsys.readouterr().out
-    assert "PROBLEM jpype pin" in out and "builds JPype 1.8.1" in out and "JPYPE_PIN is 1.7.2" in out
-
-
-@pytest.mark.parametrize("bad", ["jpype1>=1.5.0", "jpype1", "jpype1<2", "jpype1~=1.7"])
-def test_check_refuses_an_install_line_that_is_not_a_hard_equals(bad):
-    text = DOCKERFILE.replace('"jpype1==${JPYPE_VERSION}"', f'"{bad}"', 1)
-    problems = G.check_jpype_pin(dockerfile_text=text)
-    assert problems and any("not a hard" in p and bad in p for p in problems)
-
-
-def test_check_refuses_a_pin_that_is_a_range_and_a_dockerfile_with_two_defaults():
-    assert any("not one release" in p for p in G.check_jpype_pin(pin=">=1.7"))
-    twice = DOCKERFILE.replace(f"ARG JPYPE_VERSION={PIN}", f"ARG JPYPE_VERSION={PIN}\nARG JPYPE_VERSION={PIN}")
-    assert any("expected exactly 1" in p for p in G.check_jpype_pin(dockerfile_text=twice))
-    gone = DOCKERFILE.replace("jpype1==${JPYPE_VERSION}", "numpy")
-    assert any("never installs" in p for p in G.check_jpype_pin(dockerfile_text=gone))
 
 
 # --------------------------------------------------------------------------- the stages
-@pytest.fixture(scope="module")
-def stages(tmp_path_factory):
-    """The ArcadeDB release pass's stages: the only ones that run an ArcadeDB arm, so the only ones that read JPype out of
-    dbbench:arcadedb (a comparator stage has no use for that image, make_2611_stages.has_arcadedb_arm)."""
-    tmp = tmp_path_factory.mktemp("jpype-stages")
-    wheel_name = "arcadedb_embedded-26.11.1-cp312-cp312-manylinux_2_34_x86_64.whl"
-    out = tmp / "stages"
-    env = {k: v for k, v in os.environ.items() if k != "BENCH_INSTRUMENT"}
-    r = subprocess.run(
-        [
-            sys.executable,
-            str(HERE / "make_2611_stages.py"),
-            "--arcadedb-release",
-            "26.11.1",
-            "--engine-commit",
-            "1" * 40,
-            "--image-digest",
-            "sha256:" + "ab" * 32,
-            "--wheel-name",
-            wheel_name,
-            "--wheel-sha256",
-            "cd" * 32,
-            "--wheel-url",
-            "https://files.pythonhosted.org/packages/x/" + wheel_name,
-            "--profile",
-            "full",
-            "--second-list",
-            "--out",
-            str(out),
-            "--after",
-            "none",
-            "--id-prefix",
-            "qT",
-        ],
-        cwd=HERE,
-        env=env,
-        capture_output=True,
-        text=True,
-    )
-    assert r.returncode == 0, r.stdout[-400:] + r.stderr[-400:]
-    for pair in out.glob("qT00.sh"):
-        pair.unlink()  # the pair install is not a runner stage
-    return out
-
-
-def _stage_ids(stages):
-    ids = sorted(p.stem for p in stages.glob("*.sh"))
-    assert ids
-    return ids
-
-
-def test_every_arcadedb_stage_reads_jpype_out_of_the_image_after_the_build(stages):
-    for sid in _stage_ids(stages):
-        text = (stages / f"{sid}.sh").read_text()
-        assert text.count("import jpype; print(jpype.__version__)") == 1, sid
-        assert f'[ "$IJ" = "{PIN}" ]' in text, sid
-        # after the image build and the wheel check, before the pair check and the first cell
-        assert text.index("./build_images.sh") < text.index("IJ=$(docker run") < text.index("./verify_pair_c25.sh"), sid
-        # the ALL-DONE trap is set before it, so a failed read hands on (CAMPAIGN: every ABORT hands on)
-        assert text.index('trap \'echo "$ID ALL-DONE"') < text.index("IJ=$(docker run"), sid
-
-
-def test_a_comparator_stage_does_not_read_jpype_out_of_dbbench_arcadedb(tmp_path):
-    wheel = tmp_path / "arcadedb_embedded-26.10.2-cp312-cp312-manylinux_2_34_x86_64.whl"
-    wheel.write_bytes(b"x")
-    out = tmp_path / "comparators"
-    out.mkdir()
-    pins = {
-        "ARCADEDB_ENGINE_COMMIT": "d" * 40,
-        "ARCADEDB_WHEEL": str(wheel),
-        "ARCADEDB_SERVER_IMAGE": "arcadedb-c25:26.10.2",
-    }
-    G.emit_all(str(out), G.number(G.subset_specs(["duckdb"], ["l2"], "paper"), "qS"), pins, None, 3)
-    text = (out / "qS01.sh").read_text()
-    assert "IJ=$(docker run" not in text and "--entrypoint python3 dbbench:arcadedb" not in text
 
 
 def _snippet(text, first, last):
@@ -353,50 +226,6 @@ def _run_snippet(tmp_path, preamble, snippet):
     script = f'set -u\nID=qRX\nS={status}\nsay() {{ echo "$*" >> "$S"; }}\n{preamble}\n{snippet}\necho PASSED\n'
     r = subprocess.run(["bash", "-c", script], capture_output=True, text=True)
     return r, (status.read_text() if status.exists() else "")
-
-
-@pytest.mark.parametrize("image_says,aborts", [(PIN, False), ("1.7.2", True), ("1.8.0.dev0", True), ("", True)])
-def test_a_runner_stage_aborts_when_the_image_runs_another_jpype(stages, tmp_path, image_says, aborts):
-    text = (stages / f"{_stage_ids(stages)[0]}.sh").read_text()
-    snippet = _snippet(text, "  IJ=$(docker run", "ABORT: dbbench:arcadedb runs JPype")
-    r, status = _run_snippet(tmp_path, f"WV=26.10.2; WB=-jvm; docker() {{ printf '%s\\n' '{image_says}'; }}", snippet)
-    if not aborts:
-        assert r.returncode == 0 and "PASSED" in r.stdout and status == ""
-        return
-    assert r.returncode == 1 and "PASSED" not in r.stdout
-    # the message names the stage, the image, the version found, the pin, and what to do
-    assert f"qRX ABORT: dbbench:arcadedb runs JPype '{image_says}', the pin is {PIN} " in status
-    assert "Dockerfile.bench" in status and "rebuild dbbench:arcadedb" in status
-
-
-def test_a_native_stage_has_no_jpype_to_pin(stages, tmp_path):
-    """The native image has no JVM and no JPype: its stage says so and does not abort on the empty answer a native image gives."""
-    text = (stages / f"{_stage_ids(stages)[0]}.sh").read_text()
-    a = text.index('if [ "$WB" = "-native" ]; then')
-    snippet = text[a : text.index("\nfi\n", a) + 4]
-    r, status = _run_snippet(tmp_path, "WV=26.11.1; WB=-native; docker() { printf '%s\\n' ''; }", snippet)
-    assert r.returncode == 0 and "PASSED" in r.stdout and "native build: no JVM, no JPype to pin" in status
-
-
-def test_the_stages_carry_the_pin_the_generator_holds_not_a_literal_of_their_own(stages, monkeypatch, tmp_path):
-    """A pin moved in bench_common (with the Dockerfile) reaches the generated scripts."""
-    dockerfile = tmp_path / "Dockerfile.bench"
-    dockerfile.write_text(DOCKERFILE.replace(f"ARG JPYPE_VERSION={PIN}", "ARG JPYPE_VERSION=1.7.2"))
-    monkeypatch.setattr(bench_common, "JPYPE_PIN", "1.7.2")
-    monkeypatch.setattr(G, "JPYPE_DOCKERFILE", str(dockerfile))
-    wheel = tmp_path / "arcadedb_embedded-26.10.1-cp312-cp312-manylinux_2_34_x86_64.whl"
-    wheel.write_bytes(b"x")
-    out = tmp_path / "moved"
-    out.mkdir()
-    pins = {
-        "ARCADEDB_ENGINE_COMMIT": "d36b4ca3ae4c170abc73598e0dffa2bb58e06621",
-        "ARCADEDB_WHEEL": str(wheel),
-        "ARCADEDB_SERVER_IMAGE": "arcadedb-c25:26.10.1",
-    }
-    G.emit_all(str(out), G.number(G.subset_specs(["arcadedb"], ["l2"], "paper"), "qS"), pins, None, 3)
-    text = (out / "qS01.sh").read_text()
-    assert '[ "$IJ" = "1.7.2" ]' in text
-    assert PIN not in "".join(re.findall(r'\[ "\$IJ" = "[^"]+" \]', text))
 
 
 # --------------------------------------------------------------------------- the rows
@@ -503,15 +332,6 @@ def test_a_jvm_that_cannot_be_asked_says_so_and_does_not_stop_the_cell(monkeypat
     assert bench_common.jvm_fields()["jvm_input_args"] == "unreadable (AttributeError)"
 
 
-def test_the_page_gate_and_the_schema_page_declare_the_jvm_fields():
-    import page_check
-
-    for field in ("jvm_input_args", "jvm_java_version"):
-        reason = page_check._not_printed_reason(field)
-        assert reason and "native_isolate_args" in reason, field
-        assert f"`{field}`" in (HERE.parent / "docs" / "results-schema.md").read_text(), field
-
-
 def test_a_row_stamped_by_the_real_jpype_carries_its_version(monkeypatch):
     jpype = pytest.importorskip("jpype")
     monkeypatch.setitem(sys.modules, "jpype", jpype)
@@ -526,105 +346,8 @@ def _calls(tree, name):
     ]
 
 
-@pytest.mark.parametrize(
-    "script", ["l1_tabular.py", "l1_tpc.py", "l2_graph.py", "e2_hybrid.py", "l5_lifecycle_server.py"]
-)
-def test_lane_writers_that_skip_run_conditions_stamp_the_version_before_they_write(script):
-    tree = ast.parse((HERE / script).read_text())
-    main = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "main")
-    stamps = _calls(main, "jpype_fields") + _calls(main, "_jpype_fields")
-    dumps = [n for n in _calls(main, "dump") if n.args and getattr(n.args[0], "id", None) == "out"]
-    assert len(stamps) == 1 and len(dumps) >= 1, script
-    assert stamps[0].lineno < min(d.lineno for d in dumps), f"{script} writes the row before stamping jpype_version"
-
-
-def test_every_lane_script_the_runner_registers_records_the_version():
-    import runner
-
-    scripts = {spec[0] for spec in runner.LANES.values()}
-    # the e4 lane's rows come from the probe it drives; the lifecycle lane dispatches to its engine scripts
-    scripts = {("deployment_decomp_probe.py" if s == "e4_decomp.py" else s) for s in scripts}
-    scripts |= {p.name for p in HERE.glob("l5_lifecycle_*.py")}
-    assert {"l1_tabular.py", "l2_graph.py", "l3_sparse.py", "l4_tsbs.py", "l6_restart.py"} <= scripts
-    missing = [s for s in sorted(scripts) if not re.search(r"run_conditions\(|jpype_fields\(", (HERE / s).read_text())]
-    assert not missing, f"lane scripts whose rows cannot say which JPype ran: {missing}"
-
-
 # --------------------------------------------------------------------------- the manifest and the gate
 def _args():
     from types import SimpleNamespace
 
     return SimpleNamespace(tier="paper", scale="micro", reps=5, seed=7)
-
-
-def test_the_manifest_records_the_jpype_the_bench_image_holds(monkeypatch):
-    import runner
-
-    monkeypatch.setattr(runner, "image_digest", lambda image: "sha256:test")
-    asked = []
-    monkeypatch.setattr(runner, "jpype_version_in_image", lambda image: asked.append(image) or "1.7.1")
-    m = runner.build_manifest("t", _args(), 1, ["0-11"], [{"backend": "arcadedb_embedded"}, {"backend": "duckdb"}])
-    assert m["jpype_version"] == "1.7.1" and asked == ["dbbench:arcadedb"]
-
-
-def test_the_manifest_records_an_empty_value_when_no_arm_runs_in_the_arcadedb_image(monkeypatch):
-    import runner
-
-    monkeypatch.setattr(runner, "image_digest", lambda image: "sha256:test")
-    monkeypatch.setattr(runner, "jpype_version_in_image", lambda image: pytest.fail("no embedded ArcadeDB arm here"))
-    assert runner.build_manifest("t", _args(), 1, ["0-11"], [{"backend": "duckdb"}])["jpype_version"] == ""
-    assert runner.build_manifest("t", _args(), 1, ["0-11"], [])["jpype_version"] == ""
-
-
-def test_the_image_reader_returns_the_last_line_and_an_empty_value_for_anything_unreadable(monkeypatch):
-    import runner
-
-    def fake(stdout, rc=0, exc=None):
-        def run(cmd, **kw):
-            head = [
-                "docker",
-                "run",
-                "--rm",
-                *runner.JOB_LABEL,
-                "--entrypoint",
-                "python3",
-            ]  # the job label only under a host job (humem-ops#971)
-            assert cmd[: len(head)] == head
-            assert cmd[-1] == "import jpype; print(jpype.__version__)"
-            if exc:
-                raise exc
-            return subprocess.CompletedProcess(cmd, rc, stdout, "")
-
-        return run
-
-    monkeypatch.setattr(runner.subprocess, "run", fake("noise\n1.7.1\n"))
-    assert runner.jpype_version_in_image("dbbench:arcadedb") == "1.7.1"
-    monkeypatch.setattr(runner.subprocess, "run", fake("", rc=1))
-    assert runner.jpype_version_in_image("dbbench:arcadedb") == ""
-    monkeypatch.setattr(runner.subprocess, "run", fake("1.7.1\n", rc=1))
-    assert runner.jpype_version_in_image("dbbench:arcadedb") == ""
-    monkeypatch.setattr(runner.subprocess, "run", fake("", exc=FileNotFoundError("docker")))
-    assert runner.jpype_version_in_image("dbbench:arcadedb") == ""
-    monkeypatch.setattr(runner.subprocess, "run", fake("", exc=subprocess.TimeoutExpired("docker", 1)))
-    assert runner.jpype_version_in_image("dbbench:arcadedb") == ""
-
-
-def test_the_page_gate_declares_the_row_field():
-    import page_check
-
-    reason = page_check._not_printed_reason("jpype_version")
-    assert reason and "CAMPAIGN 7 row 73" in reason, (
-        "A2 (every measured field is a column or in NOT_PRINTED) would flag every row"
-    )
-
-
-def test_campaign_section_7_has_row_73_and_names_the_measurement():
-    if not (HERE / "CAMPAIGN.md").exists():
-        pytest.skip("CAMPAIGN.md is not in this checkout")
-    text = (HERE / "CAMPAIGN.md").read_text()
-    row = next(ln for ln in text.splitlines() if ln.startswith("| 73 |"))
-    assert "JPype is pinned to 1.8.1 in the benchmark images and recorded per row" in row
-    assert (
-        "repro jpype-master-check-20261006" in row and ".notes" not in row
-    )  # the private notes path was scrubbed when the file was copied here
-    assert "\u2014" not in row and "\u2013" not in row

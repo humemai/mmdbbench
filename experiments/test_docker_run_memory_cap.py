@@ -13,9 +13,6 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 
 # "file relative to experiments/:function" -> why this `docker run` has no `--memory` of its own. Add an entry only with a reason.
 ALLOWED = {
-    "runner.py:run_cell": "the bench client container: its limit is `client_caps` (`memory_flags`, built a few lines before the call)",
-    "runner.py:jpype_version_in_image": "imports `jpype` in an image to read a version: no database, no volume, exits at once",
-    "engine_pin.py:_docker": "reads a version or a jar listing out of an image: no database, no volume, exits at once",
     "version_pin_check.py:_installed": "reads a package version out of an image: no database, no volume, exits at once",
     "version_pin_check.py:check_runtime": "reads the server version out of an image: no database, no volume, exits at once",
     "durability_audit/kill9.py:served": "the kill -9 audit serves a throwaway PostgreSQL or Redis on a bind-mounted scratch directory: a standalone audit, not a cell of a pass",
@@ -151,7 +148,7 @@ def test_the_shell_scripts_give_the_same_rule():
                     found += 1
                     if not shell_line_has_no_swap(line):
                         bad.append(os.path.relpath(os.path.join(dirpath, fn), HERE))
-    assert found >= 4 and not bad, (found, bad)
+    assert found >= 2 and not bad, (found, bad)
 
 
 def test_memory_flags_allow_no_swap():

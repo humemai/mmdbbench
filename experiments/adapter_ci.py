@@ -253,10 +253,7 @@ SHARED = [
 
 
 def lane_paths(lane):
-    paths = [f"experiments/{LANES[lane]['dir']}/*", f"experiments/test_{LANES[lane]['dir']}*.py"]
-    if lane == "graph":
-        paths.append("experiments/graph_common.py")  # the LSQB Cypher texts (graph_lsqb)
-    return paths
+    return [f"experiments/{LANES[lane]['dir']}/*", f"experiments/test_{LANES[lane]['dir']}*.py"]
 
 
 def registry(lane):

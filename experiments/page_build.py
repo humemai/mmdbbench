@@ -4,7 +4,7 @@
     uv run --no-project python page_build.py --check    # fail when a committed page.json is not what the run's files build
 
 A run is a folder `runs/<YY.MM>/` with `run.json` (its name, the tables of each lane, a note per lane, the sentence on whether it compares with
-earlier runs) and a payload it names (`web_benchmarks.json` for 26.12). The output, `page.json`, is the page model the site renders at
+earlier runs) and a payload it names. The output, `page.json`, is the page model the site renders at
 `/research/mmdbbench/<run>` (and at `/research/mmdbbench` for the latest run): sections made of text, `details` blocks, `benchmarkTable`
 blocks and `notRun` blocks, plus the payload the tables read. The spec is PAGE-SPEC-v2.md.
 
@@ -53,9 +53,8 @@ WHO = "MMDBBench is run by HumemAI, which also publishes an ArcadeDB Python pack
 
 
 def run_names() -> list[str]:
-    return sorted(
-        (p.name for p in RUNS.iterdir() if (p / "run.json").is_file()), key=lambda n: [int(x) for x in n.split(".")]
-    )
+    found = RUNS.iterdir() if RUNS.is_dir() else []  # no run folder until the first run has its results
+    return sorted((p.name for p in found if (p / "run.json").is_file()), key=lambda n: [int(x) for x in n.split(".")])
 
 
 def load_run_spec(name: str) -> dict:
@@ -157,7 +156,7 @@ def build(name: str) -> dict:
     method_notes = [s for s in payload["conditions"] if not s.startswith("Engine version of the ArcadeDB rows")]
     method_body: list = [
         "\n".join(f"{i}. {m}" for i, m in enumerate(payload.get("method", METHOD), 1)),
-        f"The full rules are in the [methodology]({DOCS}methodology/), and the settings of each engine with their reasons are on the [engines page]({DOCS}engines/).",
+        f"The full rules are in the [methodology]({DOCS}methodology/).",
     ]
     if method_notes:
         method_body.append(

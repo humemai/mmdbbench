@@ -17,7 +17,7 @@ This page is the entry point to the rules of the next run, the next small pass (
 
 ## Money and dates
 
-In the table lanes each database stores a column in the type its own documentation gives for that kind of value: an exact decimal for money and a date type for dates where it has one. A database without them uses its closest type. Each row records the types (`stored_types`), and the answers are checked the same way for every database ([#1001](https://github.com/humemai/mmdbbench/issues/1001)).
+In the table lanes each database stores a column in the type its own documentation gives for that kind of value: an exact decimal for money and a date type for dates where it has one. A database without them uses its closest type. The row of a cell that ran records the types (`stored_types`), and the answers are checked the same way for every database ([#1001](https://github.com/humemai/mmdbbench/issues/1001)).
 
 | Database | Money | TPC-H dates | TPC-C time stamps | Vendor page |
 |---|---|---|---|---|

@@ -516,7 +516,7 @@ class DuckDBEngine(Engine):
     name = "duckdb"
     TPCC = True
     FILE = "tpch.duckdb"
-    STORED_TYPES = "money `DECIMAL(15,2)`, rates `DECIMAL(6,4)`, dates `DATE`, time stamps `TIMESTAMP`"
+    STORED_TYPES = "money `DECIMAL(15,2)` (TPC-C rates `DECIMAL(6,4)`), dates `DATE`, time stamps `TIMESTAMP`"
     VALUES = {**tpch.EXACT, "date": str}  # money `Decimal`; the driver casts an update file's ISO date
     TYPES = {
         "int": "INTEGER",
@@ -709,7 +709,7 @@ class PostgresEngine(Engine):
     DBNAME = DB
     klass = "served"
     ph = "%s"
-    STORED_TYPES = "money `DECIMAL(15,2)`, rates `DECIMAL(6,4)`, dates `DATE`, time stamps `TIMESTAMP`"
+    STORED_TYPES = "money `DECIMAL(15,2)` (TPC-C rates `DECIMAL(6,4)`), dates `DATE`, time stamps `TIMESTAMP`"
     VALUES = {**tpch.EXACT, "date": str}  # money `Decimal`; the driver casts an update file's ISO date
     TYPES = {
         "int": "INTEGER",

@@ -519,3 +519,7 @@ This is a proposal, not a pinned size. The rule is the largest count whose data 
 ## Nothing is kept only for an old run or an old database (2026-12-25)
 
 [#803](https://github.com/humemai/mmdbbench/issues/803). There is no need to stay compatible with an earlier run. The repository holds what the runs from now on use. The settings, pins, and tests of the databases that no longer run are removed, which replaces the sentence of 2026-12-18 that their adapters stay. Finished studies, the kits of finished passes, and unused code of the earlier harness are removed too. They are in the history of `main` at commit [`a407ee24`](https://github.com/humemai/mmdbbench/tree/a407ee24). The releases, the tags, and the DOI do not change.
+
+## Money and dates in each database's own type (2026-12-25)
+
+The table lanes store money in an exact decimal and dates in a date type wherever the database has one, and in its closest type where it has none. Money as a floating-point number and dates as text are not how a user of MongoDB, SurrealDB, or ArcadeDB would set up these tables, and a float constant is not equal to the decimal it looks like. See [Methodology](methodology.md#money-and-dates) and [#1001](https://github.com/humemai/mmdbbench/issues/1001).

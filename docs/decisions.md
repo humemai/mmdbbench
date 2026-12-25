@@ -221,7 +221,7 @@ The reason is the share of the tests. In the 26.12.1 pass, DuckDB, SQLite, and P
 
 That is 4 multi-model databases and 9 references: PostgreSQL (with pgvector and TimescaleDB), DuckDB, SQLite, MongoDB, Neo4j, LadybugDB, Qdrant, Elasticsearch, and Redis. SQLite runs on every model except graph, as the plain embedded database that the others can be read against; it has no graph language, so a graph test would only measure plain joins.
 
-**No longer run in the next timed pass:** CrateDB, Memgraph, DuckPGQ, Apache AGE, `sqlite-vec`, Chroma, LanceDB, QuestDB, and DuckDB outside the table tests. Their adapters stay in the repository, and their published rows stay as they are.
+**No longer run in the next timed pass:** CrateDB, Memgraph, DuckPGQ, Apache AGE, `sqlite-vec`, Chroma, LanceDB, QuestDB, and DuckDB outside the table tests. Their adapters stay in the repository, and their published rows stay as they are. (Note of 2026-12-25: [#803](https://github.com/humemai/mmdbbench/issues/803) has since removed them from the lane kits on `main`.)
 
 **Cross-model and lifecycle.** These two are lanes, not models. The four multi-model databases run in both. Cross-model adds PostgreSQL with pgvector and a stack of Qdrant, Neo4j, and SQLite, and lifecycle adds PostgreSQL and SQLite.
 

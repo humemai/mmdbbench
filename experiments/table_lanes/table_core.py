@@ -217,6 +217,7 @@ CAP_FILES = (
     ".partial",
     ".late",
     ".oom",
+    ".opening",
 )  # what the supervisor of a slot leaves in the work folder, removed when it ends
 LOAD_CAP_S_BY_SIZE = {
     "small": 3600,
@@ -821,8 +822,13 @@ def record_killed(slot, slot_path, fpath, remove=None, label=""):
 
 
 def record_failed(slot, slot_path, fpath, remove=None, label=""):
-    """A check's child failed by itself. When the query it had armed is not on file and it was killed for memory, that query is `out of memory` and the check goes on
+    """A check's child failed by itself. When it was killed for memory while it opened its store (`open_loaded`), that is on file for the engine and the step is
+    done (0). When the query it had armed is not on file and it was killed for memory, that query is `out of memory` and the check goes on
     with the next one; else None, and the failure stands."""
+    mark = slot_path + ".opening"
+    if os.path.exists(mark):
+        outcome = stopped_outcome(fallback="error", slot=slot, slot_path=slot_path)
+        return 0 if record_unopened(mark, outcome == "out of memory", remove) else None
     try:
         with open(slot_path + ".extra") as f:
             now = json.load(f)
@@ -874,6 +880,72 @@ def _begin_load():
     )  # the store is this load's from here on: only now may a stopped or killed load delete it
 
 
+def open_loaded(eng, open_it, work, name, mark=None, into=None, key=None, scale=None):
+    """`open_it()`, the first open of a loaded store in an untimed check, with a mark that stands while it runs. A process that is killed in it leaves the mark
+    to its supervisor; an open that raises (the server was killed, the process lives) notes in it whether that was for memory. `record_unopened` then writes
+    the record of `name`: the file that `load_over_cap` reads, or entry `key` of the file `into`. Outside a supervised step there is no mark."""
+    if mark is None:
+        slot = os.environ.get(CAP_SLOT_ENV)
+        if not slot:
+            return open_it()
+        mark = slot + ".opening"
+    note = {"name": name, "into": into or load_over_cap_path(work, name), "key": key, "scale": scale}
+    write_json_atomic(mark, note)
+    before = kill_baseline()
+    try:
+        result = open_it()
+    except BaseException:
+        cname = getattr(eng, "cname", None)
+        write_json_atomic(
+            mark, dict(note, killed=killed_for_memory(names=[cname], before=before), **resources_of(eng, RUN_ATTRS))
+        )
+        raise
+    os.remove(mark)
+    return result
+
+
+def record_unopened(mark, killed, remove=None):
+    """The child of a check ended inside `open_loaded`. When it was killed for memory (`killed`, or what it noted itself), write that as the engine's result and
+    remove its server; True then. Any other failure stands."""
+    try:
+        with open(mark) as f:
+            note = json.load(f)
+    except (OSError, ValueError):
+        return False
+    os.remove(mark)
+    if not (killed or note.get("killed")):
+        return False
+    (remove or remove_server_detached)(types_ns(note))
+    rec = {
+        "name": note["name"],
+        "step": "qualify",
+        "outcome": "out of memory",
+        "cap_s": None,
+        "scale": note["scale"],
+        "error": "the database ran out of memory while qualify opened its loaded store",
+        "ts_utc": now_utc(),
+    }
+    if note["key"]:
+        done = {}
+        if os.path.exists(note["into"]):
+            with open(note["into"]) as f:
+                done = json.load(f)
+        rec = {**done, note["key"]: rec}
+    write_json_atomic(note["into"], rec)
+    print(note["name"], "out of memory while its store was opened", flush=True)
+    return True
+
+
+def load_over_cap_for_qualify(work, name):
+    """The record of a load over its limit, which leaves `qualify` nothing to check. The record of an earlier `qualify` that could not open the store is not
+    this run's and goes."""
+    rec = load_over_cap(work, name)
+    if rec and rec.get("step") == "qualify":
+        os.remove(load_over_cap_path(work, name))
+        return None
+    return rec
+
+
 # a load over its limit: the record, instead of a store
 def load_over_cap_path(work, name):
     return os.path.join(work, f"load_over_cap_{name}.json")
@@ -885,10 +957,11 @@ def load_over_cap(work, name):
     return json.load(open(path)) if os.path.exists(path) else None
 
 
-def over_cap_form(work, name):
-    """The forms entry of every query of an engine whose load passed its limit: no `form` or `method`, so each lane writes its static row from it."""
+def over_cap_form(work, name, form=None):
+    """The forms entry of every query of an engine whose load passed its limit: no `form` or `method`, so each lane writes its static row from it. A record of
+    `qualify` (the store did not open) stands only for a cell without a `form` of its own: what an earlier open answered stays."""
     rec = load_over_cap(work, name)
-    if rec is None:
+    if rec is None or (rec.get("step") == "qualify" and form):
         return None
     outcome = rec.get("outcome", "over cap")  # `out of memory` for a load that was killed for memory (#952)
     return {"outcome": outcome, "error": rec["error"], "tried": [], "load_over_cap": True, "cap_s": rec["cap_s"]}
@@ -896,7 +969,7 @@ def over_cap_form(work, name):
 
 def with_load_over_cap(work, cells_with_forms):
     """[(cell, form)] with the over-cap entry in place of the form of every cell whose engine's load passed its limit."""
-    return [(c, over_cap_form(work, c["backend"]) or f) for c, f in cells_with_forms]
+    return [(c, over_cap_form(work, c["backend"], f) or f) for c, f in cells_with_forms]
 
 
 def without_over_cap_loads(work, rows):
@@ -954,7 +1027,9 @@ def over_cap_notes(work):
     lines = [
         f"- {r['name']}: {r.get('outcome', 'over cap')}, "
         + (
-            "the load with its index build was killed for memory"
+            r["error"]
+            if r.get("step") == "qualify"
+            else "the load with its index build was killed for memory"
             if r.get("outcome") == "out of memory"
             else f"the load with its index build passed {r['cap_s']} s"
         )

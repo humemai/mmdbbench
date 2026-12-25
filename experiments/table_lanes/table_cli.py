@@ -191,7 +191,7 @@ def cmd_qualify(a):
     engine that holds the interpreter for a whole call keeps it from running (2026-12-19: SurrealDB embedded ran Q20 for 107 minutes under a cap of 300 s). So the
     child writes the deadline of the query it runs into the slot file, and this process ends a child that is past it by `core.CAP_GRACE_S`: the in-child timer gets the
     first chance."""
-    if core.load_over_cap(a.work, a.backend):
+    if core.load_over_cap_for_qualify(a.work, a.backend):
         print(a.backend, "load over cap: no queries to check")
         return 0
     slot_path = p(a.work, f"qualify_{a.backend}.cap")
@@ -221,7 +221,9 @@ def _qualify_once(a):
     fpath = p(a.work, f"forms_{a.backend}.json")
     forms = json.load(open(fpath)) if os.path.exists(fpath) else {}
     run_dir = p(a.work, "run", "qualify-" + a.backend)
-    eng.open(p(a.work, "store", a.backend), run_dir, True)  # Q15 creates a view: a copy of the store, like a write cell
+    core.open_loaded(  # Q15 creates a view: a copy of the store, like a write cell
+        eng, lambda: eng.open(p(a.work, "store", a.backend), run_dir, True), a.work, a.backend
+    )
 
     for n in range(1, 23):
         key = f"q{n:02d}"

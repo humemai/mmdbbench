@@ -149,7 +149,7 @@ def classify(eng):
 def cmd_qualify(a):
     """The untimed check, under the cap of one query (`core.CAP_S`) that a second process enforces: a query that is over it is on file as `over cap` and the check goes on with the next. An engine whose load passed its limit has nothing to check."""
     name = a.backend
-    if core.load_over_cap(a.work, name):
+    if core.load_over_cap_for_qualify(a.work, name):
         print(name, "load over cap: no queries to check")
         return 0
     return core.qualify_supervised(
@@ -165,7 +165,7 @@ def _qualify_body(a):
     forms = read_json(fpath) if os.path.exists(fpath) else {}
     eng = make_engine(a.backend, a)
     run_dir = p(a.work, "run", "qualify-" + a.backend)
-    eng.open(p(a.work, "store", a.backend), run_dir, True)
+    core.open_loaded(eng, lambda: eng.open(p(a.work, "store", a.backend), run_dir, True), a.work, a.backend)
     ok, bad = eng.settings_ok()
     if not ok:
         print("settings differ:", bad)

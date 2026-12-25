@@ -246,7 +246,7 @@ def cmd_qualify(a, held_lock=None):
     ends the child (an embedded engine's query runs on the calling thread and cannot be stopped), and the loop starts a new child, which reopens the engine
     (`open` and `settings_ok` must accept the store the killed form left) and goes on with the next form. The lock of the work folder is held until this returns;
     smoke passes the lock it already holds (`held_lock`) and keeps its ownership."""
-    if core.load_over_cap(a.work, a.backend):
+    if core.load_over_cap_for_qualify(a.work, a.backend):
         print(a.backend, "load over cap: no queries to check")
         return 0
     try:
@@ -276,6 +276,9 @@ def _qualify_loop(a):
     ppath = p(a.work, f"qualify_partial_{a.backend}.json")
     while True:
         _remove_running(a)  # a record left by a stopped run must never end a new child
+        if os.path.exists(_opening_path(a)):
+            os.remove(_opening_path(a))
+        kills = core.memory_peak.oom_kill_count()
         child = ctx.Process(target=_qualify_child, args=(a,))
         child.start()
         killed = False
@@ -288,6 +291,12 @@ def _qualify_loop(a):
                 break
         running = _read_running(a)
         _remove_running(a)
+        if child.exitcode and core.record_unopened(
+            _opening_path(a),
+            core.stopped_outcome(fallback="error", before={"cgroup": kills}) == "out of memory",
+        ):
+            _release_killed(a)
+            return 0
         if not killed and child.exitcode != QUALIFY_CAPPED and child.exitcode and running and _killed_form(a, running):
             _write_json(
                 ppath, {running["q"]: running["tried"] + [{"form": running["form"], "status": "out of memory"}]}
@@ -337,6 +346,10 @@ def _name_memory_end(a, ppath, running=None):
             fallback=tried[-1]["status"], names=[_server_name(a)], before=(running or {}).get("before")
         )
     _write_json(ppath, partial)
+
+
+def _opening_path(a):
+    return p(a.work, f"qualify_{a.backend}.opening")
 
 
 def _running_path(a):
@@ -526,7 +539,13 @@ def _qualify_once(a):
     partial = read_json(ppath) if os.path.exists(ppath) else {}
     eng = make_engine(a.backend, a)
     run_dir = p(a.work, "run", "qualify-" + a.backend)
-    eng.open(p(a.work, "store", a.backend), run_dir, False)
+    core.open_loaded(
+        eng,
+        lambda: eng.open(p(a.work, "store", a.backend), run_dir, False),
+        a.work,
+        a.backend,
+        mark=_opening_path(a),
+    )
     held = {
         k: getattr(eng, k) for k in ("cname", "volume", "run_vol", "own_volume") if getattr(eng, k, None) is not None
     }

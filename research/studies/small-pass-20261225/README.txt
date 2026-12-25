@@ -26,10 +26,15 @@ A roster engine that a lane has no class for is listed in the dry run, never ski
 
 TPC-C: WHAT A READER MUST KNOW
 Text columns that TPC-C declares as char(n) are VARCHAR, or the engine's own text type without a length, in every database.
-ArcadeDB 26.12.1 sometimes returns the wrong row for `ORDER BY ... LIMIT 1` with 4 clients, seen in Delivery. The consistency check after the cell catches it. A run that fails the check is not counted and has no figure. The queue starts the cell again; after 3 runs that are not counted the cell stops; it shows `wrong` when all 3 were wrong answers and `broken` when another cause is among them. A cell that reaches the valid runs it needs first (3, or 5 when the first 3 spread) shows its figure, and its row counts the wrong runs.
+ArcadeDB 26.12.1 sometimes returns the wrong row for `ORDER BY ... LIMIT 1` with 4 clients, seen in Delivery. The consistency check after the cell catches it. A failed check is the database's own fault: that one run ends the cell as `wrong` (rule 1).
+TWO HOST GROUPS
+The pass is split over two hosts, by lane (config.env, LANES_GRAPH):
+  graph   graph, graph_lsqb, graph_snb, graph_snb_bi
+  rest    every other lane
+Each lane runs whole on one host, every row names its host, and databases are compared only inside a lane. Lanes of different groups are never compared: not their figures, not their ratios, not their memory. The steps that work on many lanes are labels of a group (`setup.graph`, `mixed-par.rest`); every other label names its lane. Each host has its own WORK_ROOT, environments, peaks, and queue. The `rest` host needs the input files below; the `graph` host needs none beforehand. Workers follow each host's cores, so a one-client cell may have one thread on one host and two on the other.
 
 RULES (nothing below changes after the first timed row)
-1. Repetitions: every cell runs until it has 3 valid runs, 5 when its first 3 spread by more than 5 percent. No solo pass. One permuted shared queue; each lane keeps its A/A copy, so the noise floor is measured per lane. A run is void only for a cause outside the harness.
+1. Repetitions: every cell runs until it has 3 valid runs, 5 when its first 3 spread by more than 5 percent. No solo pass. One permuted shared queue; each lane keeps its A/A copy, so the noise floor is measured per lane. A run is void only for a cause outside the harness (foreign load, heat, a failed cache drop), and a void run is repeated. A wrong answer or a failed consistency check found in a timed run is the database's own fault and never noise: one such run ends the cell as `wrong`, with no figure, it is not started again, and the cell records how many runs were right before it (`right_before_wrong`). Calibration runs are not data: a wrong one is run again.
 2. Cores: no cell is pinned to chosen cores. A claim asks for a core type (core_type) or nothing. Workers are whole physical cores of one kind (experiments/worker_sets.py): one core for a one-client cell, three for a several-client cell. Nothing runs beside a timed pass.
 3. The pass has two parts, one queue rule. `mixed-par` runs every one-client cell. `mixed-par-clients` runs the several-client cells only (8 clients; TPC-C at 4 and 16). A database is compared with other databases at the same client count.
 4. Memory: every cell and every untimed step that starts a database (load with its index build, check, capabilities, integrity, durability) runs under 24 GB (MEM_GB_CELL). A served database's container has it as `--memory`; the step's own process runs in a user scope with the same `MemoryMax` and no swap. A data label refuses to start where no such scope can be made, and its claim is at least 26 GB.
@@ -48,19 +53,20 @@ RULES (nothing below changes after the first timed row)
 12. Pins are exact: every image by digest, every package by version, every input file by SHA-256. Every database runs at its latest release that its lane works with (docs/decisions.md, experiments/pin_freshness.py). SQLite runs the version inside HumemDB. The HumemDB version of this kit is 0.6.0, the one of the pinned harness commit; in the harness it is one setting, experiments/humemdb.env, from the next commit on, so a later run of the HumemDB cells changes that line and HARNESS_SHA.
 13. Thread pools: the label `audit` reads the threads every database starts under its CPU quota on a small and on the whole placement, before any timed step. A database that sizes a pool from the machine gets the setting from the harness.
 14. A smoke asserts scored rows above 0 for every engine (label `smoke`). A smoke is never a result and carries no timing.
-15. The timed part takes at most 48 hours on one machine. When the dry run or the balance says more, tests or versions are cut before the first timed row; the pass does not get longer. The ArcadeDB native server is the first version to drop.
+15. The timed part takes at most 48 hours on each machine. When the dry run or the balance says more, tests or versions are cut before the first timed row; the pass does not get longer. The ArcadeDB native server is the first version to drop.
 16. There is one release, after the runs, with the code, the rules, the scripts, and the results together. The rows carry the run name 26.12.1 (`RUN`), and every row names the harness commit.
 17. The page says that its author works on ArcadeDB and maintains HumemDB, and that both are on the list for that reason; every row says whether the database used a built-in type for the model or a plain table or collection.
 
 ORDER AND CLAIMS
 claims.tsv has one claim per label, with its cores, memory, estimated hours, and the labels that must have ended before it. The Worker starts `bash ./run_ab.sh` with OUT=<label>; first `sha256sum -c SHA256SUMS`.
-  1. setup, pull (only when setup says an image is missing), envs, smoke
-  2. graph-inputs and the prep labels (table, document, text, cross_model)
+Each group goes through its own steps, and the two groups do not wait for each other:
+  1. setup, pull (only when setup says an image is missing), envs, smoke (each `.graph` or `.rest`)
+  2. graph-inputs (graph); the prep labels table, document, text, and cross_model (rest)
   3. the data labels, which can run side by side: one per lane, and one per engine group for the long lanes. An engine that has ended in a label is not loaded again when the label is queued again.
-  4. sample-check (after text-data-rest; hours long), answers (after every data label; commit its ANSWERS.sha256)
-  5. audit, confirm-capped (all fast cores, after every data label)
-  6. vector-plan, dry-run (every cell with estimated hours and memory), mixed-calibrate, mixed-plan, mixed-balance (the operator reads it), mixed-par, mixed-par-clients (each the whole host)
-`mixed-calibrate` plans every lane again after the calibration, so the queue order and the estimate of `mixed-balance` read measured wall times; `mixed-balance` fails while a queued cell still has the placeholder wall of a first plan, and `mixed-par` and `mixed-par-clients` run only the queues it passed. The several-client cells are calibrated on their own bigger workers, the ones they are timed on. `dry-run` takes its hours from the rows of the run stopped on 2026-12-17 (`OLD_ROWS_ROOT`), read only and never data; it fails when they are missing. That run had none of the suites' cells, so for them its estimate is rough.
+  4. sample-check (rest, after text-data-rest; hours long), answers (after the group's data labels; commit both ANSWERS.sha256 files as one)
+  5. audit, confirm-capped (all fast cores, after the group's data labels)
+  6. vector-plan (rest), dry-run (every cell with estimated hours and memory), mixed-calibrate, mixed-plan, mixed-balance (the operator reads it), mixed-par (each the whole host), and mixed-par-clients (rest; the graph lanes have no several-client cell)
+`mixed-calibrate` plans every lane again after the calibration, so the queue order and the estimate of `mixed-balance` read measured wall times; `mixed-balance` fails while a queued cell still has the placeholder wall of a first plan, and `mixed-par` and `mixed-par-clients` run only the queues it passed. The several-client cells are calibrated on their own bigger workers, the ones they are timed on. `dry-run` takes its hours from the rows of the run stopped on 2026-12-17 (`OLD_ROWS_ROOT`), read only and never data; it fails when they are missing. That run had none of the suites' cells, so for them its estimate is rough. The graph group reads no old rows: its dry run gives memory only, and `mixed-balance` gives its hours.
 The host gives QUEUE_BUDGET_GB and QUEUE_MARGIN_MB; the kit has no default for them.
 
 INPUTS

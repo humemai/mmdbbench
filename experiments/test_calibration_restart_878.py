@@ -437,7 +437,7 @@ def test_the_kit_sets_the_harness_commit_in_every_phase():
     src = open(kit, encoding="utf-8").read()
     assert 'MMDB_HARNESS_COMMIT="$HARNESS_SHA"' in src and "export MMDB_HARNESS_COMMIT" in src
     # set before the phases are dispatched, so setup, calibrate and the pass all carry it
-    assert src.index("export MMDB_HARNESS_COMMIT") < src.index('case "$OUT" in')
+    assert src.index("export MMDB_HARNESS_COMMIT") < src.index("run() {")
 
 
 # ---------------------------------------------------------------- CodeRabbit round 1 (2026-12-22)

@@ -489,22 +489,26 @@ def _descendants(pid):
 WRONG_ANSWER = "wrong answer"  # the invalid reason of a run whose answer, cold or in any timed repetition, differs from the reference (#878)
 
 
-def judge(row, ctx):
+def judge(row, ctx, calibration=False):
     """The reason a run is invalid, or None (PREREG section 10).
 
     The child's own verdict comes first (#878): a row that says `valid: false` with a reason (the cache drop failed, say) is invalid for that reason, never
-    stored as valid. A run with a wrong answer is invalid for its own reason, so the cell stops after `MAX_OWN_INVALID` of them and shows `wrong`, no figure;
-    in the lifecycle lane (`ctx["wrong_is_finding"]`) a wrong answer is the finding itself: the row stays valid and the lane's cell code leaves its timing out."""
+    stored as valid. A timed run with a wrong answer (or a failed consistency check) is a finished run with no figure, like one over its limit: the database's own
+    fault, never noise, so no host reason voids it and it settles its cell as `wrong` (`sq.SETTLING_OUTCOMES`). A calibration run is not data: there it stays
+    invalid and is run again, except in the lifecycle lane (`ctx["wrong_is_finding"]`), where a wrong answer is the finding itself."""
     if row.get("invalid_reason") == "no row":
         return "no row"
     if row.get("valid") is False:
         return str(row.get("invalid_reason") or "invalid")
     if row.get("outcome") == "error":
         return "errored"
-    if row.get("outcome") == "wrong" and not ctx.get("wrong_is_finding"):
-        return WRONG_ANSWER
     if row.get("settings_ok") is False:
         return "settings differ"
+    if row.get("outcome") == "wrong":
+        if not calibration:
+            return None
+        if not ctx.get("wrong_is_finding"):
+            return WRONG_ANSWER
     f = row.get("foreign_cores_mean")
     if f is not None and f > core.FOREIGN_CORES and not ctx.get("allow_foreign"):
         return f"foreign CPU {f:.2f} cores"
@@ -640,6 +644,11 @@ def have_settled(ctx, cells, mixed_pass=None):
         hit = [r["outcome"] for r in rs if r.get("outcome") in sq.SETTLING_OUTCOMES]
         if hit:
             out[c] = hit[0]
+    for c, outcome in list(out.items()):
+        if outcome == "wrong":  # the A/A copy and its cell are one cell to a wrong answer
+            out.setdefault(
+                c.removesuffix(core.AA_SUFFIX) if c.endswith(core.AA_SUFFIX) else c + core.AA_SUFFIX, outcome
+            )
     return out
 
 
@@ -785,7 +794,9 @@ def lane_hooks(ctx, cfg, schedule, cells_by_id, peaks, calibration=False, row_ex
             row["min_limit_mib"] = peaks[
                 job["cell"]
             ]  # the memory the cell's calibration run needed, file cache included: what the limit was learned from (#901)
-        reason = judge(row, ctx) or rec.get(
+        if row.get("outcome") == "wrong" and not calibration:
+            rec["throttle_reason"] = None  # heat does not make an answer wrong: the queue's backstop must not void it
+        reason = judge(row, ctx, calibration) or rec.get(
             "throttle_reason"
         )  # the throttle bound is decided before the row is persisted (#596)
         oom = row.get("server_oom_killed") in (True, "True", "true")
@@ -835,6 +846,9 @@ def lane_hooks(ctx, cfg, schedule, cells_by_id, peaks, calibration=False, row_ex
                 rec["settled"] = row[
                     "outcome"
                 ]  # the first such run settles the cell: the queue starts no more of it (#878)
+                if row["outcome"] == "wrong":
+                    cell, aa = job["cell"], core.AA_SUFFIX
+                    rec["twin"] = cell.removesuffix(aa) if cell.endswith(aa) else cell + aa
         return reason
 
     return start, finish

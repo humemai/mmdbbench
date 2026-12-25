@@ -527,3 +527,11 @@ The table lanes store money in an exact decimal and dates in a date type whereve
 ## The kit of the small-size run loads every store itself (2026-12-25)
 
 The stores of the earlier work folder could be reused only where the engine's version, the input data, and the lane's load code and schema were unchanged. That holds for some engines of the key-value, time series, text search, and cross-model lanes, not for the table, document, or graph lanes, and not for HumemDB, SQLite, or vec1. The kit loads everything again under one harness commit: adopting part of the stores would save about half a day of untimed loading and would need records checked by hand and code used once. The LSQB, LDBC SNB Interactive v1, and LDBC SNB BI suites are extra lanes of the mixed pass, each with its own data root and work folder, because a suite is the graph lane on another schema and data.
+
+## One wrong answer ends a cell (2026-12-25)
+
+A wrong answer or a failed consistency check in a timed run is the database's own behaviour, not noise, so repeating the run until three answer right would hide it. The first such run ends the cell as `wrong`, with no figure, on the same path as a run over its limit.
+
+## The run is split over two hosts, by lane (2026-12-25)
+
+The graph lanes and their suites run on one host and every other lane on another, which halves the wall time of the run. Databases are compared only inside a lane and each lane runs whole on one host, so no comparison crosses hosts.

@@ -348,6 +348,8 @@ def queue_hooks(
             return f"{prefix}: the run was killed at {rec['need_mb']} MiB (exit {child.p.returncode})"
         if not mine:
             return "no row"
+        if mine[-1].get("outcome") == "wrong":
+            rec["throttle_reason"] = None  # heat does not make an answer wrong: the queue's backstop must not void it
         ok, why = verdict.run_valid(
             mine[-1], record if throttle_voids else None, foreign
         )  # a calibration run is never invalid for heat: without the record the verdict skips the throttle bound, as `valid_have` does on a restart (#755)

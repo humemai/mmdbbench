@@ -860,7 +860,13 @@ def cmd_verdict(a):
         for why in invalid.get(cid, []):
             counts[why] = counts.get(why, 0) + 1
         censor = [verdict.run_outcome(r, None) for r in runs if verdict.run_outcome(r, None) in verdict.CENSORED]
-        if censor:
+        every = sorted(
+            rs + (valid.get(ctl["copy"], []) if cid == ctl.get("cell") else []), key=lambda r: r.get("_end", 0.0)
+        )  # one wrong run of the cell or of its A/A copy ends it as `wrong`
+        wrong_at = next((i for i, r in enumerate(every) if verdict.run_outcome(r, None) == "wrong"), None)
+        if wrong_at is not None:
+            outcome, fig = "wrong", {"n": 0, "index_mean": None, "index_sd": None}
+        elif censor:
             outcome, fig = (
                 censor[0],
                 {"n": 0, "index_mean": None, "index_sd": None},
@@ -885,6 +891,10 @@ def cmd_verdict(a):
                 "reasons": sorted(set(invalid.get(cid, []))),
             }
         )
+        if wrong_at is not None:
+            fig["right_before_wrong"] = sum(
+                1 for r in every[:wrong_at] if verdict.run_outcome(r, None) not in verdict.CENSORED
+            )
         fig["spread_over_limit"] = verdict.spread_flag([verdict.run_figure(r) for r in rs], rule_holder)
         durability = engines.bc.durability_of([*rs, *refused.get(cid, [])])
         if durability:

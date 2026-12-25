@@ -299,6 +299,8 @@ def run_valid(row, rec, foreign_busy_cores=0.0):
         return True, ""
     if row.get("cpus_ok") is False:
         return False, "wrong cpus"
+    if row.get("outcome") == "wrong":
+        return True, ""  # the database's own fault, never noise: no host reason voids it, and it settles its cell
     if foreign_busy_cores > sq.FOREIGN_MAX_CORES:
         return False, f"foreign load above {sq.FOREIGN_MAX_CORES} busy core"
     if (

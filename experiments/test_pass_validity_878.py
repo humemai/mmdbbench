@@ -82,40 +82,55 @@ def test_record_does_not_turn_a_failed_cache_drop_into_a_valid_run(tmp_path):
     assert out["valid"] is False and out["invalid_reason"] == "cache drop failed"
 
 
-def test_a_wrong_answer_is_invalid_for_its_own_reason():
-    row = {"outcome": "wrong", "answer_ok": False, "metrics": {"median_ms": 3.0}}
-    assert driver.judge(row, {}) == "wrong answer"
-    assert not str(driver.judge(row, {})).startswith(
-        (sq.FOREIGN_PREFIX, sq.THROTTLE_PREFIX)
-    )  # it counts toward the cell breaking
+def test_a_wrong_answer_is_a_finished_run_in_the_timed_pass_and_invalid_only_in_calibration():
+    row = {"outcome": "wrong", "answer_ok": False, "metrics": {"median_ms": 3.0}, "foreign_cores_mean": 9.0}
+    assert driver.judge(row, {}) is None  # the database's own fault, never noise: a busy host does not void it
+    assert driver.judge(row, {}, calibration=True) == "wrong answer"
+    void = dict(row, valid=False, invalid_reason="cache drop failed")
+    assert (
+        driver.judge(void, {}) == "cache drop failed"
+    )  # a run that is void for an outside cause is repeated as before
 
 
 def test_in_the_lifecycle_lane_a_wrong_answer_stays_a_valid_finding():
     row = {"outcome": "wrong", "answer_ok": False, "metrics": {}}
     assert driver.judge(row, {"wrong_is_finding": True}) is None
+    assert driver.judge(row, {"wrong_is_finding": True}, calibration=True) is None
 
 
-def test_three_wrong_answers_break_the_cell_and_the_verdict_says_wrong_with_no_figure():
-    cfg = sq.QueueConfig(2, 2, "0-3", 10_000, 100)
-    queue = sq.build_queue(["a", "b", "c"], 2, needed=3, spares=1)
-    rows = []
+@pytest.mark.parametrize("right", [0, 2])
+def test_one_wrong_run_ends_the_cell_and_the_verdict_says_how_many_runs_were_right_before_it(right):
+    cfg = sq.QueueConfig(1, 2, "0-1", 10_000, 100)
+    queue = sq.build_queue(["a", "b"], 1, needed=3)
+    rows, started = [], []
 
     def start(job, cpus, need):
+        started.append(job["cell"])
         return SimpleNamespace(poll=lambda: 0, kill=lambda: None)
 
     def finish(job, proc, rec):
+        rec["throttle_reason"] = None
         if job["cell"] == "a":
-            rows.append(
-                prow(CELL, "wrong", t=len(rows) + 1.0, valid=False, reason="wrong answer", metrics={"median_ms": 1.0})
-            )
-            return driver.judge(rows[-1], {})
+            outcome = "wrong" if len(rows) == right else "answered"
+            rows.append(prow(CELL, outcome, t=len(rows) + 1.0, metrics={"median_ms": 1.0}))
+            assert driver.judge(rows[-1], {}) is None
+            if outcome in sq.SETTLING_OUTCOMES:
+                rec["settled"] = outcome
         return None
 
-    res = sq.run_queue(cfg, queue, {c: 100 for c in "abc"}, start, finish, sleep=lambda s: None, log=lambda *_: None)
-    assert list(res["broken"]) == ["a"] and len(res["broken"]["a"]) == 3
-    v = analyze.verdicts(rows, None, {"needed": {core.cell_id(rows[0]): 3}})
-    c = v["cells"][core.cell_id(rows[0])]
-    assert c["outcome"] == "wrong" and c["index_mean"] is None and c["outcomes"] == {"wrong": 3}
+    res = sq.run_queue(cfg, queue, {c: 100 for c in "ab"}, start, finish, sleep=lambda s: None, log=lambda *_: None)
+    assert started.count("a") == right + 1 and started.count("b") == 3 and not res["short"] and not res["broken"]
+    cid = core.cell_id(rows[0])
+    c = analyze.verdicts(rows, None, {"needed": {cid: 3}})["cells"][cid]
+    assert c["outcome"] == "wrong" and c["index_mean"] is None and c["right_before_wrong"] == right and not c["short"]
+
+
+def test_a_wrong_run_beyond_the_runs_the_figure_reads_still_ends_the_cell():
+    rows = [prow(CELL, "answered", t=i + 1.0, metrics={"median_ms": 1.0}) for i in range(3)]
+    rows.append(prow(CELL, "wrong", t=4.0, metrics={"median_ms": 1.0}))
+    cid = core.cell_id(rows[0])
+    c = analyze.verdicts(rows, None, {"needed": {cid: 3}})["cells"][cid]
+    assert c["outcome"] == "wrong" and c["index_mean"] is None and c["right_before_wrong"] == 3
 
 
 def test_the_lifecycle_row_with_a_wrong_answer_has_no_timing_figure():
@@ -632,7 +647,8 @@ def test_a_wrong_answer_that_filled_the_cache_is_not_taken_for_a_memory_end(tmp_
         "throttle_reason": None,
     }
     proc = SimpleNamespace(run=SimpleNamespace(finish=lambda ctx: dict(row), limit_mb=1100))
-    assert finish({"job": "q1", "cell": CELL, "rep": 1, "block": 1}, proc, rec) == "wrong answer"
+    assert finish({"job": "q1", "cell": CELL, "rep": 1, "block": 1}, proc, rec) is None
+    assert rec["settled"] == "wrong" and rec["twin"] == CELL + core.AA_SUFFIX
 
 
 def test_memory_peak_knows_a_run_that_was_killed_at_its_limit():

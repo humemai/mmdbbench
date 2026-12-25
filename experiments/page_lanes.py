@@ -75,7 +75,7 @@ LANES: list[dict] = [
         "title": "Key-value",
         "measures": "Point get, update, insert, and short scan, with one client and with eight at the same time. Latency and throughput.",
         "data": "YCSB records",
-        "queries": "YCSB workloads A, C, and E",
+        "queries": "YCSB workloads A to F",
     },
     {
         "slug": "cross-model",

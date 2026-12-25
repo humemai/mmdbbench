@@ -82,20 +82,13 @@ def test_record_does_not_turn_a_failed_cache_drop_into_a_valid_run(tmp_path):
     assert out["valid"] is False and out["invalid_reason"] == "cache drop failed"
 
 
-def test_a_wrong_answer_is_a_finished_run_in_the_timed_pass_and_invalid_only_in_calibration():
+def test_a_wrong_answer_is_a_finished_run():
     row = {"outcome": "wrong", "answer_ok": False, "metrics": {"median_ms": 3.0}, "foreign_cores_mean": 9.0}
     assert driver.judge(row, {}) is None  # the database's own fault, never noise: a busy host does not void it
-    assert driver.judge(row, {}, calibration=True) == "wrong answer"
     void = dict(row, valid=False, invalid_reason="cache drop failed")
     assert (
         driver.judge(void, {}) == "cache drop failed"
     )  # a run that is void for an outside cause is repeated as before
-
-
-def test_in_the_lifecycle_lane_a_wrong_answer_stays_a_valid_finding():
-    row = {"outcome": "wrong", "answer_ok": False, "metrics": {}}
-    assert driver.judge(row, {"wrong_is_finding": True}) is None
-    assert driver.judge(row, {"wrong_is_finding": True}, calibration=True) is None
 
 
 @pytest.mark.parametrize("right", [0, 2])

@@ -486,16 +486,13 @@ def _descendants(pid):
     return out
 
 
-WRONG_ANSWER = "wrong answer"  # the invalid reason of a run whose answer, cold or in any timed repetition, differs from the reference (#878)
-
-
-def judge(row, ctx, calibration=False):
+def judge(row, ctx):
     """The reason a run is invalid, or None (PREREG section 10).
 
     The child's own verdict comes first (#878): a row that says `valid: false` with a reason (the cache drop failed, say) is invalid for that reason, never
-    stored as valid. A timed run with a wrong answer (or a failed consistency check) is a finished run with no figure, like one over its limit: the database's own
-    fault, never noise, so no host reason voids it and it settles its cell as `wrong` (`sq.SETTLING_OUTCOMES`). A calibration run is not data: there it stays
-    invalid and is run again, except in the lifecycle lane (`ctx["wrong_is_finding"]`), where a wrong answer is the finding itself."""
+    stored as valid. A run with a wrong answer (or a failed consistency check) is a finished run with no figure, like one over its limit: the database's own
+    fault, never noise, so no host reason voids it. In the timed pass it settles its cell as `wrong` (`sq.SETTLING_OUTCOMES`). In a calibration it is a finished
+    calibration: the memory it used is the peak, and the timed run decides the outcome."""
     if row.get("invalid_reason") == "no row":
         return "no row"
     if row.get("valid") is False:
@@ -505,10 +502,7 @@ def judge(row, ctx, calibration=False):
     if row.get("settings_ok") is False:
         return "settings differ"
     if row.get("outcome") == "wrong":
-        if not calibration:
-            return None
-        if not ctx.get("wrong_is_finding"):
-            return WRONG_ANSWER
+        return None
     f = row.get("foreign_cores_mean")
     if f is not None and f > core.FOREIGN_CORES and not ctx.get("allow_foreign"):
         return f"foreign CPU {f:.2f} cores"
@@ -796,9 +790,9 @@ def lane_hooks(ctx, cfg, schedule, cells_by_id, peaks, calibration=False, row_ex
             row["min_limit_mib"] = peaks[
                 job["cell"]
             ]  # the memory the cell's calibration run needed, file cache included: what the limit was learned from (#901)
-        if row.get("outcome") == "wrong" and not calibration:
+        if row.get("outcome") == "wrong":
             rec["throttle_reason"] = None  # heat does not make an answer wrong: the queue's backstop must not void it
-        reason = judge(row, ctx, calibration) or rec.get(
+        reason = judge(row, ctx) or rec.get(
             "throttle_reason"
         )  # the throttle bound is decided before the row is persisted (#596)
         oom = row.get("server_oom_killed") in (True, "True", "true")

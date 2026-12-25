@@ -134,13 +134,14 @@ class DocSession(tpcc.TpccSession):
     def new_order(self, p, done):
         w, d, c = p["w"], p["d"], p["c_id"]
         district = {"d_w_id": w, "d_id": d}
-        self.one("warehouse", {"w_id": w}, ["w_tax"])
+        self.must(self.where("warehouse", {"w_id": w}, ["w_tax"]), "warehouse", {"w_id": w})
         self.change("district", district, incs={"d_next_o_id": 1})
         o = (
             self.must(self.where("district", district, ["d_next_o_id", "d_tax"]), "district", district)["d_next_o_id"]
             - 1
         )
-        self.one("customer", {"c_w_id": w, "c_d_id": d, "c_id": c}, ["c_discount", "c_last", "c_credit"])
+        customer = {"c_w_id": w, "c_d_id": d, "c_id": c}
+        self.must(self.where("customer", customer, ["c_discount", "c_last", "c_credit"]), "customer", customer)
         local = int(all(s == w for _, s, _ in p["lines"]))
         self.put(
             "orders",
@@ -210,7 +211,10 @@ class DocSession(tpcc.TpccSession):
     def order_status(self, p, done):
         w, d = p["w"], p["d"]
         c = self._customer(w, d, p)
-        self.one("customer", {"c_w_id": w, "c_d_id": d, "c_id": c}, ["c_balance", "c_first", "c_middle", "c_last"])
+        customer = {"c_w_id": w, "c_d_id": d, "c_id": c}
+        self.must(
+            self.where("customer", customer, ["c_balance", "c_first", "c_middle", "c_last"]), "customer", customer
+        )
         last = self.where(
             "orders",
             {"o_w_id": w, "o_d_id": d, "o_c_id": c},
@@ -243,6 +247,9 @@ class DocSession(tpcc.TpccSession):
             lines = {"ol_w_id": w, "ol_d_id": d, "ol_o_id": o}
             self.change("order_line", lines, {"ol_delivery_d": self.stamp})
             total = self.total("order_line", lines, "ol_amount")
+            self.must(
+                [total] if total else [], "order_line", lines
+            )  # every line has an amount above 0: no sum, or 0, is no line
             self.change(
                 "customer",
                 {"c_w_id": w, "c_d_id": d, "c_id": c},
@@ -285,7 +292,8 @@ class MongoSession(DocSession):
 
     def total(self, table, eq, col):
         pipeline = [{"$match": eq}, {"$group": {"_id": None, "s": {"$sum": f"${col}"}}}]
-        return next(iter(self.eng.handles[table].aggregate(pipeline, session=self.eng.sess)))["s"]
+        got = next(iter(self.eng.handles[table].aggregate(pipeline, session=self.eng.sess)), None)
+        return got["s"] if got else None
 
     def low_stock(self, w, d, low, high, threshold):
         pipeline = [
@@ -402,7 +410,8 @@ class SurrealSession(DocSession):
 
 
 class SurrealScriptSession(SurrealSession):
-    """The five transactions for the embedded SurrealDB: the same steps as `DocSession`'s, written as one query each, with the reads in `LET`."""
+    """The five transactions for the embedded SurrealDB: the same steps as `DocSession`'s, written as one query each, with the reads in `LET`.
+    No read comes back to the client, so an empty one is not a `WrongAnswer` here: the consistency check after the run finds what it wrote."""
 
     def _block(self, statements, vars):
         """Send one BEGIN..COMMIT query and return the results of its statements. A statement that failed cancels the block."""

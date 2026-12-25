@@ -925,6 +925,11 @@ def cmd_verdict(a):
         mine = [second[x] for x in fig["runs_used"] if x in second]
         if mine:
             changed[cid] = verdict.changes_figure(mine, rule_holder)
+            # one wrong run ends the entry as `wrong`: also one the figure is not read from, or one of the A/A copy
+            ran = [second[x] for x in ((r.get("exec_id") or r.get("job")) for r in every) if x in second]
+            changed[cid] = verdict.changes_figure(
+                [*mine, *(r for r in ran if r.get("outcome") == "wrong" and r not in mine)], rule_holder
+            )
     rpath = getattr(a, "result", None) or os.path.join(a.out_dir, "result.json")
     pass_result = json.load(open(rpath, encoding="utf-8")) if os.path.exists(rpath) else {}
     lane = getattr(a, "lane", None)

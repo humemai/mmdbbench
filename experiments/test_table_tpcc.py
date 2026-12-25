@@ -259,6 +259,26 @@ def test_a_document_read_that_must_find_a_row_says_which_key():
         tpcc_docs.DocSession.must(None, [], "orders", {"o_w_id": 1, "o_d_id": 2, "o_id": 3})
 
 
+@pytest.mark.parametrize("total", [None, 0, 0.0])
+def test_a_delivered_order_without_an_amount_is_a_wrong_answer(total):
+    class NoLines(tpcc_docs.DocSession):
+        stamp = "now"
+
+        def __init__(self):
+            pass
+
+        def where(self, table, eq, cols, order=None, desc=False, limit=None):
+            return [{c: 1 for c in cols}]
+
+        drop = change = lambda self, *a, **k: None
+
+        def total(self, table, eq, col):
+            return total
+
+    with pytest.raises(tpcc.client_runner.WrongAnswer, match="no row in order_line"):
+        NoLines().delivery({"w": 1, "carrier": 2}, [])
+
+
 def test_a_cell_with_a_failed_transaction_says_so_in_the_table():
     cell = {"outcome": "answered", "short": False, "index_mean": None, "failed_transactions": 2}
     assert "**2 transactions failed**" in analyze.table({"cells": {"sqlite/table_oltp/tpcc_small/tpcc@bounded": cell}})

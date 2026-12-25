@@ -442,14 +442,15 @@ class TpccSession:
 
     def new_order(self, p, done):  # Clause 2.4.2
         w, d, c = p["w"], p["d"], p["c_id"]
-        self.q("SELECT w_tax FROM warehouse WHERE w_id = ?", (w,))
+        self.found(self.q("SELECT w_tax FROM warehouse WHERE w_id = ?", (w,)), "warehouse", (w,))
         # the write comes first, so the district row is taken before it is read
         self.x("UPDATE district SET d_next_o_id = d_next_o_id + 1 WHERE d_w_id = ? AND d_id = ?", (w, d))
         district = self.q("SELECT d_next_o_id, d_tax FROM district WHERE d_w_id = ? AND d_id = ?", (w, d))
         o = self.found(district, "district", (w, d))[0][0] - 1
-        self.q(
+        customer = self.q(
             "SELECT c_discount, c_last, c_credit FROM customer WHERE c_w_id = ? AND c_d_id = ? AND c_id = ?", (w, d, c)
         )
+        self.found(customer, "customer", (w, d, c))
         local = int(all(s == w for _, s, _ in p["lines"]))
         self.x(
             "INSERT INTO orders (o_id, o_d_id, o_w_id, o_c_id, o_entry_d, o_carrier_id, o_ol_cnt, o_all_local) VALUES (?, ?, ?, ?, ?, NULL, ?, ?)",
@@ -513,10 +514,11 @@ class TpccSession:
     def order_status(self, p, done):  # Clause 2.6.2
         w, d = p["w"], p["d"]
         c = self._customer(w, d, p)
-        self.q(
+        customer = self.q(
             "SELECT c_balance, c_first, c_middle, c_last FROM customer WHERE c_w_id = ? AND c_d_id = ? AND c_id = ?",
             (w, d, c),
         )
+        self.found(customer, "customer", (w, d, c))
         last = self.q(
             "SELECT o_id, o_entry_d, o_carrier_id FROM orders WHERE o_w_id = ? AND o_d_id = ? AND o_c_id = ? ORDER BY o_id DESC LIMIT 1",
             (w, d, c),

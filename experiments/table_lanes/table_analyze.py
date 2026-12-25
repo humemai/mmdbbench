@@ -127,7 +127,7 @@ def relevance_figures(rows):
 
 def _own_label(reason):
     r = str(reason or "")
-    return "wrong" if r == "wrong answer" else "error" if r in ("errored", "no row") else r
+    return "error" if r in ("errored", "no row") else r
 
 
 def verdicts(rows, classes=None, rule=None):
@@ -255,6 +255,11 @@ def verdicts(rows, classes=None, rule=None):
         )
         if wrong_at is not None:
             fig["right_before_wrong"] = sum(1 for r in every[:wrong_at] if r.get("outcome") in ANSWERED)
+            bad_run = every[wrong_at]  # it may be a run of the copy or a filler, which nothing else here names
+            fig["wrong_run"] = {
+                "run": bad_run.get("run_id") or bad_run.get("queue_job") or bad_run.get("job"),
+                "why": bad_run.get("answer_note"),
+            }
         durability = bc.durability_of([*rs, *bad, *([statics[key]] if key in statics else [])])
         if durability:
             fig["durability"] = durability

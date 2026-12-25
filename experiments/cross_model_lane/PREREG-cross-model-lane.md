@@ -59,7 +59,7 @@ Every (engine, operation) pair ends in one outcome of the design: `answered`, `r
 
 ## 5. Cells
 
-Cell ids are `backend/lane/scale/workload@durability`; the scale is `caselaw_<profile>`. The lanes are `cross_model_read` (CM01 to CM04 and CM11, class `-`) and `cross_model_write` (CM06 to CM09, class `bounded`, and CM06 at `strict`). Operations follow `docs/naming.md`: `CM01` to `CM11`, sequential, and the form is a property of the cell.
+Cell ids are `backend/lane/scale/workload@durability`; the scale is `caselaw_<profile>`. The lanes are `cross_model_read` (CM01 to CM04, CM11, and CM12, class `-`) and `cross_model_write` (CM06 to CM09, class `bounded`, and CM06 at `strict`). Operations follow `docs/naming.md`: `CM01` to `CM12`, sequential, and the form is a property of the cell.
 
 | id | operation | cell kind | answer check |
 |---|---|---|---|
@@ -68,6 +68,7 @@ Cell ids are `backend/lane/scale/workload@durability`; the scale is `caselaw_<pr
 | CM03 | vector top-10, then the papers each hit cites (1 hop), with attributes | timed read | seeds as CM01; rows: the neighbour set the harness computes from the returned seeds, with attributes, exact |
 | CM04 | vector top-10, 2 hops (the cited and the cited of the cited), year at least Y, the 10 most cited, not a seed | timed read | seeds as CM01; rows: computed from the returned seeds, order by citation count descending then id |
 | CM11 | 2 hops from a given case (the start excluded), the 10 nearest to the start case's vector (added 2026-12-25, #993) | timed read | the expected number of distinct ids, each in the reach of the start case, and at each rank an inner product (float64, from the corpus) within 1e-5 of that of the expected id at the same rank (exact ranking by inner product, ties by id), so equal or almost equal cases may swap or replace each other; rows as CM01 |
+| CM12 | vector top-100, 1 hop, the distinct cited cases counted by court (added 2026-12-25, #993) | timed read | seeds: 100 distinct existing ids, and the mean recall@100 over the bindings at least 0.95 against the exact top-100, at an effort walked for CM12 alone (no candidate list under 100); rows: `(court, count)` computed from the returned seeds, exact, in count order; the order among equal counts is not graded |
 | CM05 | text and vector fused by reciprocal rank fusion | parked until the text lane runs (design 3.10) | not in this kit |
 | CM06 | read a paper and its references, then update one counter (`views = views + 1`) and one validity field (`valid = 1`), in one transaction | timed write | the read equals the corpus's; post-state: the touched records changed once and nothing else changed |
 | CM07 | vector top-10, one hop, `views = views + 1` on each touched paper (the seeds and their neighbours, once each), in one transaction | timed write | seeds as CM01; post-state against the oracle with the returned seeds applied |

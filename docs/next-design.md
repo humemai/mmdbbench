@@ -553,7 +553,7 @@ OpenAlex is not used here: it has no published vectors, and computing them is a 
 | graph and write: a graph write with vectors in one transaction | 2 |
 | record and text: text search joined to record reads | 2 |
 
-Ten timed operations and one untimed trial:
+Eleven timed operations and one untimed trial:
 
 | Logical operation on the corpus | Id | Class (frameworks issuing it, of five) | Evidence | Timed |
 |---|---|---|---|---|
@@ -562,6 +562,7 @@ Ten timed operations and one untimed trial:
 | vector top-10, then the papers each hit cites (1 hop), with attributes | CM03 | graph and vector (2: Graphiti, Cognee) | code | yes |
 | vector top-10, then 2 hops, keep year at least Y, return the 10 most cited | CM04 | graph and vector, with a record filter and an order | code (pattern), designed (filter and order) | yes |
 | the cases within 2 citation hops of a given case (cited, and cited by those), the 10 nearest to the case's vector, exact | CM11 | graph first: the graph picks the candidates and the vector ranks them | designed | yes |
+| vector top-100, then 1 hop, the distinct cited cases counted by court, by count then court | CM12 | graph and vector, with a group and a count | designed | yes |
 | BM25 on title and abstract fused with the vector by reciprocal rank fusion, in the client | CM05 | text and vector (3) | code | parked until the text lane runs |
 | read a paper and its references, then update one counter and one validity field, in one transaction | CM06 | record and write, read before write (3) | code | yes |
 | vector top-10, one hop, `views = views + 1` on each touched paper, in one transaction | CM07 | vector and write, and graph and vector, combined; the combination is ours | designed | yes |
@@ -569,7 +570,7 @@ Ten timed operations and one untimed trial:
 | delete a paper, its vector and its edges in one transaction, then check that CM01 and CM03 never return it | CM09 | delete (4 of 5 issue it), made cross-model; the visibility check is ours | code (delete), designed (check) | yes, plus the check |
 | atomicity trial: inject a failure between the record write and the vector write, 40 trials, count torn state | CM10 | the 26.12 `atomicity` workload | designed | untimed, a count |
 
-CM11 (added on 2026-12-25, [#993](https://github.com/humemai/mmdbbench/issues/993)) starts in the graph, where CM01 to CM04 start in the vector index; its answer is exact, so it has no search effort to choose. The reads and writes are 6 and 4 with CM05 included; the mix is a design choice and says so. With and without a transaction: CM03 and CM04 run as plain reads and CM07 adds the update inside a transaction, so the cost of atomicity is CM07 minus CM03 on the same engine. An engine that cannot put the vector step inside a transaction prints the form `update only`. The list is the list: no operation is chosen or dropped after results are seen.
+CM11 (added on 2026-12-25, [#993](https://github.com/humemai/mmdbbench/issues/993)) starts in the graph, where CM01 to CM04 start in the vector index; its answer is exact, so it has no search effort to choose. CM12 (added the same day) asks the vector index for 100 neighbours, so it has a search effort of its own, chosen against the exact top-100 (recall@100, the floor of the other operations, no candidate list under 100). The order among courts with the same count is the database's own string order and is not graded. The reads and writes are 7 and 4 with CM05 included; the mix is a design choice and says so. With and without a transaction: CM03 and CM04 run as plain reads and CM07 adds the update inside a transaction, so the cost of atomicity is CM07 minus CM03 on the same engine. An engine that cannot put the vector step inside a transaction prints the form `update only`. The list is the list: no operation is chosen or dropped after results are seen.
 
 Evidence: `code` for the pattern of every operation except CM07 and the check of CM09, which are `designed`. No framework issues CM07 as one call.
 
@@ -851,6 +852,7 @@ The plan of the forms for [3.10](#310-cross-model-lane), one cell per engine and
 | CM03 vector, one hop | txn/V | one/D (edge table join); txn/V with AGE | one/D; txn/V | txn/V (update only); one statement ?/D | one/D | one/D | one/D | txn/V | txn/V | glue/V | glue/V |
 | CM04 two hops, filter, order | txn/D | one/D | one/D | ?/D | one/D | one/D | one/D | txn/D | txn/D | glue/D | glue/D |
 | CM11 two hops, then nearest | one/V | one/D | one/D | ?/D | glue/D | one/D | one/D | one/D | one/D | glue/D | glue/D |
+| CM12 nearest 100, hop, group | one/V | one/D | one/D | ?/D | one/D | one/D | one/D | one/D | one/D | glue/D | glue/D |
 | CM05 text and vector fused (parked) | ?/? | one/D | ?/D | ?/D | one/D | ?/D | ?/D | ?/D | ?/D | glue/D | glue/D |
 | CM06 read-modify-write | txn/V | txn/V | txn/V | txn/D | txn/V (documents only) | txn/V | txn/D | txn/V | txn/V | glue/V | glue/V |
 | CM07 vector, hop, update | txn/V | txn/V | txn/V | glue/V (update wrapped) | glue/V (the vector step cannot join the transaction) | glue/V (update wrapped) | txn/D | txn/V | txn/V | glue/V (torn in 40 of 40 trials) | glue/V (torn in 40 of 40 trials) |

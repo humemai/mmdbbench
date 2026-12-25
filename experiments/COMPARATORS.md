@@ -465,6 +465,10 @@ Added on 2026-12-25, in the durability class `bounded`, one request or statement
 | ArcadeDB | `UPDATE Work SET ... WHERE` | `UPDATE Work CONTENT ... UPSERT WHERE` |
 | Elasticsearch | `_update_by_query` with a script (refresh after, as D07a) | the index API with the id |
 
+## CM12 in the cross-model lane (humemai/mmdbbench#993)
+
+CM12 sends each database the vector statement of CM01 with 100 neighbours in place of 10, follows one hop, and counts by court. No database got an index of its own for it. Each database with a search effort walks a second ladder for it, against the exact top-100. Where the effort is a candidate list (`hnsw.ef_search`, `efSearch`, `ef`, `efs`, `numCandidates`, `hnsw_ef`) no rung under 100 is tried; ArangoDB's `nProbe` counts inverted lists, so its whole ladder stays. ArcadeDB and LadybugDB run two statements (the vector search, then the hop from its ids), as for CM04, and are printed `glue`.
+
 ## Elasticsearch in the document lanes (D01 to D13)
 
 The class is `experiments/document_lanes/document_engine_elasticsearch.py` (its docstring holds the same list). It is one engine among the peers of the lane and runs on the same rules as the others: the memory cap of the cell, the class `bounded` for every write cell, D02 once more at `strict` (the check cell), every answer checked against the oracle's, and a form that fails or answers wrong is a result of its cell. The server is the pin of the other lanes (`sha256:33178ff49e06…`, 9.5.4) and the client is `elasticsearch==9.5.1`, the newest release on PyPI on 2026-12-05. A client call is one HTTP request with no retry, so the request, the response and the parse of its JSON are inside the clock.

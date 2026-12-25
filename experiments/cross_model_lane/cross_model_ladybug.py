@@ -42,8 +42,8 @@ DOCS = "https://docs.ladybugdb.com/extensions/vector/"
 FIELDS = "d.cid, d.title, d.year, d.court, d.cites"
 
 
-def search_call(efs):
-    return f"CALL QUERY_VECTOR_INDEX('Doc', 'ix', $q, 10, efs := {efs})"
+def search_call(efs, k=data.K):
+    return f"CALL QUERY_VECTOR_INDEX('Doc', 'ix', $q, {k}, efs := {efs})"
 
 
 class CmLadybug(EffortMixin, tl.Engine):
@@ -54,20 +54,20 @@ class CmLadybug(EffortMixin, tl.Engine):
         "CM02",
         "CM03",
         "CM04",
+        "CM12",
     )  # CM02: the filtered search over a projected graph with the ladder, the exact form when no rung reaches the floor
     CM02_EXACT = "cm02_exact"
     EFFORT_DEFAULT = EF  # the value until `qualify` chooses
 
-    @property
-    def SEARCH(self):
-        return search_call(self.effort if self.effort is not None else EF)
+    def search(self, k=data.K):
+        return search_call(self.effort if self.effort is not None else EF, k)
 
     def effort_ladder(self):
         return ef_ladder(EF)
 
     def _read_effort(self):
         return int(
-            re.search(r"efs := (\d+)", self.SEARCH).group(1)
+            re.search(r"efs := (\d+)", self.search()).group(1)
         )  # a per-query option: the value in the statement the cells send
 
     klass = "in-process"
@@ -75,7 +75,7 @@ class CmLadybug(EffortMixin, tl.Engine):
     DESIGN_ROW = "ladybugdb"
     MODELS = {"vector": "extension (vector)", "graph": "built in", "record": "node properties"}
     KIND = {**READ_KIND, **TXN_KIND}
-    KIND_OF = {"cm04": "glue", "cm07_outside": "glue"}
+    KIND_OF = {"cm04": "glue", "cm12": "glue", "cm07_outside": "glue"}
     FORMS = {"CM07": ["cm07", "cm07_outside"]}
     CANNOT = {}
     CLASS_SETTINGS = {
@@ -250,7 +250,7 @@ class CmLadybug(EffortMixin, tl.Engine):
         rows = [
             list(r)
             for r in self.rows(
-                f"{self.SEARCH} WITH node AS d, distance RETURN {FIELDS} ORDER BY distance, d.cid", self.qv(b)
+                f"{self.search()} WITH node AS d, distance RETURN {FIELDS} ORDER BY distance, d.cid", self.qv(b)
             )
         ]
         return {"seeds": [r[0] for r in rows], "rows": rows}
@@ -289,7 +289,7 @@ class CmLadybug(EffortMixin, tl.Engine):
 
     def cm03(self, b):
         rows = self.rows(
-            f"{self.SEARCH} WITH node AS s OPTIONAL MATCH (s)-[:CITES]->(t:Doc) RETURN s.cid, t.cid, t.title, t.year, t.court, t.cites ORDER BY s.cid, t.cid",
+            f"{self.search()} WITH node AS s OPTIONAL MATCH (s)-[:CITES]->(t:Doc) RETURN s.cid, t.cid, t.title, t.year, t.court, t.cites ORDER BY s.cid, t.cid",
             self.qv(b),
         )
         return {"seeds": sorted({r[0] for r in rows}), "rows": [list(r) for r in rows if r[1] is not None]}
@@ -298,7 +298,7 @@ class CmLadybug(EffortMixin, tl.Engine):
         seeds = [
             r[0]
             for r in self.rows(
-                f"{self.SEARCH} WITH node AS d, distance RETURN d.cid ORDER BY distance, d.cid", self.qv(b)
+                f"{self.search()} WITH node AS d, distance RETURN d.cid ORDER BY distance, d.cid", self.qv(b)
             )
         ]
         rows = self.rows(
@@ -318,6 +318,20 @@ class CmLadybug(EffortMixin, tl.Engine):
             )
         ]
         return {"seeds": [r[0] for r in rows], "rows": rows}
+
+    def cm12(self, b):
+        seeds = [
+            r[0]
+            for r in self.rows(
+                f"{self.search(data.CM12_K)} WITH node AS d, distance RETURN d.cid ORDER BY distance, d.cid", self.qv(b)
+            )
+        ]  # as CM04: one vector search, then the hop from its ids
+        rows = self.rows(
+            "MATCH (s:Doc)-[:CITES]->(t:Doc) WHERE s.cid IN $seeds WITH DISTINCT t "
+            "RETURN t.court AS court, count(*) AS n ORDER BY n DESC, court",
+            {"seeds": seeds},
+        )
+        return {"seeds": seeds, "rows": [list(r) for r in rows]}
 
     # -- transactions
     def begin(self):
@@ -353,7 +367,7 @@ class CmLadybug(EffortMixin, tl.Engine):
             seeds = [
                 r[0]
                 for r in self.rows(
-                    f"{self.SEARCH} WITH node AS d, distance RETURN d.cid ORDER BY distance, d.cid", self.qv(b)
+                    f"{self.search()} WITH node AS d, distance RETURN d.cid ORDER BY distance, d.cid", self.qv(b)
                 )
             ]
             return self._touch(seeds)
@@ -364,7 +378,7 @@ class CmLadybug(EffortMixin, tl.Engine):
         seeds = [
             r[0]
             for r in self.rows(
-                f"{self.SEARCH} WITH node AS d, distance RETURN d.cid ORDER BY distance, d.cid", self.qv(b)
+                f"{self.search()} WITH node AS d, distance RETURN d.cid ORDER BY distance, d.cid", self.qv(b)
             )
         ]
         return self.txn(lambda: self._touch(seeds))

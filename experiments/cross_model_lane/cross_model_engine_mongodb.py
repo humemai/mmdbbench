@@ -54,6 +54,7 @@ class CmMongo(ceff.EffortMixin, tl.Engine):
         "CM02",
         "CM03",
         "CM04",
+        "CM12",
     )  # CM02: the filtered approximate search with the ladder, `exact: true` when no rung reaches the floor
     CM02_EXACT = "cm02_exact"
     EFFORT_DEFAULT = None  # CANDIDATES until `qualify` chooses
@@ -271,8 +272,8 @@ class CmMongo(ceff.EffortMixin, tl.Engine):
             "numCandidates"
         ]  # a per-query option: the value in the stage the cells send
 
-    def _vs(self, b, exact=False, filt=False):
-        v = {"index": INDEX, "path": "embedding", "queryVector": [float(x) for x in b["q"]], "limit": K}
+    def _vs(self, b, exact=False, filt=False, k=K):
+        v = {"index": INDEX, "path": "embedding", "queryVector": [float(x) for x in b["q"]], "limit": k}
         if exact:
             v["exact"] = True
         else:
@@ -412,6 +413,47 @@ class CmMongo(ceff.EffortMixin, tl.Engine):
         )
         rows = [self._row(d) for d in docs]
         return {"seeds": [r[0] for r in rows], "rows": rows}
+
+    def cm12(self, b):
+        """One aggregation: the vector stage with `limit` 100, `$lookup` of the edges, the set of cited ids, then their records grouped by court."""
+        res = list(
+            self.rec.aggregate(
+                [
+                    self._vs(b, k=data.CM12_K),
+                    {"$project": {"_id": 1}},
+                    {"$lookup": {"from": "edges", "localField": "_id", "foreignField": "src", "as": "e"}},
+                    {"$group": {"_id": None, "seeds": {"$push": "$_id"}, "cited": {"$push": "$e.dst"}}},
+                    {
+                        "$project": {
+                            "_id": 0,
+                            "seeds": 1,
+                            "cited": {
+                                "$reduce": {
+                                    "input": "$cited",
+                                    "initialValue": [],
+                                    "in": {"$setUnion": ["$$value", "$$this"]},
+                                }
+                            },
+                        }
+                    },
+                    {
+                        "$lookup": {
+                            "from": "records",
+                            "localField": "cited",
+                            "foreignField": "_id",
+                            "pipeline": [
+                                {"$group": {"_id": "$court", "n": {"$sum": 1}}},
+                                {"$sort": {"n": -1, "_id": 1}},
+                            ],
+                            "as": "rows",
+                        }
+                    },
+                ]
+            )
+        )
+        if not res:
+            return {"seeds": [], "rows": []}
+        return {"seeds": list(res[0]["seeds"]), "rows": [[x["_id"], x["n"]] for x in res[0]["rows"]]}
 
     def cm06(self, b):
         def body(s):

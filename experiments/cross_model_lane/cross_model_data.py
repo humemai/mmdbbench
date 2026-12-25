@@ -16,6 +16,7 @@ Layout of a data root:
 The logical operations and what is checked are in cross_model_cells.py. Everything here is pure Python (no numpy) so that the adapter smoke needs no package.
 """
 
+import collections
 import gzip
 import hashlib
 import json
@@ -27,6 +28,7 @@ SEED = 20261207  # the lane's seed: bindings and the order of runs
 GEN_SEED = 123
 STANDIN_VERSION = "cross_model_lane-standin/1"
 K = 10  # the vector top-k of every operation (design 3.10)
+CM12_K = 100  # CM12 takes the 100 nearest before its hop (mmdbbench#993)
 RECALL_FLOOR = 0.95  # recall@10 against the exact top-10 (design 3.10, answers table)
 COURTS = ["scotus", "ca1", "ca2", "ca3", "ca4", "ca5", "ca6", "ca7", "ca8", "ca9", "ca10", "cadc"]
 YEAR0, YEARS = 1950, 75
@@ -36,7 +38,7 @@ PROFILES = {
     "smoke": {"n": 240, "dim": 16, "ops": 3, "real_only": False},
     "micro": {"n": 60, "dim": 8, "ops": 3, "real_only": False},
 }
-READ_OPS = ["CM01", "CM02", "CM03", "CM04", "CM11"]
+READ_OPS = ["CM01", "CM02", "CM03", "CM04", "CM11", "CM12"]
 WRITE_OPS = ["CM06", "CM07", "CM08", "CM09"]
 CM11_EPS = 1e-5  # CM11: two cases this close in inner product to the query may swap or replace each other
 RECORD_FIELDS = ["id", "title", "year", "court", "cites", "views", "valid"]
@@ -270,6 +272,12 @@ class Corpus:
         """The cases within 2 citation hops of `start` (the cases it cites, and the cases those cite), without `start`, ranked by the exact inner product with `q`, ties by id."""
         return sorted(self.reach(start), key=lambda i: (-ip(q, self.vec[i]), i))[:k]
 
+    def cm12(self, seeds):
+        """(court, number of distinct cases of that court that the seeds cite), by the number descending, then the court."""
+        cited = {d for s in seeds for d in self.out.get(s, [])}
+        counts = collections.Counter(self.rec[d][2] for d in cited)
+        return sorted(([c, n] for c, n in counts.items()), key=lambda r: (-r[1], r[0]))
+
     def touched_cm07(self, seeds):
         return sorted(set(seeds) | {d for s in seeds for d in self.out.get(s, [])})
 
@@ -412,6 +420,11 @@ def open_corpus(root):
     return real.RealCorpus(root) if real.is_real(root) else Corpus(root)
 
 
+def op_k(op):
+    """The number of neighbours the vector step of `op` asks for: the recall of the operation is at this k."""
+    return CM12_K if op == "CM12" else K
+
+
 def draw_cm11(corpus, ops, seed):
     """The bindings of CM11 and their exact answers: a start case with at least `K` cases within 2 hops (drawn with a generator of their own, so the other operations draw what
     they drew before; the cases with the most come next when a small corpus has too few), and the start case's own vector as the query vector."""
@@ -476,5 +489,8 @@ def draw_params(root, profile, seed=SEED):
     for op in ("CM01", "CM02", "CM03", "CM04", "CM07"):
         golden[op] = [{"exact": corpus.topk(b["q"], K, b.get("year"), b.get("court"))} for b in params[op]]
     params["CM11"], golden["CM11"] = draw_cm11(corpus, k, seed)
+    rng12 = random.Random(f"{seed}/CM12")  # a generator of its own, so the other operations draw what they drew before
+    params["CM12"] = [{"q": _query(rng12, corpus)} for _ in range(k)]
+    golden["CM12"] = [{"exact": corpus.topk(b["q"], CM12_K)} for b in params["CM12"]]
     params["answers_sha256"] = hashlib.sha256(json.dumps(golden, sort_keys=True).encode()).hexdigest()
     return params, golden

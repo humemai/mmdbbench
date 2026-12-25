@@ -4,7 +4,8 @@ The rule is written once: the MEAN recall@10 over the bindings of an operation i
 binding is recorded beside it and never judged on its own. An approximate index answers at the breadth its effort knob sets (pgvector
 `hnsw.ef_search`, ArcadeDB `efSearch`, SurrealDB the second number of `<|k,ef|>`, LadybugDB `efs`, MongoDB `numCandidates`, Qdrant `hnsw_ef`, ArangoDB `nProbe`), and an engine's
 default can be too small for the real corpus (pgvector at 40 read 0.80, 0.50 and 0.50 on 1,000,000 cases). So, before any timed cell, `qualify` walks a ladder of efforts per
-operation and picks the smallest one whose mean recall@10 over all parameter bindings of that operation reaches the floor. The same values as the dense lane's beam sweep
+operation and picks the smallest one whose mean recall@10 over all parameter bindings of that operation reaches the floor. CM12 asks for 100 neighbours, so it walks a
+ladder of its own against the exact top-100 (recall@100, the same floor), without the rungs under 100 where the knob is a candidate list (ArangoDB's nProbe counts lists, not candidates). The same values as the dense lane's beam sweep
 (`dense_beam.EF_LIST`, `dense_beam.nprobe_values`) are the rungs, extended upward; the choice reads recall only, never a time.
 
 The record of an operation (`forms_<engine>.json`, `forms[op]["effort"]`, and on every timed row as `effort`):
@@ -38,7 +39,7 @@ import table_core as core  # noqa: E402
 
 # The dense lane's beam values (50, 100, 200, 400), continued upward: the real corpus needs more than the stand-in did.
 EXTRA_RUNGS = (800, 1600, 3200)
-VECTOR_OPS = ("CM01", "CM02", "CM03", "CM04", "CM07")  # the operations with a vector step
+VECTOR_OPS = ("CM01", "CM02", "CM03", "CM04", "CM07", "CM12")  # the operations with a vector step
 
 
 def ef_ladder(default=None, cap=None):
@@ -63,6 +64,7 @@ class EffortMixin:
     holds it). An exact engine sets `EFFORT_NA` instead."""
 
     EFFORT_KNOB = None
+    EFFORT_IS_CANDIDATES = True  # the knob is the length of a candidate list, so no rung under the answer's k is tried
     EFFORT_NA = ""
     EFFORT_OPS = ()
     EFFORT_FOLLOWS = {"CM07": "CM01"}  # the write operation whose vector step is the read operation's
@@ -132,6 +134,8 @@ def choose(eng, op, method, params, golden, floor=None):
     """Walk the ladder of `eng` for `op` with the engine's own form `method`, on every binding, against the exact top-10 of the golden file; recall only, no timing."""
     floor = data.RECALL_FLOOR if floor is None else floor
     ladder = list(eng.effort_ladder())
+    if eng.EFFORT_IS_CANDIDATES:  # a candidate list shorter than the answer cannot hold it
+        ladder = [v for v in ladder if v >= data.op_k(op)]
     rec = {"mode": "ladder", "rule": "mean", "knob": eng.EFFORT_KNOB, "floor": floor, "ladder": ladder, "steps": []}
     best = None
     for v in ladder:

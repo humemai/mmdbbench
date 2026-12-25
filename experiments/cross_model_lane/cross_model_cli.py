@@ -5,7 +5,7 @@
                the public files of datasets/manifest.json (cross_model_real.py; a missing source is an error that names it)
   join-report  measure the join on an edge file (shares of cases with an edge, degree distribution); no data root needed
   check-data   verify the data root against its SHA-256 manifest (`inputs.json`); `--deep` also re-reads the files and checks the row hashes
-  prepare      draw the seeded bindings of CM01 to CM10 and compute the exact top-10 of every vector step (the oracle)
+  prepare      draw the seeded bindings of CM01 to CM12 and compute the exact top-10 (top-100 for CM12) of every vector step (the oracle)
   load         bulk-load one engine once into a store (the state the read cells run on)
   qualify      untimed: pick each operation's form per engine and check its answer (a write operation by its post-state on a copy), run the CM10 atomicity trial, check that
                the bulk-loaded state equals the manifest, read back the setting of each class and count the `fsync` calls against commits

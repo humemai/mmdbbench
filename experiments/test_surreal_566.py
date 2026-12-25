@@ -8,9 +8,7 @@
 
 import os
 import sys
-import types
 
-import pytest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 os.environ.setdefault("BENCH_ONLY_LANES", "l2,l3d")
@@ -97,48 +95,6 @@ def test_a_client_without_subscribe_is_not_watched():
 
     c = surreal_common.ReconnectingClient(Plain)
     assert c.reconnects == 0 and c.reconnect_epoch == 0
-
-
-class FakeEmbeddedDb:
-    def __init__(self):
-        self.statements = []
-
-    def insert(self, *a, **kw):
-        self.statements.append(("insert", a[0]))
-
-    def query(self, sql, vars=None):
-        self.statements.append(("query", sql))
-
-        class B:
-            def execute(self):
-                return [[]]
-
-        return B()
-
-
-@pytest.fixture
-def e2(monkeypatch):
-    monkeypatch.setitem(sys.modules, "surrealdb", types.SimpleNamespace(RecordID=lambda t, i: (t, i)))
-    import e2_hybrid
-
-    return e2_hybrid
-
-
-def _build(e2, cls, monkeypatch):
-    import numpy as np
-
-    calls = []
-    evidence = {"settle_s": 0.5, "settle_probes": 3, "settle_first_ms": 2.0, "settle_last_ms": 1.0}
-
-    def fake_settle(db, table, field, dim, **kw):
-        calls.append((table, field, dim))
-        return dict(evidence)
-
-    monkeypatch.setattr(surreal_common, "await_hnsw_settled", fake_settle)
-    a = object.__new__(cls)
-    a.db = FakeEmbeddedDb()
-    a.build(np.zeros((2, e2.DIM), dtype="float32"), [(0, 1)])
-    return a, calls, evidence
 
 
 def test_sdk_reconnect_during_the_first_timed_query_discards_that_sample():

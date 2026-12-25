@@ -33,6 +33,7 @@ from client_runner import (  # noqa: E402
     PeerFailed,
     collect,
     percentile,
+    pipes,
     wait_at,
     watch_parent as _watch_parent,
     _Window,
@@ -367,15 +368,28 @@ def replay(ops, call, acked, seed, lat, keep, stop=None, deadline=None, done=Non
 
 
 def phase_deadline(clock, slot, limit):
-    """The shared deadline of a phase: the clock of the first client that reads it, plus the limit (None: no limit). `clock` is `(doubles, lock)`, shared by the
-    clients (one slot per phase, 0.0 until the first client sets it)."""
+    """The shared deadline of a phase: the clock of the first client that reads it, plus the limit (None: no limit). `clock` is an array of doubles shared by the
+    clients (one slot per phase, 0.0 until the first client sets it). It has no lock: a client killed inside one would leave the others waiting (#999), and two
+    clients that arrive together write readings that are microseconds apart."""
     if clock is None or limit is None:
         return None
-    arr, lock = clock
-    with lock:
-        if arr[slot] == 0.0:
-            arr[slot] = time.monotonic()
-        return arr[slot] + limit
+    if clock[slot] == 0.0:
+        clock[slot] = time.monotonic()
+    return clock[slot] + limit
+
+
+class StopFlag:
+    """`is_set` and `set` of an event for client processes, without its lock: every client calls `is_set` before each operation, and one that is killed inside
+    `multiprocessing.Event.is_set` leaves all the others waiting (#999)."""
+
+    def __init__(self, ctx):
+        self.raw = ctx.RawValue("b", 0)
+
+    def is_set(self):
+        return bool(self.raw.value)
+
+    def set(self):
+        self.raw.value = 1
 
 
 def client_main(
@@ -472,6 +486,7 @@ def client_main(
                     "error": f"{type(e).__name__}: {e}"[:500],
                     "secondary": isinstance(e, (PeerFailed, PeerStopped)),
                     "over_cap": isinstance(e, tcells.OpOverCap),
+                    "at": time.monotonic(),
                 },
             )
         )
@@ -541,7 +556,7 @@ def run_clients(eng, plans, n, kinds, seed, keep_answers, mode, limits_s=(None, 
         )
     if mode == "threads":
         acked, out, stop = bytearray(n), queue.Queue(), threading.Event()
-        done, clock = bytearray(n), ([0.0, 0.0], threading.Lock())
+        done, clock = bytearray(n), [0.0, 0.0]
         start, go, release = (threading.Semaphore(0) for _ in range(3))
         failed = types.SimpleNamespace(value=0)
         workers = [
@@ -570,8 +585,8 @@ def run_clients(eng, plans, n, kinds, seed, keep_answers, mode, limits_s=(None, 
         ]
     else:
         ctx = multiprocessing.get_context("spawn")
-        acked, out, stop = ctx.RawArray("b", n), ctx.Queue(), ctx.Event()
-        done, clock = ctx.RawArray("b", n), (ctx.RawArray("d", 2), ctx.Lock())
+        acked, out, stop = ctx.RawArray("b", n), pipes(ctx, clients), StopFlag(ctx)
+        done, clock = ctx.RawArray("b", n), ctx.RawArray("d", 2)
         start, go, release = (ctx.Semaphore(0) for _ in range(3))
         failed = ctx.RawValue("b", 0)
         spec = eng.client_spec()
@@ -590,7 +605,7 @@ def run_clients(eng, plans, n, kinds, seed, keep_answers, mode, limits_s=(None, 
                     seed,
                     kinds,
                     keep_answers,
-                    out,
+                    out[t][1],
                     os.getpid(),
                     stop,
                     done,
@@ -617,6 +632,9 @@ def run_clients(eng, plans, n, kinds, seed, keep_answers, mode, limits_s=(None, 
             over is not None
         ):  # a client over the cap makes the cell `over cap`, whatever an ordinary failure of another client came first (#728)
             raise tcells.OpOverCap(over["error"])
+        errors.sort(
+            key=lambda r: r.get("at", float("inf"))
+        )  # the parent may read two pipes out of the order of the failures
         first = next((r for r in errors if not r["secondary"]), errors[0])
         raise ClientError(first["error"])
     lat = {k: array.array("d") for k in data.OP_NAMES.values()}

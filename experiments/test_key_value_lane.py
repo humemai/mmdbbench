@@ -465,10 +465,10 @@ def test_a_dependency_of_a_settled_range_is_skipped_not_waited_for():
 
 
 def test_the_shared_deadline_is_the_first_clients_start_plus_the_limit():
-    clock = ([0.0, 0.0], threading.Lock())
+    clock = [0.0, 0.0]
     d1 = kc.phase_deadline(clock, 1, 120.0)
     time.sleep(0.01)
-    assert kc.phase_deadline(clock, 1, 120.0) == d1 and clock[0][0] == 0.0 and clock[0][1] != 0.0
+    assert kc.phase_deadline(clock, 1, 120.0) == d1 and clock[0] == 0.0 and clock[1] != 0.0
     assert kc.phase_deadline(None, 0, 20.0) is None and kc.phase_deadline(clock, 0, None) is None
 
 

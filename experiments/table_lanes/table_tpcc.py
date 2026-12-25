@@ -13,6 +13,7 @@ went through are counted on the row. After the cell the twelve consistency condi
 """
 
 import argparse
+import datetime
 import hashlib
 import json
 import os
@@ -21,6 +22,7 @@ import shutil
 import sys
 import time
 import types
+from decimal import Decimal
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 for p_ in (os.path.dirname(HERE), HERE):
@@ -103,9 +105,17 @@ PRIMARY_KEYS = {table: () for table in TABLES} | {
 }  # HISTORY has none
 
 
+def utc(text):
+    """A time stamp of the data or of the stream as a `datetime` in UTC."""
+    return datetime.datetime.fromisoformat(text).replace(tzinfo=datetime.timezone.utc)
+
+
 def read_table(path, table, as_decimal=False):
-    """One tuple per line of a tpcc_data.py file (`|` delimited, no trailing delimiter, NULL is the empty field)."""
+    """One tuple per line of a tpcc_data.py file (`|` delimited, no trailing delimiter, NULL is the empty field). With `as_decimal`, money and
+    rates are exact decimals and time stamps are `datetime` values in UTC, for a database that stores those types."""
     conv = {"int": int, "dec": float, "rate": float}
+    if as_decimal:
+        conv.update(dec=Decimal, rate=Decimal, stamp=utc)
     kinds = [conv.get(k, str) for _, k in TABLES[table]]
     with open(path, encoding="ascii") as fh:
         for line in fh:
@@ -252,6 +262,7 @@ class Dialect:
 
     isolation = "serializable (one writer)"
     dump_tail = ""
+    stored_types = None  # how money and dates are stored, where the row says it (the SQL engines' types are humemai/mmdbbench#1001)
     first_name_order = "c_first"  # byte order, so position n/2 is the same customer on every database (SQLite, DuckDB and ArcadeDB compare that way)
 
     def open(self, eng):
@@ -679,6 +690,7 @@ def run_cell(eng, cell, row, transactions=TRANSACTIONS, warm=WARM):
             "failed_transactions": failed,
             "transactions": by_type,
             "isolation": dialect(eng.name).isolation,
+            **({"stored_types": types_} if (types_ := dialect(eng.name).stored_types) else {}),
             "tpcc_warehouses": warehouses,
             "tpcc_stream_sha256": hashlib.sha256(_lines(warm_list + timed)).hexdigest(),
             "tpcc_note": NOTE,

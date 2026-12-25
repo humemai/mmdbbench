@@ -26,6 +26,7 @@ design says document engines run the TPC tables as collections with `$lookup` (d
 
 import json
 import os
+from decimal import Decimal
 
 import subprocess
 import time
@@ -49,6 +50,23 @@ IMAGE = ""  # the adapter smoke pulls nothing by name: `docker run` pulls the di
 def cache_gb(mem_gb):
     """The WiredTiger cache of a cell: the vendor's default proportion of the budget (50 percent of the memory minus 1 GB, at least 0.25 GB)."""
     return max(0.25, round(0.5 * (mem_gb - 1), 3))
+
+
+def exact_codec():
+    """The codec of the driver that writes Python `Decimal` as `Decimal128` and reads it back as `Decimal` (money of the TPC-C store)."""
+    from bson.codec_options import CodecOptions, TypeCodec, TypeRegistry
+    from bson.decimal128 import Decimal128
+
+    class Money(TypeCodec):
+        python_type, bson_type = Decimal, Decimal128
+
+        def transform_python(self, value):
+            return Decimal128(value)
+
+        def transform_bson(self, value):
+            return value.to_decimal()
+
+    return CodecOptions(type_registry=TypeRegistry([Money()]))
 
 
 class MongoEngine(nat.NativeMixin, tl.Engine):
@@ -200,10 +218,14 @@ class MongoEngine(nat.NativeMixin, tl.Engine):
             self._start(vol)
             version = self.cl.server_info()["version"]
             for t in self.schema.LOAD_ORDER:
-                coll = self.db.get_collection(t, write_concern=pymongo.WriteConcern(w=1, j=False))
+                coll = self.db.get_collection(
+                    t, write_concern=pymongo.WriteConcern(w=1, j=False), codec_options=exact_codec()
+                )
                 names = [c for c, _ in self.schema.TABLES[t]]
                 batch, n = [], 0
-                for row in self.schema.read_table(os.path.join(data_dir, f"{t}.tbl"), t, as_decimal=False):
+                for row in self.schema.read_table(
+                    os.path.join(data_dir, f"{t}.tbl"), t, as_decimal=getattr(self.schema, "TPCC", False)
+                ):
                     batch.append(dict(zip(names, row)))
                     n += 1
                     if len(batch) >= BATCH:
@@ -356,7 +378,9 @@ class MongoEngine(nat.NativeMixin, tl.Engine):
         from pymongo import WriteConcern
 
         wc = WriteConcern(w=1, j=(self.durability == tl.CLASS_STRICT))
-        self.handles = {t: self.db.get_collection(t, write_concern=wc) for t in self.schema.LOAD_ORDER}
+        self.handles = {
+            t: self.db.get_collection(t, write_concern=wc, codec_options=exact_codec()) for t in self.schema.LOAD_ORDER
+        }
 
     def client_close(self):
         self.cl.close()

@@ -55,11 +55,16 @@ INDEX_WAIT_S = 4 * 3600
 INDEX_POLL_S = 2.0
 
 
-def with_id(schema, table, doc):
-    """The row with its record id, the primary key (one column: the value; more: their array); a table without one (TPC-C's HISTORY) gets the server's."""
+def record_key(table, doc, schema=tpch):
+    """The record id of a row: its primary key (one column: the value; more: their array), or None where the table has none (TPC-C's HISTORY)."""
     k = [doc[c] for c in schema.PRIMARY_KEYS[table]]
-    if k:
-        doc["id"] = k[0] if len(k) == 1 else k
+    return (k[0] if len(k) == 1 else k) if k else None
+
+
+def with_id(schema, table, doc):
+    """The row with its record id; a table without a primary key gets the server's."""
+    if (key := record_key(table, doc, schema)) is not None:
+        doc["id"] = key
     return doc
 
 
@@ -247,7 +252,9 @@ class SurrealEngine(nat.NativeMixin, tl.Engine):
             for t in self.schema.LOAD_ORDER:
                 names = [c for c, _ in self.schema.TABLES[t]]
                 batch, n = [], 0
-                for row in self.schema.read_table(os.path.join(data_dir, f"{t}.tbl"), t, as_decimal=False):
+                for row in self.schema.read_table(
+                    os.path.join(data_dir, f"{t}.tbl"), t, as_decimal=getattr(self.schema, "TPCC", False)
+                ):
                     d = dict(zip(names, row))
                     batch.append(with_id(self.schema, t, d))
                     n += 1
@@ -550,7 +557,9 @@ class SurrealEmbeddedEngine(SurrealEngine):
         for t in self.schema.LOAD_ORDER:
             names = [c for c, _ in self.schema.TABLES[t]]
             batch, n = [], 0
-            for row in self.schema.read_table(os.path.join(data_dir, f"{t}.tbl"), t, as_decimal=False):
+            for row in self.schema.read_table(
+                os.path.join(data_dir, f"{t}.tbl"), t, as_decimal=getattr(self.schema, "TPCC", False)
+            ):
                 d = dict(zip(names, row))
                 batch.append(with_id(self.schema, t, d))
                 n += 1

@@ -51,13 +51,13 @@ def test_the_tpcc_cells_are_off_by_default():
     assert not [c for c in cells.cell_list(["sqlite"], "tpch_small") if tpcc.is_tpcc(c["workload"])]
     on = [c for c in cells.cell_list(["sqlite", "mongodb"], "tpch_small", 10) if tpcc.is_tpcc(c["workload"])]
     assert [(c["backend"], c["workload"]) for c in on] == [
-        ("sqlite", "tpcc"),
-        ("sqlite", "tpcc.4clients"),
-        ("sqlite", "tpcc.16clients"),
+        (backend, workload)
+        for backend in ("sqlite", "mongodb")
+        for workload in ("tpcc", "tpcc.4clients", "tpcc.16clients")
     ]
-    assert all(cells.is_write(c) and core.store_name(c) == "sqlite.tpcc_small" for c in on)
+    assert all(cells.is_write(c) and core.store_name(c) == f"{c['backend']}.tpcc_small" for c in on)
     assert {c["scale"] for c in on} == {"tpcc_small"} and core.size_of_scale(tpcc.scale_of(100)) == "large"
-    assert [core.is_client_cell(core.cell_id(c)) for c in on] == [False, True, True]
+    assert [core.is_client_cell(core.cell_id(c)) for c in on] == [False, True, True] * 2
 
 
 @pytest.mark.parametrize("over", ["sqlite", "sqlite.tpcc_large"])
@@ -279,3 +279,19 @@ def test_only_the_two_study_sizes_take_their_scale_names():
     assert core.is_client_cell("a/table/s/tpcc.4clients@bounded") and not core.is_client_cell(
         "a/key_value/s/C.1clients@-"
     )
+
+
+def test_a_database_with_exact_types_stores_money_and_dates_in_them(loaded):
+    if loaded[0] != "surrealdb_embedded":
+        pytest.skip("the SQL engines' types are humemai/mmdbbench#1001")
+    eng = _open(loaded, "types")
+    try:
+        txn = next(x for x in tpcc.stream(1, 100) if x[0] == "payment")
+        assert tpcc.session(eng).op(txn)[1] == "committed"
+        got = eng.cx.query(
+            "RETURN (SELECT type::of(h_amount) AS money, type::of(h_date) AS date FROM history LIMIT 1)[0]"
+        ).execute()[-1]
+        assert got == {"money": "decimal", "date": "datetime"}
+        assert tpcc.check(eng, 1) == []
+    finally:
+        eng.close()

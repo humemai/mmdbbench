@@ -10,6 +10,8 @@ inside its own multi-statement transaction. A document holds one row, with the c
   surrealdb_embedded   the in-process SDK has no transaction the client can hold open, so each transaction is one `BEGIN; ...; COMMIT;` query (`SurrealScripts`)
 """
 
+from decimal import Decimal
+
 import table_tpcc as tpcc
 
 DISTRICTS = tpcc.tpcc_data.DISTRICTS
@@ -18,7 +20,14 @@ DISTRICTS = tpcc.tpcc_data.DISTRICTS
 # ---------------------------------------------------------------- what the row says, and how each engine is asked
 
 
-class Mongo(tpcc.Dialect):
+class Exact(tpcc.Dialect):
+    """A database that stores money and rates as exact decimals and time stamps in its own date type: the session binds those, never a float."""
+
+    exact = True
+
+
+class Mongo(Exact):
+    stored_types = "money and rates `Decimal128`, dates BSON `date`"
     isolation = "snapshot (read concern `snapshot`; committed at the class's write concern w:1, and MongoDB promises a majority-committed snapshot only at w:majority)"
 
     def open(self, eng):
@@ -29,13 +38,16 @@ class Mongo(tpcc.Dialect):
 
 
 class Arango(tpcc.Dialect):
+    exact = False
+    stored_types = "money and rates double, dates ISO text: ArangoDB has no exact decimal type and no date type"
     isolation = "snapshot (stream transaction on a single server)"
 
     def begin(self, eng, read_only):
         eng.begin()
 
 
-class Surreal(tpcc.Dialect):
+class Surreal(Exact):
+    stored_types = "money and rates `decimal`, dates `datetime`"
     isolation = "snapshot (SurrealDB offers no SERIALIZABLE on its RocksDB store)"
 
     def begin(self, eng, read_only):
@@ -88,6 +100,14 @@ class DocSession(tpcc.TpccSession):
     def low_stock(self, w, d, low, high, threshold):
         raise NotImplementedError
 
+    def money(self, amount):
+        """An amount of the stream (two decimals) as the database stores money."""
+        return Decimal(f"{amount:.2f}") if self.dialect.exact else amount
+
+    @property
+    def stamp(self):
+        return tpcc.utc(tpcc.RUN_STAMP) if self.dialect.exact else tpcc.RUN_STAMP
+
     def one(self, table, key, cols):
         rows = self.where(table, key, cols)
         return rows[0] if rows else None
@@ -120,7 +140,7 @@ class DocSession(tpcc.TpccSession):
                 "o_d_id": d,
                 "o_w_id": w,
                 "o_c_id": c,
-                "o_entry_d": tpcc.RUN_STAMP,
+                "o_entry_d": self.stamp,
                 "o_carrier_id": None,
                 "o_ol_cnt": len(p["lines"]),
                 "o_all_local": local,
@@ -142,11 +162,11 @@ class DocSession(tpcc.TpccSession):
             self.put(
                 "order_line",
                 {"ol_o_id": o, "ol_d_id": d, "ol_w_id": w, "ol_number": n, "ol_i_id": item, "ol_supply_w_id": supply, "ol_delivery_d": None,
-                 "ol_quantity": qty, "ol_amount": round(qty * float(found["i_price"]), 2), "ol_dist_info": s[dist]},
+                 "ol_quantity": qty, "ol_amount": qty * found["i_price"] if self.dialect.exact else round(qty * float(found["i_price"]), 2), "ol_dist_info": s[dist]},
             )  # fmt: skip
 
     def payment(self, p, done):
-        w, d, cw, cd, amount = p["w"], p["d"], p["c_w"], p["c_d"], p["amount"]
+        w, d, cw, cd, amount = p["w"], p["d"], p["c_w"], p["c_d"], self.money(p["amount"])
         self.change("warehouse", {"w_id": w}, incs={"w_ytd": amount})
         w_name = self.one(
             "warehouse", {"w_id": w}, ["w_name", "w_street_1", "w_street_2", "w_city", "w_state", "w_zip"]
@@ -171,7 +191,7 @@ class DocSession(tpcc.TpccSession):
                 "h_c_w_id": cw,
                 "h_d_id": d,
                 "h_w_id": w,
-                "h_date": tpcc.RUN_STAMP,
+                "h_date": self.stamp,
                 "h_amount": amount,
                 "h_data": f"{w_name}    {d_name}",
             },
@@ -207,12 +227,12 @@ class DocSession(tpcc.TpccSession):
             c = self.one("orders", order, ["o_c_id"])["o_c_id"]
             self.change("orders", order, {"o_carrier_id": p["carrier"]})
             lines = {"ol_w_id": w, "ol_d_id": d, "ol_o_id": o}
-            self.change("order_line", lines, {"ol_delivery_d": tpcc.RUN_STAMP})
+            self.change("order_line", lines, {"ol_delivery_d": self.stamp})
             total = self.total("order_line", lines, "ol_amount")
             self.change(
                 "customer",
                 {"c_w_id": w, "c_d_id": d, "c_id": c},
-                incs={"c_balance": round(float(total), 2), "c_delivery_cnt": 1},
+                incs={"c_balance": total if self.dialect.exact else round(float(total), 2), "c_delivery_cnt": 1},
             )
             done.append((w, d))
 
@@ -393,7 +413,7 @@ class SurrealScriptSession(SurrealSession):
 
     def new_order(self, p, done):
         w, d = p["w"], p["d"]
-        vars = {"w": w, "d": d, "c": p["c_id"], "stamp": tpcc.RUN_STAMP, "cnt": len(p["lines"]),
+        vars = {"w": w, "d": d, "c": p["c_id"], "stamp": self.stamp, "cnt": len(p["lines"]),
                 "local": int(all(s == w for _, s, _ in p["lines"]))}  # fmt: skip
         district = "type::record('district', [$w, $d])"
         out = [
@@ -415,7 +435,7 @@ class SurrealScriptSession(SurrealSession):
                 f"UPDATE {stock} SET s_quantity = IF $s{n}.s_quantity >= $qty{n} + 10 {{ $s{n}.s_quantity - $qty{n} }} ELSE {{ $s{n}.s_quantity - $qty{n} + 91 }}, "
                 f"s_ytd += $qty{n}, s_order_cnt += 1, s_remote_cnt += $remote{n} RETURN NONE",
                 f"INSERT INTO order_line {{id: [$w, $d, $o, {n}], ol_o_id: $o, ol_d_id: $d, ol_w_id: $w, ol_number: {n}, ol_i_id: $item{n}, ol_supply_w_id: $sup{n}, "
-                f"ol_delivery_d: NULL, ol_quantity: $qty{n}, ol_amount: math::fixed($qty{n} * $i{n}.i_price, 2), ol_dist_info: $s{n}.dist}} RETURN NONE",
+                f"ol_delivery_d: NULL, ol_quantity: $qty{n}, ol_amount: $qty{n} * $i{n}.i_price, ol_dist_info: $s{n}.dist}} RETURN NONE",
             ]
         self._block(out, vars)
 
@@ -425,9 +445,9 @@ class SurrealScriptSession(SurrealSession):
             "d": p["d"],
             "cw": p["c_w"],
             "cd": p["c_d"],
-            "amount": p["amount"],
+            "amount": self.money(p["amount"]),
             "amount_text": f"{p['amount']:.2f}",
-            "stamp": tpcc.RUN_STAMP,
+            "stamp": self.stamp,
         }
         warehouse, district = "type::record('warehouse', $w)", "type::record('district', [$w, $d])"
         customer = "type::record('customer', [$cw, $cd, $c])"
@@ -468,10 +488,10 @@ class SurrealScriptSession(SurrealSession):
                 f"UPDATE {order} SET o_carrier_id = $carrier RETURN NONE; "
                 f"UPDATE order_line SET ol_delivery_d = $stamp WHERE ol_w_id = $w AND ol_d_id = {d} AND ol_o_id = $o{d} RETURN NONE; "
                 f"LET $total = math::sum((SELECT VALUE ol_amount FROM {lines})); "
-                f"UPDATE type::record('customer', [$w, {d}, $c]) SET c_balance += math::fixed($total, 2), c_delivery_cnt += 1 RETURN NONE; }}",
+                f"UPDATE type::record('customer', [$w, {d}, $c]) SET c_balance += $total, c_delivery_cnt += 1 RETURN NONE; }}",
             ]
         out.append("[" + ", ".join(f"$o{d} != NONE" for d in range(1, DISTRICTS + 1)) + "]")
-        results = self._block(out, {"w": w, "carrier": p["carrier"], "stamp": tpcc.RUN_STAMP})
+        results = self._block(out, {"w": w, "carrier": p["carrier"], "stamp": self.stamp})
         delivered = next(r for r in reversed(results) if isinstance(r, list) and len(r) == DISTRICTS)
         done.extend((w, d) for d, was in enumerate(delivered, 1) if was)
 

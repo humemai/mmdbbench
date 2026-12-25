@@ -672,7 +672,7 @@ $TL parallel $ARGS $STUDY        # the shared-queue pass (budget and margin have
 $TL analyze $ARGS $STUDY         # verdicts.json and verdicts.md
 ```
 
-The second pass (`experiments/table_lanes/PREREG-pass-2.md`) takes its baseline from the anchors of its own rounds and its bound from their spread (`analyze`), runs table OLTP cells 20 times per side, and reuses the solo rows of the first pass as a separate column: the `import-solo` command (`--source ROWS.jsonl --source-sha256 SHA`) copies the valid solo runs once, and `solo --only q17` runs the cells that the first pass could not answer. The filler gap gate stops the pass after round 1 when the empty time between two fillers is above 15 ms (median).
+The second pass (`experiments/table_lanes/PREREG-pass-2.md`) takes its baseline from the anchors of its own rounds and its bound from their spread (`analyze`), runs table OLTP cells 20 times per side, and reused the solo rows of the first pass as a separate column. The command that copied them is gone from `main`; it is in the repository at commit [`a407ee24`](https://github.com/humemai/mmdbbench/blob/a407ee24/experiments/table_lanes/table_cli.py). `solo --only q17` runs the cells that the first pass could not answer. The filler gap gate stops the pass after round 1 when the empty time between two fillers is above 15 ms (median).
 
 **TPC-C (off by default).** `experiments/table_lanes/table_tpcc.py` holds the five TPC-C transactions as cells of the table OLTP lane, for SQLite, HumemDB, DuckDB, PostgreSQL, and ArcadeDB (embedded and server). Load the TPC-C store of an engine once, then give `--tpcc 10` (the warehouses) to `solo`, `plan`, `parallel`, and `analyze`; without it the cell list is the one above.
 

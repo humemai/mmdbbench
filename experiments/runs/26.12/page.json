@@ -101,7 +101,7 @@
    "eyebrow": "Lane",
    "title": "Document OLAP.",
    "body": [
-    "Filtered scans, ranges, nested and array filters, group and aggregate over documents. Time to answer.",
+    "Filtered scans, ranges, nested and array filters, unnesting, a join, distinct counts, group and aggregate over documents. Time to answer.",
     "Data: the same documents. Queries: analytical queries including TPC-H Q1 and Q6.",
     {
      "type": "benchmarkTable",

@@ -531,6 +531,12 @@ class DocElasticsearch(de.DocBase, tl.Engine):
             upsert={"id": key, "cited_by_count": cbc, "type": t},
         )
 
+    def prep_d07a(self, y, t, c):
+        """A refresh before the clock: `_delete_by_query` searches the last refreshed view, so a write that is not refreshed yet (an earlier write of the same copy) gives a
+        version conflict (409), or is missed. Inside a timed D07a cell every delete already refreshes, so this changes nothing there."""
+        self.es.indices.refresh(index=INDEX)
+        return (y, t, c)
+
     def d07a(self, y, t, c):
         return int(self.es.delete_by_query(index=INDEX, **req_d07a(y, t, c))["deleted"])
 

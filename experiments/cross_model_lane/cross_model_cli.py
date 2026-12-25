@@ -149,7 +149,7 @@ def cmd_prepare(a):
     with gzip.open(p(a.work, "golden.json.gz"), "wt") as fh:
         json.dump(golden, fh)
     print(
-        f"prepared {len(data.READ_OPS) + len(data.WRITE_OPS)} operations with {params['k']} results per vector step, answers sha256 {params['answers_sha256'][:16]}"
+        f"prepared {len(data.READ_OPS) + len(data.WRITE_OPS)} operations with {params['k']} results per vector step ({data.CM12_K} for CM12), answers sha256 {params['answers_sha256'][:16]}"
     )
     return 0
 
@@ -383,7 +383,8 @@ def _qualify_body(a):
             ):
                 # no rung reaches the floor on the mean: the cell stays `wrong` (the form check judges one binding and cannot see it)
                 forms[op].update(
-                    outcome="wrong", note=f"the mean recall@10 is under {cur_effort[0]['floor']} at every rung"
+                    outcome="wrong",
+                    note=f"the mean recall@{data.op_k(op)} is under {cur_effort[0]['floor']} at every rung",
                 )
             if cur_effort[0].get("mode") == "error" and forms[op]["outcome"] in ("answered", "rewrite"):
                 # the form answers, at the default effort and under no recall floor: no form is kept, so no timed cell runs it

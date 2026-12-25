@@ -43,7 +43,7 @@ HEADER = 8
 SMALL_N = 1_000_000
 DIM = 1536
 CHUNK_ROWS = 32768  # 32768 x 1536 x 4 = 192 MB of the memory map per step
-TOPK_KEEP = 24  # candidates kept per query by the float32 scan before the float64 re-score
+TOPK_KEEP = 24  # candidates the float32 scan keeps for a top 10 before the float64 re-score; a larger k keeps the same number above k
 
 # the file name of each source in a sources folder, and where the manifest pins it: (manifest entry id, path in the entry)
 SOURCES = {
@@ -413,12 +413,12 @@ class VecStore(MutableMapping):
 
 
 def topk_batch(mm, queries, k=data.K, years=None, year_of=None, chunk=CHUNK_ROWS):
-    """Exact top-k by inner product for every row of `queries` (q, dim) over the memory map `mm`, bounded memory: a float32 scan of `chunk` rows at a time keeps TOPK_KEEP candidates
-    per query, then the candidates are re-scored in float64 and ordered by (-score, id). `years` is a list of (lo, hi) or None per query, `year_of` the year of each row (an int array).
+    """Exact top-k by inner product for every row of `queries` (q, dim) over the memory map `mm`, bounded memory: a float32 scan of `chunk` rows at a time keeps TOPK_KEEP - 10 candidates
+    more than k per query, then the candidates are re-scored in float64 and ordered by (-score, id). `years` is a list of (lo, hi) or None per query, `year_of` the year of each row (an int array).
     Returns a list of id lists."""
     q32 = np.ascontiguousarray(queries, dtype=np.float32)
     nq = len(q32)
-    keep = max(TOPK_KEEP, k)
+    keep = k + (TOPK_KEEP - data.K)  # the same margin above any k: 24 for the top 10, 114 for the top 100
     best_s = [
         np.empty(0, dtype=np.float32) for _ in range(nq)
     ]  # per query: the candidates, every tie at the cutoff kept (the float64 re-score orders them)
@@ -612,7 +612,7 @@ def draw_params_real(root, profile="small", seed=data.SEED):
         worst = min(v[f"mean_overlap_at_{data.op_k(op)}"] for op, v in published.items())
         if worst < 0.99:
             raise SystemExit(
-                f"our exact top-10 and the published top-100 agree on {worst:.3f} of the ids: a wrong file or metric ({published})"
+                f"our exact answers and the published top-100 agree on {worst:.3f} of the ids: a wrong file or metric ({published})"
             )
     # the share of bindings whose hop is not empty, as the design asks every cross-model table to print (design 3.10, the graph is thin at this size)
     hop = {}

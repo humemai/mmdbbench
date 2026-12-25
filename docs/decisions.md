@@ -495,7 +495,7 @@ Where the expected answers of run 26.12.1 come from, in one place, because older
 
 ## A graph-first query and a group over 100 neighbours, cross-model (2026-12-25)
 
-[#993](https://github.com/humemai/mmdbbench/issues/993). CM01 to CM04 all start with a vector search and then follow the graph. CM11 goes the other way: the graph picks the cases within 2 citation hops of a given case, and the vector ranks them. The candidate set is small, so every database ranks it exactly. Every returned id must be in that set, and at each rank its inner product must be within 1e-5 of the expected one, so only equal or almost equal cases may swap or replace each other. A query that groups the cited cases of a vector top 100 (CM12) is designed in the issue and not built: it needs a top-k parameter and its own recall ladder in every database.
+[#993](https://github.com/humemai/mmdbbench/issues/993). CM01 to CM04 all start with a vector search and then follow the graph. CM11 goes the other way: the graph picks the cases within 2 citation hops of a given case, and the vector ranks them. The candidate set is small, so every database ranks it exactly. Every returned id must be in that set, and at each rank its inner product must be within 1e-5 of the expected one, so only equal or almost equal cases may swap or replace each other.
 
 CM12 takes the 100 nearest cases, follows one citation hop out of them, and counts the distinct cited cases by court. It walks its own search effort ladder against the exact top-100 instead of taking the effort of CM01, because an effort that reaches 0.95 at 10 says little about recall at 100. The floor is the same, and no rung under 100 is tried where the effort is a candidate list.
 

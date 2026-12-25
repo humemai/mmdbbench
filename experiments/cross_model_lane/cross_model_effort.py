@@ -1,10 +1,10 @@
 """The search effort of the cross-model lane's vector step: one recall operating point for every engine (FAIRNESS F7, COMPARATORS.md, mmdbbench#335).
 
-The rule is written once: the MEAN recall@10 over the bindings of an operation is at least `data.RECALL_FLOOR` against the exact top-10 (amendment of 2026-12-19, second; the dense lane's `select_operating_point` reads a mean recall too). The worst
+The rule is written once: the MEAN recall over the bindings of an operation is at least `data.RECALL_FLOOR` against the exact top-10, recall@10 (top-100, recall@100, for CM12) (amendment of 2026-12-19, second; the dense lane's `select_operating_point` reads a mean recall too). The worst
 binding is recorded beside it and never judged on its own. An approximate index answers at the breadth its effort knob sets (pgvector
 `hnsw.ef_search`, ArcadeDB `efSearch`, SurrealDB the second number of `<|k,ef|>`, LadybugDB `efs`, MongoDB `numCandidates`, Qdrant `hnsw_ef`, ArangoDB `nProbe`), and an engine's
 default can be too small for the real corpus (pgvector at 40 read 0.80, 0.50 and 0.50 on 1,000,000 cases). So, before any timed cell, `qualify` walks a ladder of efforts per
-operation and picks the smallest one whose mean recall@10 over all parameter bindings of that operation reaches the floor. CM12 asks for 100 neighbours, so it walks a
+operation and picks the smallest one whose mean recall over all parameter bindings of that operation reaches the floor. CM12 asks for 100 neighbours, so it walks a
 ladder of its own against the exact top-100 (recall@100, the same floor), without the rungs under 100 where the knob is a candidate list (ArangoDB's nProbe counts lists, not candidates). The same values as the dense lane's beam sweep
 (`dense_beam.EF_LIST`, `dense_beam.nprobe_values`) are the rungs, extended upward; the choice reads recall only, never a time.
 
@@ -131,7 +131,7 @@ def describe(eng, op):
 
 
 def choose(eng, op, method, params, golden, floor=None):
-    """Walk the ladder of `eng` for `op` with the engine's own form `method`, on every binding, against the exact top-10 of the golden file; recall only, no timing."""
+    """Walk the ladder of `eng` for `op` with the engine's own form `method`, on every binding, against the exact top-k of the golden file (10, and 100 for CM12); recall only, no timing."""
     floor = data.RECALL_FLOOR if floor is None else floor
     ladder = list(eng.effort_ladder())
     if eng.EFFORT_IS_CANDIDATES:  # a candidate list shorter than the answer cannot hold it

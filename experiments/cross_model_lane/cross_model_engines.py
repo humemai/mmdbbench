@@ -919,7 +919,8 @@ class CmArango(EffortMixin, DocArango):
 
     def cm12(self, b):
         res = self.aql(
-            f"LET top = ({self.top(data.CM12_K)} RETURN d) LET cited = UNIQUE((FOR d IN top FOR v IN 1..1 OUTBOUND d edges RETURN v)) "
+            f"LET top = ({self.top(data.CM12_K)} RETURN {{_id: d._id, id: d.id}}) "  # no whole document, so no vector, is kept
+            "LET cited = (FOR d IN top FOR v IN 1..1 OUTBOUND d._id edges RETURN DISTINCT {_id: v._id, court: v.court}) "
             "LET courts = (FOR v IN cited COLLECT court = v.court WITH COUNT INTO n SORT n DESC, court RETURN [court, n]) "
             "RETURN {seeds: top[*].id, rows: courts}",
             q=[float(x) for x in b["q"]],

@@ -217,6 +217,19 @@ def test_prepare_draws_published_queries_and_exact_answers_deterministically(roo
     assert grader.seeds_ok("CM01", 0, exact[:9] + [63 if 63 not in exact else 62]) == (True, 0.9, "")
 
 
+def test_the_float32_scan_keeps_a_margin_above_a_top_100(tmp_path):
+    """Row 100 and row 101 of the float32 scan change places in float64: the 101st must survive the scan to be the 100th of the answer."""
+    q = np.array([[1 + 0.99 * 2.0**-24, 1 - 0.99 * 2.0**-25]])  # both components are 1.0 in float32
+    rows = np.zeros((200, 2), dtype=np.float32)
+    rows[:99] = [2, 0]
+    rows[120] = [0, 1]  # float32 1.0, float64 under 1 - 0.4 * 2**-24
+    rows[150] = [1 - 2.0**-24, 0]  # float32 under 1.0, float64 above 1 - 0.1 * 2**-24
+    assert (rows.astype(np.float32) @ q.astype(np.float32).T)[[120, 150], 0].tolist() == [1.0, 1 - 2.0**-24]
+    top = real.topk_batch(rows, q, 100)[0]
+    assert len(top) == 100 and top[-1] == 150 and 120 not in top
+    assert real.topk_batch(rows, q, 10)[0] == list(range(10))
+
+
 def test_a_published_answer_file_that_disagrees_stops_prepare(root, tmp_path):
     bad = str(tmp_path / "bad")
     shutil.copytree(root, bad, copy_function=shutil.copy)

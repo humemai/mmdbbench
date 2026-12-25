@@ -1,0 +1,2 @@
+// Written for mmdbbench from the query's definition (LDBC SNB Interactive v1): LDBC publishes no MongoDB text.
+[{"insert": "likes", "document": {"person": "@personId", "message": "@postId", "creationDate": "@creationDate"}}]

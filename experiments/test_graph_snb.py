@@ -89,6 +89,7 @@ def test_the_engines_with_their_own_language_have_every_query():
         assert snb.own_text("arangodb", q, "aql")[0].startswith("// Written for mmdbbench"), q
         if q not in ("IC13", "IC14"):  # SurrealDB searches them per level from the client
             assert snb.statements(snb.own_text("surrealdb", q, "surql")[0]), q
+        assert snb.SnbMongo._text(snb.SnbMongo, q), q  # JSON once the comment lines are out
 
 
 @pytest.mark.parametrize("name,module", [("humemdb", "humemdb"), ("surrealdb_embedded", "surrealdb")])

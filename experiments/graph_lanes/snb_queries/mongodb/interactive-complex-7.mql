@@ -1,0 +1,70 @@
+// Written for mmdbbench from the query's definition (LDBC SNB Interactive v1): LDBC publishes no MongoDB text.
+{
+  "aggregate": "message",
+  "pipeline": [
+                {"$match": {"creator": "@personId"}},
+                {"$lookup": {"from": "likes", "localField": "id", "foreignField": "message", "as": "l"}},
+                {"$unwind": "$l"},
+                {
+                  "$group": {
+                              "_id": "$l.person",
+                              "last": {
+                                        "$top": {
+                                                  "sortBy": {"l.creationDate": -1, "id": 1},
+                                                  "output": {
+                                                              "at": "$l.creationDate",
+                                                              "id": "$id",
+                                                              "content": {"$ifNull": ["$content", "$imageFile"]},
+                                                              "created": "$creationDate"
+                                                            }
+                                                }
+                                      }
+                            }
+                },
+                {"$sort": {"last.at": -1, "_id": 1}},
+                {"$limit": 20},
+                {"$lookup": {"from": "person", "localField": "_id", "foreignField": "id", "as": "p"}},
+                {"$unwind": "$p"},
+                {
+                  "$lookup": {
+                               "from": "knows",
+                               "localField": "_id",
+                               "foreignField": "dst",
+                               "pipeline": [{"$match": {"src": "@personId"}}],
+                               "as": "known"
+                             }
+                },
+                {
+                  "$project": {
+                                "_id": 0,
+                                "personId": "$_id",
+                                "personFirstName": "$p.firstName",
+                                "personLastName": "$p.lastName",
+                                "likeCreationDate": "$last.at",
+                                "messageId": "$last.id",
+                                "messageContent": "$last.content",
+                                "minutesLatency": {
+                                                    "$floor": {
+                                                                "$divide": [
+                                                                             {
+                                                                               "$floor": {
+                                                                                           "$divide": [
+                                                                                                        {
+                                                                                                          "$subtract": [
+                                                                                                                         "$last.at",
+                                                                                                                         "$last.created"
+                                                                                                                       ]
+                                                                                                        },
+                                                                                                        1000
+                                                                                                      ]
+                                                                                         }
+                                                                             },
+                                                                             60
+                                                                           ]
+                                                              }
+                                                  },
+                                "isNew": {"$eq": [{"$size": "$known"}, 0]}
+                              }
+                }
+              ]
+}

@@ -5,7 +5,7 @@ A data root of its own (`snb_data`), loaded into a store of its own: nothing of 
 
 Query texts (`snb_queries/`): the Cypher of `ldbc_snb_interactive_v1_impls` (Apache-2.0) in `cypher/`; an engine's own file of the same name replaces one, and its
 `rewrite:` line says why; `fixed/` holds the three official texts that give wrong answers on Neo4j itself (IC1, IS7, INS1). `sqlite/` is the reference: the official PostgreSQL texts ported to SQLite. A query an engine cannot run ends `cannot express` with the
-engine's own error. ArangoDB (`arangodb/`) and SurrealDB (`surrealdb/`) have languages LDBC publishes no text for: their queries are written from the definitions, and a
+engine's own error. ArangoDB (`arangodb/`), SurrealDB (`surrealdb/`), and MongoDB (`mongodb/`, aggregation pipelines as JSON) have languages LDBC publishes no text for: their queries are written from the definitions, and a
 file has a `rewrite:` line only where it is not the engine's plain idiom.
 
 Answers: `qualify` replays the operations of the published validation run in order on a writable copy of the store, updates and reads, and compares every read with its
@@ -23,10 +23,12 @@ import os
 import random
 import re
 import shutil
+import sqlite3
 import statistics
 import sys
 import tempfile
 import time
+import uuid
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 for p_ in (HERE, os.path.dirname(HERE), os.path.join(os.path.dirname(HERE), "table_lanes")):
@@ -40,6 +42,7 @@ import graph_engine_arcadedb as arcadedb  # noqa: E402
 import graph_engine_bolt as bolt  # noqa: E402
 import graph_engine_embedded as embedded  # noqa: E402
 import graph_engine_humemdb as humem  # noqa: E402
+import graph_engine_mongodb as mongo  # noqa: E402
 import graph_engine_surrealdb as surreal  # noqa: E402
 import memory_peak  # noqa: E402
 import snb_data as sd  # noqa: E402
@@ -97,7 +100,11 @@ def query_texts():
             same = next((name for name, other in seen if other == text), None)
             seen.append((title, text))
             out += [title, "", f"The text of {same}." if same else f"```cypher\n{text}\n```", ""]
-        for title, port, ext in (("ArangoDB", SnbArango.PORT, "aql"), ("SurrealDB", SnbSurreal.PORT, "surql")):
+        for title, port, ext in (
+            ("ArangoDB", SnbArango.PORT, "aql"),
+            ("SurrealDB", SnbSurreal.PORT, "surql"),
+            ("MongoDB", SnbMongo.PORT, "mql"),
+        ):
             if ext == "surql" and q in ("IC13", "IC14"):
                 out += [title, "", "A search per level from the client (`search_paths`).", ""]
             else:
@@ -1066,6 +1073,231 @@ class SnbSurreal(_Own):
         return self.answer(q, params)
 
 
+class SnbMongo(_Own):
+    """A collection per node super label, with each to-one relationship as a field of the document (as `message.creator` of this lane), and a collection per many-to-many
+    relationship; `knows` holds a friendship once per direction, which `$graphLookup` walks. A query is an aggregation pipeline written as JSON, `"@name"` its parameters."""
+
+    FORM = "mql"
+    PORT = "mongodb"
+    NODE_COLLECTIONS = list(dict.fromkeys(x.lower() for x in BASES.values()))
+    TO_ONE = {  # (file of the relationship) -> (collection, field, the file names the document second)
+        "City_isPartOf_Country": ("place", "partOf", False),
+        "Country_isPartOf_Continent": ("place", "partOf", False),
+        "TagClass_isSubclassOf_TagClass": ("tagclass", "parent", False),
+        "Tag_hasType_TagClass": ("tag", "type", False),
+        "University_isLocatedIn_City": ("organisation", "place", False),
+        "Company_isLocatedIn_Country": ("organisation", "place", False),
+        "Person_isLocatedIn_City": ("person", "city", False),
+        "Post_isLocatedIn_Country": ("message", "country", False),
+        "Comment_isLocatedIn_Country": ("message", "country", False),
+        "Post_hasCreator_Person": ("message", "creator", False),
+        "Comment_hasCreator_Person": ("message", "creator", False),
+        "Comment_replyOf_Post": ("message", "replyOf", False),
+        "Comment_replyOf_Comment": ("message", "replyOf", False),
+        "Forum_containerOf_Post": ("message", "forum", True),
+        "Forum_hasModerator_Person": ("forum", "moderator", False),
+    }
+    TO_MANY = {  # file -> (collection, field of the first end, field of the second, field of the property)
+        "Forum_hasMember_Person": ("has_member", "forum", "person", "joinDate"),
+        "Forum_hasTag_Tag": ("forum_has_tag", "forum", "tag", None),
+        "Post_hasTag_Tag": ("has_tag", "message", "tag", None),
+        "Comment_hasTag_Tag": ("has_tag", "message", "tag", None),
+        "Person_hasInterest_Tag": ("has_interest", "person", "tag", None),
+        "Person_knows_Person": ("knows", "src", "dst", "creationDate"),
+        "Person_likes_Post": ("likes", "person", "message", "creationDate"),
+        "Person_likes_Comment": ("likes", "person", "message", "creationDate"),
+        "Person_studyAt_University": ("study_at", "person", "organisation", "classYear"),
+        "Person_workAt_Company": ("work_at", "person", "organisation", "workFrom"),
+    }
+    NAMED = [("person", "firstName"), ("tag", "name"), ("tagclass", "name"), ("place", "name")]
+    BULK_PATH = (
+        "`mongoimport` of the pinned image, one process per collection fed with NDJSON written before the clock (each to-one relationship already a field of its document), "
+        "write concern {w: 1, j: false}; the indexes after the load"
+    )
+
+    def index_plan(self):
+        return [
+            "id of each node collection, unique",
+            "both ends of each relationship: the fields of the to-one ones and of the edge collections (knows as (src, dst) and dst)",
+            "names",
+            "created after the load, inside the clock of the load",
+        ]
+
+    def indexes(self):
+        """(collection, keys, options)."""
+        out = [(c, ["id"], {"unique": True}) for c in self.NODE_COLLECTIONS]
+        out += [(c, [field], {}) for c, field in self.NAMED]
+        out += [(c, [field], {}) for c, field, _ in dict.fromkeys(self.TO_ONE.values())]
+        out += [("knows", ["src", "dst"], {}), ("knows", ["dst"], {})]
+        for c, a, b, _ in dict.fromkeys(self.TO_MANY.values()):
+            if c != "knows":
+                out += [(c, [a], {}), (c, [b], {})]
+        return out
+
+    def read_input(self, data_dir):
+        return data_dir
+
+    def _write_ndjson(self, root, out):
+        """{collection: NDJSON file}. The to-one relationships are joined to their documents through a scratch SQLite file, so no file is held in memory."""
+        join = sqlite3.connect(os.path.join(out, "join.sqlite"))
+        for c, field, _ in dict.fromkeys(self.TO_ONE.values()):
+            join.execute(f'CREATE TABLE "{c}.{field}" (id INTEGER PRIMARY KEY, other INTEGER)')
+        for f, (c, field, second) in self.TO_ONE.items():
+            pairs = ((r[1], r[0]) if second else (r[0], r[1]) for r in sd.rows(root, f))
+            join.executemany(f'INSERT INTO "{c}.{field}" VALUES (?, ?)', pairs)
+        files, handles = {}, {}
+
+        def put(coll, doc):
+            if coll not in handles:
+                files[coll] = os.path.join(out, coll + ".ndjson")
+                handles[coll] = open(files[coll], "w", encoding="utf-8")
+            handles[coll].write(json.dumps(doc, separators=(",", ":")) + "\n")
+
+        for label in sd.NODES:
+            coll = BASES[label].lower()
+            names = [c for c, _ in sd.columns(label)]
+            fields = [field for c, field, _ in dict.fromkeys(self.TO_ONE.values()) if c == coll]
+            for r in sd.rows(root, label):
+                doc = {"label": label, **{n: v for n, v in zip(names, r) if v is not None}}
+                for field in fields:
+                    row = join.execute(f'SELECT other FROM "{coll}.{field}" WHERE id = ?', (r[0],)).fetchone()
+                    if row:
+                        doc[field] = row[0]
+                put(coll, doc)
+        for f, (coll, a, b, prop) in self.TO_MANY.items():
+            for r in sd.rows(root, f):
+                doc = {a: r[0], b: r[1], **({prop: r[2]} if prop else {})}
+                put(coll, doc)
+                if coll == "knows":
+                    put(coll, {**doc, a: r[1], b: r[0]})
+        for fh in handles.values():
+            fh.close()
+        join.close()
+        return files
+
+    def load(self, data_dir, store):
+        os.makedirs(store, exist_ok=True)
+        tmp = os.path.join(store, "ndjson")
+        shutil.rmtree(tmp, ignore_errors=True)
+        os.makedirs(tmp)
+        tl = mongo.tl
+        vol = f"gl_mongo_golden_{uuid.uuid4().hex[:8]}"
+        ok = False
+        try:
+            files = self._write_ndjson(data_dir, tmp)
+            tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, vol)
+            t_start = time.time()
+            self._up(vol)
+            container_start_s = time.time() - t_start
+            t0 = time.time()
+            version = self.cl.server_info()["version"]
+            mongo.mb.import_files(self.cname, mongo.DBNAME, files, self.cpus, False)
+            for coll, keys, opts in self.indexes():
+                self.db[coll].create_index([(k, 1) for k in keys], **opts)
+            build = time.time() - t0
+            counts = self.snb_counts()
+            check_counts("mongodb load", counts, manifest_counts(data_dir))
+            self.cl.close()
+            self.cl = self.db = None
+            self._stop()
+            ok = True
+        finally:  # a failed load must not leave its container or its volume behind
+            shutil.rmtree(tmp, ignore_errors=True)
+            if not ok:
+                self.cl = self.db = None
+                tl.remove_container(self.cname or "none", check=False)
+                tl._sh("docker", "volume", "rm", "-f", vol, check=False)
+        with open(os.path.join(store, "store.json"), "w") as fh:
+            json.dump({"volume": vol, "image": self.IMAGE}, fh)
+        return {
+            "build_s": build,
+            "container_start_s": container_start_s,
+            "rows": counts,
+            "bulk_path": self.BULK_PATH,
+            "indexes": self.index_plan(),
+            "volume": vol,
+            "server_version": version,
+        }
+
+    def snb_counts(self):
+        def n(coll, **where):
+            return int(self.db[coll].count_documents(where))
+
+        out = {label: n(BASES[label].lower(), label=label) for label in sd.NODES}
+        out.update(dict.fromkeys(sd.TYPES, 0))
+        kind = {e[0]: e[1] for e in sd.EDGES}
+        seen = set()
+        for f, (coll, field, _) in self.TO_ONE.items():
+            if (kind[f], coll) not in seen:
+                seen.add((kind[f], coll))
+                out[kind[f]] += n(coll, **{field: {"$exists": True}})
+        for f, (coll, *_) in self.TO_MANY.items():
+            if (kind[f], coll) not in seen:
+                seen.add((kind[f], coll))
+                out[kind[f]] += n(coll) // (2 if coll == "knows" else 1)
+        return out
+
+    def _text(self, q):
+        """The JSON of one query's file, its comment lines left out."""
+        text = own_text(self.PORT, q, "mql")[0]
+        return json.loads("\n".join(x for x in text.split("\n") if not x.startswith("//")))
+
+    def _run(self, query, params):
+        docs = self.db[query["aggregate"]].aggregate(_bind(query["pipeline"], params), allowDiskUse=True)
+        return list(docs)
+
+    def snb_rows(self, q, params):
+        if q == "IC13" and params["person1Id"] == params["person2Id"]:
+            return [(0,)]
+        if q == "IC14":
+            return self._paths(params["person1Id"], params["person2Id"])
+        rows = self._run(self._text(q), params)
+        return rows or [(-1,)] if q == "IC13" else rows
+
+    def _paths(self, a, b):
+        text = self._text("IC14")
+
+        def friends(frontier):
+            return [(d["src"], d["dst"]) for d in self._run(text["level"], {"frontier": frontier})]
+
+        def weight(x, y):
+            docs = self._run(text["weight"], {"x": x, "y": y})
+            return docs[0]["weight"] if docs else 0.0
+
+        return search_paths("IC14", a, b, friends, weight)
+
+    def snb_update(self, q, params):
+        from pymongo import WriteConcern
+
+        if q == "INS7":  # one of the two is -1
+            params = {**params, "replyOfId": params["replyToPostId"] + params["replyToCommentId"] + 1}
+        wc = WriteConcern(w=1, j=(self.durability == mongo.bc.STRICT))
+        with self.cl.start_session() as sess, sess.start_transaction(write_concern=wc):  # one update is one transaction
+            for op in self._text(q):
+                each = params[op["each"]] if "each" in op else [None]
+                docs = [_bind(op["document"], params, e) for e in each]
+                # an empty string is no value, as in the load
+                docs = [{k: v for k, v in d.items() if v != ""} for d in docs]
+                if docs:
+                    self.db[op["insert"]].insert_many(docs, session=sess)
+
+    def mql(self, q, params):
+        return self.answer(q, params)
+
+
+def _bind(value, params, each=None):
+    """`value` with each string `"@name"` replaced by that parameter, and `"@each"` or `"@each.0"` by the element of the list an insert walks."""
+    if isinstance(value, dict):
+        return {k: _bind(v, params, each) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_bind(v, params, each) for v in value]
+    if isinstance(value, str) and value.startswith("@"):
+        name, _, i = value[1:].partition(".")
+        v = each if name == "each" else params[name]
+        return v[int(i)] if i else v
+    return value
+
+
 # ---------------------------------------------------------------- the classes: an SNB class is the lane's class of the same name with the methods above in front
 
 _MIXINS = [
@@ -1075,6 +1307,7 @@ _MIXINS = [
     (SnbHumemDB, humem.CLASSES),
     (SnbArango, arango.CLASSES),
     (SnbSurreal, surreal.CLASSES),
+    (SnbMongo, mongo.CLASSES),
 ]
 ENGINES = {}
 

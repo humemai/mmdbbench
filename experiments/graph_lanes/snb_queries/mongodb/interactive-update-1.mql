@@ -1,0 +1,31 @@
+// Written for mmdbbench from the query's definition (LDBC SNB Interactive v1): LDBC publishes no MongoDB text.
+[
+  {
+    "insert": "person",
+    "document": {
+                  "id": "@personId",
+                  "firstName": "@personFirstName",
+                  "lastName": "@personLastName",
+                  "gender": "@gender",
+                  "birthday": "@birthday",
+                  "creationDate": "@creationDate",
+                  "locationIP": "@locationIP",
+                  "browserUsed": "@browserUsed",
+                  "speaks": "@languages",
+                  "email": "@emails",
+                  "city": "@cityId",
+                  "label": "Person"
+                }
+  },
+  {"insert": "has_interest", "each": "tagIds", "document": {"person": "@personId", "tag": "@each"}},
+  {
+    "insert": "study_at",
+    "each": "studyAt",
+    "document": {"person": "@personId", "organisation": "@each.0", "classYear": "@each.1"}
+  },
+  {
+    "insert": "work_at",
+    "each": "workAt",
+    "document": {"person": "@personId", "organisation": "@each.0", "workFrom": "@each.1"}
+  }
+]

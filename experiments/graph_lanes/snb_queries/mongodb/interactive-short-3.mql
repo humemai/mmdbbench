@@ -1,0 +1,19 @@
+// Written for mmdbbench from the query's definition (LDBC SNB Interactive v1): LDBC publishes no MongoDB text.
+{
+  "aggregate": "knows",
+  "pipeline": [
+                {"$match": {"src": "@personId"}},
+                {"$lookup": {"from": "person", "localField": "dst", "foreignField": "id", "as": "p"}},
+                {"$unwind": "$p"},
+                {"$sort": {"creationDate": -1, "dst": 1}},
+                {
+                  "$project": {
+                                "_id": 0,
+                                "personId": "$p.id",
+                                "firstName": "$p.firstName",
+                                "lastName": "$p.lastName",
+                                "friendshipCreationDate": "$creationDate"
+                              }
+                }
+              ]
+}

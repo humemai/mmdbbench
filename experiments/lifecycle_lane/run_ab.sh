@@ -10,6 +10,8 @@ set -euo pipefail
 [ -z "${QUEUE_CALIBRATION_FIRST_GB:-}" ] || { echo "QUEUE_CALIBRATION_FIRST_GB is not used by the lifecycle lane: it calibrates at the fallback cap only (#676); unset it" >&2; exit 2; }
 OUT=${OUT:?OUT is the phase: inputs, check, growth, kill, series, solo, plan, parallel, analyze or par}
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+HUMEMDB=$(sed -n 's/^VERSION = "\([^"]*\)".*/\1/p' "$HERE/../humemdb_pin.py")  # the one HumemDB pin
+: "${HUMEMDB:?no VERSION in humemdb_pin.py}"
 CLI=${LL_CLI:-$HERE/lifecycle_cli.py}
 LL_DATA=${LL_DATA:?LL_DATA is the data root}
 LL_WORK=${LL_WORK:?LL_WORK is the study folder}
@@ -25,7 +27,7 @@ case ",$BACKENDS,$REAL," in
     case ",$BACKENDS,$REAL," in *,arcadedb_embedded,*) echo "LL_BACKENDS or LL_REAL names arcadedb_embedded and arcadedb_embedded_native: their wheels cannot share an environment, run them as two claims" >&2; exit 2 ;; esac
     LL_ARCADE_PACKAGE=arcadedb==26.12.1.post1 ;;
 esac
-cli() { uv run --no-project --with humemdb==0.5.1 --with numpy==2.5.5 --with duckdb==2.0.1 --with sqlean.py==3.54.1.0 --with "${LL_ARCADE_PACKAGE:-arcadedb-jvm==26.12.1.post1}" --with python-arango==8.3.8 --with ladybug==0.24.0 --with neo4j==6.4.1 --with 'psycopg[binary]==3.3.11' --with pyarrow==27.0.0 --with pymongo==4.20.3 --with qdrant-client==1.21.0 --with redis==8.2.1 --with requests==2.34.2 --with 'surrealdb[embedded]==3.0.0' python -I "$CLI" "$@"; }
+cli() { uv run --no-project --with "humemdb==$HUMEMDB" --with numpy==2.5.5 --with duckdb==2.0.1 --with sqlean.py==3.54.1.0 --with "${LL_ARCADE_PACKAGE:-arcadedb-jvm==26.12.1.post1}" --with python-arango==8.3.8 --with ladybug==0.24.0 --with neo4j==6.4.1 --with 'psycopg[binary]==3.3.11' --with pyarrow==27.0.0 --with pymongo==4.20.3 --with qdrant-client==1.21.0 --with redis==8.2.1 --with requests==2.34.2 --with 'surrealdb[embedded]==3.0.0' python -I "$CLI" "$@"; }
 COMMON=(--data-root "$LL_DATA" --work "$LL_WORK" --mem-gb "${LL_MEM_GB:-24}" --cpus "$CPUS" --kills "${LL_KILLS:-10}" --settle-s "${LL_SETTLE_S:-0}")
 STUDY=(--backends "$BACKENDS" --scale "$PROFILE" --solo-cpus "$CPUS" ${QUEUE_BUDGET_GB:+--budget-gb "$QUEUE_BUDGET_GB"} ${QUEUE_MARGIN_MB:+--margin-mb "$QUEUE_MARGIN_MB"} --run-name "$LL_RUN")
 cell() { cli cell "${COMMON[@]}" --cell-json "{\"backend\": \"$1\", \"lane\": \"lifecycle\", \"scale\": \"$PROFILE\", \"workload\": \"$2\", \"durability_class\": \"$3\"}"; }

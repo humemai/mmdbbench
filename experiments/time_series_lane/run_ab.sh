@@ -11,6 +11,8 @@
 set -euo pipefail
 OUT=${OUT:?OUT is the phase: inputs, check, load, qualify, solo, plan, parallel, analyze or par}
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+HUMEMDB=$(sed -n 's/^VERSION = "\([^"]*\)".*/\1/p' "$HERE/../humemdb_pin.py")  # the one HumemDB pin
+: "${HUMEMDB:?no VERSION in humemdb_pin.py}"
 CLI=${TS_CLI:-$HERE/time_series_cli.py}
 TS_DATA=${TS_DATA:?TS_DATA is the data root}
 TS_WORK=${TS_WORK:?TS_WORK is the study folder}
@@ -20,7 +22,7 @@ CPUS=${HUMEM_HOST_CPUS:-0-11}
 BACKENDS=${TS_BACKENDS:-arcadedb_embedded,arcadedb_server,arcadedb_server_native,arangodb,surrealdb_embedded,surrealdb_server,humemdb,sqlite,timescaledb}
 # the untimed answer check (`load`, `qualify`): two independent engines that must both give the expected answers; DuckDB is only here
 REAL=${TS_REAL:-sqlite,duckdb}
-cli() { uv run --no-project --with duckdb==2.0.1 --with sqlean.py==3.54.1.0 --with 'psycopg[binary]==3.3.11' --with python-arango==8.3.8 --with numpy==2.5.5 --with pymongo==4.20.3 --with redis==8.2.1 --with requests==2.34.2 --with humemdb==0.5.1 --with 'surrealdb[embedded]==3.0.0' --with arcadedb-jvm==26.12.1.post1 python -I "$CLI" "$@"; }
+cli() { uv run --no-project --with duckdb==2.0.1 --with sqlean.py==3.54.1.0 --with 'psycopg[binary]==3.3.11' --with python-arango==8.3.8 --with numpy==2.5.5 --with pymongo==4.20.3 --with redis==8.2.1 --with requests==2.34.2 --with "humemdb==$HUMEMDB" --with 'surrealdb[embedded]==3.0.0' --with arcadedb-jvm==26.12.1.post1 python -I "$CLI" "$@"; }
 COMMON=(--data-root "$TS_DATA" --work "$TS_WORK" --mem-gb "${TS_MEM_GB:-24}" --cpus "$CPUS" --profile "${TS_PROFILE:-small}")
 STUDY=(--backends "$BACKENDS" --solo-cpus "$CPUS" ${QUEUE_BUDGET_GB:+--budget-gb "$QUEUE_BUDGET_GB"} ${QUEUE_MARGIN_MB:+--margin-mb "$QUEUE_MARGIN_MB"} --run-name "$TS_RUN")
 mkdir -p "$TS_WORK"

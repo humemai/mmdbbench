@@ -10,6 +10,8 @@
 set -euo pipefail
 OUT=${OUT:?OUT is the phase: inputs, check, load, qualify, solo, plan, parallel, analyze or par}
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+HUMEMDB=$(sed -n 's/^VERSION = "\([^"]*\)".*/\1/p' "$HERE/../humemdb_pin.py")  # the one HumemDB pin
+: "${HUMEMDB:?no VERSION in humemdb_pin.py}"
 CLI=${KV_CLI:-$HERE/key_value_cli.py}
 KV_DATA=${KV_DATA:?KV_DATA is the data root}
 KV_WORK=${KV_WORK:?KV_WORK is the study folder}
@@ -21,7 +23,7 @@ REAL=${KV_REAL:-sqlite,humemdb,redis,arcadedb,arcadedb_jvm,arcadedb_server}
 CLIENTS=${KV_CLIENTS:-1,8}
 WORKLOADS=${KV_WORKLOADS:-${KV_ONLY:-A,B,C,D,E,F}}
 # ArcadeDB: `arcadedb` (native) and `arcadedb-jvm` share the import name, so one environment holds one of them: KV_ARCADE_PACKAGE names it, and the other row set runs in a pass of its own
-cli() { uv run --no-project --with duckdb==2.0.1 --with sqlean.py==3.54.1.0 --with redis==8.2.1 --with humemdb==0.5.1 --with requests==2.34.2 --with "${KV_ARCADE_PACKAGE:-arcadedb==26.12.1.post1}" --with 'psycopg[binary]==3.3.11' --with pymongo==4.20.3 --with python-arango==8.3.8 --with crate==2.4.0 --with 'surrealdb[embedded]==3.0.0' python -I "$CLI" "$@"; }
+cli() { uv run --no-project --with duckdb==2.0.1 --with sqlean.py==3.54.1.0 --with redis==8.2.1 --with "humemdb==$HUMEMDB" --with requests==2.34.2 --with "${KV_ARCADE_PACKAGE:-arcadedb==26.12.1.post1}" --with 'psycopg[binary]==3.3.11' --with pymongo==4.20.3 --with python-arango==8.3.8 --with crate==2.4.0 --with 'surrealdb[embedded]==3.0.0' python -I "$CLI" "$@"; }
 COMMON=(--data-root "$KV_DATA" --work "$KV_WORK" --mem-gb "${KV_MEM_GB:-24}" --cpus "$CPUS" --clients "$CLIENTS" --workloads "$WORKLOADS")
 STUDY=(--backends "$BACKENDS" --solo-cpus "$CPUS" ${QUEUE_BUDGET_GB:+--budget-gb "$QUEUE_BUDGET_GB"} ${QUEUE_MARGIN_MB:+--margin-mb "$QUEUE_MARGIN_MB"} --run-name "$KV_RUN")
 mkdir -p "$KV_WORK"

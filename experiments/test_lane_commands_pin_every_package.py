@@ -18,6 +18,7 @@ import pytest
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import adapter_ci as ci  # noqa: E402
+import humemdb_pin  # noqa: E402
 import mixed_pass  # noqa: E402
 
 WITH = re.compile(r"--with[ =]+(?:'([^']+)'|\"([^\"]+)\"|(\S+))")
@@ -58,6 +59,10 @@ def run_ab_specs():
                     spec = (
                         spec.split("==")[0] + "==0"
                     )  # a version the script itself defaults (`AVER="${{ARCADEDB_VERSION:-26.12.1.post1}}"`)
+                if spec == "humemdb==$HUMEMDB" and re.search(
+                    r"^HUMEMDB=\$\(sed [^\n]*humemdb_pin\.py", text, re.M
+                ):  # the script reads the one pin (humemdb_pin.py)
+                    spec = humemdb_pin.REQUIREMENT
                 out.append((f"{rel}:{n}", spec))
     return out
 
@@ -104,6 +109,19 @@ def test_the_check_refuses_what_it_should():
         assert unpinned(spec), spec
     for spec in ("numpy==2.5.5", "psycopg[binary]==3.3.11", "${V:-arcadedb==26.12.1.post1}", "sqlean.py==3.54.1.0"):
         assert unpinned(spec) is None, spec
+
+
+def test_every_typed_humemdb_version_is_the_pin():
+    """The workflow, the run instructions and the usage lines type the version out: each one is the pin's."""
+    root = os.path.dirname(HERE)
+    files = glob.glob(os.path.join(root, ".github", "workflows", "*.yml")) + glob.glob(os.path.join(HERE, "*.py"))
+    files.append(os.path.join(root, "docs", "reproduce-next.md"))
+    bad = []
+    for path in files:
+        for spec in re.findall(r"humemdb==[0-9][0-9A-Za-z.]*[0-9A-Za-z]", open(path, encoding="utf-8").read()):
+            if spec != humemdb_pin.REQUIREMENT:
+                bad.append(f"{os.path.relpath(path, root)}: {spec}")
+    assert not bad, "\n".join(bad)
 
 
 def test_the_harness_libraries_are_the_ones_of_the_images():

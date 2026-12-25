@@ -144,7 +144,7 @@
       "backend": "sqlean.py (the SQLite of the SQLite arms, pinned to the SQLite inside HumemDB)",
       "pinned": "3.54.1.0",
       "latest_release": "3.55.0 (the package sqlean.py 3.55.0.0, 2026-12-08)",
-      "reason": "the SQLite arms exist to show HumemDB's overhead, so they run the SQLite that the pinned HumemDB release carries (humemdb 0.5.1: SQLite 3.54.1, `humemdb.sqlite_version`; 0.4.0, 0.4.1, and 0.5.0 carry the same); sqlean.py is CPython's own sqlite3 module built on the SQLite named in its version, and 3.55.0.0 would put the SQLite arms on a newer SQLite than HumemDB's. test_sqlite_pin.py fails when the two differ; the pin moves with the next HumemDB release that carries 3.55",
+      "reason": "the SQLite arms exist to show HumemDB's overhead, so they run the SQLite that the pinned HumemDB release carries (humemdb 0.5.1: SQLite 3.54.1; humemdb 0.6.0 carries 3.55.0 and this pin has not moved yet, `humemdb.sqlite_version`; 0.4.0, 0.4.1, and 0.5.0 carry the same); sqlean.py is CPython's own sqlite3 module built on the SQLite named in its version, and 3.55.0.0 would put the SQLite arms on a newer SQLite than HumemDB's. test_sqlite_pin.py fails when the two differ; the pin moves with the next HumemDB release that carries 3.55",
       "date": "2026-12-18",
       "decided_by": "humemai/mmdbbench#796 (2026-12-18): both must run the same SQLite version in every lane"
     },

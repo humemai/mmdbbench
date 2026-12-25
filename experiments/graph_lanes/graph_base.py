@@ -1,7 +1,10 @@
 """What the engine classes of the graph lanes share: durability read-back, the analytics-option arm of the row, the counts and the default form of a cell."""
 
+import contextlib
+import itertools
 import os
 import sys
+import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 for p_ in (HERE, os.path.join(os.path.dirname(HERE), "table_lanes"), os.path.dirname(HERE)):
@@ -25,11 +28,32 @@ class GraphBase:
     DESIGN_ROW = None
     ANALYTICS_KEY = None  # the key of the engine's entry in `graph_options.OPTIONS`
     ARM = None
+    harness_s = (
+        0.0  # seconds `batches` spent making rows: the harness's work, which an LSQB load takes out of its clock
+    )
 
     def __init__(self, cpus="0-5", mem_gb=6, durability=bc.DEFAULT_CLASS, **kw):
         bc.check_class(durability)
         super().__init__(cpus, mem_gb, **kw)
         self.durability = durability
+
+    @contextlib.contextmanager
+    def harness(self):
+        """Time of the harness's own work inside a load, counted into `harness_s`."""
+        t0 = time.perf_counter()
+        yield
+        self.harness_s += time.perf_counter() - t0
+
+    def batches(self, rows, size):
+        """Lists of at most `size` items of any iterable, so that a load never needs a whole table in memory."""
+        it = iter(rows)
+        while True:
+            t0 = time.perf_counter()
+            part = list(itertools.islice(it, size))
+            self.harness_s += time.perf_counter() - t0
+            if not part:
+                return
+            yield part
 
     def analytics_arm(self):
         return options.arm_row(self.ANALYTICS_KEY or self.name, self.ARM)

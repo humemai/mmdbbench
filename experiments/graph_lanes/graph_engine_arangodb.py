@@ -99,6 +99,7 @@ class GraphArangoDB(graph_base.GraphBase, tl.Engine):
     ANALYTICS_KEY = "arangodb"
     FORMS = {**{q: ["aql"] for q in AQL}, "G03": ["aql_shortest", "aql"]}
     SCAN_CELLS = set()
+    WRITTEN = WRITTEN
     BULK_PATH = "`POST /_api/import` (the endpoint `arangoimport` uses) through `import_bulk`, batches of 5,000, `waitForSync=false`, indexes after the load"
     CLASS_SETTINGS = {
         bc.BOUNDED: {"waitForSync": {c: False for c in WRITTEN}},
@@ -182,11 +183,45 @@ class GraphArangoDB(graph_base.GraphBase, tl.Engine):
             "the edge index on _from and _to (automatic)",
         ]
 
+    def read_input(self, data_dir):
+        return data.read_tables(data_dir)
+
+    def fill(self, db, tables):
+        """The collections, the documents and the indexes."""
+        for c in ("person", "message", "tag"):
+            db.create_collection(c, sync=False)
+        for c in ("knows", "has_tag"):
+            db.create_collection(c, edge=True, sync=False)
+        docs = {
+            "person": [{"_key": str(i), "id": i, "first_name": f, "city": c} for i, f, c in tables["person"]],
+            "message": [{"_key": str(i), "id": i, "creator": c} for i, c in tables["message"]],
+            "tag": [{"_key": str(i), "id": i} for (i,) in tables["tag"]],
+            "knows": [
+                {"_from": f"person/{a}", "_to": f"person/{b}", "src": a, "dst": b, "since": s}
+                for a, b, s in tables["knows"]
+            ],
+            "has_tag": [
+                {"_from": f"message/{m}", "_to": f"tag/{t}", "message": m, "tag": t} for m, t in tables["has_tag"]
+            ],
+        }
+        for c, rows in docs.items():
+            col = db.collection(c)
+            for i in range(0, len(rows), BATCH):
+                r = col.import_bulk(rows[i : i + BATCH], halt_on_error=True, details=False, sync=False)
+                if r.get("errors") or r.get("created") != len(rows[i : i + BATCH]):
+                    raise RuntimeError(f"the import into {c} answered {r}")
+        db.collection("knows").add_persistent_index(fields=["src", "dst"], name="ix_knows")
+        db.collection("message").add_persistent_index(fields=["creator"], name="ix_creator")
+        db.collection("has_tag").add_persistent_index(fields=["message"], name="ix_hastag")
+
+    def stored_counts(self, db):
+        return {t: db.collection(t).count() for t in data.TABLES}
+
     def load(self, data_dir, store):
         os.makedirs(store, exist_ok=True)
         vol = f"gl_arango_golden_{uuid.uuid4().hex[:8]}"
         _sh("docker", "volume", "create", "--label", tl.LABEL, "--label", tl.RUN_LABEL, vol)
-        tables = data.read_tables(data_dir)
+        tables = self.read_input(data_dir)
         t_start = time.time()
         self._start(vol)
         container_start_s = time.time() - t_start  # the container start is apart from the clock of the load (#883)
@@ -194,35 +229,11 @@ class GraphArangoDB(graph_base.GraphBase, tl.Engine):
         try:
             self.sysdb.create_database(DBNAME)
             db = self.client.db(DBNAME, username="root", password=PASSWORD, verify=True)
-            for c in ("person", "message", "tag"):
-                db.create_collection(c, sync=False)
-            for c in ("knows", "has_tag"):
-                db.create_collection(c, edge=True, sync=False)
-            docs = {
-                "person": [{"_key": str(i), "id": i, "first_name": f, "city": c} for i, f, c in tables["person"]],
-                "message": [{"_key": str(i), "id": i, "creator": c} for i, c in tables["message"]],
-                "tag": [{"_key": str(i), "id": i} for (i,) in tables["tag"]],
-                "knows": [
-                    {"_from": f"person/{a}", "_to": f"person/{b}", "src": a, "dst": b, "since": s}
-                    for a, b, s in tables["knows"]
-                ],
-                "has_tag": [
-                    {"_from": f"message/{m}", "_to": f"tag/{t}", "message": m, "tag": t} for m, t in tables["has_tag"]
-                ],
-            }
-            for c, rows in docs.items():
-                col = db.collection(c)
-                for i in range(0, len(rows), BATCH):
-                    r = col.import_bulk(rows[i : i + BATCH], halt_on_error=True, details=False, sync=False)
-                    if r.get("errors") or r.get("created") != len(rows[i : i + BATCH]):
-                        raise RuntimeError(f"the import into {c} answered {r}")
-            db.collection("knows").add_persistent_index(fields=["src", "dst"], name="ix_knows")
-            db.collection("message").add_persistent_index(fields=["creator"], name="ix_creator")
-            db.collection("has_tag").add_persistent_index(fields=["message"], name="ix_hastag")
+            self.fill(db, tables)
             build_s = (
                 time.time() - t0
             )  # the load clock ends when the queries are allowed (indexes built); the counts are a check
-            counts = {t: db.collection({"has_tag": "has_tag"}.get(t, t)).count() for t in data.TABLES}
+            counts = self.stored_counts(db)
         finally:
             self._stop()
         with open(os.path.join(store, "store.json"), "w") as fh:
@@ -269,7 +280,7 @@ class GraphArangoDB(graph_base.GraphBase, tl.Engine):
         self.cx = self.db
         if self.durability == bc.STRICT:
             for c in (
-                WRITTEN
+                self.WRITTEN
             ):  # the property of the collection: the server syncs the write-ahead log before it answers a write
                 self.db.collection(c).configure(sync=True)
 
@@ -281,7 +292,7 @@ class GraphArangoDB(graph_base.GraphBase, tl.Engine):
         return f"arangodb {self.db.version()} image {ARANGO_IMAGE.split('@')[-1][:19]}"
 
     def settings(self):
-        out = {"waitForSync": {c: self.db.collection(c).properties().get("sync") for c in WRITTEN}}
+        out = {"waitForSync": {c: self.db.collection(c).properties().get("sync") for c in self.WRITTEN}}
         out["OMP_NUM_THREADS"] = arango_common.server_env(cpu_count(self.cpus))["OMP_NUM_THREADS"]
         try:
             opts = self.sysdb.options() if hasattr(self.sysdb, "options") else {}

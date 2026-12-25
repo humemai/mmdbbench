@@ -674,6 +674,16 @@ $TL analyze $ARGS $STUDY         # verdicts.json and verdicts.md
 
 The second pass (`experiments/table_lanes/PREREG-pass-2.md`) takes its baseline from the anchors of its own rounds and its bound from their spread (`analyze`), runs table OLTP cells 20 times per side, and reuses the solo rows of the first pass as a separate column: the `import-solo` command (`--source ROWS.jsonl --source-sha256 SHA`) copies the valid solo runs once, and `solo --only q17` runs the cells that the first pass could not answer. The filler gap gate stops the pass after round 1 when the empty time between two fillers is above 15 ms (median).
 
+**TPC-C (off by default).** `experiments/table_lanes/table_tpcc.py` holds the five TPC-C transactions as cells of the table OLTP lane, for SQLite, HumemDB, DuckDB, PostgreSQL, and ArcadeDB (embedded and server). Load the TPC-C store of an engine once, then give `--tpcc 10` (the warehouses) to `solo`, `plan`, `parallel`, and `analyze`; without it the cell list is the one above.
+
+```bash
+$TL load --tpcc 10 --backend sqlite --data-root "$DATA" --work "$WORK"
+$TL solo --tpcc 10 --only tpcc,tpcc.4clients,tpcc.16clients --backends sqlite --data-root "$DATA" --work "$WORK"
+uv run --no-project python -I table_lanes/table_tpcc.py streams --warehouses 10   # the SHA-256 of the parameter stream
+```
+
+A cell runs 500 warm-up and 10,000 timed transactions of one seeded stream, each exactly once, with 1, 4, or 16 clients, at `bounded`, on its own copy of the store. New-Order is 45 percent of the mix, Payment 43, and Order-Status, Delivery, and Stock-Level 4 each. A transaction refused because another client was writing is sent again, at most 50 times, and retries and failures are on the row. After the cell has ended, the driver starts a second process that opens the store the cell left and checks the twelve consistency conditions of Clause 3.3.2: a cell that breaks one is `wrong`, and a check that fails or passes its own limit is an `error` that says so. The check is in no memory, CPU, or time figure of the cell. Condition 11 counts the cell's own deliveries on top of the 2,100 of the load. The cells have their own scale, `tpcc_small` (10 warehouses) or `tpcc_large` (100); any other number gets its own name (`tpcc_1w`), so its rows are never pooled with those. `load --tpcc` checks the SHA-256 of every data file, also of a folder made earlier, and at 10 and 100 warehouses against `datasets/manifest.json`. Throughput counts the transactions that went through, and a cell with a failed one says so in the table. Isolation: SQLite and HumemDB have one writer at a time (HumemDB's Order-Status and Stock-Level take the write lock too, [humemdb#1016](https://github.com/humemai/humemdb/issues/1016); SQLite's do not), DuckDB runs snapshot isolation, PostgreSQL `serializable`, ArcadeDB `repeatable read` (its highest level). ArcadeDB SQL has no `JOIN`, so its Stock-Level is two statements. There are no keying or think times and no terminals, and the results are not comparable to TPC Benchmark Results.
+
 The rows are in `$TL_WORK/rows.jsonl`, one row per run, with the fields of [Result rows](results-schema.md#table-lane-rows). The study needs the benchmark host to itself: it pins the runs to the cpus it is given and voids a run when foreign load or a container of another user is present.
 
 The smoke of every step, at scale factor 0.01 and in seconds, on the cpus you give it (it never produces a row of the study):
@@ -783,6 +793,8 @@ $GL analyze --data-root $ROOT --work $W --profile small --run-name 26.12.1
 ```
 
 `experiments/graph_lanes/run_ab.sh` runs the lane as one claim per phase for a host's Worker (its `inputs` phase makes the stand-in; the kit of the next small pass calls `make-ldbc` itself). The smoke runs every step on a tiny stand-in data root and prints one line per cell and engine from the rows it wrote (never a result of the study): `$GL smoke --work $HOME/build-scratch/graph-smoke --backends sqlite`. The adapter smoke of CI (`experiments/adapter_ci.py run --lane graph --backend ladybugdb`, one job per database) loads the stand-in and fails when any cell is not `answered`, `rewrite`, or a declared `cannot express`.
+
+LSQB Q1 to Q9 is off by default. It has its own schema, so it is a data root and a study folder of its own, and every step on that root runs the nine LSQB cells and no other: `$GL make-lsqb --data-root $HOME/bench-data/lsqb-inputs --lsqb-dir social-network-sf1-projected-fk --sf 1` (the unpacked `lsqb-sf1` file of `datasets/manifest.json`), or the stand-in with `make-synth --suite lsqb` (`GL_SUITE=lsqb` for `run_ab.sh`, `smoke --suite lsqb`). The expected counts are LSQB's published ones.
 
 ## Key-value lane: harness and smoke
 

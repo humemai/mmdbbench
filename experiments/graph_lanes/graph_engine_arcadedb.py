@@ -144,6 +144,7 @@ class ArcadeGraphBase(writes.CypherWrites, graph_base.GraphBase, tl.Engine):
     SCAN_CELLS = set()
     CLASS_SETTINGS = {bc.BOUNDED: {"txWalFlush": 0}, bc.STRICT: {"txWalFlush": 1}}
 
+    GAV_DDL, GAV_VERTEX_TYPES, GAV_EDGE_TYPES = GAV_DDL, GAV_VERTEX_TYPES, GAV_EDGE_TYPES
     SCHEMA = SCHEMA
     INDEXES = ["UNIQUE on Person(id), Message(id), Tag(id)"]
 
@@ -219,7 +220,7 @@ class ArcadeGraphBase(writes.CypherWrites, graph_base.GraphBase, tl.Engine):
         """The `on` arm: create the view on the open store, wait until the engine says READY, and keep what the engine reports about it (build time, memory, size). Nothing times
         queries here: the build is priced on the row (`gav_*`), apart from the clock of a query. A view that fails, or does not cover the asked types, raises."""
         t0 = time.perf_counter()
-        self.command("sql", GAV_DDL)
+        self.command("sql", self.GAV_DDL)
         while True:
             rows = [r for r in self.views() if r.get("name") == GAV_NAME]
             status = rows[0].get("status") if rows else None
@@ -229,7 +230,10 @@ class ArcadeGraphBase(writes.CypherWrites, graph_base.GraphBase, tl.Engine):
                 raise RuntimeError(f"the Graph Analytical View is {status}: {rows[:1]}")
             time.sleep(0.5)
         v = rows[0]
-        if set(v.get("vertexTypes") or []) != GAV_VERTEX_TYPES or set(v.get("edgeTypes") or []) != GAV_EDGE_TYPES:
+        if (
+            set(v.get("vertexTypes") or []) != self.GAV_VERTEX_TYPES
+            or set(v.get("edgeTypes") or []) != self.GAV_EDGE_TYPES
+        ):
             raise RuntimeError(
                 f"the view covers {v.get('vertexTypes')} and {v.get('edgeTypes')}, not every type of the lane"
             )
@@ -380,19 +384,18 @@ class GraphArcadeEmbedded(ArcadeGraphBase):
         n_edges = sum(len(pairs) for _, pairs, _ in plan["edges"])
         with self.db.graph_batch(use_wal=True, expected_edge_count=n_edges) as gb:
             for label, tag, rows in plan["vertices"]:
-                for i in range(0, len(rows), BATCH):
-                    chunk = rows[i : i + BATCH]
-                    for r, v in zip(chunk, gb.create_vertices(label, chunk)):
-                        rid[f"{tag}{r['id']}"] = v
+                for chunk in self.batches(rows, BATCH):
+                    made = gb.create_vertices(label, chunk)
+                    with self.harness():
+                        for r, v in zip(chunk, made):
+                            rid[f"{tag}{r['id']}"] = v
             for etype, ends, props in plan["edges"]:
-                for i in range(0, len(ends), BATCH):
-                    chunk = ends[i : i + BATCH]
-                    gb.new_edges(
-                        [rid[a] for a, _ in chunk],
-                        etype,
-                        [rid[b] for _, b in chunk],
-                        props[i : i + BATCH] if props else None,
-                    )
+                for n, chunk in enumerate(self.batches(ends, BATCH)):
+                    with self.harness():
+                        src = [rid[a] for a, _ in chunk]
+                        dst = [rid[b] for _, b in chunk]
+                        part = props[n * BATCH : (n + 1) * BATCH] if props else None
+                    gb.new_edges(src, etype, dst, part)
         self.after_load(plan)
         build_s = time.time() - t0  # the clock ends when the queries are allowed; the count check is not part of it
         counts = self.verify_load()
@@ -545,6 +548,11 @@ class GraphArcadeServer(ArcadeGraphBase):
     def sqlscript(self, text, params=None):
         return self.run("sqlscript", text, params)
 
+    def batch_body(self, plan, store):
+        """The JSONL of the plan for `/api/v1/batch`, in batches as the request streams it."""
+        for part in self.batches(itertools.chain(vertex_lines(plan), edge_lines(plan)), BATCH):
+            yield ("\n".join(map(json.dumps, part)) + "\n").encode()
+
     def load(self, data_dir, store):
         import requests
 
@@ -552,6 +560,7 @@ class GraphArcadeServer(ArcadeGraphBase):
         golden = f"gl_adb_{uuid.uuid4().hex[:8]}"
         self._docker("volume", "create", "--label", tl.LABEL, "--label", tl.RUN_LABEL, golden)
         plan = self.plan(data_dir)
+        body = self.batch_body(plan, store)
         t_start = time.time()
         self._start(golden)
         container_start_s = time.time() - t_start  # the container start is apart from the clock of the load (#883)
@@ -562,19 +571,9 @@ class GraphArcadeServer(ArcadeGraphBase):
                 self._post(f"/api/v1/command/{DB}", {"language": "sql", "command": st})
             n_edges = sum(len(pairs) for _, pairs, _ in plan["edges"])
 
-            def body():
-                buf = []
-                for ln in itertools.chain(vertex_lines(plan), edge_lines(plan)):
-                    buf.append(json.dumps(ln))
-                    if len(buf) >= BATCH:
-                        yield ("\n".join(buf) + "\n").encode()
-                        buf = []
-                if buf:
-                    yield ("\n".join(buf) + "\n").encode()
-
             r = requests.post(
                 f"{self.url}/api/v1/batch/{DB}?wal=true&expectedEdgeCount={n_edges}",
-                data=body(),
+                data=body,
                 auth=(USER, PASSWORD),
                 headers={"Content-Type": "application/x-ndjson"},
                 timeout=36000,

@@ -16,6 +16,7 @@ import time
 
 import table_core as core
 import table_engines as engines  # puts experiments/ on sys.path
+import table_tpcc as tpcc
 import table_tpch as tpch
 import hostjob  # noqa: E402
 import memory_peak  # noqa: E402
@@ -36,7 +37,7 @@ OLTP_WRITE = ["insert", "update", "delete", "read_modify_write", "tpch_rf1", "tp
 CHECK_WORKLOAD = "read_modify_write"
 
 
-def cell_list(backends, scale):
+def cell_list(backends, scale, tpcc_warehouses=0):
     """Every cell of the study for the given engines. Reads and analytics have no durability class (`-`); writes run in the one class, `bounded`, and the check
     workload also at `strict` for an engine that has a relaxed setting to compare with (an engine that is stricter than the class has only the one cell)."""
     cells = []
@@ -82,6 +83,18 @@ def cell_list(backends, scale):
                         "scale": scale,
                         "workload": w,
                         "durability_class": engines.CLASS_STRICT,
+                    }
+                )
+        if tpcc_warehouses and b in engines.ENGINES and engines.ENGINES[b].TPCC:
+            for n in tpcc.CLIENT_COUNTS:
+                cells.append(
+                    {
+                        "backend": b,
+                        "lane": LANE_OLTP,
+                        "scale": tpcc.scale_of(tpcc_warehouses),
+                        "tpcc_warehouses": tpcc_warehouses,
+                        "workload": tpcc.workload_of(n),
+                        "durability_class": engines.CLASS_BOUNDED,
                     }
                 )
     return cells
@@ -185,9 +198,10 @@ def has_check_cell(backend, scale):
 
 def is_write(cell):
     """A cell works on its own copy of the store when it writes, and Q15 does: it creates and drops a view."""
-    return (cell["lane"] == LANE_OLTP and client_runner.split(cell["workload"])[0] in OLTP_WRITE) or (
-        cell["lane"] == LANE_OLAP and cell["workload"] == "q15"
-    )
+    return (
+        cell["lane"] == LANE_OLTP
+        and (client_runner.split(cell["workload"])[0] in OLTP_WRITE or tpcc.is_tpcc(cell["workload"]))
+    ) or (cell["lane"] == LANE_OLAP and cell["workload"] == "q15")
 
 
 def family(cell):
@@ -648,6 +662,8 @@ def read_back_lines(eng, sets):
 
 def run_oltp(eng, cell, ws, row):
     w = cell["workload"]
+    if tpcc.is_tpcc(w):
+        return tpcc.run_cell(eng, cell, row)
     ph = eng.ph
     before = state(eng)
     lat = []
@@ -807,7 +823,8 @@ def execute(cell, eng, store, run_dir, forms, queries, ws, answers_dir, ref_dir,
         else:
             row["exec_t0"] = time.time()
             row.update(run_oltp(eng, cell, ws, row))
-            row["outcome"] = "answered" if row.get("answer_ok") else "wrong"
+            if "pending_check" not in row:  # else the driver checks, in a process of its own, after this one has ended
+                row["outcome"] = "answered" if row.get("answer_ok") else "wrong"
 
     return run_limited(cell, eng, store, run_dir, claim_cpus, emit, is_write(cell), body)
 
@@ -930,17 +947,24 @@ def run_envelope(cell, eng, store, run_dir, claim_cpus, emit, writable, body, ha
         row.update(eng.run_stats())
     except Exception:
         pass
+    ru = resource.getrusage(resource.RUSAGE_SELF)
+    wall_s = time.time() - t_start
+    pending = row.get("pending_check")
+    if pending:  # TPC-C: the check of the database is a process of its own (`table_driver.Run`), and it opens the store this one leaves
+        eng.keep_store = True
+        pending.update(run_dir=run_dir, run_vol=getattr(eng, "run_vol", None))
+        if "outcome" not in row:
+            row.update({"outcome": "not checked", "error": "the check after the cell has not run"})
     try:
         eng.close()
     except Exception as e:
         row["close_error"] = str(e)[:200]
-    ru = resource.getrusage(resource.RUSAGE_SELF)
     row.update(
         cov.end(row.get("exec_t0"), row.get("exec_t1"))
     )  # the timed part only: not the close of the engine after it
     row.update(
         {
-            "wall_s": time.time() - t_start,
+            "wall_s": wall_s,
             "cpu_s": ru.ru_utime + ru.ru_stime,
             "maxrss_mib": ru.ru_maxrss / 1024.0,
             "io_blocks": ru.ru_inblock + ru.ru_oublock,

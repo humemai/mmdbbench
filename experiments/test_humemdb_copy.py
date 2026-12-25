@@ -12,6 +12,7 @@ import humemdb_copy  # noqa: E402
 
 
 def test_copy_bytes_counts_every_duckdb_file_and_nothing_else(tmp_path):
+    assert humemdb_copy.copy_bytes(str(tmp_path / "absent")) is None  # not measured is not "no copy"
     assert humemdb_copy.copy_bytes(str(tmp_path)) == 0
     (tmp_path / "a.humemdb").write_bytes(b"x" * 100_000)
     assert humemdb_copy.copy_bytes(str(tmp_path)) == 0

@@ -11,12 +11,21 @@ import memory_peak
 
 def copy_bytes(run_dir):
     """Bytes allocated on disk by every `<file>-duckdb*` under the run's folder; 0 when there is none, None when one of them cannot be read."""
+
+    def fail(e):
+        raise e
+
     total = 0
-    for root, dirs, files in os.walk(run_dir):
+    try:
+        walked = list(os.walk(run_dir, onerror=fail))
+    except OSError:
+        return None
+    for root, dirs, files in walked:
+        if "-duckdb" in os.path.relpath(root, run_dir):
+            continue  # inside a folder that is counted whole
         for name in [n for n in dirs + files if "-duckdb" in n]:
             size = memory_peak.disk_bytes(os.path.join(root, name))
             if size is None:
                 return None
             total += size
-        dirs[:] = [d for d in dirs if "-duckdb" not in d]  # counted whole above
     return total

@@ -97,7 +97,10 @@ class GraphHumemDB(writes.CypherWrites, graph_base.GraphBase, th.HumemDBEngine):
         }
 
     def counts(self):
-        return {t: int(self._rows(q)[0][0]) for t, q in COUNTS.items()}
+        with (
+            self.check_reads()
+        ):  # counts run in the loaded store and before a write cell's writes: they build no DuckDB copy
+            return {t: int(self._rows(q)[0][0]) for t, q in COUNTS.items()}
 
     def _rows(self, text, params=None):
         import humemdb

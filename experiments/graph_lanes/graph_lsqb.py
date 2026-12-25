@@ -930,10 +930,11 @@ class LsqbHumemDB(Lsqb):
 
     def counts(self):
         one = lambda q: int(self._rows(q)[0][0])  # noqa: E731
-        out = {n: one(f"MATCH (x:{n}) RETURN count(x)") for n in NODES}
-        out.update(dict.fromkeys(TYPES, 0))
-        for _, t, a, b in EDGES:
-            out[t] += one(f"MATCH ()-[r:{humem_rel(t, a, b)}]->() RETURN count(r)")
+        with self.check_reads():  # counts run in the loaded store: they build no DuckDB copy in it
+            out = {n: one(f"MATCH (x:{n}) RETURN count(x)") for n in NODES}
+            out.update(dict.fromkeys(TYPES, 0))
+            for _, t, a, b in EDGES:
+                out[t] += one(f"MATCH ()-[r:{humem_rel(t, a, b)}]->() RETURN count(r)")
         return out
 
     def cypher(self, qid, binding):

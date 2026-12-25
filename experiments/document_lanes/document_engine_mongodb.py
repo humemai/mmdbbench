@@ -483,6 +483,61 @@ class DocMongoDB(de.DocBase, tl.Engine):
             for r in self.coll.find({"ids.doi": {"$regex": regex}}, {"_id": 0, "id": 1}).sort("id", 1).limit(100)
         ]
 
+    def d14(self):
+        pipe = [  # $unwind drops a work whose array is empty
+            {"$unwind": "$topics"},
+            {"$group": {"_id": "$topics.id", "works": {"$sum": 1}, "citations": {"$sum": "$cited_by_count"}}},
+            {"$sort": {"works": -1, "_id": 1}},
+            {"$limit": 20},
+        ]
+        return [
+            {"topic": r["_id"], "works": int(r["works"]), "citations": int(r["citations"])}
+            for r in self.coll.aggregate(pipe)
+        ]
+
+    def d15(self, country):
+        query = {"authorships": {"$elemMatch": {"is_corresponding": True, "countries": country}}}
+        return [r["id"] for r in self.coll.find(query, {"_id": 0, "id": 1}).sort("id", 1).limit(100)]
+
+    def d16(self, year):
+        pipe = [
+            {"$match": {"publication_year": year}},
+            {"$unwind": "$referenced_works"},
+            {"$group": {"_id": "$referenced_works"}},
+            {"$lookup": {"from": COLL, "localField": "_id", "foreignField": "id", "as": "c"}},
+            {"$unwind": "$c"},
+            {"$group": {"_id": "$c.type", "count": {"$sum": 1}}},
+            {"$sort": {"count": -1, "_id": 1}},
+        ]
+        return [{"type": r["_id"], "count": int(r["count"])} for r in self.coll.aggregate(pipe)]
+
+    def d17(self):
+        pipe = [
+            {"$match": {"primary_location.source.id": {"$ne": None}}},
+            {"$group": {"_id": {"t": "$type", "s": "$primary_location.source.id"}}},
+            {"$group": {"_id": "$_id.t", "sources": {"$sum": 1}}},
+            {"$sort": {"sources": -1, "_id": 1}},
+        ]
+        return [{"type": r["_id"], "sources": int(r["sources"])} for r in self.coll.aggregate(pipe)]
+
+    def d18(self, lo, hi):
+        pipe = [  # publication_date is a string in the record, so the month is its first seven characters
+            {"$match": {"publication_date": {"$gte": lo, "$lt": hi}}},
+            {
+                "$group": {
+                    "_id": {"m": {"$substrCP": ["$publication_date", 0, 7]}, "t": "$type"},
+                    "count": {"$sum": 1},
+                }
+            },
+            {"$sort": {"_id.m": 1, "count": -1, "_id.t": 1}},
+        ]
+        return [
+            {"month": r["_id"]["m"], "type": r["_id"]["t"], "count": int(r["count"])} for r in self.coll.aggregate(pipe)
+        ]
+
+    def d19(self, s, y):
+        return self.coll.count_documents({"open_access.oa_status": s, "publication_year": {"$gte": y}})
+
     def d04a(self, key, status, cbc):
         self.coll.update_one({"id": key}, {"$set": {"open_access.oa_status": status, "cited_by_count": cbc}})
 

@@ -57,14 +57,14 @@ def root(tmp_path_factory):
 def test_cells_match_the_design_table():
     ids = re.findall(r"^\| ([^|]+) \| (D\d\d) \|", DESIGN, flags=re.M)
     design = {i: n.strip() for n, i in ids}
-    assert sorted(design) == [f"D{n:02d}" for n in range(1, 14)]
+    assert sorted(design) == [f"D{n:02d}" for n in range(1, 20)]
     mine = {c["id"].rstrip("ab") if c["id"] in ("D04a", "D04b", "D07a", "D07b") else c["id"] for c in dc.BY_ID.values()}
     assert mine == set(design)
     for cid, c in dc.BY_ID.items():
         if cid not in ("D04a", "D04b", "D07a", "D07b", "D02", "D03"):
             assert design[cid] == c["name"], cid
-    # the page's own split: D01 to D07 are OLTP, D08 to D13 are OLAP
-    m = re.search(r"D01 to D07 are OLTP, D08 to D13 are OLAP", DESIGN)
+    # the page's own split: D01 to D07 are OLTP, D08 to D19 are OLAP
+    m = re.search(r"D01 to D07 are OLTP, D08 to D19 are OLAP", DESIGN)
     assert m
     oltp = {c["id"][:3] for c in dc.BY_ID.values() if c["lane"] == dc.LANE_OLTP}
     assert oltp == {"D01", "D02", "D03", "D04", "D05", "D06", "D07"}
@@ -75,6 +75,12 @@ def test_cells_match_the_design_table():
         "D11",
         "D12",
         "D13",
+        "D14",
+        "D15",
+        "D16",
+        "D17",
+        "D18",
+        "D19",
     }
 
 
@@ -308,6 +314,60 @@ def test_oracle_matches_a_brute_force_reading(root):
     assert {t: (r["count"], r["sum"]) for t, r in d12.items()} == {t: (len(v), sum(v)) for t, v in by_type.items()}
 
 
+def test_the_new_analytics_answers_match_a_second_reading(root):
+    """D14 to D19: the oracle against a second path that reads the source files on its own and shares no code with it."""
+    p, _ = data.draw_params(data.files_of(root, "load"), data.files_of(root, "insert"), "smoke", log=lambda *_: None)
+    ws = []
+    for path in data.files_of(root, "load"):
+        with gzip.open(path, "rt") as fh:
+            ws += [json.loads(line) for line in fh]
+
+    pairs = [(t["id"], w["cited_by_count"]) for w in ws for t in w["topics"]]
+    topics = [(k, [c for t, c in pairs if t == k]) for k in {t for t, _ in pairs}]
+    want = sorted(({"topic": k, "works": len(v), "citations": sum(v)} for k, v in topics), key=lambda r: r["topic"])
+    assert p["expected"]["D14"][0] == sorted(want, key=lambda r: r["works"], reverse=True)[:20]
+
+    for b, got in zip(p["D15"], p["expected"]["D15"]):
+        c = b["country"]
+        one = [w["id"] for w in ws if any(a["is_corresponding"] and c in a["countries"] for a in w["authorships"])]
+        two = [
+            w["id"]
+            for w in ws
+            if any(a["is_corresponding"] for a in w["authorships"])
+            and any(c in a["countries"] for a in w["authorships"])
+        ]
+        assert got == sorted(one)[:100]
+        # a database that matched the two conditions on two different elements would return another answer
+        assert got != sorted(two)[:100]
+
+    for b, got in zip(p["D16"], p["expected"]["D16"]):
+        refs = [r for w in ws if w["publication_year"] == b["year"] for r in w["referenced_works"]]
+        types = [w["type"] for w in ws if w["id"] in refs]
+        want = [{"type": t, "count": types.count(t)} for t in sorted(set(types))]
+        assert want and got == sorted(want, key=lambda r: r["count"], reverse=True)
+
+    sourced = [
+        (w["type"], w["primary_location"]["source"]["id"])
+        for w in ws
+        if w["primary_location"] and w["primary_location"]["source"]
+    ]
+    want = [{"type": t, "sources": len({s for u, s in sourced if u == t})} for t in sorted({t for t, _ in sourced})]
+    assert p["expected"]["D17"][0] == sorted(want, key=lambda r: r["sources"], reverse=True)
+
+    for b, got in zip(p["D18"], p["expected"]["D18"]):
+        groups = [(w["publication_date"][:7], w["type"]) for w in ws if b["lo"] <= w["publication_date"] < b["hi"]]
+        want = [{"month": m, "type": t, "count": groups.count((m, t))} for m, t in sorted(set(groups))]
+        want.sort(key=lambda r: (r["month"], -r["count"]))
+        assert want and got == want
+
+    for b, got in zip(p["D19"], p["expected"]["D19"]):
+        assert got == len(
+            [w for w in ws if w["open_access"]["oa_status"] == b["status"] and w["publication_year"] >= b["year"]]
+        )
+    # the data has the cases the texts have to handle
+    assert any(w["topics"] == [] for w in ws) and any(w["referenced_works"] == [] for w in ws)
+
+
 # ---------------------------------------------------------------- an engine end to end (SQLite of the Python build)
 
 
@@ -347,11 +407,11 @@ def test_sqlite_qualifies_and_runs_every_cell(root, tmp_path, lanes):
             "0",
             lambda row, hard: rows.append(row),
         )
-    assert len(rows) == 18 and all(r["outcome"] == "answered" for r in rows), [
+    assert len(rows) == 24 and all(r["outcome"] == "answered" for r in rows), [
         (r["workload"], r["outcome"], r.get("error"), r.get("answer_note")) for r in rows if r["outcome"] != "answered"
     ]
     assert all(r["harness"] == "document_lanes/1" and r["metrics"] for r in rows)
-    assert {r["workload"] for r in rows if r["scan"]} == {"D11"}
+    assert {r["workload"] for r in rows if r["scan"]} == {"D11", "D15"}
     d02 = {r["durability_class"]: r for r in rows if r["workload"] == "D02"}
     assert d02["bounded"]["durability_setting"] == bc.setting_of("sqlite", "bounded") and d02["strict"][
         "durability_setting"

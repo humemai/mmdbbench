@@ -97,7 +97,7 @@ class DocArango(de.DocBase, tl.Engine):
     klass = "served"
     ph = "@"
     has_txn = True
-    SCAN_CELLS = set()
+    SCAN_CELLS = {"D15"}
     FORMS = {"D04b": ["d04b", "d04b_rewrite"], "D05": ["d05", "d05_rewrite"], "D06": ["d06", "d06_aql"]}
     REPLACE_STMT = "collection.replace(document) (PUT /_api/document/works/{key})"
     # `waitForSync` is the property of the collection; `rocksdb.sync-interval` (ms) is the server's background sync of the write-ahead log, read back and not set
@@ -207,7 +207,7 @@ class DocArango(de.DocBase, tl.Engine):
         """The lane's one list (document_indexes.py) as persistent indexes, `id` last. A persistent index has no direction per field in 3.12, so `cited_by_count` of `ix_ty` is ascending
         and D08's `SORT cited_by_count DESC, id` is answered by the index only as far as its plan says (the plan table of humemai/mmdbbench#880)."""
         return ["works(_key) primary index (automatic)"] + [
-            f"persistent {n}({', '.join(idx.fields(n))}): {q}" for n, _, q in idx.LIST
+            f"persistent {n}({', '.join(idx.fields(n))}): {q}" for n, _, q in idx.LIST if n != "ix_authors"
         ]
 
     def load(self, data_dir, store):
@@ -237,6 +237,8 @@ class DocArango(de.DocBase, tl.Engine):
             t_load = time.time() - t0
             t1 = time.time()
             for name, fields, _ in idx.LIST:
+                if name == "ix_authors":  # one `[*]` per persistent index: D15 is a scan
+                    continue
                 col.add_persistent_index(fields=list(fields), name=name)
             index_s = time.time() - t1
         finally:
@@ -455,6 +457,53 @@ class DocArango(de.DocBase, tl.Engine):
 
     def d13(self, pattern):
         return self.aql("FOR d IN works FILTER LIKE(d.ids.doi, @p) SORT d.id LIMIT 100 RETURN d.id", p=pattern)
+
+    def d14(self):
+        return self.aql(
+            "FOR d IN works FOR t IN (d.topics || []) COLLECT topic = t.id AGGREGATE n = LENGTH(1), s = SUM(d.cited_by_count) "
+            "SORT n DESC, topic LIMIT 20 RETURN {topic: topic, works: n, citations: s}"
+        )
+
+    def d15(self, country):
+        # the inline filter is evaluated per element of the array
+        return self.aql(
+            "FOR d IN works FILTER LENGTH(d.authorships[* FILTER CURRENT.is_corresponding == true AND @c IN CURRENT.countries]) > 0 "
+            "SORT d.id LIMIT 100 RETURN d.id",
+            c=country,
+        )
+
+    def d16(self, year):
+        # the join is a primary-index read: the `_key` of an OpenAlex id is the id without its URL (`key_of`)
+        return self.aql(
+            "LET cited = (FOR d IN works FILTER d.publication_year == @y FOR r IN (d.referenced_works || []) RETURN DISTINCT r) "
+            "FOR r IN cited FOR c IN works FILTER c._key == SUBSTITUTE(r, @url, '') "
+            "COLLECT type = c.type WITH COUNT INTO n SORT n DESC, type RETURN {type: type, count: n}",
+            y=year,
+            url=OA,
+        )
+
+    def d17(self):
+        return self.aql(
+            "FOR d IN works FILTER d.primary_location.source.id != null "
+            "COLLECT type = d.type AGGREGATE n = COUNT_DISTINCT(d.primary_location.source.id) "
+            "SORT n DESC, type RETURN {type: type, sources: n}"
+        )
+
+    def d18(self, lo, hi):
+        return self.aql(
+            "FOR d IN works FILTER d.publication_date >= @lo AND d.publication_date < @hi "
+            "COLLECT month = SUBSTRING(d.publication_date, 0, 7), type = d.type WITH COUNT INTO n "
+            "SORT month, n DESC, type RETURN {month: month, type: type, count: n}",
+            lo=lo,
+            hi=hi,
+        )
+
+    def d19(self, s, y):
+        return self.aql(
+            "FOR d IN works FILTER d.open_access.oa_status == @s AND d.publication_year >= @y COLLECT WITH COUNT INTO n RETURN n",
+            s=s,
+            y=y,
+        )[0]
 
     def d04a(self, update):
         self.col.update(update, merge=True, silent=True)

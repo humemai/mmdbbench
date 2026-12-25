@@ -125,6 +125,7 @@ class DocArcadeServer(tas.ArcadeServerEngine, de.DocArcade):
                 ("type", "STRING"),
                 ("publication_year", "LONG"),
                 ("cited_by_count", "LONG"),
+                ("publication_date", "STRING"),
             ):
                 self.run(f"CREATE PROPERTY Work.{prop} {kind}")
             batch = []

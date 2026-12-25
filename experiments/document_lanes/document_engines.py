@@ -36,7 +36,7 @@ from document_base import IDS_CHUNK, DocBase  # noqa: E402,F401  (the base class
 class DocSQLite(DocBase, tl.SQLiteEngine):
     name = "sqlite"
     FILE = "works.sqlite"
-    SCAN_CELLS = {"D11"}
+    SCAN_CELLS = {"D11", "D15"}
     REPLACE_STMT = "UPDATE works SET doc = ? WHERE id = ?"
     FORMS = {}
 
@@ -58,18 +58,18 @@ class DocSQLite(DocBase, tl.SQLiteEngine):
             + [
                 f"{n}({', '.join(self.index_columns(n))}) expression index: {q}"
                 for n, _, q in idx.LIST
-                if n != "ix_topics"
+                if n not in idx.ARRAYS
             ]
             + [self.index_limits()]
         )
 
     @staticmethod
     def index_limits():
-        return "D11 (ix_topics): no index form, `json_each` over the array is a scan"
+        return "D11 (ix_topics), D15 (ix_authors): no index form, `json_each` over the array is a scan"
 
     def create_indexes(self, cx):
         for n, _, _ in idx.LIST:
-            if n != "ix_topics":
+            if n not in idx.ARRAYS:
                 cx.execute(f"CREATE INDEX {n} ON works ({', '.join(self.index_columns(n))})")
 
     def load(self, data_dir, store):
@@ -188,6 +188,63 @@ class DocSQLite(DocBase, tl.SQLiteEngine):
             )
         ]
 
+    def d14(self):
+        return [
+            {"topic": r[0], "works": r[1], "citations": r[2]}
+            for r in self.cx.execute(
+                f"SELECT json_extract(j.value, '$.id') t, count(*) n, sum({self.j('$.cited_by_count')}) "
+                "FROM works, json_each(works.doc, '$.topics') j GROUP BY t ORDER BY n DESC, t LIMIT 20"
+            )
+        ]
+
+    def d15(self, country):
+        return [
+            r[0]
+            for r in self.cx.execute(
+                "SELECT id FROM works WHERE EXISTS (SELECT 1 FROM json_each(works.doc, '$.authorships') a "
+                "WHERE json_extract(a.value, '$.is_corresponding') = 1 AND EXISTS (SELECT 1 FROM json_each(a.value, '$.countries') c WHERE c.value = ?)) "
+                "ORDER BY id LIMIT 100",
+                (country,),
+            )
+        ]
+
+    def d16(self, year):
+        return [
+            {"type": r[0], "count": r[1]}
+            for r in self.cx.execute(
+                "WITH cited AS (SELECT DISTINCT r.value AS id FROM works, json_each(works.doc, '$.referenced_works') r "
+                f"WHERE {self.j('$.publication_year')} = ?) "
+                "SELECT json_extract(c.doc, '$.type') t, count(*) n FROM cited JOIN works c ON c.id = cited.id GROUP BY t ORDER BY n DESC, t",
+                (year,),
+            )
+        ]
+
+    def d17(self):
+        source = self.j("$.primary_location.source.id")
+        return [
+            {"type": r[0], "sources": r[1]}
+            for r in self.cx.execute(
+                f"SELECT {self.j('$.type')} t, count(DISTINCT {source}) n FROM works WHERE {source} IS NOT NULL GROUP BY t ORDER BY n DESC, t"
+            )
+        ]
+
+    def d18(self, lo, hi):
+        date = self.j("$.publication_date")
+        return [
+            {"month": r[0], "type": r[1], "count": r[2]}
+            for r in self.cx.execute(
+                f"SELECT substr({date}, 1, 7) m, {self.j('$.type')} t, count(*) n FROM works "
+                f"WHERE {date} >= ? AND {date} < ? GROUP BY m, t ORDER BY m, n DESC, t",
+                (lo, hi),
+            )
+        ]
+
+    def d19(self, s, y):
+        return self.cx.execute(
+            f"SELECT count(*) FROM works WHERE {self.j('$.open_access.oa_status')} = ? AND {self.j('$.publication_year')} >= ?",
+            (s, y),
+        ).fetchone()[0]
+
     def d04a(self, key, status, cbc):
         self.cx.execute(
             "UPDATE works SET doc = json_set(doc, '$.open_access.oa_status', ?, '$.cited_by_count', ?) WHERE id = ?",
@@ -253,6 +310,7 @@ class DocPostgres(DocBase, tl.PostgresEngine):
         "cited_by_count": CBC,
         "open_access.oa_status": "(doc->'open_access'->>'oa_status')",
         "ids.doi": "(doc->'ids'->>'doi') text_pattern_ops",  # an anchored LIKE needs the pattern operator class
+        "publication_date": "(doc->>'publication_date')",
         "id": "id",
     }
 
@@ -262,13 +320,13 @@ class DocPostgres(DocBase, tl.PostgresEngine):
     def index_plan(self):
         return (
             ["works(id) primary key"]
-            + [f"btree {n}({', '.join(self.index_columns(n))}): {q}" for n, _, q in idx.LIST if n != "ix_topics"]
+            + [f"btree {n}({', '.join(self.index_columns(n))}): {q}" for n, _, q in idx.LIST if n not in idx.ARRAYS]
             + [self.index_limits()]
         )
 
     @staticmethod
     def index_limits():
-        return "D11 (ix_topics): GIN ((doc->'topics') jsonb_path_ops) on the array alone; a GIN index cannot hold `id` (it would need the btree_gin extension, which the image of the lane does not load), so the sort by id is a sort of the matches"
+        return "D15 (ix_authors): GIN ((doc->'authorships') jsonb_path_ops); D11 (ix_topics): GIN ((doc->'topics') jsonb_path_ops) on the array alone; a GIN index cannot hold `id` (it would need the btree_gin extension, which the image of the lane does not load), so the sort by id is a sort of the matches"
 
     def load(self, data_dir, store):
         os.makedirs(store, exist_ok=True)
@@ -288,9 +346,10 @@ class DocPostgres(DocBase, tl.PostgresEngine):
                 cp.write_row((i, raw.decode("utf-8")))
                 n += 1
         for n, _, _ in idx.LIST:
-            if n != "ix_topics":
+            if n not in idx.ARRAYS:
                 cx.execute(f"CREATE INDEX {n} ON works ({', '.join(self.index_columns(n))})")
         cx.execute("CREATE INDEX ix_topics ON works USING gin ((doc->'topics') jsonb_path_ops)")
+        cx.execute("CREATE INDEX ix_authors ON works USING gin ((doc->'authorships') jsonb_path_ops)")
         self.finish_load(cx)  # VACUUM (ANALYZE) and a checkpoint, inside the load time (humemai/mmdbbench#880)
         cx.close()
         tl._sh("docker", "stop", "-t", "120", self.cname)
@@ -371,6 +430,63 @@ class DocPostgres(DocBase, tl.PostgresEngine):
             ).fetchall()
         ]
 
+    def d14(self):
+        return [
+            {"topic": r[0], "works": int(r[1]), "citations": int(r[2])}
+            for r in self.cx.execute(
+                f"SELECT (j.t->>'id') COLLATE \"C\" AS t, count(*) AS n, sum({self.CBC}) FROM works, jsonb_array_elements(doc->'topics') AS j(t) "
+                "GROUP BY 1 ORDER BY n DESC, t LIMIT 20"
+            ).fetchall()
+        ]
+
+    def d15(self, country):
+        # jsonb containment of a one-element array: both conditions have to hold in one element
+        return [
+            r[0]
+            for r in self.cx.execute(
+                "SELECT id FROM works WHERE doc->'authorships' @> %s::jsonb ORDER BY id LIMIT 100",
+                (json.dumps([{"is_corresponding": True, "countries": [country]}]),),
+            ).fetchall()
+        ]
+
+    def d16(self, year):
+        return [
+            {"type": r[0], "count": int(r[1])}
+            for r in self.cx.execute(
+                "WITH cited AS (SELECT DISTINCT r.id FROM works, jsonb_array_elements_text(doc->'referenced_works') AS r(id) "
+                f"WHERE {self.YEAR} = %s) "
+                "SELECT (c.doc->>'type') COLLATE \"C\" AS t, count(*) AS n FROM cited JOIN works c ON c.id = cited.id "
+                "GROUP BY 1 ORDER BY n DESC, t",
+                (year,),
+            ).fetchall()
+        ]
+
+    def d17(self):
+        source = "(doc->'primary_location'->'source'->>'id')"
+        return [
+            {"type": r[0], "sources": int(r[1])}
+            for r in self.cx.execute(
+                f"SELECT (doc->>'type') COLLATE \"C\" AS t, count(DISTINCT {source}) AS n FROM works WHERE {source} IS NOT NULL "
+                "GROUP BY 1 ORDER BY n DESC, t"
+            ).fetchall()
+        ]
+
+    def d18(self, lo, hi):
+        date = "(doc->>'publication_date')"
+        return [
+            {"month": r[0], "type": r[1], "count": int(r[2])}
+            for r in self.cx.execute(
+                f"SELECT left({date}, 7) AS m, (doc->>'type') COLLATE \"C\" AS t, count(*) AS n FROM works "
+                f"WHERE {date} >= %s AND {date} < %s GROUP BY 1, 2 ORDER BY m, n DESC, t",
+                (lo, hi),
+            ).fetchall()
+        ]
+
+    def d19(self, s, y):
+        return self.cx.execute(
+            f"SELECT count(*) FROM works WHERE doc->'open_access'->>'oa_status' = %s AND {self.YEAR} >= %s", (s, y)
+        ).fetchone()[0]
+
     def d04a(self, key, status, cbc):
         self.cx.execute(
             "UPDATE works SET doc = jsonb_set(jsonb_set(doc, '{open_access,oa_status}', %s::jsonb), '{cited_by_count}', %s::jsonb) WHERE id = %s",
@@ -425,12 +541,12 @@ class DocArcade(DocBase, tl.ArcadeEngine):
     ]  # the Java engine through JPype, the package of the table lane's embedded class
     JAVA = "21"
     TABLE = "Work"
-    SCAN_CELLS = {"D10", "D11", "D13"}
+    SCAN_CELLS = {"D10", "D11", "D13", "D15"}
     REPLACE_STMT = "UPDATE Work CONTENT :d WHERE id = :k"
     FORMS = {"D04b": ["d04b", "d04b_rewrite"], "D05": ["d05", "d05_rewrite"], "D06": ["d06", "d06_rewrite"]}
 
     # the entries of the lane's index list (document_indexes.py) that this engine can build: properties of the document type. `id` is a property too, so it ends the entry.
-    INDEX_NAMES = ("ix_ty", "ix_cbc")
+    INDEX_NAMES = ("ix_ty", "ix_cbc", "ix_year", "ix_date")
 
     def index_plan(self):
         return (
@@ -441,7 +557,7 @@ class DocArcade(DocBase, tl.ArcadeEngine):
 
     @staticmethod
     def index_limits():
-        return "ix_oa (open_access.oa_status), ix_doi (ids.doi) and ix_topics (topics[*].id): no index on a nested path or on an array of maps on this build (design 6.3), so D10, D11 and D13 are scans"
+        return "ix_oa (open_access.oa_status), ix_doi (ids.doi) and ix_topics (topics[*].id), ix_authors: no index on a nested path or on an array of maps on this build (design 6.3), so D10, D11, D13 and D15 are scans"
 
     def create_indexes(self, run):
         run("CREATE INDEX ON Work (id) UNIQUE")
@@ -462,6 +578,7 @@ class DocArcade(DocBase, tl.ArcadeEngine):
             ("type", "STRING"),
             ("publication_year", "LONG"),
             ("cited_by_count", "LONG"),
+            ("publication_date", "STRING"),
         ):
             db.command("sql", f"CREATE PROPERTY Work.{prop} {kind}")
         batch = []
@@ -570,6 +687,60 @@ class DocArcade(DocBase, tl.ArcadeEngine):
         return [
             r["id"] for r in self._rows("SELECT id FROM Work WHERE ids.doi LIKE ? ORDER BY id LIMIT 100", esc + "%")
         ]
+
+    def d14(self):
+        # UNWIND gives a null row for an empty or absent array, so those works are filtered out before it
+        return [
+            {"topic": r["topic"], "works": int(r["n"]), "citations": int(r["s"])}
+            for r in self._rows(
+                "SELECT topic, count(*) AS n, sum(c) AS s FROM (SELECT topics.id AS topic, cited_by_count AS c FROM Work "
+                "WHERE topics.size() > 0 UNWIND topic) GROUP BY topic ORDER BY n DESC, topic LIMIT 20"
+            )
+        ]
+
+    def d15(self, country):
+        return [
+            r["id"]
+            for r in self._rows(
+                "SELECT id FROM Work WHERE authorships CONTAINS (is_corresponding = true AND countries CONTAINS ?) ORDER BY id LIMIT 100",
+                country,
+            )
+        ]
+
+    def d16(self, year):
+        # no ad hoc join (design 6.2): the references are a sub-select, matched on the unique index of `id`
+        return [
+            {"type": r["type"], "count": int(r["n"])}
+            for r in self._rows(
+                "SELECT type, count(*) AS n FROM Work WHERE id IN (SELECT r FROM (SELECT referenced_works AS r FROM Work "
+                "WHERE publication_year = ? AND referenced_works.size() > 0 UNWIND r)) GROUP BY type ORDER BY n DESC, type",
+                year,
+            )
+        ]
+
+    def d17(self):
+        return [
+            {"type": r["type"], "sources": int(r["n"])}
+            for r in self._rows(
+                "SELECT type, count(*) AS n FROM (SELECT DISTINCT type, primary_location.source.id AS s FROM Work "
+                "WHERE primary_location.source.id IS NOT NULL) GROUP BY type ORDER BY n DESC, type"
+            )
+        ]
+
+    def d18(self, lo, hi):
+        return [
+            {"month": r["m"], "type": r["type"], "count": int(r["n"])}
+            for r in self._rows(
+                "SELECT m, type, count(*) AS n FROM (SELECT publication_date.substring(0,7) AS m, type FROM Work "
+                "WHERE publication_date >= ? AND publication_date < ?) GROUP BY m, type ORDER BY m, n DESC, type",
+                lo,
+                hi,
+            )
+        ]
+
+    def d19(self, s, y):
+        sql = "SELECT count(*) AS n FROM Work WHERE open_access.oa_status = ? AND publication_year >= ?"
+        return int(self._rows(sql, s, y)[0]["n"])
 
     def d04a(self, key, status, cbc):
         self._cmd("UPDATE Work SET open_access.oa_status = ?, cited_by_count = ? WHERE id = ?", status, cbc, key)

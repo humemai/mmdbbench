@@ -647,6 +647,15 @@ Recommendations 1, 3, and 6 rest partly on flagged sources: TSBS and the LDBC sp
 - Statistics from Grafana, Prometheus, InfluxDB, or Timescale on the time ranges of real queries.
 - Not read in full: the Snowset and Atikoglu papers, TPC-E's mix table, "TPC-H Analyzed", Elastic's Rally query mixes, and Cognee's ingest path.
 
+## Published document and multi-model suites we do not use
+
+Looked at on 2026-12-25, for the document and cross-model lanes. The queries of those two lanes are therefore our own, and the pages say so.
+
+- [JSONBench](https://github.com/ClickHouse/JSONBench) (5 queries, now in [ClickBench](https://github.com/ClickHouse/ClickBench/tree/main/json)): its licence is CC BY-NC-SA 4.0, which does not allow commercial use, we found no stated licence for its data, and the only expected answers we found are PostgreSQL output at 1 million events.
+- [M2Bench](https://github.com/snu-dbs/m2bench): its licence file says all rights reserved, and we found no expected answers.
+- [UniBench](https://github.com/HY-UDBMS/UniBench): it has no licence, and we found no expected answers.
+- [MAP-Bench](https://github.com/user-kk/MAP-Bench): it has no licence, and we found no expected answers.
+
 ## Appendix: sources
 
 Citation counts are from OpenAlex unless marked SS (Semantic Scholar), read on 2026-11-30. OpenAlex counts run lower than Google Scholar's.

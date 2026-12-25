@@ -335,7 +335,8 @@ def drop_old_forms(a):
 def cmd_qualify(a):
     """The untimed check, under the cap of one query (`core.CAP_S`) that a second process enforces: a query that is over it is on file as `over cap` and the check goes on with the next. An engine whose load passed its limit has nothing to check."""
     name = f"{a.backend}.{a.config}.{a.dataset}"
-    if core.load_over_cap(a.work, name):
+    core.load_over_cap_for_qualify(a.work, name + ".vec")  # an earlier run's, of the hybrid store
+    if core.load_over_cap_for_qualify(a.work, name):
         print(name, "load over cap: no queries to check")
         return 0
     drop_old_forms(a)
@@ -355,7 +356,15 @@ def _qualify_body(a):
     forms = read_json(fpath) if os.path.exists(fpath) else {}
     eng = make_engine(a.backend, a)
     run_dir = p(a.work, "run", "qualify-" + a.backend)
-    eng.open(store_of(a.work, a.dataset, a.backend, a.config), run_dir, True)
+    name = f"{a.backend}.{a.config}.{a.dataset}"
+    scale = data.DATASETS[a.dataset]["scale"]
+    core.open_loaded(
+        eng,
+        lambda: eng.open(store_of(a.work, a.dataset, a.backend, a.config), run_dir, True),
+        a.work,
+        name,
+        scale=scale,
+    )
     ok, bad = eng.settings_ok()
     if not ok:
         print("settings differ:", bad)
@@ -381,7 +390,7 @@ def _qualify_body(a):
         if os.path.exists(p(vstore, "load.json")):
             eng = make_engine(a.backend, a)
             vdir = p(a.work, "run", "qualify-vec-" + a.backend)
-            eng.open(vstore, vdir, True)
+            core.open_loaded(eng, lambda: eng.open(vstore, vdir, True), a.work, name + ".vec", scale=scale)
             try:
                 forms["T08"] = tc.qualify_class(eng, "T08", ds, classify(eng), vstore)
             finally:
@@ -438,7 +447,14 @@ def cmd_t02_apart(a):
         run_dir = p(a.work, "run", "t02-apart-" + a.backend)
         fresh = True
         try:
-            eng.open(store_of(a.work, a.dataset, a.backend, a.config), run_dir, True)
+            core.open_loaded(
+                eng,
+                lambda: eng.open(store_of(a.work, a.dataset, a.backend, a.config), run_dir, True),
+                a.work,
+                name,
+                into=out_path,  # a diagnostic: in its own file, never the engine's result
+                key="open",
+            )
             for part, b, turn in jobs:
                 key = f"{part} {b['qid']} {turn}"
                 if key in done:
@@ -476,6 +492,8 @@ def cmd_t02_apart(a):
 
     rc = core.qualify_supervised(a.work, "t02-apart-" + name, out_path, body, label=name)
     done = read_json(out_path) if os.path.exists(out_path) else {}
+    if "open" in done:
+        print(f"{name}: {done['open']['outcome']}, {done['open']['error']}")
     for part, b, turn in jobs:
         if turn == "second":
             key = f"{part} {b['qid']}"
@@ -749,17 +767,13 @@ def study_cells(a):
     out = []
     for c, f in _study_cells(a):
         key = data.BY_SCALE[c["scale"]]
-        cfg = tc.split_workload(c["workload"])[1]
-        out.append(
-            (
-                c,
-                core.over_cap_form(
-                    a.work,
-                    f"{c['backend']}.{cfg}.{key}" + (".vec" if tc.split_workload(c["workload"])[0] == "T08" else ""),
-                )
-                or f,
-            )
-        )
+        cls, cfg = tc.split_workload(c["workload"])
+        name = f"{c['backend']}.{cfg}.{key}"
+        form = core.over_cap_form(a.work, name + (".vec" if cls == "T08" else ""), f)
+        # `qualify` ends at a plain store that does not open, before it reaches the hybrid one
+        if not form and cls == "T08" and (core.load_over_cap(a.work, name) or {}).get("step") == "qualify":
+            form = core.over_cap_form(a.work, name, f)
+        out.append((c, form or f))
     return out
 
 

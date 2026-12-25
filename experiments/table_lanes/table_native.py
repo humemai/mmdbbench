@@ -47,8 +47,11 @@ def date_plus(iso, days=0, months=0):
 
 def plain(v):
     """A stored date as the driver gives it (a `date`, a `datetime` at midnight, or SurrealDB's `PlainDate`) as the ISO text the lane's answers and
-    update files hold. A time stamp with a time of day stays as it is. For the answer checks only, after the clock: an engine returns what its driver
-    gives."""
+    update files hold. A time stamp with a time of day stays as it is, and SurrealDB's `Null` is `None`. For the answer checks only, after the clock: an
+    engine returns what its driver gives."""
+    import surreal_common  # here, as in the engines: this module imports without `experiments/` on the path
+
+    v = surreal_common.unnull(v)
     if isinstance(v, datetime.datetime):
         return v.date().isoformat() if v.time() == datetime.time() else v
     if isinstance(v, datetime.date):
@@ -57,7 +60,7 @@ def plain(v):
 
 
 def plain_rows(rows):
-    """An answer's rows with `plain` dates, the same for every engine. Never inside a timed section: it is the harness's work, not the database's."""
+    """An answer's rows with `plain` values, the same for every engine. Never inside a timed section: it is the harness's work, not the database's."""
     return [tuple(plain(v) for v in r) for r in rows]
 
 

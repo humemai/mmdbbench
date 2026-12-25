@@ -11,6 +11,7 @@ import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "table_lanes"))
 
+import surreal_common  # noqa: E402
 import table_arcadedb_links as al  # noqa: E402
 import table_cells as cells  # noqa: E402
 import table_engines as tl  # noqa: E402
@@ -18,6 +19,7 @@ import table_mongo_queries as mq  # noqa: E402
 import table_native as nat  # noqa: E402
 import table_surreal_queries as sq  # noqa: E402
 import table_tpcc as tpcc  # noqa: E402
+import table_tpcc_docs as docs  # noqa: E402
 import table_tpch as tpch  # noqa: E402
 
 DAY = datetime.datetime(1996, 1, 2, tzinfo=datetime.timezone.utc)
@@ -104,6 +106,44 @@ def test_answer_rows_are_normalised_after_the_clock(monkeypatch):
     assert row["max_ms"] == 0 and row["cold_ms"] == 0 and clock[0] > 0
     assert cells._same_row((DAY, 1), ["1996-01-02", "1"])  # the read-backs of the write cells
     assert nat.to_rows([{"d": DAY}], ["d"]) == [(DAY,)]  # an engine hands on what its driver gave
+
+
+def test_surrealdb_nulls_are_converted_after_the_clock(monkeypatch):
+    class Null:  # stands for the client's singleton, which is matched by name
+        pass
+
+    clock = [0.0]
+
+    def slow_unnull(v, real=surreal_common.unnull):
+        clock[0] += 1
+        return real(v)
+
+    class Client:
+        def __init__(self, result):
+            self.result = result
+
+        def query(self, *a):
+            return self
+
+        def execute(self):
+            return [self.result]
+
+    monkeypatch.setattr(surreal_common, "unnull", slow_unnull)
+    monkeypatch.setattr(cells.time, "perf_counter", lambda: clock[0])
+    monkeypatch.setattr(nat, "check_params", lambda *a: None)
+    cols = mq.QUERIES[1][2]
+    e = engine("surrealdb")
+    e.cx = Client([{c: Null() for c in cols}])
+    want = {1: {"stmts": ["SELECT 1"]}}
+    row = cells.run_olap(e, {"workload": "q1"}, "suite", want, [[None] * len(cols)], {})
+    assert row["answer_ok"] is True and row["answer_cold_ok"] is True, row["answer_note"]
+    assert row["max_ms"] == 0 and row["cold_ms"] == 0 and clock[0] > 0
+    # TPC-C: a transaction's reads come as the client gave them, the rows of the check are converted
+    session = docs.SurrealSession.__new__(docs.SurrealSession)
+    session.eng = e
+    e.cx, before = Client([{"o_carrier_id": Null()}]), clock[0]
+    assert isinstance(session.where("orders", {}, ["o_carrier_id"])[0]["o_carrier_id"], Null) and clock[0] == before
+    assert session.rows("orders", ["o_carrier_id"], {}) == [[None]]
 
 
 def _leaves(v):

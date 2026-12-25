@@ -377,9 +377,8 @@ class SurrealEngine(nat.NativeMixin, tl.Engine):
     def run_query(self, n, stmts):
         nat.check_params(n, stmts, mq.QUERIES[n][4])
         _, _, cols, scalar, _ = mq.QUERIES[n]
-        import surreal_common
-
-        res = surreal_common.unnull(self.cx.query(sq.SURREALQL[n]).execute()[-1])
+        # the client's `Null` stays in the answer: `nat.plain_rows` turns it into None after the clock
+        res = self.cx.query(sq.SURREALQL[n]).execute()[-1]
         return nat.to_rows(res or [], cols, scalar)
 
     # ------------------------------------------------------------ the OLTP statements

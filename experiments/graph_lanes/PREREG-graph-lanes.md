@@ -62,7 +62,7 @@ All answers are integers and compared exactly in the stated order. The `suite` c
 | G08 | graph_olap | tag co-occurrence | the 10 pairs of tags that occur together on the most messages: tag, tag, messages, most first, then the tags | BI (aggregation over a pattern) | designed |
 | G09 | graph_olap | messages per city | per city: the persons that live there and the messages they wrote, by city | BI (aggregation over the whole graph) | designed |
 
-The write cells G10 to G14 are in graph OLTP (amendment of 2026-12-22 for #896, below). Registered and not yet in the kit: the suite queries themselves on the pinned files (IC and IS ids of Interactive v1, BI1 to BI20 in 28 variants and LSQB Q1 to Q9, design section 3.5).
+The write cells G10 to G14 are in graph OLTP (amendment of 2026-12-22 for #896, below). Registered and not yet in the kit: the suite queries themselves on the pinned files (IC and IS ids of Interactive v1 and BI1 to BI20 in 28 variants, design section 3.5). LSQB Q1 to Q9 is in the kit (amendment of 2026-12-25 below).
 
 ## 6. What one run measures
 
@@ -182,3 +182,14 @@ Where an earlier section says otherwise, it describes an earlier pass.
 - **Cores.** No run is pinned to cores of its own. Every run is placed on all performance cores, with a CPU quota (with a period of 10 milliseconds): 2 CPUs for a one-client cell (six side by side on the benchmark host). This replaces the pinned workers and cpusets named above.
 - **Runs.** One mixed pass over all lanes, permuted, with no solo pass. A cell gets 3 valid runs, or 5 when the first 3 differ by more than 5 percent. The figure of a cell is the median of those runs, printed with the smallest and the largest one. The run counts per side named above (5 or 20) are not used.
 - **Comparing two figures.** Rule B1 of `docs/preregistration-draft.md`: the ranges do not overlap and the ratio is at least 1.3. The shared rules are in `docs/methodology.md`.
+
+## Amendment of 2026-12-25: LSQB Q1 to Q9 (#993), off by default
+
+No LSQB result existed when this was written.
+
+- **Cells.** `LSQB1` to `LSQB9`, graph OLAP, one cold execution and then the timed executions of G06 to G09, read-only, no durability class. They run only on an LSQB data root (`make-lsqb`, or `make-synth --suite lsqb` for the stand-in; `GL_SUITE=lsqb` in `run_ab.sh`), and such a run has no other cell. A study without one has the cells it had.
+- **Data.** LSQB's own projected-foreign-keys files (`datasets/manifest.json`, `lsqb-sf1` and `lsqb-sf10`), its 11 node labels and its relationship types, in a store of their own. They are a different data set from the Interactive v1 files of G01 to G14, whose loads do not change.
+- **Answers.** LSQB's published expected counts (`expected-output.csv` of `ldbc/lsqb` at commit 3e455f6255cb). The stand-in's counts come from the kit's own Python oracle.
+- **Queries.** ArcadeDB and Neo4j run LSQB's published Cypher unchanged. LadybugDB runs LSQB's published LadybugDB model and texts. ArangoDB runs the AQL and SurrealDB the SurrealQL of the 26.12 code (SurrealDB's Q6, Q7 and Q9 respelled for SurrealDB 3). The SQLite reference runs LSQB's published SQL.
+- **Rewrites.** A form that is not a statement of the pattern is `rewrite` on the row: all SurrealQL forms (sums and products over records), ArangoDB Q7 (a product of counts where LSQB has two optional matches), and HumemDB where its schema cannot hold the published text (one relationship table per pair of labels and no `Message` label: the same count over the tables of each pair, added). HumemDB answers Q6 and Q9 with the published text.
+- **Labels of results.** These are not LDBC Benchmark Results.

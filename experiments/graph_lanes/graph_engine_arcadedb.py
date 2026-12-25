@@ -144,6 +144,7 @@ class ArcadeGraphBase(writes.CypherWrites, graph_base.GraphBase, tl.Engine):
     SCAN_CELLS = set()
     CLASS_SETTINGS = {bc.BOUNDED: {"txWalFlush": 0}, bc.STRICT: {"txWalFlush": 1}}
 
+    GAV_DDL, GAV_VERTEX_TYPES, GAV_EDGE_TYPES = GAV_DDL, GAV_VERTEX_TYPES, GAV_EDGE_TYPES
     SCHEMA = SCHEMA
     INDEXES = ["UNIQUE on Person(id), Message(id), Tag(id)"]
 
@@ -219,7 +220,7 @@ class ArcadeGraphBase(writes.CypherWrites, graph_base.GraphBase, tl.Engine):
         """The `on` arm: create the view on the open store, wait until the engine says READY, and keep what the engine reports about it (build time, memory, size). Nothing times
         queries here: the build is priced on the row (`gav_*`), apart from the clock of a query. A view that fails, or does not cover the asked types, raises."""
         t0 = time.perf_counter()
-        self.command("sql", GAV_DDL)
+        self.command("sql", self.GAV_DDL)
         while True:
             rows = [r for r in self.views() if r.get("name") == GAV_NAME]
             status = rows[0].get("status") if rows else None
@@ -229,7 +230,10 @@ class ArcadeGraphBase(writes.CypherWrites, graph_base.GraphBase, tl.Engine):
                 raise RuntimeError(f"the Graph Analytical View is {status}: {rows[:1]}")
             time.sleep(0.5)
         v = rows[0]
-        if set(v.get("vertexTypes") or []) != GAV_VERTEX_TYPES or set(v.get("edgeTypes") or []) != GAV_EDGE_TYPES:
+        if (
+            set(v.get("vertexTypes") or []) != self.GAV_VERTEX_TYPES
+            or set(v.get("edgeTypes") or []) != self.GAV_EDGE_TYPES
+        ):
             raise RuntimeError(
                 f"the view covers {v.get('vertexTypes')} and {v.get('edgeTypes')}, not every type of the lane"
             )

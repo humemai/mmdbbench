@@ -6,8 +6,9 @@ lanes (`table_core.cell_id`). The read cells have no durability class (`-`). The
 `bounded`, and G12 also once at `strict` for an engine that has a relaxed setting to compare with (the check cell).
 
 The ids `G01` to `G09` are ours and sequential inside the lanes (docs/naming.md). Each cell is a SHAPE of a suite query, written in the logical words of
-design 3.5 and run on the lane's five tables; the `suite` field names the suite ids the shape stands for once the pinned LDBC files are loaded (#340). No cell
-here is an LDBC SNB or LSQB query, and no figure of this kit is called an LDBC benchmark result.
+design 3.5 and run on the lane's five tables; the `suite` field names the suite ids the shape stands for once the pinned LDBC files are loaded (#340). None of G01 to
+G14 is an LDBC SNB or LSQB query, and no figure of this kit is called an LDBC benchmark result. LSQB Q1 to Q9 itself (`LSQB1` to `LSQB9`, `graph_lsqb`) runs only on
+an LSQB data root, which has its own schema and store.
 """
 
 import os
@@ -134,13 +135,24 @@ OLAP = [q for q in QUERIES if BY_ID[q]["lane"] == LANE_OLAP]
 WRITES = set(writes.IDS)
 for q_ in writes.IDS:
     BY_ID[q_] = {**writes.BY_ID[q_], "lane": LANE_OLTP}
+LSQB = [
+    f"LSQB{i}" for i in range(1, 10)
+]  # the nine LSQB cells, only on an LSQB data root (`graph_lsqb`): never in the default cell list
+for q_ in LSQB:
+    BY_ID[q_] = {
+        "id": q_,
+        "lane": LANE_OLAP,
+        "name": f"LSQB Q{q_[4:]}",
+        "suite": f"LSQB Q{q_[4:]}",
+        "params": "none",
+    }
 ALL = (
     QUERIES + writes.IDS
 )  # every cell of the two lanes; `QUERIES` are the reads, which have a binding and an expected answer
 
 
-def scale_name(profile):
-    return f"snb_{profile}"
+def scale_name(profile, suite="lanes"):
+    return f"{'lsqb' if suite == 'lsqb' else 'snb'}_{profile}"
 
 
 def cell_list(backends, scale):
@@ -149,11 +161,14 @@ def cell_list(backends, scale):
     import graph_engines as ge  # here, not at the top: the engine modules import what imports this one
 
     out = []
+    lsqb = scale.startswith("lsqb_")
     for b in backends:
         out += [
             {"backend": b, "lane": BY_ID[q]["lane"], "scale": scale, "workload": q, "durability_class": bc.NO_CLASS}
-            for q in QUERIES
+            for q in (LSQB if lsqb else QUERIES)
         ]
+        if lsqb:  # read-only
+            continue
         cls = ge.ENGINES.get(b)
         if cls is None or not hasattr(cls, "w_add") or b.endswith("_nogav"):
             continue
@@ -415,7 +430,8 @@ def qualify_query(eng, q, params, golden, classify, cap_s=core.CAP_S, on_cap=Non
                     break
             tried.append({"form": form, "status": "ok" if ok else "wrong", "rows": nrows})
             if ok:
-                return {"form": form, "outcome": "answered" if k == 0 else "rewrite", "tried": tried}
+                rewrite = k > 0 or form in getattr(eng, "REWRITE_FORMS", ())
+                return {"form": form, "outcome": "rewrite" if rewrite else "answered", "tried": tried}
             kinds.add("wrong")
         except NotImplementedError as e:
             tried.append({"form": form, "status": "error", "error": f"{type(e).__name__}: {e}"[:400]})

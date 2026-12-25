@@ -2,6 +2,7 @@
 """The graph lanes: one command for every step of the study (rules in PREREG-graph-lanes.md, steps in docs/reproduce-next.md, cell `graph_lanes`).
 
   make-synth   a stand-in data root (the five tables of `graph_data`): the smoke data of the lane, never a study input
+  make-lsqb    a data root of LSQB (its own schema); with one, every command runs the nine LSQB cells and no other (`graph_lsqb`)
   make-ldbc    a data root from the pinned LDBC SNB Interactive v1 SF1 files (`graph_ldbc`), whole or the N best-connected persons
   check-data   verify the data root against its SHA-256 manifest (`inputs.json`)
   prepare      draw the seeded bindings and compute the expected answers (the oracle, in Python, from the files)
@@ -42,6 +43,7 @@ for p_ in (HERE, TL, EXP):
 import graph_cells as gc  # noqa: E402
 import graph_data as data  # noqa: E402
 import graph_engines as ge  # noqa: E402
+import graph_lsqb as lsqb  # noqa: E402
 import graph_writes as writes  # noqa: E402
 import graph_options as options  # noqa: E402
 import table_analyze as analyze  # noqa: E402
@@ -62,6 +64,7 @@ def setup():
 
 
 ENGINES = {**ge.ENGINES, **ge.STUBS}
+lsqb.add_reference(ge.GraphSQLite)
 BACKENDS = list(ge.ENGINES) + list(ge.STUBS)
 
 
@@ -80,7 +83,16 @@ def make_engine(name, a, durability=None):
         bc.check_class(durability)
     except ValueError as e:
         raise SystemExit(str(e))
-    return ENGINES[name](cpus=a.cpus, mem_gb=a.mem_gb, durability=durability)
+    cls = ENGINES[name]
+    if lsqb.suite_of(getattr(a, "data_root", "")) == lsqb.SUITE:
+        if name not in lsqb.ENGINES:
+            raise SystemExit(f"{name}: LSQB is not built for this database in this kit")
+        cls = lsqb.ENGINES[name]
+    return cls(cpus=a.cpus, mem_gb=a.mem_gb, durability=durability)
+
+
+def scale_of(a):
+    return gc.scale_name(a.profile, lsqb.suite_of(a.data_root))
 
 
 def check(a):
@@ -90,7 +102,8 @@ def check(a):
 
 
 def cmd_make_synth(a):
-    man = data.generate(a.data_root, a.profile)
+    make = lsqb.generate if a.suite == lsqb.SUITE else data.generate
+    man = make(a.data_root, a.profile)
     print(f"{a.data_root}: stand-in, profile {a.profile}, {man['tables']}")
     return 0
 
@@ -100,6 +113,12 @@ def cmd_make_ldbc(a):
 
     man = graph_ldbc.build(a.snb_dir, a.data_root, a.max_persons or None)
     print(f"{a.data_root}: LDBC {man['generator']['selection']}, {man['tables']}")
+    return 0
+
+
+def cmd_make_lsqb(a):
+    man = lsqb.build(a.lsqb_dir, a.data_root, a.sf)
+    print(f"{a.data_root}: LSQB SF{a.sf}, {man['tables']}")
     return 0
 
 
@@ -117,7 +136,10 @@ def cmd_prepare(a):
         print("inputs differ from their manifest, nothing is prepared:\n  " + "\n  ".join(probs))
         return 1
     os.makedirs(a.work, exist_ok=True)
-    params, golden = data.draw_params(data.read_tables(a.data_root), a.profile)
+    if lsqb.suite_of(a.data_root) == lsqb.SUITE:
+        params, golden = lsqb.draw_params(a.data_root)
+    else:
+        params, golden = data.draw_params(data.read_tables(a.data_root), a.profile)
     params["profile"] = a.profile
     params["answers_sha256"] = data.answers_sha256(golden)
     params["inputs_sha256"] = core.sha256_file(p(a.data_root, "inputs.json"))
@@ -127,7 +149,7 @@ def cmd_prepare(a):
     with gzip.open(p(a.work, "golden.json.gz"), "wt") as fh:
         json.dump(golden, fh)
     print(
-        f"prepared {len(gc.ALL)} cells, {sum(len(v) for v in golden.values())} bindings and operations, answers sha256 {params['answers_sha256'][:16]}"
+        f"prepared {len(golden)} cells, {sum(len(v) for v in golden.values())} bindings and operations, answers sha256 {params['answers_sha256'][:16]}"
     )
     return 0
 
@@ -160,9 +182,7 @@ def cmd_options(a):
 
 def cmd_load(a):
     """One load with its index build, under the limit of its size (`core.load_supervised`), enforced from outside the process that loads."""
-    return core.load_supervised(
-        a.work, a.backend, p(a.work, "store", a.backend), gc.scale_name(a.profile), lambda: _load_body(a)
-    )
+    return core.load_supervised(a.work, a.backend, p(a.work, "store", a.backend), scale_of(a), lambda: _load_body(a))
 
 
 def _load_body(a):
@@ -179,7 +199,7 @@ def _load_body(a):
     info.update(
         {
             "backend": a.backend,
-            "scale": gc.scale_name(a.profile),
+            "scale": scale_of(a),
             "inputs_sha256": core.sha256_file(p(a.data_root, "inputs.json")),
             "ts_utc": core.now_utc(),
             "counts_equal_manifest": info["rows"] == want,
@@ -553,7 +573,7 @@ def _qualify_once(a):
     if not ok:
         print("settings differ:", bad)
         return 1
-    for q in gc.QUERIES:
+    for q in [q for q in gc.QUERIES + gc.LSQB if q in params]:
         if q in forms:
             continue
 
@@ -587,7 +607,7 @@ def _qualify_once(a):
                     "   tried", t["form"], t["status"], t.get("error", "")
                 )  # a form that failed stays in the log: it is the evidence of `rewrite` and `cannot express`
     eng.close()
-    if hasattr(ENGINES[a.backend], "w_add") and not a.backend.endswith("_nogav"):
+    if writes.IDS[0] in params and hasattr(ENGINES[a.backend], "w_add") and not a.backend.endswith("_nogav"):
         _qualify_writes(a, params, golden, forms, fpath, ppath, partial, cap_s)
     shutil.rmtree(p(a.work, "run"), ignore_errors=True)
     load = read_json(p(a.work, "store", a.backend, "load.json"))
@@ -691,7 +711,7 @@ def study_cells(a):
 def _study_cells(a):
     out = []
     only = set(a.only.split(",")) if a.only else None
-    scale = gc.scale_name(a.profile)
+    scale = scale_of(a)
     for b in a.backends.split(","):
         fp = p(a.work, f"forms_{b}.json")
         forms = read_json(fp) if os.path.exists(fp) else {}
@@ -799,7 +819,7 @@ def outcome_table(rows, backends):
         if r.get("mode") in ("solo", "static") and r.get("role") in ("data", "static"):
             first.setdefault((r["workload"], r["backend"]), r)
     lines = ["| cell | " + " | ".join(backends) + " |", "|---|" + "---|" * len(backends)]
-    for q in gc.ALL:
+    for q in [q for q in gc.ALL + gc.LSQB if any(w == q for w, _ in first)]:
         cols = []
         for b in backends:
             r = first.get((q, b))
@@ -892,7 +912,9 @@ def _smoke(a, lock):
         work, _lock_path(p(work, "study"))
     )  # the lock file stays: unlinking a held lock would let a second run take a new one
     root = p(work, "data")
-    data.generate(root, a.profile)
+    (lsqb.generate if a.suite == lsqb.SUITE else data.generate)(root, a.profile)
+    if a.suite == lsqb.SUITE:
+        backends = [b for b in backends if b in lsqb.ENGINES]
     sub = argparse.Namespace(
         data_root=root,
         work=p(work, "study"),
@@ -1008,7 +1030,15 @@ def parser():
     s = sub.add_parser("make-synth")
     s.add_argument("--data-root", required=True)
     s.add_argument("--profile", default="smoke", choices=sorted(data.PROFILES))
+    s.add_argument(
+        "--suite", default="lanes", choices=["lanes", lsqb.SUITE], help="lsqb: LSQB's schema and its nine cells"
+    )
     s.set_defaults(f=cmd_make_synth)
+    s = sub.add_parser("make-lsqb")
+    s.add_argument("--data-root", required=True)
+    s.add_argument("--lsqb-dir", required=True, help="an unpacked LSQB social-network-sf<N>-projected-fk folder")
+    s.add_argument("--sf", required=True, choices=sorted(lsqb.EXPECTED), help="picks LSQB's expected counts")
+    s.set_defaults(f=cmd_make_lsqb)
     s = sub.add_parser("make-ldbc")
     s.add_argument("--data-root", required=True)
     s.add_argument(
@@ -1075,6 +1105,7 @@ def parser():
     s.set_defaults(f=cmd_analyze)
     s = sub.add_parser("smoke")
     s.add_argument("--work", required=True)
+    s.add_argument("--suite", default="lanes", choices=["lanes", lsqb.SUITE])
     s.add_argument("--backends", default=",".join(BACKENDS))
     s.add_argument("--profile", default="smoke", choices=sorted(data.PROFILES))
     s.add_argument("--cpus", default="0-5")

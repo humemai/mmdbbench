@@ -612,7 +612,7 @@ Every query and base vector file was read completely. A row is non-finite when i
 
 ## The next small pass
 
-The next small pass is one kit, `research/studies/small-pass-20261218`. It runs the table, document, key-value, lifecycle, time series, text search, graph, cross-model, and vector lanes at the small size only, in one [mixed parallel pass](#mixed-parallel-pass-one-queue-over-several-lanes). There is no solo pass. Every cell (one database, one operation or query) runs until it has 3 valid runs, or 5 when the first 3 spread by more than 5 percent. The cells with 8 clients run as a second part of the same pass, on bigger workers. The kit's commit is set when it is sealed, and no row of it exists yet. [Coverage](coverage.md) says what each lane measures and leaves out.
+The next small pass is one kit, `research/studies/small-pass-20261218`. It runs the table, document, key-value, lifecycle, time series, text search, graph, cross-model, and vector lanes at the small size only, in one [mixed parallel pass](#mixed-parallel-pass-one-queue-over-several-lanes). There is no solo pass. Every cell (one database, one operation or query) runs until it has 3 valid runs, or 5 when the first 3 spread by more than 5 percent. The cells with 8 clients run as a second part of the same pass, on bigger workers. The timed runs use commit [`eb2efc45`](https://github.com/humemai/mmdbbench/commit/eb2efc45ab776ab8f67c39245bfd376771cfccfe), and none of their rows is published yet. [Coverage](coverage.md) says what each lane measures and leaves out.
 
 `config.env` of the kit lists the databases of every lane, and `run_ab.sh` holds the steps: one label per step, `OUT=<label> bash run_ab.sh`, in the order that `README.txt` of the kit gives.
 

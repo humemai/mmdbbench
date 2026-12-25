@@ -157,13 +157,22 @@ for q_ in sd.IDS:
         "params": "published",
     }
 WRITES |= set(sd.INS)
+BI = [f"BI{i}" for i in range(1, 21)]  # LDBC SNB BI, only on an SNB BI data root (`graph_snb_bi`)
+for q_ in BI:
+    BY_ID[q_] = {
+        "id": q_,
+        "lane": LANE_OLAP,
+        "name": f"LDBC SNB {q_}",
+        "suite": f"LDBC SNB BI Q{q_[2:]}",
+        "params": "published",
+    }
 ALL = (
     QUERIES + writes.IDS
 )  # every cell of the two lanes; `QUERIES` are the reads, which have a binding and an expected answer
 
 
 def scale_name(profile, suite="lanes"):
-    return f"{'lsqb' if suite == 'lsqb' else 'snb'}_{profile}"
+    return f"{ {'lsqb': 'lsqb', 'snb_bi': 'snbbi'}.get(suite, 'snb') }_{profile}"
 
 
 def cell_list(backends, scale):
@@ -173,6 +182,7 @@ def cell_list(backends, scale):
 
     out = []
     lsqb = scale.startswith("lsqb_")
+    bi = scale.startswith("snbbi_")
     for b in backends:
         if scale.startswith("snbiv1_"):  # the reads, and the updates in the class `bounded`
             out += [
@@ -188,9 +198,9 @@ def cell_list(backends, scale):
             continue
         out += [
             {"backend": b, "lane": BY_ID[q]["lane"], "scale": scale, "workload": q, "durability_class": bc.NO_CLASS}
-            for q in (LSQB if lsqb else QUERIES)
+            for q in (LSQB if lsqb else BI if bi else QUERIES)
         ]
-        if lsqb:  # read-only
+        if lsqb or bi:  # read-only
             continue
         cls = ge.ENGINES.get(b)
         if cls is None or not hasattr(cls, "w_add") or b.endswith("_nogav"):
@@ -231,6 +241,9 @@ def call(eng, form, qid, binding):
 # time of the open and the checks sum to less than the 3,600 s the cell may take.
 WARM_BUDGET_S = 600
 TIMED_BUDGET_S = 1800
+# A whole-graph cell with many bindings (SNB BI): with one execution over each budget at the cap, the two phases still end inside the 3,600 s of the cell
+OLAP_COLD_BUDGET_S = 1200
+OLAP_TIMED_BUDGET_S = 1500
 
 
 def run_point_query(eng, cell, form, params, golden, row, on_cap, cap_s=core.CAP_S, clock=time.perf_counter):
@@ -311,6 +324,7 @@ def run_query(eng, cell, form, params, golden, row, on_cap, cap_s=core.CAP_S, w=
     if BY_ID[q]["lane"] == LANE_OLTP:
         return run_point_query(eng, cell, form, params, golden, row, on_cap, cap_s)
     binds, exp = params[q], golden[q]
+    equal = getattr(eng, "equal", data.equal)  # SNB BI answers are not rows of integers
 
     def one(b):
         with tcells.Watchdog(cap_s, lambda: on_cap and on_cap(time.perf_counter())):
@@ -321,31 +335,42 @@ def run_query(eng, cell, form, params, golden, row, on_cap, cap_s=core.CAP_S, w=
             memory_peak.call_mark("end")
             return r, dt
 
+    # The same rule for every database: every binding once cold, in the order of the file, then the timed executions, repetition by repetition over the same
+    # bindings. Each phase stops after the execution that reaches its budget, so a slow cell records what ran instead of being lost at the limit of the cell.
     cold, ok_cold = [], True
     for b, e in zip(binds, exp):
         r, dt = one(b)
         cold.append(dt)
-        ok_cold &= data.equal(r, e)
+        ok_cold &= equal(r, e)
+        if sum(cold) >= OLAP_COLD_BUDGET_S:
+            break
     memory_peak.count_calls()  # the cold pass is over: the timed executions are the CPU figure
     reps = 1 if max(cold) > core.COLD_REDUCE_S else w
-    times, ok_all, rows_n = [], bool(ok_cold), []
-    for _ in range(reps):
-        res = []
-        for b in binds:
-            r, dt = one(b)
-            times.append(dt * 1000)
-            res.append(r)
-        ok_all &= all(data.equal(r, e) for r, e in zip(res, exp))
-        rows_n = [len(r) for r in res]
+    order = list(zip(binds, exp))[: len(cold)]
+    times, ok_all, rows_n, spent = [], bool(ok_cold), {}, 0.0
+    for k in range(reps * len(order)):
+        i = k % len(order)
+        r, dt = one(order[i][0])
+        times.append(dt * 1000)
+        ok_all &= equal(r, order[i][1])
+        rows_n[i] = len(r)
+        spent += dt
+        if spent >= OLAP_TIMED_BUDGET_S:
+            break
+    budget_reached = len(cold) < len(binds) or len(times) < reps * len(order)
     row.update(
         {
             "iters": len(times),
-            "bindings": len(binds),
-            "w_reduced": reps != w,
+            "bindings": len(rows_n),
+            "bindings_available": len(binds),
+            "cold_bindings": len(cold),
+            "repetitions": len(times) // len(order),  # complete repetitions over the cold bindings
+            "budget_reached": budget_reached,
+            "w_reduced": reps != w or budget_reached,
             "cold_ms": statistics.median(cold) * 1000,
             "answer_ok": bool(ok_all),
             "answer_cold_ok": bool(ok_cold),
-            "answer_rows": rows_n,
+            "answer_rows": [rows_n[i] for i in sorted(rows_n)],
             "metrics": {"median_ms": statistics.median(times)},
             "median_ms": statistics.median(times),
             "min_ms": min(times),
@@ -389,6 +414,8 @@ def execute(cell, eng, store, run_dir, forms, params, golden, claim_cpus, emit):
             )
             return
         row.update({"form": f["form"], "form_outcome": f["outcome"]})
+        if f.get("why"):
+            row["form_why"] = f["why"]
         run_query(eng, cell, f["form"], params, golden, row, on_cap)
         row["outcome"] = f["outcome"] if row["answer_ok"] else "wrong"
 
@@ -452,13 +479,16 @@ def qualify_query(eng, q, params, golden, classify, cap_s=core.CAP_S, on_cap=Non
                         if track:
                             track(None, None)
                 nrows += len(r)
-                ok &= data.equal(r, golden[q][bi])
+                ok &= getattr(eng, "equal", data.equal)(r, golden[q][bi])
                 if not ok:
                     break
             tried.append({"form": form, "status": "ok" if ok else "wrong", "rows": nrows})
             if ok:
-                rewrite = k > 0 or form in getattr(eng, "REWRITE_FORMS", ())
-                return {"form": form, "outcome": "rewrite" if rewrite else "answered", "tried": tried}
+                why = getattr(eng, "rewrite_of", lambda _: None)(q)  # SNB BI: a text of the engine's own, and why
+                rewrite = why or k > 0 or form in getattr(eng, "REWRITE_FORMS", ())
+                out = {"form": form, "outcome": "rewrite" if rewrite else "answered", "tried": tried}
+                why = why or getattr(eng, "note_of", lambda _: None)(q)
+                return {**out, "why": why} if why else out
             kinds.add("wrong")
         except NotImplementedError as e:
             tried.append({"form": form, "status": "error", "error": f"{type(e).__name__}: {e}"[:400]})

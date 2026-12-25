@@ -1,0 +1,15 @@
+// rewrite: ArangoDB runs no Cypher; the official query in AQL over the same graph; APOC's subgraphNodes is a breadth-first traversal with unique vertices; AQL orders strings by the server's ICU collation, TO_HEX orders them by their UTF-8 bytes as the reference does
+LET countries = (FOR co IN country FILTER co.name == @country FOR ci IN city FILTER ci.country == co.id RETURN ci.id)
+LET tags = (FOR c IN tagclass FILTER c.name == @tagClass FOR t IN tag FILTER t.type == c.id RETURN t._id)
+FOR expert, edge, path IN 1..@maxPathDistance ANY CONCAT("person/", @personId) knows
+  OPTIONS {uniqueVertices: "global", order: "bfs"}
+  FILTER LENGTH(path.edges) >= @minPathDistance AND expert.city IN countries
+  FOR m IN message
+    FILTER m.creator == expert.id
+    LET has = (FOR h IN has_tag FILTER h._from == m._id RETURN h._to)
+    FILTER LENGTH(INTERSECTION(has, tags)) > 0
+    FOR t IN has
+      COLLECT person = expert.id, name = DOCUMENT(t).name WITH COUNT INTO n
+      SORT n DESC, TO_HEX(name) ASC, person ASC
+      LIMIT 100
+      RETURN [person, name, n]

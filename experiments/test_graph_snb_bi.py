@@ -1,0 +1,118 @@
+"""LDBC SNB BI in the graph OLAP lane (experiments/graph_lanes/graph_snb_bi.py, humemai/mmdbbench#993): off by default, the stand-in answered by the SQLite
+reference, and every graph database registered with the 20 queries and a text for each.
+
+No docker, no JVM and no server here; the engines themselves are checked by the adapter smoke (`adapter_ci.graph_suite_check`).
+"""
+
+import argparse
+import json
+import os
+import shutil
+import sys
+import time
+
+import pytest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+GL = os.path.join(HERE, "graph_lanes")
+for p_ in (GL, os.path.join(HERE, "table_lanes"), HERE):
+    if p_ not in sys.path:
+        sys.path.insert(0, p_)
+
+import graph_cells as gc  # noqa: E402
+import graph_cli  # noqa: E402
+import graph_snb as snb  # noqa: E402
+import graph_snb_bi as bi  # noqa: E402
+
+
+@pytest.fixture(scope="module")
+def root(tmp_path_factory):
+    r = str(tmp_path_factory.mktemp("snbbiroot"))
+    bi.generate(r, "micro")
+    return r
+
+
+def test_snb_bi_is_off_unless_the_data_root_is_snb_bi(root, tmp_path):
+    default = gc.cell_list(["sqlite", "ladybugdb"], gc.scale_name("small"))
+    assert not [c for c in default if c["workload"] in bi.IDS]
+    on = gc.cell_list(["sqlite"], bi.scale_name(root, "micro"))
+    assert [c["workload"] for c in on] == bi.IDS
+
+
+def test_every_database_has_the_twenty_queries():
+    assert len(bi.IDS) == 20
+    for name, eng in bi.ENGINES.items():
+        assert sorted(eng.FORMS) == sorted(bi.IDS), name
+        assert all(callable(getattr(eng, forms[0])) for forms in eng.FORMS.values()), name
+    text = bi.query_texts()
+    for title in ("Neo4j", "ArcadeDB", "LadybugDB", "HumemDB", "ArangoDB", "SurrealDB"):
+        assert title in text
+
+
+def test_every_rewrite_says_why():
+    for folder, _, files in os.walk(bi.QUERIES):
+        if os.path.basename(folder) in ("cypher", "snb_bi_queries"):
+            continue
+        for name in files:
+            with open(os.path.join(folder, name), encoding="utf-8") as fh:
+                assert "rewrite:" in fh.read(), os.path.join(folder, name)
+
+
+def test_the_reference_answers_the_stand_in(root, tmp_path):
+    work = str(tmp_path / "study")
+    args = argparse.Namespace(
+        data_root=root, work=work, cpus="0-1", mem_gb=1, profile="micro", backend="sqlite", cap_s=60
+    )
+    assert graph_cli.cmd_prepare(args) == 0 and graph_cli._load_body(args) == 0 and graph_cli.cmd_qualify(args) == 0
+    forms = json.load(open(os.path.join(work, "forms_sqlite.json")))
+    assert sorted(forms) == sorted(bi.IDS)
+    assert {f["outcome"] for f in forms.values()} <= {"answered", "rewrite"}, forms
+
+
+def test_an_arcadedb_row_says_embedded_or_server():
+    """The query language of the cell must not hide the ArcadeDB class's `FORM`, which `identity()` records as `arcadedb_form`."""
+    for suite in (bi, snb):
+        for name, eng in suite.ENGINES.items():
+            if name.startswith("arcadedb"):
+                assert eng.FORM == ("server" if "server" in name else "embedded"), (suite.SUITE, name)
+                assert eng.QUERY_FORM == "cypher"
+
+
+def test_the_reference_load_fails_on_a_skipped_file(root, tmp_path):
+    broken = str(tmp_path / "root")
+    shutil.copytree(root, broken)
+    path = os.path.join(broken, "load", "Forum_hasTag_Tag.csv")
+    with open(path, encoding="utf-8") as fh:
+        header = fh.readline()
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write(header)
+    eng = bi.ENGINES["sqlite"](cpus="0-1", mem_gb=1)
+    with pytest.raises(RuntimeError, match="HAS_TAG"):
+        eng.load(broken, str(tmp_path / "store"))
+
+
+def test_a_slow_olap_cell_stops_at_its_budgets(monkeypatch):
+    """Every binding once cold, then the timed executions until the budget; the row says how many ran."""
+    ran = []
+
+    class Fake:
+        def equal(self, got, want):
+            return True
+
+        def cypher(self, q, b):
+            ran.append(b)
+            time.sleep(0.01)
+            return []
+
+    def run():
+        ran.clear()
+        return gc.run_query(Fake(), {"workload": "BI1"}, "cypher", {"BI1": list(range(4))}, {"BI1": [[]] * 4}, {}, None)
+
+    row = run()
+    assert (row["cold_bindings"], row["bindings"], row["repetitions"], row["budget_reached"]) == (4, 4, 3, False)
+    monkeypatch.setattr(gc, "OLAP_TIMED_BUDGET_S", 0.055)
+    row = run()
+    assert row["cold_bindings"] == 4 and row["iters"] < 12 and row["budget_reached"] and row["w_reduced"]
+    monkeypatch.setattr(gc, "OLAP_COLD_BUDGET_S", 0.015)
+    row = run()
+    assert row["cold_bindings"] == 2 == row["bindings"] and row["bindings_available"] == 4 and ran[2:4] == [0, 1]

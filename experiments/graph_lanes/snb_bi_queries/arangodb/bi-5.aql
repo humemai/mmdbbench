@@ -1,0 +1,13 @@
+// rewrite: ArangoDB runs no Cypher; the official query in AQL over the same graph
+FOR t IN tag
+  FILTER t.name == @tag
+  FOR h IN has_tag
+    FILTER h._to == t._id
+    LET m = DOCUMENT(h._from)
+    LET likeCount = LENGTH(FOR l IN likes FILTER l._to == m._id RETURN 1)
+    LET replyCount = LENGTH(FOR r IN reply_of FILTER r._to == m._id RETURN 1)
+    COLLECT person = m.creator AGGREGATE messageCount = COUNT(1), ls = SUM(likeCount), rs = SUM(replyCount)
+    LET score = messageCount + 2 * rs + 10 * ls
+    SORT score DESC, person ASC
+    LIMIT 100
+    RETURN [person, rs, ls, messageCount, score]

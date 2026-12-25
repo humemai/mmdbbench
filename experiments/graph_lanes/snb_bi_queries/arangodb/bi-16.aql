@@ -1,0 +1,26 @@
+// rewrite: ArangoDB runs no Cypher; the official query in AQL over the same graph
+LET results = (
+  FOR param IN [{letter: "A", tag: @tagA, date: @dateA}, {letter: "B", tag: @tagB, date: @dateB}]
+    FOR t IN tag
+      FILTER t.name == param.tag
+      LET wrote = (
+        FOR h IN has_tag
+          FILTER h._to == t._id
+          LET m = DOCUMENT(h._from)
+          FILTER m.creationDate >= param.date AND m.creationDate < param.date + 86400000
+          COLLECT creator = m.creator WITH COUNT INTO n
+          RETURN [CONCAT("person/", creator), n])
+      LET set = ZIP(wrote[*][0], wrote[*][1])
+      FOR x IN wrote
+        LET friends = LENGTH(FOR f IN 1..1 ANY x[0] knows FILTER HAS(set, f._id) RETURN DISTINCT f._id)
+        FILTER friends <= @maxKnowsLimit
+        RETURN {letter: param.letter, person: x[0], n: x[1]})
+FOR r IN results
+  COLLECT person = r.person INTO group = r
+  FILTER LENGTH(group) == 2
+  LET a = FIRST(group[* FILTER CURRENT.letter == "A"].n)
+  LET b = FIRST(group[* FILTER CURRENT.letter == "B"].n)
+  LET id = TO_NUMBER(PARSE_IDENTIFIER(person).key)
+  SORT a + b DESC, id ASC
+  LIMIT 20
+  RETURN [id, a, b]

@@ -291,14 +291,14 @@ class _Writer:
                 w.writerow(";".join(v) if isinstance(v, list) else v for v in r)
                 self.counts[key] += 1
 
-    def finish(self, operations, generator):
+    def finish(self, operations, generator, extra=()):
         from table_core import make_manifest
 
         with open(os.path.join(self.root, "ops.jsonl"), "w", encoding="utf-8") as fh:
             for o in operations:
                 fh.write(json.dumps(o, ensure_ascii=False) + "\n")
-        man = make_manifest(self.root, [f"{data.LOAD}/{n}.csv" for n in FILES] + ["ops.jsonl"])
-        man["generator"] = {**generator, "suite": SUITE}
+        man = make_manifest(self.root, [f"{data.LOAD}/{n}.csv" for n in FILES] + ["ops.jsonl", *extra])
+        man["generator"] = {"suite": SUITE, **generator}
         man["tables"] = {t: {"rows": n} for t, n in self.counts.items()}
         with open(os.path.join(self.root, "inputs.json"), "w") as fh:
             json.dump(man, fh, indent=1, sort_keys=True)

@@ -1,0 +1,24 @@
+// rewrite: ArangoDB runs no Cypher and no GDS projection; a weighted path reads a stored attribute, so the first statement writes the weights of these dates on a copy of KNOWS and the second runs the engine's SHORTEST_PATH
+LET counted = (
+  FOR f IN forum
+    FILTER f.creationDate >= @startDate AND f.creationDate <= @endDate
+    FOR post IN message
+      FILTER post.forum == f.id
+      FOR m IN 0..1000 INBOUND post reply_of
+        FOR r IN reply_of
+          FILTER r._to == m._id
+          LET other = DOCUMENT(r._from).creator
+          COLLECT pair = CONCAT(MIN([m.creator, other]), "_", MAX([m.creator, other])) AGGREGATE w = SUM(m.type == "Post" ? 1.0 : 0.5)
+          RETURN [pair, w])
+LET weights = ZIP(counted[*][0], counted[*][1])
+FOR k IN knows
+  LET a = TO_NUMBER(PARSE_IDENTIFIER(k._from).key)
+  LET b = TO_NUMBER(PARSE_IDENTIFIER(k._to).key)
+  LET w = NOT_NULL(weights[CONCAT(MIN([a, b]), "_", MAX([a, b]))], 0)
+  INSERT {_key: k._key, _from: k._from, _to: k._to, weight: 1.0 / (w + 1)} INTO weight15 OPTIONS {overwriteMode: "replace"}
+// then
+LET steps = (
+  FOR v, e IN ANY SHORTEST_PATH CONCAT("person/", @person1Id) TO CONCAT("person/", @person2Id) weight15
+    OPTIONS {weightAttribute: "weight"}
+    RETURN e.weight)
+RETURN [LENGTH(steps) == 0 ? -1.0 : SUM(steps)]

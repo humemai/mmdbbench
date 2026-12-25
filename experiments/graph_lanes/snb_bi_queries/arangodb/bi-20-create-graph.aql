@@ -1,0 +1,8 @@
+// rewrite: the official weights (nearest class years of two friends at one university) as an edge collection, built once, as the official run projects its graph once
+FOR k IN knows
+  LET a = (FOR s IN study_at FILTER s._from == k._from RETURN s)
+  FOR x IN a
+    FOR y IN study_at
+      FILTER y._from == k._to AND y._to == x._to
+      COLLECT from = k._from, to = k._to AGGREGATE w = MIN(ABS(x.classYear - y.classYear))
+      INSERT {_from: from, _to: to, weight: w + 1} INTO weight20

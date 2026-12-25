@@ -1,0 +1,28 @@
+// rewrite: ArangoDB runs no Cypher; the official query in AQL over the same graph
+LET top = (
+  FOR f IN forum
+    FILTER f.creationDate > @date
+    FOR e IN has_member
+      FILTER e._from == f._id
+      LET person = DOCUMENT(e._to)
+      LET country = DOCUMENT("city", TO_STRING(person.city)).country
+      COLLECT fid = f.id, c = country WITH COUNT INTO members
+      COLLECT forumId = fid AGGREGATE most = MAX(members)
+      SORT most DESC, forumId ASC
+      LIMIT 100
+      RETURN forumId)
+LET counted = (
+  FOR fid IN top
+    FOR post IN message
+      FILTER post.forum == fid
+      FOR m IN 0..1000 INBOUND post reply_of
+        COLLECT creator = m.creator WITH COUNT INTO n
+        RETURN [TO_STRING(creator), n])
+LET messages = ZIP(counted[*][0], counted[*][1])
+LET members = (FOR fid IN top FOR e IN has_member FILTER e._from == CONCAT("forum/", fid) RETURN DISTINCT e._to)
+FOR pid IN members
+  LET person = DOCUMENT(pid)
+  LET n = NOT_NULL(messages[person._key], 0)
+  SORT n DESC, person.id ASC
+  LIMIT 100
+  RETURN [person.id, person.firstName, person.lastName, person.creationDate, n]

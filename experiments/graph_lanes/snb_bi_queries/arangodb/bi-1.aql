@@ -1,0 +1,10 @@
+// rewrite: ArangoDB runs no Cypher; the official query in AQL over the same graph
+LET total = LENGTH(FOR m IN message FILTER m.creationDate < @datetime RETURN 1)
+FOR m IN message
+  FILTER m.creationDate < @datetime AND m.content != null
+  COLLECT year = DATE_YEAR(m.creationDate),
+          isComment = m.type == "Comment",
+          category = m.length < 40 ? 0 : m.length < 80 ? 1 : m.length < 160 ? 2 : 3
+    AGGREGATE n = COUNT(1), s = SUM(m.length)
+  SORT year DESC, isComment ASC, category ASC
+  RETURN [year, isComment, category, n, s / n, s, n / total]

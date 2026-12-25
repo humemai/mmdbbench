@@ -890,7 +890,7 @@ def engine_deps(lane, backends):
 
 
 def graph_suite_check(suite, deps, script, backend, work, cpus, mem_gb):
-    """A graph suite with a schema and a store of its own (`lsqb`: LSQB Q1 to Q9; `snb`: LDBC SNB Interactive v1; humemai/mmdbbench#993): the same untimed steps on its stand-in."""
+    """A graph suite with a schema and a store of its own (`lsqb`: LSQB Q1 to Q9; `snb`: LDBC SNB Interactive v1; `snb_bi`: LDBC SNB BI; humemai/mmdbbench#993): the same untimed steps on its stand-in."""
     registry("graph")  # puts the kit on the path
     mod = importlib.import_module(f"graph_{suite}")
     if backend != "sqlite" and backend not in mod.ENGINES:
@@ -965,7 +965,7 @@ def run_job(lane, backends, work, expected, cpus, mem_gb):
             more, declared = judge(forms, caps, TABLE_DECLARED if lane == "table" else (DECLARED,))
             problems += more
             if lane == "graph":
-                for suite in ("lsqb", "snb"):
+                for suite in ("lsqb", "snb", "snb_bi"):
                     problems += graph_suite_check(suite, deps, script, b, os.path.join(work, suite, b), cpus, mem_gb)
             if lane in READBACK_LANES:
                 problems += [f"class read-back: {x}" for x in judge_readback(read_readback(study, b))]

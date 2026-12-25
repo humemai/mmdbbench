@@ -1,0 +1,21 @@
+// rewrite: ArangoDB runs no Cypher; the official query in AQL over the same graph
+LET zombies = (
+  FOR co IN country
+    FILTER co.name == @country
+    FOR ci IN city
+      FILTER ci.country == co.id
+      FOR z IN person
+        FILTER z.city == ci.id AND z.creationDate < @endDate
+        LET n = LENGTH(FOR m IN message FILTER m.creator == z.id AND m.creationDate < @endDate RETURN 1)
+        LET months = 12 * (DATE_YEAR(@endDate) - DATE_YEAR(z.creationDate)) + (DATE_MONTH(@endDate) - DATE_MONTH(z.creationDate)) + 1
+        FILTER FLOOR(n / months) < 1
+        RETURN z)
+LET set = ZIP(zombies[*]._id, zombies[*].id)
+FOR z IN zombies
+  LET likers = (FOR m IN message FILTER m.creator == z.id FOR l IN likes FILTER l._to == m._id RETURN l._from)
+  LET zombieLikes = LENGTH(FOR x IN likers FILTER HAS(set, x) RETURN 1)
+  LET totalLikes = LENGTH(FOR x IN likers FILTER DOCUMENT(x).creationDate < @endDate RETURN 1)
+  LET score = totalLikes == 0 ? 0 : zombieLikes / totalLikes
+  SORT score DESC, z.id ASC
+  LIMIT 100
+  RETURN [z.id, zombieLikes, totalLikes, score]

@@ -1,0 +1,31 @@
+// rewrite: ArangoDB runs no Cypher; the official query in AQL over the same graph
+FOR t IN tag
+  FILTER t.name == @tag
+  LET tagged = (
+    FOR h IN has_tag
+      FILTER h._to == t._id
+      LET m = DOCUMENT(h._from)
+      LET forum = FIRST(FOR v IN 0..1000 OUTBOUND m reply_of FILTER v.type == "Post" LIMIT 1 RETURN v.forum)
+      RETURN {_id: m._id, id: m.id, type: m.type, creator: m.creator, date: m.creationDate, forum: forum})
+  LET byId = ZIP(tagged[*]._id, tagged)
+  LET byForum = ZIP(
+    (FOR x IN tagged COLLECT f = x.forum RETURN CONCAT("forum/", f)),
+    (FOR x IN tagged COLLECT f = x.forum INTO g = x RETURN g))
+  FOR c IN tagged
+    FILTER c.type == "Comment"
+    FOR r IN reply_of
+      FILTER r._from == c._id
+      LET m2 = byId[r._to]
+      FILTER m2 != null AND m2.creator != c.creator
+      LET commenter = CONCAT("person/", c.creator)
+      FOR h3 IN has_member
+        FILTER h3._to == CONCAT("person/", m2.creator) AND HAS(byForum, h3._from) AND h3._from != CONCAT("forum/", m2.forum)
+        FILTER LENGTH(FOR h2 IN has_member FILTER h2._from == h3._from AND h2._to == commenter LIMIT 1 RETURN 1) > 0
+        FOR m1 IN byForum[h3._from]
+          FILTER m1.date + @delta * 3600000 < m2.date
+          FILTER LENGTH(FOR h1 IN has_member FILTER h1._from == CONCAT("forum/", m2.forum) AND h1._to == CONCAT("person/", m1.creator) LIMIT 1 RETURN 1) == 0
+          COLLECT person1 = m1.creator, message2 = m2.id
+          COLLECT p = person1 WITH COUNT INTO n
+          SORT n DESC, p ASC
+          LIMIT 10
+          RETURN [p, n]

@@ -1,0 +1,23 @@
+// rewrite: ArangoDB runs no Cypher; the official query in AQL over the same graph
+LET cities2 = (FOR co IN country FILTER co.name == @country2 FOR ci IN city FILTER ci.country == co.id RETURN ci.id)
+FOR co IN country
+  FILTER co.name == @country1
+  FOR city1 IN city
+    FILTER city1.country == co.id
+    LET top = FIRST(
+      FOR a IN person
+        FILTER a.city == city1.id
+        FOR b IN 1..1 ANY a knows
+          FILTER b.city IN cities2
+          LET replied = LENGTH(FOR m IN message FILTER m.creator == a.id FOR r IN reply_of FILTER r._from == m._id AND DOCUMENT(r._to).creator == b.id LIMIT 1 RETURN 1)
+          LET wasReplied = LENGTH(FOR m IN message FILTER m.creator == b.id FOR r IN reply_of FILTER r._from == m._id AND DOCUMENT(r._to).creator == a.id LIMIT 1 RETURN 1)
+          LET liked = LENGTH(FOR l IN likes FILTER l._from == a._id AND DOCUMENT(l._to).creator == b.id LIMIT 1 RETURN 1)
+          LET wasLiked = LENGTH(FOR l IN likes FILTER l._from == b._id AND DOCUMENT(l._to).creator == a.id LIMIT 1 RETURN 1)
+          LET score = 4 * replied + wasReplied + 10 * liked + wasLiked
+          SORT score DESC, a.id ASC, b.id ASC
+          LIMIT 1
+          RETURN {a: a.id, b: b.id, score})
+    FILTER top != null
+    SORT top.score DESC, top.a ASC, top.b ASC
+    LIMIT 100
+    RETURN [top.a, top.b, city1.name, top.score]

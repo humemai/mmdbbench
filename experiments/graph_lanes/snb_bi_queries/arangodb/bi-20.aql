@@ -1,0 +1,20 @@
+// rewrite: ArangoDB runs no Cypher and no GDS; its weighted traversal (cheapest first) from person 2 (the weights are symmetric) finds the company's staff
+LET goals = (
+  FOR c IN company
+    FILTER c.name == @company
+    FOR w IN work_at
+      FILTER w._to == c._id AND w._from != CONCAT("person/", @person2Id)
+      RETURN w._from)
+LET best = FIRST(
+  FOR v, e, path IN 0..1000000 ANY CONCAT("person/", @person2Id) weight20
+    OPTIONS {order: "weighted", weightAttribute: "weight", uniqueVertices: "global"}
+    FILTER v._id IN goals
+    LIMIT 1
+    RETURN path.weights[-1])
+FOR v, e, path IN 0..1000000 ANY CONCAT("person/", @person2Id) weight20
+  PRUNE path.weights[-1] > best
+  OPTIONS {order: "weighted", weightAttribute: "weight", uniqueVertices: "global"}
+  FILTER v._id IN goals AND path.weights[-1] == best
+  SORT v.id ASC
+  LIMIT 20
+  RETURN [v.id, best]

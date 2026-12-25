@@ -130,7 +130,7 @@ def sql_text(q):
 class Snb:
     """What every SNB class shares. `snb_rows(q, params)` and `snb_update(q, params)` are the engine's."""
 
-    FORM = "cypher"
+    QUERY_FORM = "cypher"
     PORT = None  # the folder of `snb_queries` with this engine's changed texts
 
     def read_input(self, data_dir):
@@ -285,7 +285,7 @@ SQL_JSON_COLUMNS = {"IC1": (8, 9, 11, 12), "IC12": (3,)}
 
 
 class SnbSQLite(Snb):
-    FORM = "sql"
+    QUERY_FORM = "sql"
     FILE = "snb.sqlite"
     BULK_PATH = "`executemany` in one transaction into the tables of the official PostgreSQL schema, then the indexes and `ANALYZE`"
 
@@ -639,6 +639,13 @@ class SnbArcade(_Cypher):
 class SnbLadybug(_Cypher):
     PORT = "ladybug"
     TYPE = {"int": "INT64", "str": "STRING", "list": "STRING[]"}
+    TEMPORAL = {}  # column -> type, for a suite that stores instants as the engine's own type (`graph_snb_bi`)
+
+    def file_rows(self, name, records):
+        return records
+
+    def after_load(self):
+        """Statements after the `COPY`s, inside the clock of the load."""
 
     def load(self, data_dir, store):
         os.makedirs(store, exist_ok=True)
@@ -656,17 +663,19 @@ class SnbLadybug(_Cypher):
                         w.writerow(f"[{','.join(v)}]" if isinstance(v, list) else v for v in r)
 
             for label in sd.NODES:
-                put(label, sd.rows(data_dir, label))
+                put(label, self.file_rows(label, sd.rows(data_dir, label)))
             for e in sd.EDGES:
-                put(e[0], sd.rows(data_dir, e[0]))
+                put(e[0], self.file_rows(e[0], sd.rows(data_dir, e[0])))
             self._db(path)
             t0 = time.time()
             for label in sd.NODES:
-                cols = ", ".join(f"{c} {self.TYPE[k]}" for c, k in sd.columns(label))
+                cols = ", ".join(f"{c} {self.TEMPORAL.get(c) or self.TYPE[k]}" for c, k in sd.columns(label))
                 self.cx.execute(f"CREATE NODE TABLE {label}({cols}, PRIMARY KEY(id))")
             for t, es in pairs.items():
                 ends = ", ".join(f"FROM {a} TO {b}" for _, _, a, b, _ in es)
-                prop = "".join(f", {p} INT64" for p in dict.fromkeys(e[4] for e in es if e[4]))
+                prop = "".join(
+                    f", {p} {self.TEMPORAL.get(p, 'INT64')}" for p in dict.fromkeys(e[4] for e in es if e[4])
+                )
                 self.cx.execute(f"CREATE REL TABLE {t}({ends}{prop})")
             options = "header=false, quote='\"', escape='\"', parallel=false, auto_detect=false"
             for label in sd.NODES:
@@ -675,6 +684,7 @@ class SnbLadybug(_Cypher):
                 for f, _, a, b, _ in es:
                     pair = f", from='{a}', to='{b}'" if len(es) > 1 else ""
                     self.cx.execute(f"COPY {t} FROM '{tmp}/{f}.csv' ({options}{pair})")
+            self.after_load()
             build_s = time.time() - t0
         counts = self.snb_counts()
         self.close()
@@ -836,13 +846,13 @@ def statements(text):
 
 class _Own(Snb):
     def rewrite_of(self, q):
-        return own_text(self.PORT, q, self.FORM)[1]
+        return own_text(self.PORT, q, self.QUERY_FORM)[1]
 
 
 class SnbArango(_Own):
     """A collection per super label and per relationship type; `label` tells a post from a comment."""
 
-    FORM = "aql"
+    QUERY_FORM = "aql"
     PORT = "arangodb"
     DOCS = list(dict.fromkeys(x.lower() for x in BASES.values()))
     AQL_INDEXES = [("person", "firstName"), ("tag", "name"), ("tagclass", "name"), ("place", "name")]
@@ -965,7 +975,7 @@ def _surreal_vars(q, p):
 class SnbSurreal(_Own):
     """A table per super label and a relation table per type; the record id is the node's id, `key` holds it as a number."""
 
-    FORM = "surql"
+    QUERY_FORM = "surql"
     PORT = "surrealdb"
     TABLES = list(dict.fromkeys(x.lower() for x in BASES.values()))
     SQL_INDEXES = [("person", "firstName"), ("tag", "name"), ("tagclass", "name"), ("place", "name")]
@@ -1072,7 +1082,7 @@ ENGINES = {}
 def register(mixin, classes):
     for c in classes:
         if not c.name.endswith("_nogav"):  # no view on an SNB root, so the second arm would be the first
-            forms = {q: [mixin.FORM] for q in IDS}
+            forms = {q: [mixin.QUERY_FORM] for q in IDS}
             ENGINES[c.name] = type(f"Snb_{c.name}", (mixin, c), {"FORMS": forms})
 
 
@@ -1152,7 +1162,7 @@ def replay(eng, root, is_syntax_error, skip=(), track=None, log=lambda *a: None)
                 for k, v in sd.added(q, p).items():
                     extra[k] = extra.get(k, 0) + v
             else:
-                got = getattr(eng, eng.FORM)(q, p)
+                got = getattr(eng, eng.QUERY_FORM)(q, p)
                 if got != o["r"]:
                     failed[q] = (
                         "wrong",
@@ -1191,12 +1201,16 @@ def replay(eng, root, is_syntax_error, skip=(), track=None, log=lambda *a: None)
             continue
         if q in failed:
             outcome, error = failed[q]
-            forms[q] = {"outcome": outcome, "error": error[:600], "tried": [{"form": eng.FORM, "status": outcome}]}
+            forms[q] = {
+                "outcome": outcome,
+                "error": error[:600],
+                "tried": [{"form": eng.QUERY_FORM, "status": outcome}],
+            }
         elif not seen[q]:
             forms[q] = {"outcome": "not run", "error": "the data root has no operation of this query", "tried": []}
         else:
             why = eng.rewrite_of(q)
-            forms[q] = {"form": eng.FORM, "outcome": "rewrite" if why else "answered", "checked": seen[q]}
+            forms[q] = {"form": eng.QUERY_FORM, "outcome": "rewrite" if why else "answered", "checked": seen[q]}
             if why:
                 forms[q]["why"] = why
     return forms

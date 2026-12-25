@@ -305,7 +305,7 @@ def run_query(eng, cell, form, params, golden, row, on_cap, cap_s=core.CAP_S, w=
     if q in sd.INS:
         import graph_snb as snb_run  # here, not at the top: it imports the engine modules, which import this one
 
-        return snb_run.run_update(eng, cell, params, row, TIMED_BUDGET_S)
+        return snb_run.run_update(eng, cell, params, row, cap_s, TIMED_BUDGET_S)
     if q in WRITES:
         return writes.run_write(eng, cell, params, golden, row, cap_s, WARM_BUDGET_S, TIMED_BUDGET_S)
     if BY_ID[q]["lane"] == LANE_OLTP:

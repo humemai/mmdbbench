@@ -84,6 +84,16 @@ def test_the_reference_replays_the_stand_in_and_every_query_answers_rows(root, t
     assert {f["outcome"] for f in forms.values()} <= {"answered", "rewrite"}, forms
 
 
+def test_timed_reads_name_only_loaded_data(root, tmp_path):
+    ops = list(sd.ops(root))
+    new = {x for o in ops if o["q"] in ("INS1", "INS6", "INS7") for x in sd.new_ids(o["q"], o["p"])}
+    keys = ("personId", "person1Id", "person2Id", "messageId")
+    assert any(o["p"].get(k) in new for o in ops if o["q"] in sd.READS for k in keys)  # the replay does ask about them
+    params, golden = snb.draw_params(root, str(tmp_path))
+    assert not [p for q in sd.READS for p in params[q] for k in keys if p.get(k) in new]
+    assert all(params[q] and len(params[q]) == len(golden[q]) for q in sd.READS)
+
+
 def test_a_lost_update_is_reported_as_wrong(root, tmp_path):
     eng = snb.ENGINES["sqlite"](cpus="0-1", mem_gb=1)
     eng.load(root, str(tmp_path / "store"))

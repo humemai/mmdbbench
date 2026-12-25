@@ -37,7 +37,9 @@ import graph_data as data  # noqa: E402
 import graph_engine_arcadedb as arcadedb  # noqa: E402
 import graph_engine_bolt as bolt  # noqa: E402
 import graph_engine_embedded as embedded  # noqa: E402
+import memory_peak  # noqa: E402
 import snb_data as sd  # noqa: E402
+import table_cells as tcells  # noqa: E402
 
 SUITE = sd.SUITE
 IDS = sd.IDS
@@ -721,11 +723,24 @@ def scale_name(root, profile):
 
 
 def draw_params(root, work):
-    """The bindings of the timed read cells (the parameters of the published operations) and their answers on the loaded state, from the SQLite reference."""
+    """The bindings of the timed read cells (the parameters of the published operations) and their answers on the loaded state, from the SQLite reference.
+
+    A read that names a person or a message some update creates is left to the replay: on the loaded state it would time an index miss."""
     params, golden = {q: [] for q in IDS}, {q: [] for q in IDS}
+    new = {"person": set(), "message": set()}
     for o in sd.ops(root):
-        if o["q"] in sd.READS:
-            params[o["q"]].append(o["p"])
+        if o["q"] in ("INS1", "INS6", "INS7"):
+            new["person" if o["q"] == "INS1" else "message"].update(sd.new_ids(o["q"], o["p"]))
+    for o in sd.ops(root):
+        p = o["p"]
+        if o["q"] in sd.READS and not (
+            new["person"] & {p.get(k) for k in ("personId", "person1Id", "person2Id")}
+            or p.get("messageId") in new["message"]
+        ):
+            params[o["q"]].append(p)
+    empty = [q for q in sd.READS if not params[q]]
+    if empty:
+        raise RuntimeError(f"{root}: no read of {', '.join(empty)} names only loaded data")
     store = tempfile.mkdtemp(prefix="snb-reference-", dir=work)
     try:
         eng = ENGINES["sqlite"](cpus="0-1", mem_gb=2)
@@ -770,8 +785,8 @@ def replay(eng, root, is_syntax_error, skip=(), track=None, log=lambda *a: None)
         if q in failed:
             if q in sd.INS:
                 broken_updates.append(q)
-            elif broken_updates:  # the store no longer holds what the published answer was computed on
-                failed[q] = (failed[q][0], f"after {', '.join(broken_updates)} failed; {failed[q][1]}")
+            elif broken_updates:  # the store no longer holds what the published answer was computed on: not judged
+                failed[q] = ("not run", f"after {', '.join(broken_updates)} failed; {failed[q][1]}")
             log(q, *failed[q])
     if track:
         track(None)
@@ -806,16 +821,24 @@ def replay(eng, root, is_syntax_error, skip=(), track=None, log=lambda *a: None)
     return forms
 
 
-def run_update(eng, cell, params, row, budget_s, clock=time.perf_counter):
-    """A timed INS cell: every update of the data root in order on a writable copy (an update may name what an earlier one made), the cell's own ones timed."""
+def run_update(eng, cell, params, row, cap_s, budget_s, clock=time.perf_counter):
+    """A timed INS cell: every update of the data root in order on a writable copy (an update may name what an earlier one made), the cell's own ones timed.
+
+    The meter's window opens at the first timed update; the other updates between two timed ones fall inside it."""
     q, times, spent = cell["workload"], [], 0.0
     extra = {}
+    available = sum(o["q"] == q for o in sd.ops(params["ops_root"]))
+    if not available:
+        raise RuntimeError(f"{params['ops_root']} has no {q} operation to time")
     for o in sd.ops(params["ops_root"]):
         if o["q"] not in sd.INS:
             continue
-        t0 = clock()
-        eng.snb_update(o["q"], o["p"])
-        dt = clock() - t0
+        if o["q"] == q and not times:
+            memory_peak.window_mark("start")
+        with tcells.capped_op(cap_s):
+            t0 = clock()
+            eng.snb_update(o["q"], o["p"])
+            dt = clock() - t0
         for k, v in sd.added(o["q"], o["p"]).items():
             extra[k] = extra.get(k, 0) + v
         if o["q"] == q:
@@ -823,22 +846,35 @@ def run_update(eng, cell, params, row, budget_s, clock=time.perf_counter):
             spent += dt
             if spent >= budget_s:
                 break
-    if not times:
-        raise RuntimeError(f"{params['ops_root']} has no {q} operation to time")
+    memory_peak.window_mark("end", len(times))
     want = manifest_counts(params["ops_root"])
     for k, v in extra.items():
         want[k] += v
     got = eng.snb_counts()
+    ordered = sorted(times)
+    median = statistics.median(times)
     row.update(
         {
+            "ops": len(times),
             "iters": len(times),
             "bindings": len(times),
+            "warm_ops": 0,
+            "bindings_available": available,
+            "budget_reached": len(times) < available,
+            "w_reduced": len(times) < available,
+            "cold_ms": times[0],
+            "median_ms": median,
+            "p95_ms": ordered[min(len(ordered) - 1, int(0.95 * len(ordered)))],
+            "min_ms": ordered[0],
+            "max_ms": ordered[-1],
+            "total_s": spent,
+            "ops_per_s": len(times) / spent if spent > 0 else None,
             "answer_ok": got == want,
             "answer_cold_ok": got == want,
-            "metrics": {"median_ms": statistics.median(times)},
-            "median_ms": statistics.median(times),
-            "min_ms": min(times),
-            "max_ms": max(times),
+            "answer_note": None
+            if got == want
+            else f"(stored, expected): { {k: (got[k], want[k]) for k in want if got[k] != want[k]} }",
+            "metrics": {"median_ms": median},
         }
     )
     return row

@@ -72,6 +72,11 @@ snb.add_reference(ge.GraphSQLite)
 SUITES = {lsqb.SUITE: lsqb, snb.SUITE: snb}  # the suites with a data root of their own
 
 
+def _number(text):
+    float(text)  # argparse reports the ValueError; the text is kept as written
+    return text
+
+
 def suite_of(root):
     return snb.SUITE if snb.suite_of(root) == snb.SUITE else lsqb.suite_of(root)
 
@@ -679,12 +684,6 @@ def _qualify_snb(a, params, forms, fpath, ppath, partial):
         }
     eng = make_engine(a.backend, a)
     core.arm_kills()
-    eng.open(p(a.work, "store", a.backend), p(a.work, "run", f"qualify-{a.backend}-replay"), True)
-    held = {
-        k: getattr(eng, k) for k in ("cname", "volume", "run_vol", "own_volume") if getattr(eng, k, None) is not None
-    }
-    if held:
-        _write_json(_resources_path(a), held)
 
     def track(q):
         if q is None:
@@ -696,6 +695,14 @@ def _qualify_snb(a, params, forms, fpath, ppath, partial):
         )
 
     try:
+        eng.open(p(a.work, "store", a.backend), p(a.work, "run", f"qualify-{a.backend}-replay"), True)
+        held = {
+            k: getattr(eng, k)
+            for k in ("cname", "volume", "run_vol", "own_volume")
+            if getattr(eng, k, None) is not None
+        }
+        if held:
+            _write_json(_resources_path(a), held)
         forms.update(snb.replay(eng, params["ops_root"], eng.is_syntax_error, set(forms), track))
     finally:
         eng.close()
@@ -1131,7 +1138,7 @@ def parser():
     s.add_argument(
         "--validation", required=True, help="the published validation_params-sf<N>.csv of the same scale factor"
     )
-    s.add_argument("--sf", required=True, help="the scale factor of both, such as 0.1 or 1")
+    s.add_argument("--sf", required=True, type=_number, help="the scale factor of both, such as 0.1 or 1")
     s.add_argument("--per-query", type=int, default=20, help="published reads checked for each read query")
     s.add_argument("--upto", type=int, default=50_000, help="the operations of the validation file that are replayed")
     s.set_defaults(f=cmd_make_snb)

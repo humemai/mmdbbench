@@ -334,10 +334,15 @@ LOW_STOCK_SURQL = (
 
 class SurrealSession(DocSession):
     def _q(self, sql, vars):
+        on = getattr(self.eng, "txn", None) or self.eng.cx
+        # `o_carrier_id` and `ol_delivery_d` can come back as the client's `Null`; no transaction uses their values, so nothing is converted here
+        return on.query(sql, vars).execute()[-1]
+
+    def rows(self, table, cols, eq):
+        """For the check, after the clock: the client's `Null` as None, as the check compares it."""
         import surreal_common
 
-        on = getattr(self.eng, "txn", None) or self.eng.cx
-        return surreal_common.unnull(on.query(sql, vars).execute()[-1])
+        return [tuple(surreal_common.unnull(x) for x in r) for r in super().rows(table, cols, eq)]
 
     @staticmethod
     def _target(table, eq):
@@ -383,7 +388,6 @@ class SurrealScriptSession(SurrealSession):
 
     def _block(self, statements, vars):
         """Send one BEGIN..COMMIT query and return the results of its statements. A statement that failed cancels the block."""
-        import surreal_common
         from table_engine_surrealdb import _block_errors
 
         resp = self.eng.cx.query_raw(
@@ -394,7 +398,7 @@ class SurrealScriptSession(SurrealSession):
             if any("tpcc unused item" in t for _, t in errs):
                 raise tpcc.Unused
             raise RuntimeError("SurrealDB transaction block failed: " + "; ".join(f"{k}: {t}" for k, t in errs)[:400])
-        return [surreal_common.unnull(r.get("result")) for r in resp["result"]]
+        return [r.get("result") for r in resp["result"]]
 
     @staticmethod
     def _pick(p, w, d, vars):

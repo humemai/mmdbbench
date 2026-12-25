@@ -37,7 +37,7 @@ set -a
 set +a
 case "$WORK_ROOT" in /tmp/* | /dev/shm/*) echo "refused: WORK_ROOT $WORK_ROOT is RAM" >&2; exit 2 ;; esac
 # every row carries the harness commit (#878): the harness folder on a host may be a copy without .git, so the commit is given by env in every phase
-if [ "${PAR_LOCAL:-0}" = 1 ]; then MMDB_HARNESS_COMMIT="$(git -C "$HARNESS" rev-parse HEAD 2> /dev/null || true)"; else MMDB_HARNESS_COMMIT="$HARNESS_SHA"; fi
+if [ "${PAR_LOCAL:-0}" = 1 ]; then MMDB_HARNESS_COMMIT="$(git -C "$HARNESS" rev-parse HEAD 2> /dev/null || echo local)"; else MMDB_HARNESS_COMMIT="$HARNESS_SHA"; fi
 export MMDB_HARNESS_COMMIT
 R="$HERE/results/$OUT"
 mkdir -p "$R" "$WORK_ROOT"
@@ -593,7 +593,8 @@ smoke() {
             timeout "$SMOKE_TIMEOUT_S" "$py" -I "$E/table_lanes/table_cli.py" solo --data-root "$TL_DATA" --work "$w" --cpus "${SMOKE_CPUS:-0-1}" --solo-cpus "${SMOKE_CPUS:-0-1}" --mem-gb 8 --backends "$b" --tpcc 1 --only tpcc --reps 1 --run-name smoke --nice 19 --allow-foreign --gate-wait-s 1 || { echo "SMOKE tpcc $b FAILED"; return 1; }
         done
     fi
-    specs+=("tpcc:$(non_native "$TL_BACKENDS" table)" "tpcc-native:arcadedb_embedded_native")
+    specs+=("tpcc:$(non_native "$TL_BACKENDS" table)")
+    case ",$TL_BACKENDS," in *,arcadedb_embedded_native,*) specs+=("tpcc-native:arcadedb_embedded_native") ;; esac
     for l in table lifecycle vector; do # these lanes have no `smoke` command of their own: the adapter CI job of the engine judges (every cell answered or declared, the vector recall floor)
         case "$l" in table) bl="$TL_BACKENDS" ;; lifecycle) bl="$LL_BACKENDS" ;; vector) bl="$VEC_ARMS" ;; esac
         for b in ${bl//,/ }; do

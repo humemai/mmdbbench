@@ -184,10 +184,13 @@ def _resolved_requirements(source: str) -> list:
 def lane_pins(root: Path = HERE) -> dict:
     """{package: {version: [files]}} of every `name==version` the lane wrappers, engines and CLIs carry. Comments are not pins."""
     found: dict = {}
+    env = root / "humemdb.env"  # the one HumemDB setting: the lane wrappers name the version by variable
+    setting = re.search(r"^HUMEMDB_VERSION=(\S+)$", env.read_text(encoding="utf-8"), re.M) if env.is_file() else None
+    humemdb = setting[1] if setting else "$HUMEMDB_VERSION"
     for pattern in LANE_FILES:
         for path in sorted(root.glob(pattern)):
             text = path.read_text(encoding="utf-8")
-            codes = [code_of(line) for line in text.splitlines()]
+            codes = [code_of(line).replace("$HUMEMDB_VERSION", humemdb) for line in text.splitlines()]
             if path.suffix == ".py":
                 codes += _resolved_requirements(text)
             for code in codes:

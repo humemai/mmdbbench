@@ -253,7 +253,10 @@ SHARED = [
 
 
 def lane_paths(lane):
-    return [f"experiments/{LANES[lane]['dir']}/*", f"experiments/test_{LANES[lane]['dir']}*.py"]
+    paths = [f"experiments/{LANES[lane]['dir']}/*", f"experiments/test_{LANES[lane]['dir']}*.py"]
+    if lane == "graph":
+        paths.append("experiments/graph_common.py")  # the LSQB Cypher texts (graph_lsqb)
+    return paths
 
 
 def registry(lane):
@@ -904,7 +907,9 @@ def graph_lsqb_check(deps, script, backend, work, cpus, mem_gb):
     ):
         if uv(deps, script, st):
             return [f"LSQB step {st[0]} failed"]
-    more, _ = judge(read_forms(study, backend), {}, (DECLARED,))
+    forms = read_forms(study, backend)
+    print(f"LSQB {backend}: " + ", ".join(f"{q} {f.get('outcome')}" for q, f in sorted(forms.items())), flush=True)
+    more, _ = judge(forms, {}, (DECLARED,))
     return [f"LSQB: {x}" for x in more]
 
 

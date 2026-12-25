@@ -22,7 +22,6 @@ Layout: records(id, title, year, court, cites, views, valid), edges(src, dst) wi
 an engine that stores the corpus in its own best form (a graph, a document) says so in its own class.
 """
 
-import itertools
 import json
 import os
 import re
@@ -1474,29 +1473,16 @@ COMMIT;""",
 
 
 class Lazy:
-    """A sequence read from a stream, for a loader that wants `len()`, in-order slices and iteration (the graph lanes' ArcadeDB loader): a slice must start where the last one
-    ended, and it reads only its own rows. `iter` starts the stream again."""
+    """A sequence read from a stream, for a loader that wants `len()` and iteration (the graph lanes' ArcadeDB loader). `iter` starts the stream again."""
 
     def __init__(self, make, n):
-        self.make, self.n, self.pos, self.it = make, n, 0, None
+        self.make, self.n = make, n
 
     def __len__(self):
         return self.n
 
     def __iter__(self):
         return iter(self.make())
-
-    def __getitem__(self, sl):
-        if not isinstance(sl, slice) or sl.step not in (None, 1):
-            raise TypeError("a Lazy sequence is read in order, by slices")
-        lo, hi = sl.start or 0, min(sl.stop, self.n)
-        if self.it is None or lo != self.pos:
-            if lo != 0:
-                raise ValueError(f"a Lazy sequence is read in order: asked for {lo}, the stream is at {self.pos}")
-            self.it = iter(self.make())
-        out = list(itertools.islice(self.it, max(0, hi - lo)))
-        self.pos = lo + len(out)
-        return out
 
 
 class CmArcadeMixin(EffortMixin):

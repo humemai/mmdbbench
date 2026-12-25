@@ -20,6 +20,7 @@ Run it the way the workflow does:  uv run --no-project python -I experiments/ada
 
 import argparse
 import fnmatch
+import importlib
 import json
 import os
 import shutil
@@ -252,7 +253,10 @@ SHARED = [
 
 
 def lane_paths(lane):
-    return [f"experiments/{LANES[lane]['dir']}/*", f"experiments/test_{LANES[lane]['dir']}*.py"]
+    paths = [f"experiments/{LANES[lane]['dir']}/*", f"experiments/test_{LANES[lane]['dir']}*.py"]
+    if lane == "graph":
+        paths.append("experiments/graph_common.py")  # the LSQB Cypher texts (graph_lsqb)
+    return paths
 
 
 def registry(lane):
@@ -887,6 +891,28 @@ def engine_deps(lane, backends):
     return deps
 
 
+def graph_lsqb_check(deps, script, backend, work, cpus, mem_gb):
+    """LSQB Q1 to Q9 of the graph OLAP lane (humemai/mmdbbench#993), its own schema and store: the same untimed steps on its stand-in."""
+    registry("graph")  # puts the kit on the path
+    lsqb = importlib.import_module("graph_lsqb")
+    if backend != "sqlite" and backend not in lsqb.ENGINES:
+        return []
+    data, study = os.path.join(work, "data"), os.path.join(work, "study")
+    common = ["--data-root", data, "--work", study, "--cpus", cpus, "--mem-gb", str(mem_gb), "--profile", "smoke"]
+    for st in (
+        ["make-synth", "--data-root", data, "--suite", "lsqb"],
+        ["prepare", *common],
+        ["load", *common, "--backend", backend],
+        ["qualify", *common, "--backend", backend],
+    ):
+        if uv(deps, script, st):
+            return [f"LSQB step {st[0]} failed"]
+    forms = read_forms(study, backend)
+    print(f"LSQB {backend}: " + ", ".join(f"{q} {f.get('outcome')}" for q, f in sorted(forms.items())), flush=True)
+    more, _ = judge(forms, {}, (DECLARED,))
+    return [f"LSQB: {x}" for x in more]
+
+
 def run_job(lane, backends, work, expected, cpus, mem_gb):
     if lane == "vector":
         return run_vector_job(backends, work, expected, cpus, mem_gb)
@@ -939,6 +965,8 @@ def run_job(lane, backends, work, expected, cpus, mem_gb):
             forms, caps = read_forms(study, b), read_caps(study, b)
             more, declared = judge(forms, caps, TABLE_DECLARED if lane == "table" else (DECLARED,))
             problems += more
+            if lane == "graph":
+                problems += graph_lsqb_check(deps, script, b, os.path.join(work, "lsqb", b), cpus, mem_gb)
             if lane in READBACK_LANES:
                 problems += [f"class read-back: {x}" for x in judge_readback(read_readback(study, b))]
             summary.append(summary_md(lane, b, forms, caps, problems, declared, time.time() - t_b))

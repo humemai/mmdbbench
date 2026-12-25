@@ -429,11 +429,11 @@ class GraphNeo4j(writes.CypherWrites, GraphBolt):
         os.makedirs(store, exist_ok=True)
         golden = f"gl_{self.name}_{uuid.uuid4().hex[:8]}"
         _docker("volume", "create", "--label", tl.LABEL, "--label", tl.RUN_LABEL, golden)
-        tables = data.read_tables(data_dir)
+        tables = self.read_input(data_dir)
         csv_dir = tempfile.mkdtemp(prefix="gl-neo4j-import-")
         ok = False
         try:
-            write_neo4j_import_files(tables, csv_dir)  # file writing is apart from the clock of the load (#883)
+            self.write_import_files(tables, csv_dir)  # file writing is apart from the clock of the load (#883)
             t0 = time.time()
             heap, cache, _ = self.memory()
             self.cname = f"gl-neo4j-import-{uuid.uuid4().hex[:10]}"  # recorded so that a failed import is cleaned up
@@ -459,7 +459,7 @@ class GraphNeo4j(writes.CypherWrites, GraphBolt):
                     f"{csv_dir}:{IMPORT_DIR}:ro",
                     self.IMAGE,
                     "neo4j-admin",
-                    *NEO4J_IMPORT_ARGS,
+                    *self.import_args(),
                 ],
                 capture_output=True,
                 text=True,
@@ -473,7 +473,7 @@ class GraphNeo4j(writes.CypherWrites, GraphBolt):
             container_start_s = time.time() - t_start  # the container start is apart from the clock of the load (#883)
             t1 = time.time()
             with self.driver.session() as s:
-                for label in LABELS:
+                for label in self.LABELS:
                     s.run(self.index_ddl(label)).consume()
                 self.await_indexes(s)
                 build_s = self.import_s + (time.time() - t1)
@@ -494,10 +494,21 @@ class GraphNeo4j(writes.CypherWrites, GraphBolt):
             "import_s": self.import_s,
             "rows": counts,
             "bulk_path": self.BULK_PATH,
-            "indexes": [f"{lb}(id)" for lb in LABELS],
+            "indexes": [f"{lb}(id)" for lb in self.LABELS],
             "volume": golden,
             "server_version": version,
         }
+
+    LABELS = LABELS
+
+    def read_input(self, data_dir):
+        return data.read_tables(data_dir)
+
+    def write_import_files(self, tables, out):
+        write_neo4j_import_files(tables, out)
+
+    def import_args(self):
+        return NEO4J_IMPORT_ARGS
 
     def cypher_shortest(self, qid, binding):
         a, b = binding

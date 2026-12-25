@@ -328,7 +328,17 @@ def test_the_t08_passage_set_of_the_data_set_is_the_one_the_kit_checks(tmp_path)
         assert subprocess.run(["bash", "-c", fn + "\ncheck_t08_set"], env=env, capture_output=True).returncode == code
 
 
-def test_the_queue_labels_need_only_the_memory_shape_from_the_host():
+def test_the_memory_budget_follows_from_the_host():
+    """#794: no host sets the budget, so without this the run would stop at `confirm-capped`, after every load."""
+    show = '. ./config.env; echo "$QUEUE_BUDGET_GB $QUEUE_MARGIN_MB"'
+    env = {"PATH": os.environ["PATH"], "HOME": os.environ["HOME"]}
+    out = subprocess.run(["bash", "-euc", show], cwd=KIT, env=env, capture_output=True, text=True, check=True).stdout
+    with open("/proc/meminfo") as f:
+        total = int(re.search(r"^MemTotal:\s+(\d+)", f.read(), re.M).group(1))
+    assert out.split() == [str(total // 1048576 - 5), "1024"]
+
+
+def test_the_queue_labels_need_the_memory_shape():
     body = (
         "set -u\n"
         + subprocess.run(

@@ -303,18 +303,6 @@ def _py(code, **env):
     return subprocess.run([sys.executable, "-c", code], cwd=HERE, env=e, capture_output=True, text=True)
 
 
-def test_phase_marks_import_nothing_without_a_probe_dir():
-    code = (
-        "import sys, io, bench_common as b\n"
-        "cls = getattr(b, 'PhaseBeat')\n"
-        "p = cls(out=io.StringIO()); p.mark('build-done'); p.mark('close-start')\n"
-        "print('memory_probe' in sys.modules)\n"
-    )
-    r = _py(code)
-    assert r.returncode == 0, r.stderr
-    assert r.stdout.split() == ["False"]
-
-
 def test_2611_enabled():
     r = _py(
         "import memory_probe as m; print(m.enabled(), m.HostProbe.maybe('x', '/tmp/x') is not None)",

@@ -49,20 +49,7 @@
       "version": "1.0.0",
       "source": "dockerhub",
       "repository": "pgvector/pgvector",
-      "stable": "^(?P<v>\\d+\\.\\d+\\.\\d+)-pg\\d+$",
-      "variants": [
-        {
-          "digest": "4bdc16048580b56345bca441bffe8d9b45dd2f5d76963808c853df1661df6e00",
-          "version": "0.8.7",
-          "files": ["Dockerfile.pgage"],
-          "compatible": {
-            "tags": "-pg18$",
-            "because": "Apache AGE supports PostgreSQL up to 18, and the AGE image is built FROM the pg18 build",
-            "constraint": "Apache AGE (graph arm, cross-model arm)"
-          },
-          "exception": "PostgreSQL + Apache AGE (pgage_graph, pg_age_e2)"
-        }
-      ]
+      "stable": "^(?P<v>\\d+\\.\\d+\\.\\d+)-pg\\d+$"
     },
     "postgres": {
       "digest": "3fb624f672a1cb628d0bdc0f533cffad31345421eedf16ab1f85ed1ea0d07d2e",
@@ -107,24 +94,6 @@
     "arcadedb-driver": {
       "exception": "arcadedb-driver on the client line"
     },
-    "falkordb": {
-      "exception": "falkordb (client of the FalkorDB arms)"
-    },
-    "lancedb": {
-      "exception": "QuestDB, LanceDB (no landed rows)"
-    },
-    "pymilvus": {
-      "exception": "pymilvus with minio, azure-storage-blob and ml-dtypes (clients of the Milvus arms)"
-    },
-    "minio": {
-      "exception": "pymilvus with minio, azure-storage-blob and ml-dtypes (clients of the Milvus arms)"
-    },
-    "azure-storage-blob": {
-      "exception": "pymilvus with minio, azure-storage-blob and ml-dtypes (clients of the Milvus arms)"
-    },
-    "ml-dtypes": {
-      "exception": "pymilvus with minio, azure-storage-blob and ml-dtypes (clients of the Milvus arms)"
-    },
     "sqlean.py": {
       "exception": "sqlean.py (the SQLite of the SQLite arms, pinned to the SQLite inside HumemDB)"
     },
@@ -156,16 +125,10 @@
       "own": "the official ArcadeDB driver layer of the served arms and its locked dependencies"
     }
   },
-  "apt": {
-    "postgresql-18-age": {
-      "source": "apt",
-      "url": "https://apt.postgresql.org/pub/repos/apt/dists/bookworm-pgdg/main/binary-amd64/Packages.gz",
-      "exception": "PostgreSQL + Apache AGE (pgage_graph, pg_age_e2)"
-    }
-  },
+  "apt": {},
   "floating": {
     "python:3.12-slim": {
-      "note": "the base of the client and dense images, a build base and not a comparator: its SQLite library (3.46.1) is not what the SQLite arms run since 2026-12-18 (sqlite_pin.py, sqlean.py); sqlite-vec and Chroma keep the stock module"
+      "note": "the base of the client and dense images, a build base and not a comparator: its SQLite library (3.46.1) is not what the SQLite arms run since 2026-12-18 (sqlite_pin.py, sqlean.py)"
     }
   }
 }

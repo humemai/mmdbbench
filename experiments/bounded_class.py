@@ -408,19 +408,15 @@ def sync_check_for(key, cls, calls, commits, group_commit_shown=False):
 
 def count_sync_calls(child_code, commits, workdir, cpus="14,15"):
     """Count the durability calls of a short untimed pass: `child_code` (Python source) runs in a child under `strace -f` and must print one JSON line
-    `{"t0": epoch seconds, "t1": epoch seconds}` around its `commits` single-statement autocommit writes. The parser and the window rule are those of
-    the durability audit (`experiments/durability_audit/audit.py`). Returns {"calls", "commits", "tracer"}, or {"status": "not run", "reason"} when no
+    `{"t0": epoch seconds, "t1": epoch seconds}` around its `commits` single-statement autocommit writes. The parser is
+    `sync_trace.py`. Returns {"calls", "commits", "tracer"}, or {"status": "not run", "reason"} when no
     tracer can run here. The tracer slows every call: the count is a count and never a timing."""
     import shutil
 
     if shutil.which("strace") is None:
         return {"status": "not run", "reason": "strace is not installed on this host"}
-    here = os.path.dirname(os.path.abspath(__file__))
-    sys.path.insert(0, os.path.join(here, "durability_audit"))
-    try:
-        import audit
-    finally:
-        sys.path.pop(0)
+    import sync_trace
+
     os.makedirs(workdir, exist_ok=True)
     log = os.path.join(workdir, "strace.log")
     argv = [
@@ -436,7 +432,7 @@ def count_sync_calls(child_code, commits, workdir, cpus="14,15"):
         "-o",
         log,
         "-e",
-        f"trace={audit.TRACE}",
+        f"trace={sync_trace.TRACE}",
         sys.executable,
         "-I",
         "-c",
@@ -453,12 +449,12 @@ def count_sync_calls(child_code, commits, workdir, cpus="14,15"):
     if r.returncode or not window or not os.path.exists(log):
         return {"status": "not run", "reason": ("the traced child failed: " + (r.stderr or r.stdout)[-400:]).strip()}
     with open(log, errors="replace") as fh:
-        summ = audit.summarize(fh, [("commits", window["t0"], window["t1"])])
+        summ = sync_trace.summarize(fh, [("commits", window["t0"], window["t1"])])
     return {
         "calls": summ["commits"]["total_sync_calls"],
         "commits": commits,
         "counts": summ["commits"]["counts"],
-        "tracer": "strace -f (experiments/durability_audit/audit.py parser)",
+        "tracer": "strace -f (experiments/sync_trace.py parser)",
     }
 
 

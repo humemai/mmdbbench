@@ -51,31 +51,8 @@ declare -A PKGS=(
   #
   # NOTHING STALE. Pinning ArcadeDB to a current release while comparators sit
   # months behind is unfair in our favour, and it is the first thing a reviewer
-  # checks. qdrant-client, pymilvus, elasticsearch and ladybug were all behind.
+  # checks. qdrant-client, elasticsearch and ladybug were all behind.
   [arcadedb]="$ARCADE_PKGS"
-  # 2.0.1 FROM 2026-11-25 (humemai/mmdbbench#114, #175). THE HOLD BELOW WAS LIFTED: it said DuckPGQ registers no syntax on 2.0.0, and that
-  # check never set DuckDB 2.0's grammar-extension switch. After `LOAD duckpgq`, `SET active_grammar_extensions = ['duckpgq']` makes
-  # CREATE PROPERTY GRAPH and GRAPH_TABLE ... MATCH parse on duckdb 2.0.0 (duckpgq 29ca668a22) and 2.0.1 (7e300af593); without it 2.0.1
-  # answers `Parser Error` at PROPERTY (laptop probe 2026-11-25, in memory). The adapters set it (bench_common.duckpgq_enable) on 2.x and do
-  # nothing on 1.x. The 2.0.1 community builds exist for `vss` and `duckpgq` (HTTP 200, 2026-11-25). The comment that follows is the
-  # 2026-10-23 record of the hold, kept as history; the pin it names (1.5.6) is the one this line replaced.
-  #
-  # 1.5.6, NOT 2.0.0 (2026-10-23, the bump from 1.5.4): DuckDB 2.0.0 is out and
-  # its `vss` build and the `duckpgq` community build both exist for it, but
-  # DuckPGQ LOADs on 2.0.0 (build 29ca668a22) without registering any of its
-  # syntax: CREATE PROPERTY GRAPH and GRAPH_TABLE ... MATCH both answer
-  # "Parser Error: syntax error", with or without `SET enable_legacy_parser`
-  # and `allow_parser_override_extension` (laptop, duckdb 2.0.0 from PyPI), so
-  # the graph arm cannot be measured on it. 1.5.6 is the newest DuckDB at
-  # which every arm can be measured (DECISIONS #103d: latest MEASURABLE, not
-  # highest): VSS HNSW and DuckPGQ (build 61f5d082) both work on it. Drop this
-  # hold when a DuckPGQ build for 2.x parses; check with
-  # `INSTALL duckpgq FROM community; LOAD duckpgq; CREATE PROPERTY GRAPH g
-  # VERTEX TABLES (t)` on the new duckdb. One DuckDB version wears the page
-  # (#103c's sibling rule, the two-version trap this file guards against
-  # below), so documents, time series, dense VSS and the DuckPGQ graph arm
-  # all pin here. The client and dense lines carry the OCTOBER RE-PIN of
-  # 2026-09-19 (COMPARATORS.md, "The October re-pin").
   [duckdb]="duckdb==2.0.1 $HARNESS_PKGS"
   # ladybug 0.24.0 FROM 2026-12-22 (humemai/mmdbbench#873; 0.23.1 before it, PyPI 2026-12-20). 0.24.0 fetches its `vector` extension from the v0.24.0
   # path (sha256 b030b931..., 1165080 bytes, Last-Modified Sat, 19 Dec 2026 23:12:21 GMT; read on a temporary HOME with 0.24.0 on Python 3.12), a new
@@ -102,14 +79,12 @@ declare -A PKGS=(
   # python-arango 8.3.6 to 8.3.7, redis 8.1.0 to 8.2.0. Each is the latest on PyPI and supports Python 3.12; the readings and every client that STAYS
   # behind its latest (with its exception line) are in COMPARATORS.md, "Client packages", and comparator_constraints.json. The image is rebuilt anyway
   # (ladybug 0.22.3), so this is the one rebuild in which they move.
-  [client]="requests==2.34.2 psycopg[binary]==3.3.11 $HARNESS_PKGS surrealdb[embedded]==3.0.0 qdrant-client==1.21.0 pymilvus[bulk_writer]==3.0.2 minio==7.2.20 azure-storage-blob==12.31.0 ml-dtypes==0.6.0 elasticsearch==9.6.2 neo4j==6.4.1 ladybug==0.24.0 pymongo==4.20.3 python-arango==8.3.8 falkordb==1.7.1 redis==8.2.1 neo4j-rust-ext==6.4.1.0 pgvector==0.5.1 arcadedb-driver==0.2.0 sqlean.py==3.54.1.0"
+  [client]="requests==2.34.2 psycopg[binary]==3.3.11 $HARNESS_PKGS surrealdb[embedded]==3.0.0 qdrant-client==1.21.0 elasticsearch==9.6.2 neo4j==6.4.1 ladybug==0.24.0 pymongo==4.20.3 python-arango==8.3.8 redis==8.2.1 neo4j-rust-ext==6.4.1.0 pgvector==0.5.1 arcadedb-driver==0.2.0 sqlean.py==3.54.1.0"
   # arcadedb-driver==0.2.0 on the client line stays 0.2.0 ON PURPOSE (DECISIONS #259 (2)): this line is the build arg of dbbench:client, the
   # image every comparator's measured rows ran on, and any edit to it rebuilds that image under a new digest. The served ArcadeDB arms run on
   # the `client-arcadedb` layer below (ARCADEDB_DRIVER_PKGS, lean_http.OFFICIAL_PIN = 0.4.0), not on this driver.
-  # ladybug==0.24.0 is the SAME pin as the client line above, here for the composed embedded cross-model arm
-  # (composed_embedded_sqlite_lance_ladybug, 2026-10-25): SQLite + LanceDB + LadybugDB must import in ONE process, and
-  # lancedb lives in this image. No new version: the dense lane's arms import none of it.
-  [dense]="chromadb==1.5.9 lancedb==0.39.0 sqlite-vec==0.1.9 duckdb==2.0.1 ladybug==0.24.0 sqlean.py==3.54.1.0 $HARNESS_PKGS"
+  # The audit's SQLite and LadybugDB arms (audit_cell_cores.py); ladybug is the SAME pin as the client line above.
+  [dense]="ladybug==0.24.0 sqlean.py==3.54.1.0 $HARNESS_PKGS"
 )
 # RUNTIME EXTENSIONS ARE PINNED BY SHA256 AND INSTALLED AT IMAGE BUILD TIME (2026-10-25). The client image's LadybugDB arms
 # (ladybug_e2, ladybug_dense, ladybug_lifecycle) used to run `INSTALL vector` in every cell, which downloads the binary from
@@ -123,7 +98,7 @@ declare -A PKGS=(
 # v0.24.0/linux_amd64/vector/libvector.lbug_extension (the file ladybug 0.24.0 fetches), Last-Modified Sat, 19 Dec 2026 23:12:21 GMT, 1165080 bytes.
 # (v0.23.0, the file of 0.23.1: sha256 98bd6fba57c042295f41560c9a6b551db463e4287d881b7cc6f06f2311b5803b, 1164344 bytes, until 2026-12-22.)
 LADYBUG_EXTENSIONS="vector=b030b931feeab5091e785625add18f43a4bd155fb97a7110b44570f187c30d1a"
-# DuckDB's `INSTALL vss` and `INSTALL duckpgq FROM community` still run in the cell (it records the extension version on the
+# DuckDB's `INSTALL vss` still runs in the cell (it records the extension version on the
 # row); baking them the same way is the open follow-up in COMPARATORS.md, "Runtime extensions".
 # A GUARD, not a comment. The dev pin above survived because nothing checked
 # it. BENCH_ALLOW_DEV=1 is the deliberate escape hatch for engine debugging.
@@ -205,7 +180,7 @@ echo "jpype pin: $JPYPE_VERSION"
 # test_instrument_method.py; OfficialSession refuses to start on any other version.
 ARCADEDB_DRIVER_PKGS="arcadedb-driver==0.4.0 httpx==0.28.1 httpcore==1.0.9 h11==0.16.0 anyio==4.16.0 idna==3.20 certifi==2026.10.23 attrs==26.1.0 typing-extensions==4.16.0 websockets==17.4"
 
-targets=("$@"); [ ${#targets[@]} -eq 0 ] && targets=(arcadedb duckdb client client-arcadedb dense pg-age mongo-search composed)
+targets=("$@"); [ ${#targets[@]} -eq 0 ] && targets=(arcadedb duckdb client client-arcadedb dense mongo-search composed)
 for be in "${targets[@]}"; do
   if [ "$be" = "client-arcadedb" ]; then
     # The served ArcadeDB client image: dbbench:client + the official driver (Dockerfile.client-arcadedb). It is built FROM the local dbbench:client,
@@ -230,13 +205,6 @@ for be in "${targets[@]}"; do
     # build has the same provenance a pulled image would.
     echo "=== dbbench:mongo-search (Dockerfile.mongosearch)"
     docker build -q -t dbbench:mongo-search -f Dockerfile.mongosearch . >/dev/null && echo "  ok"
-    continue
-  fi
-  if [ "$be" = "pg-age" ]; then
-    # PostgreSQL 17 + pgvector + Apache AGE, a server image (Dockerfile.pgage),
-    # the cross-model lane's "one engine" rival (2026-09-11).
-    echo "=== dbbench:pg-age (Dockerfile.pgage)"
-    docker build -q -t dbbench:pg-age -f Dockerfile.pgage . >/dev/null && echo "  ok"
     continue
   fi
   # AN UNKNOWN TARGET IS AN ABORT, NOT AN EMPTY IMAGE. ${PKGS[$be]} expands

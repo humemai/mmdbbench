@@ -215,7 +215,7 @@ class Engine:
     # a short untimed pass of single-statement commits, for the count of durability calls (design 3.0); in-process engines only
     def probe_open(self, run_dir):
         raise NotImplementedError(
-            f"{self.name} is a served engine: its calls are counted on the server side by experiments/durability_audit, not under this tracer"
+            f"{self.name} is a served engine: its calls are counted on the server side by the durability audit (docs/durability-audit.md), not under this tracer"
         )
 
     def probe_commit(self, i):

@@ -1,4 +1,4 @@
-"""Engines of the graph lanes. Two run here, as the reference adapters of the lane (SQLite and DuckDB on plain tables, one SQL text for both: a hop is a join on
+"""Engines of the graph lanes. One runs here, as the reference adapter of the lane (SQLite on plain tables: a hop is a join on
 the `knows` table and a variable-length pattern is a recursive common table expression, design 3.5, "Who runs what"). They reuse the table lanes' engine classes
 (open of a store, settings read-back). Every engine of the roster that this harness does not run yet is a stub whose cells are rows that say `not run` and why.
 
@@ -37,7 +37,6 @@ DEPTH = data.MAX_DEPTH
 # The row of design 6.6 that each backend's durability class is read from (`bounded_class.ROWS`).
 ENGINE_DESIGN_ROW = {
     "sqlite": "sqlite",
-    "duckdb": "duckdb",
     "humemdb": "humemdb",
     "arangodb": "arangodb",
     "arcadedb_embedded": "arcadedb",
@@ -75,7 +74,7 @@ def _reach(depth):
 
 
 def sql_text(qid):
-    """The SQL of one cell (the same text for SQLite and DuckDB). Parameters are `?` in the order of the binding. Written by us from the logical definitions
+    """The SQL of one cell. Parameters are `?` in the order of the binding. Written by us from the logical definitions
     of `graph_cells`; nothing here is specific to one engine."""
     if qid == "G01":
         return "SELECT dst, since FROM knows WHERE src = ? ORDER BY since DESC, dst"

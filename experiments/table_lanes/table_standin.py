@@ -1,7 +1,7 @@
 """A stand-in for the official TPC-H `dbgen` and `qgen`, built from DuckDB's own `tpch` extension (humemai/mmdbbench#328).
 
 The official tools are only given out through the registration form at tpc.org, and their EULA says not to re-host them, so a CI runner cannot fetch them
-and the table lanes' smoke could not run there. This module produces what `table_cli.py smoke-data` produces from them, at SF 0.01, from DuckDB:
+and the table lanes' smoke could not run there. This module produces their data, refresh sets and queries at SF 0.01 from DuckDB:
 
   data/<table>.tbl        the eight tables in the dbgen format (`|` separated, a `|` at the end of every line)
   updates/                the refresh sets: orders.tbl.u1 and u2, lineitem.tbl.u1 and u2, delete.1 and delete.2 (see `refresh_sets`)

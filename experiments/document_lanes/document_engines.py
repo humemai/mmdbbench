@@ -1,7 +1,7 @@
 """Engines of the document lanes. The four that run here reuse the table lanes' engine classes (container, clone per run, cpuset, settings read-back,
 durability class) and only change what they store and how they answer the thirteen queries:
 
-  sqlite, duckdb, postgresql   documents as a JSON column (`works(id, doc)`), the JSON functions of the engine; baselines by design (3.3)
+  sqlite, postgresql           documents as a JSON column (`works(id, doc)`), the JSON functions of the engine; baselines by design (3.3)
   arcadedb_embedded            a document type `Work` with the document API forms of SQL that the pinned release has (no PostgreSQL-style SQL yet)
 
 The same tuning rules hold for every engine: the memory budget of the cell in the vendor's proportion, the durability class `bounded` set explicitly (D02 also runs once at `strict`, the check cell), and the indexes the vendor

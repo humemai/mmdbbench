@@ -19,20 +19,16 @@ publish = [
 ]
 
 [tool.ruff]
-# Dated one-off research scripts (studies, audits, digests, preregistration drafts) are kept byte for byte as they ran, because their notes and results cite
+# Dated one-off research scripts (the study kits) are kept byte for byte as they ran, because their notes and results cite
 # their lines; the copied bindings are another repository's code; the fixtures, results and evidence are data. None of them is reformatted or linted.
-# The maintained code is linted: experiments/ (except those data folders), research/tools, research/release-recipe and benchmarks/footprint-ladder.
+# The maintained code is linted: experiments/ (except those data folders) and benchmarks/footprint-ladder.
 # The same paths are excluded in `exclude` of .pre-commit-config.yaml.
 extend-exclude = [
   "research/studies",
-  "research/audits",
-  "research/digests",
-  "research/prereg-drafts",
   "benchmarks/python-bindings",
   "experiments/results",
   "experiments/fixtures",
   "experiments/evidence",
-  "experiments/pilot164",
 ]
 # pre-commit passes file names, and ruff skips `extend-exclude` for a named file unless this is set.
 force-exclude = true
@@ -53,5 +49,3 @@ select = ["E4", "E7", "E9", "F"]
 "experiments/page_check.py" = ["E402"]
 "experiments/provenance_check.py" = ["E402"]
 "experiments/test_vector_lane_queue.py" = ["E402"]
-"research/tools/test_ab.py" = ["E402"]
-"research/tools/test_laptop_noise.py" = ["E402"]

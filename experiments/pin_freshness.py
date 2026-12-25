@@ -55,7 +55,6 @@ PIN_FILES = (
     "Dockerfile.client-arcadedb",
     "Dockerfile.composed",
     "Dockerfile.mongosearch",
-    "Dockerfile.pgage",
 )
 
 # THE LANE WRAPPERS pin the wheels the lanes run (humemai/mmdbbench#649): the files below are read for every `name==version` and, for the ArcadeDB

@@ -814,22 +814,6 @@ def test_qdrant_rows_carry_the_stored_vector_bytes_and_set_ledger_restores_the_m
     assert (eng._a, eng._b) == (7, 9) and eng.cl.calls == [("upsert", "ledger", 2, True)]
 
 
-# ---------------------------------------------------------------- the Chroma class (embedded, no multi-statement transaction, vector part present)
-
-
-class _FakeCollection:
-    def __init__(self, calls, name):
-        self.calls, self.name = calls, name
-
-    def __getattr__(self, call):
-        if call in ("add", "update", "delete", "get", "count", "query"):
-            return lambda *a, **kw: (
-                self.calls.append((self.name, call)),
-                {"ids": [], "metadatas": [{"v": 5}, {"v": 7}][:0]},
-            )[1]
-        raise AttributeError(call)
-
-
 def test_a_served_container_carries_the_driver_run_owner_label_that_cleanup_run_matches(
     tmp_path, fake_docker, monkeypatch
 ):

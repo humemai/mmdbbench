@@ -7,7 +7,6 @@ is installed (CI has none; `lifecycle_cli.py smoke` covers it).
 """
 
 import argparse
-import importlib.util
 import inspect
 import json
 import os
@@ -933,32 +932,6 @@ def test_stub_and_class_unreachable_rows(study, lanes, monkeypatch):
     assert run_cell(study, "lancedb", "growth", "strict")["outcome"] == "class unreachable"
     assert not le.STUBS  # every engine of the roster has a class
     assert run_cell(study, "neo4j", "kill", "strict")["class_flag"] == "stricter"
-
-
-# ---------------------------------------------------------------- the LanceDB class (embedded, no transaction over two tables, class unreachable, #336)
-
-
-@pytest.mark.skipif(
-    importlib.util.find_spec("lancedb") is None or importlib.util.find_spec("pyarrow") is None,
-    reason="lancedb is not installed here",
-)
-def test_lancedb_runs_its_bounded_cells_and_the_strict_cell_is_class_unreachable(study, lanes):
-    g = run_cell(study, "lancedb", "growth", "bounded")
-    assert (
-        g["outcome"] == "answered"
-        and g["transaction"] == "no multi-statement transaction"
-        and g["vector"] == "present"
-        and g["class_flag"] == "class unreachable"
-    )
-    assert (
-        g["settings_ok"] is True
-        and g["engine_version"].startswith("lancedb ")
-        and g["forms"]["checkpoint"].startswith("cannot express")
-    )
-    assert all(s["probe"]["recall_at_10"] >= 0.90 and s["probe"]["point_get_wrong"] == 0 for s in g["steps"])
-    k = run_cell(study, "lancedb", "kill", "bounded")
-    assert k["outcome"] == "answered" and k["failures"] == [] and "torn_parts" in k
-    assert run_cell(study, "lancedb", "growth", "strict")["outcome"] == "class unreachable"
 
 
 def test_only_bounded_and_strict_are_registered(study, lanes):

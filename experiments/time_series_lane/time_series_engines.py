@@ -468,7 +468,7 @@ class TsPostgres(TsBase, tl.PostgresEngine):
     engines (design 3.8: the agreed output of PostgreSQL and DuckDB is the reference), through psycopg, autocommit. Bulk path: `COPY FROM STDIN` (PostgreSQL's documented bulk-load
     path), indexes built after the load inside the clock. The class is `synchronous_commit` as a server flag at the start of the container (`off` for `bounded`, `on` for `strict`, `fsync` on
     at both, design 6.6), read back with `SHOW`; one container per run on a clone of the loaded volume, or on an empty volume for an ingest cell (`fresh`). The sync calls of a served
-    engine are counted on the server side by `experiments/durability_audit`, not under this kit's tracer, so `qualify` records them as `not run` for this class. `avg` of an integer
+    engine are counted on the server side by the durability audit (docs/durability-audit.md), not under this kit's tracer, so `qualify` records them as `not run` for this class. `avg` of an integer
     column is a `numeric` in PostgreSQL: the answer is read as a float, as the other engines return it."""
 
     name = "postgresql"
@@ -1753,7 +1753,7 @@ class TsArcadeServer(ArcadeTsSql, TsBase, tl.Engine):
     """The ArcadeDB server in a container (the image of the key-value lane, pinned by digest), the native TIMESERIES type, SQL over HTTP (`/api/v1/command` and `/api/v1/query`). Bulk path: the
     server's own time-series endpoint, `POST /api/v1/ts/<db>/write?precision=s`, InfluxDB line protocol in chunks of 10,000 lines (the endpoint is the server's documented bulk path for a
     time-series type), inside the clock. The class is `arcadedb.txWalFlush` in `JAVA_OPTS` at the start of the container (0 for `bounded`, 1 for `strict`), read back from `schema:database`; one
-    container per run on a clone of the loaded volume, or on an empty volume for an ingest cell. The sync calls of a served engine are counted on the server side by `experiments/durability_audit`."""
+    container per run on a clone of the loaded volume, or on an empty volume for an ingest cell. The sync calls of a served engine are counted on the server side by the durability audit (docs/durability-audit.md)."""
 
     name = "arcadedb_server"
     klass = "served"

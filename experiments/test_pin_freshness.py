@@ -37,15 +37,13 @@ def test_every_image_digest_in_the_code_is_a_pin():
     assert in_code and in_code == collected
 
 
-def test_the_packages_the_apt_pin_the_jpype_pin_and_the_floating_base_are_read():
+def test_the_packages_the_jpype_pin_and_the_floating_base_are_read():
     names = {(p.kind, p.name) for p in P.collect_pins()}
     for want in (
         ("pypi", "duckdb"),
         ("pypi", "psycopg"),
-        ("pypi", "pymilvus"),
         ("pypi", "jpype1"),
         ("pypi", "arcadedb-driver"),
-        ("apt", "postgresql-18-age"),
         ("floating", "python:3.12-slim"),
         ("image", "postgres"),
         ("image", "mongodb/mongodb-community-search"),
@@ -148,7 +146,7 @@ def _case(tmp_path):
         tmp_path,
         {
             "build_images.sh": 'PKGS="newest==2.0 stale==1.0 kept==1.0 gone==1.0 short==5.0 mine==0.1"\n',
-            "Dockerfile.pgage": f"FROM db@sha256:{DIGEST}\nRUN apt-get install -y postgresql-18-ext=1.0.0~rc0-1\n",
+            "Dockerfile.composed": f"FROM db@sha256:{DIGEST}\nRUN apt-get install -y postgresql-18-ext=1.0.0~rc0-1\n",
         },
     )
     sources = {
@@ -440,16 +438,16 @@ def test_the_report_reads_the_image_digests_of_the_sources_it_is_given(tmp_path)
 
 
 def test_one_image_name_carries_two_pins_through_variants(tmp_path):
-    """The vector lane and the AGE base are both `pgvector/pgvector`: each digest is judged against its own version, rule and exception."""
+    """The vector lane and an image base are both `pgvector/pgvector`: each digest is judged against its own version, rule and exception."""
     other = "b" * 64
     root = _root(
         tmp_path,
-        {"adapter_ci.py": f'a = "db@sha256:{DIGEST}"\n', "Dockerfile.pgage": f"FROM db@sha256:{other}\n"},
+        {"adapter_ci.py": f'a = "db@sha256:{DIGEST}"\n', "Dockerfile.composed": f"FROM db@sha256:{other}\n"},
     )
     (tmp_path / "stray").mkdir()
     stray = _root(
         tmp_path / "stray",
-        {"adapter_ci.py": f'a = "db@sha256:{other}"\n', "Dockerfile.pgage": f"FROM db@sha256:{other}\n"},
+        {"adapter_ci.py": f'a = "db@sha256:{other}"\n', "Dockerfile.composed": f"FROM db@sha256:{other}\n"},
     )
     sources = {
         "images": {
@@ -463,7 +461,7 @@ def test_one_image_name_carries_two_pins_through_variants(tmp_path):
                     {
                         "digest": other,
                         "version": "18.7",
-                        "files": ["Dockerfile.pgage"],
+                        "files": ["Dockerfile.composed"],
                         "compatible": {"tags": r"^18\.", "because": "the extension stops at 18", "constraint": "ext"},
                     }
                 ],
@@ -482,12 +480,12 @@ def test_one_image_name_carries_two_pins_through_variants(tmp_path):
             )
     assert rows[DIGEST]["status"] == "current" and rows[DIGEST]["pinned"] == "19.0"
     assert rows[other]["status"] == "blocked" and rows[other]["pinned"] == "18.7"
-    # the same old digest in adapter_ci.py (a vector arm reverted to the pg18 build) is not covered by the AGE-only exception
+    # the same old digest in adapter_ci.py (a vector arm reverted to the pg18 build) is not covered by the one-file exception
     (pin,) = [p for p in P.collect_pins(stray) if p.kind == "image"]
-    assert set(pin.files) == {"adapter_ci.py", "Dockerfile.pgage"}
+    assert set(pin.files) == {"adapter_ci.py", "Dockerfile.composed"}
     row = P.judge(pin, sources, {"constraints": [{"component": "ext"}], "exceptions": []}, _fetcher(answers), {})
     assert (
         row["status"] == "behind"
-        and "allowed only in Dockerfile.pgage" in row["note"]
+        and "allowed only in Dockerfile.composed" in row["note"]
         and "adapter_ci.py" in row["note"]
     )

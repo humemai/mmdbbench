@@ -32,7 +32,7 @@ def test_half_of_the_budget():
 def test_every_start_of_a_server_passes_it():
     found = []
     for root, dirs, files in os.walk(HERE):
-        dirs[:] = [d for d in dirs if d not in ("durability_audit", "__pycache__", "results", "runs")]
+        dirs[:] = [d for d in dirs if d not in ("__pycache__", "results", "runs")]
         for f in files:
             p = os.path.relpath(os.path.join(root, f), HERE)
             if not f.endswith(".py") or f.startswith("test_") or p == "audit_cell_cores.py":  # the audit times nothing
@@ -87,7 +87,7 @@ def test_every_open_of_the_embedded_store_sets_it():
     found = []
     for f in glob.glob(os.path.join(HERE, "*", "*.py")):
         p = os.path.relpath(f, HERE)
-        if os.path.basename(p).startswith("test_") or p.startswith("durability_audit"):  # the audit times nothing
+        if os.path.basename(p).startswith("test_"):
             continue
         src = open(f).read()
         n = len(

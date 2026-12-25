@@ -253,7 +253,7 @@ def durability_record(a, commits=300):
             check_ = {
                 "class": cls,
                 "status": "not run",
-                "reason": "a served engine: its sync calls are counted on the server side by experiments/durability_audit",
+                "reason": "a served engine: its sync calls are counted on the server side by the durability audit (docs/durability-audit.md)",
             }
             counted = check_
         else:

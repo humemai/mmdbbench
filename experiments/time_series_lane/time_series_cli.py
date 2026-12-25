@@ -318,7 +318,7 @@ def durability_record(a, commits=300):
         if getattr(ENGINES[a.backend], "klass", "") == "served":
             counted = {
                 "status": "not run",
-                "reason": "a served engine: its sync calls are counted on the server side by experiments/durability_audit, the tracer of this kit follows a client process",
+                "reason": "a served engine: its sync calls are counted on the server side by the durability audit (docs/durability-audit.md), the tracer of this kit follows a client process",
             }
             check = {"class": cls, **counted}
         else:

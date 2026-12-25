@@ -165,7 +165,7 @@ What each engine pays for the strict class is measured on the bench host and pri
 
 **F11. Equivalent queries must return equivalent answers.** A benchmark that never checks the answer measures how fast an engine can be wrong: an adapter that dropped a filter, a group or a join condition would print a lead rather than a bug (DECISIONS #88). Recall against ground truth on the two vector lanes and the torn-state comparison in the cross-model trial are the only other cross-engine correctness checks.
 
-Every timed query whose answer is deterministic records a canonical digest of that answer, a row count, and a short readable sample, written by `bench_common.result_digest`. Three rules make the check mean something:
+Every timed query whose answer is deterministic records a canonical digest of that answer, a row count, and a short readable sample, (run 26.12 wrote it with `bench_common.result_digest`, which is in [commit `a407ee24`](https://github.com/humemai/mmdbbench/blob/a407ee24/experiments/bench_common.py)). Three rules make the check mean something:
 
 * The digest is computed from the object the **timed call returned**, outside
   the timed section. Re-running the query to digest it would digest a second

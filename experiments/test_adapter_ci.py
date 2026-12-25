@@ -228,9 +228,8 @@ def test_the_vector_lane_has_no_job_for_a_database_the_next_pass_does_not_run_th
     jobs = ci.build_matrix()[0]
     vec = {j["name"] for j in jobs if j["lane"] == "vector"}
     assert not vec & {"mongodb", "redis", "ladybugdb"} and "reference" in vec
-    others = [j for j in jobs if j["build_image"] != "dbbench:pg-age"]
-    composed = {"composed_qdrant_neo4j_sqlite", "composed_sqlite_lance_ladybug"}
-    mongo = [j for j in others if j["build_image"] and j["name"] not in composed]
+    composed = {"composed_qdrant_neo4j_sqlite"}
+    mongo = [j for j in jobs if j["build_image"] and j["name"] not in composed]
     assert {(j["lane"], j["name"]) for j in mongo} == {("text_search", "mongodb_search"), ("cross_model", "mongodb")}
     assert all(
         j["build_image"] == "dbbench:mongo-search"
@@ -238,7 +237,7 @@ def test_the_vector_lane_has_no_job_for_a_database_the_next_pass_does_not_run_th
         and j["build_file"].endswith("Dockerfile.mongosearch")
         for j in mongo
     )
-    assert {j["name"] for j in others if j["build_image"] == "dbbench:composed"} == {"composed_qdrant_neo4j_sqlite"}
+    assert {j["name"] for j in jobs if j["build_image"] == "dbbench:composed"} == {"composed_qdrant_neo4j_sqlite"}
 
 
 def test_the_two_arcadedb_arms_have_a_job_each_and_only_the_jvm_one_sets_up_java():

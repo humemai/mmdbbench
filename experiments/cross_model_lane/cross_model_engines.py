@@ -426,7 +426,7 @@ class CmPostgres(EffortMixin, CmBase, tl.PostgresEngine):
     index form, `ORDER BY v <#> q LIMIT 10`, so it is approximate and its recall is measured against the exact top-10; for the filtered cell the documented answer to a filter that
     removes index candidates, `hnsw.iterative_scan = strict_order` (pgvector 0.8), is set on the connection and read back. The class is `synchronous_commit` as a server flag at the
     start of the container (design 6.6), read back with `SHOW`; one container per run on a clone of the loaded volume. The hop is a join on the edge table (the AGE extension is a
-    separate arm). The sync calls of a served engine are counted on the server side by `experiments/durability_audit`, so `qualify` records them as `not run` for this class."""
+    separate arm). The sync calls of a served engine are counted on the server side by the durability audit (docs/durability-audit.md), so `qualify` records them as `not run` for this class."""
 
     name = "postgresql"
     klass = "served"

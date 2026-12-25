@@ -14,7 +14,6 @@
   txncheck     untimed: on a class with a transaction, a read_modify_write whose second write fails leaves no partial write (#547)
   readback     untimed: open the loaded engine at each class it has (bounded, and strict where it has a check cell), apply and READ BACK the class settings, fail on a difference
   durability   untimed: the setting read back at each class and the durability calls per commit under a tracer (design 3.0), in-process engines
-  smoke-data   tiny-scale data from the official dbgen, for smoke.sh (never a study input)
   standin-data the same from DuckDB's own dbgen, where the official tool cannot be fetched (CI), with a check against DuckDB's expected answers (never a study input)
 
 Run with the engines' packages in one environment, for example
@@ -517,24 +516,6 @@ def cmd_parallel(a):
     return 0
 
 
-def cmd_import_solo(a):
-    """Reuse the valid solo rows of an earlier pass as the solo column (PREREG-pass-2 section 7). The file's SHA-256 must be the one given."""
-    if core.sha256_file(a.source) != a.source_sha256:
-        print("IMPORT_FAIL: the file differs from the given SHA-256", file=sys.stderr)
-        return 2
-    path = p(a.work, "rows.jsonl")
-    have = {r.get("run_id") for r in core.read_rows(path)} if os.path.exists(path) else set()
-    keep = [
-        r
-        for r in analyze.valid(core.read_rows(a.source), "solo")
-        if r.get("role") == "data" and r.get("run_id") not in have
-    ]
-    for r in keep:
-        core.append_row(path, dict(r, reused_from=a.source_sha256[:16]))
-    print(f"imported {len(keep)} solo rows of {len({core.cell_id(r) for r in keep})} cells from {a.source_sha256[:16]}")
-    return 0
-
-
 def cmd_analyze(a):
     rows = core.read_rows(p(a.work, "rows.jsonl"))
     sched = (
@@ -629,53 +610,8 @@ def cmd_durability(a):
     )
 
 
-def cmd_smoke_data(a):
-    """Smoke data at a tiny scale from the official dbgen and qgen binaries (a built `dbgen/` of the kit) and its manifest. Never a study input."""
-    import subprocess
-
-    data = a.data_root
-    os.makedirs(p(data, "data"), exist_ok=True)
-    os.makedirs(p(data, "updates"), exist_ok=True)
-    os.makedirs(p(data, "queries-validation"), exist_ok=True)
-    env = dict(
-        os.environ, DSS_PATH=p(data, "data"), DSS_QUERY=os.path.join(a.dbgen_dir, "queries"), DSS_CONFIG=a.dbgen_dir
-    )
-    pre = ["taskset", "-c", a.solo_cpus]
-    sf = str(a.sf)
-    subprocess.run(
-        pre + [os.path.join(a.dbgen_dir, "dbgen"), "-f", "-s", sf],
-        cwd=a.dbgen_dir,
-        env=env,
-        check=True,
-        capture_output=True,
-    )
-    subprocess.run(
-        pre + [os.path.join(a.dbgen_dir, "dbgen"), "-f", "-s", sf, "-U", "2"],
-        cwd=a.dbgen_dir,
-        env=dict(env, DSS_PATH=p(data, "updates")),
-        check=True,
-        capture_output=True,
-    )
-    for n in range(1, 23):
-        out = subprocess.run(
-            [os.path.join(a.dbgen_dir, "qgen"), "-d", "-s", sf, str(n)],
-            cwd=a.dbgen_dir,
-            env=env,
-            check=True,
-            capture_output=True,
-            text=True,
-        ).stdout
-        open(p(data, "queries-validation", f"q{n}.sql"), "w").write(out)
-    rels = [f"data/{t}.tbl" for t in tpch.LOAD_ORDER] + [f"queries-validation/q{n}.sql" for n in range(1, 23)]
-    man = core.make_manifest(data, rels)
-    man.update({"dataset": "tpch-smoke", "scale": f"tpch_sf{sf}"})
-    json.dump(man, open(p(data, "inputs.json"), "w"), indent=1)
-    print("smoke data written", {r.split("/")[1]: v["bytes"] for r, v in list(man["files"].items())[:3]})
-    return 0
-
-
 def cmd_standin_data(a):
-    """The smoke data of `smoke-data` without the official tools: see table_standin.py. Never a study input."""
+    """Tiny-scale data without the official tools: see table_standin.py. Never a study input."""
     man = standin.build(a.data_root, a.sf)
     print("stand-in data written", {r.split("/")[1]: v["bytes"] for r, v in list(man["files"].items())[:3]})
     return 0
@@ -782,11 +718,6 @@ def parser():
     s = sub.add_parser("parallel")
     common(s, True)
     s.set_defaults(f=cmd_parallel)
-    s = sub.add_parser("import-solo")
-    common(s)
-    s.add_argument("--source", required=True)
-    s.add_argument("--source-sha256", required=True)
-    s.set_defaults(f=cmd_import_solo)
     s = sub.add_parser("analyze")
     common(s, True)
     s.set_defaults(f=cmd_analyze)
@@ -806,11 +737,6 @@ def parser():
     common(s)
     s.add_argument("--backend", required=True, choices=BACKENDS)
     s.set_defaults(f=cmd_txncheck)
-    s = sub.add_parser("smoke-data")
-    common(s, True)
-    s.add_argument("--dbgen-dir", required=True, help="the built dbgen folder of the TPC-H kit (smoke data only)")
-    s.add_argument("--sf", default="0.01")
-    s.set_defaults(f=cmd_smoke_data)
     s = sub.add_parser("standin-data")
     s.add_argument("--data-root", required=True)
     s.add_argument("--sf", default=standin.SF)

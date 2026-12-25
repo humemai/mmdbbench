@@ -245,6 +245,7 @@ VECTOR_DATASETS = {
 SHARED = [
     "experiments/table_lanes/table_*.py",
     "experiments/bounded_class.py",
+    "experiments/sync_trace.py",
     "experiments/adapter_ci.py",
     "experiments/arcadedb_build.py",
     "experiments/net_retry.py",
@@ -936,7 +937,7 @@ def run_job(lane, backends, work, expected, cpus, mem_gb):
             failures.append(f"step {st[0]} failed")
             break
     if not failures and lane == "table":
-        # the answers of the stand-in data are DuckDB's (the lane's own rule, smoke.sh: DuckDB first): it is qualified first, and it is the reference of the others
+        # the answers of the stand-in data are DuckDB's (the lane's own rule, run_ab.sh: DuckDB first): it is qualified first, and it is the reference of the others
         if "duckdb" in backends:
             backends = ["duckdb"] + [b for b in backends if b != "duckdb"]
         else:

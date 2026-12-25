@@ -64,20 +64,15 @@ PINS = {  # digests as pinned in the lane modules (grep'd by test_audit_cell_cor
     "arcadedb": "arcadedata/arcadedb@sha256:6d1f66511614d59c8d696963eefb6be176bc65d23986df2c66d99871c02f4892",
     "arcadedb_native": "arcadedata/arcadedb@sha256:3e66b3fa4cfd5657d43bd80a0536bbf5344541a3362ae3d9beb513d3e0b035b1",
     "neo4j": "neo4j@sha256:1d3f7f7ac5e7786b674675fbc2868fab48c0468aa6a09c7f2948c99ea9c36699",
-    "memgraph": "memgraph/memgraph@sha256:c7478d1737edb77fa2b1fcd4e37e34a68f10272d0ec7d7f9aa92d0afc8e0be9f",
-    "falkordb": "falkordb/falkordb@sha256:2756fdea96acff753e49c459dc279a21a50915d7b2b38bff8a3950d10f984fd8",
-    "cratedb": "crate@sha256:978bd9be5585eef8dc11d29043c858278ef25fb0ec3b160c2c18bea0da9115b8",
     "postgres": "postgres@sha256:3fb624f672a1cb628d0bdc0f533cffad31345421eedf16ab1f85ed1ea0d07d2e",
     "timescaledb": "timescale/timescaledb@sha256:af11314fa86e7b62287441aea87c24411999562c09126c90781104f57609b5de",
     "pgvector": "pgvector/pgvector@sha256:c71e395d8274c161cbf7007138594676f3821bcab233632d51183cc996e63c40",
     "surrealdb": "surrealdb/surrealdb@sha256:c53cdf22fd66201d891d1364bea6ee9d9a90db8c5b5d3e23c4f8ce3f0f826371",
     "mongodb": "mongo@sha256:d1abe5d5fdd87e8f4b69dc66cc7f969d56dc723de91cb17bb5a56ab428f06dd8",
-    "questdb": "questdb/questdb@sha256:931af4156771ee2948ec2431988c3a93b257487d993f1b74771545c8dce5c23d",
     "arangodb": "arangodb@sha256:93c1d1d36b7e6882f85b9b6fc4c48d2a724f25be4608d54497b481cfdaa56975",
     "redis": "redis@sha256:4c66dca3c1a2ef28c0f5967e7a12302740a331785af5d39450e02d024b234177",
     "qdrant": "qdrant/qdrant@sha256:2cbc4543e574deb7df55e41eea0acfe577765ed5c3eebd850e9b6000466aeb23",
     "elasticsearch": "docker.elastic.co/elasticsearch/elasticsearch@sha256:ff159fe107068d95a96c377267b193194875e855fd488df289be80da1e8a2d3b",
-    "milvus": "milvusdb/milvus@sha256:812cb91ad04e847e5ebb4d19593c69f2e207593073063ede0fd604bbba5fddf1",
 }
 HUMEMDB_PIN = humemdb_pin.REQUIREMENT  # humemdb_pin.py
 UV_IMAGE = "ghcr.io/astral-sh/uv:python3.12-bookworm-slim"
@@ -348,71 +343,6 @@ class Neo4j(Served):
         ).stdout.split()[-1]
 
 
-class Memgraph(Served):
-    def ready(self, c):
-        return "1" in dx(c, "sh", "-c", "echo 'RETURN 1;' | mgconsole").stdout
-
-    def load(self, c):
-        dx(
-            c,
-            "sh",
-            "-c",
-            "echo 'UNWIND range(1,500) AS i CREATE (:N {id:i}); MATCH (n:N) RETURN count(n);' | mgconsole",
-        )
-
-    def pool(self, c):
-        out = dx(c, "sh", "-c", "echo 'SHOW CONFIG;' | mgconsole --output-format=csv").stdout
-        # SHOW CONFIG csv columns: name, default, current, description; the current value is what the server runs with
-        found = re.findall(
-            r'"+(bolt_num_workers|storage_snapshot_thread_count|storage_recovery_thread_count)"+,"+(\d+)"+,"+(\d+)"+',
-            out,
-        )
-        return {k: int(cur) for k, _default, cur in found} or {"raw": out[-300:]}
-
-    def version(self, c):
-        return dx(c, "sh", "-c", "echo 'SHOW VERSION;' | mgconsole --output-format=csv").stdout.split()[-1].strip('"')
-
-
-class Falkor(Served):
-    def ready(self, c):
-        return "PONG" in dx(c, "redis-cli", "ping").stdout
-
-    def load(self, c):
-        for q in ("UNWIND range(1,500) AS i CREATE (:N {id:i})", "MATCH (n:N) RETURN count(n)"):
-            dx(c, "redis-cli", "GRAPH.QUERY", "g", q)
-
-    def pool(self, c):
-        out = {}
-        for k in ("THREAD_COUNT", "OMP_THREAD_COUNT"):
-            out[k] = dx(c, "redis-cli", "GRAPH.CONFIG", "GET", k).stdout.split()[-1]
-        return out
-
-    def version(self, c):
-        return re.sub(r"\s+", " ", dx(c, "redis-cli", "MODULE", "LIST").stdout).strip()[:80]
-
-
-class Crate(Served):
-    def ready(self, c):
-        return http(f"http://127.0.0.1:{self.hostport(c)}/") is not None
-
-    def sql(self, c, stmt):
-        return json.loads(http(f"http://127.0.0.1:{self.hostport(c)}/_sql", {"stmt": stmt}))
-
-    def load(self, c):
-        self.sql(c, "create table t (i int)")
-        for i in range(20):
-            self.sql(c, f"insert into t values ({i})")
-        self.sql(c, "refresh table t")
-        self.sql(c, "select count(*) from t")
-
-    def pool(self, c):
-        r = self.sql(c, "select os_info['available_processors'] from sys.nodes")
-        return {"available_processors": r["rows"][0][0]}
-
-    def version(self, c):
-        return self.sql(c, "select version['number'] from sys.nodes")["rows"][0][0]
-
-
 class Postgres(Served):
     def ready(self, c):
         return psql(c, "select 1") == "1"
@@ -511,30 +441,6 @@ class Mongo(Served):
 
     def version(self, c):
         return dx(c, "mongosh", "--quiet", "--eval", "db.version()").stdout.strip()
-
-
-class Quest(Served):
-    def ready(self, c):
-        return http(f"http://127.0.0.1:{self.hostport(c)}/exec?query=select%201") is not None
-
-    def q(self, c, sql):
-        return http(f"http://127.0.0.1:{self.hostport(c)}/exec?query=" + urllib.request.quote(sql))
-
-    def load(self, c):
-        self.q(c, "create table t (ts timestamp, v double) timestamp(ts)")
-        for i in range(20):
-            self.q(c, f"insert into t values ({1700000000000000 + i}, {i})")
-        self.q(c, "select count(), avg(v) from t")
-
-    def pool(self, c):
-        r = json.loads(self.q(c, "show parameters"))
-        cols = [x["name"] for x in r["columns"]]
-        rows = [dict(zip(cols, x)) for x in r["dataset"]]
-        return {
-            x["property_path"]: x["value"]
-            for x in rows
-            if "worker" in x["property_path"] and x["property_path"].endswith(("count", "pool.count"))
-        }
 
 
 class Arango(Served):
@@ -695,50 +601,6 @@ def served_specs(cpus, share=None):
                 "NEO4J_server_memory_pagecache_size=512m",
             ],
         ),
-        Memgraph(
-            "memgraph",
-            "default",
-            PINS["memgraph"],
-            7687,
-            cmd=[f"--memory-limit={int(4 * 1024 * 0.9)}", "--telemetry-enabled=false"],
-        ),
-        Memgraph(
-            "memgraph",
-            "harness",
-            PINS["memgraph"],
-            7687,
-            cmd=[
-                f"--memory-limit={int(4 * 1024 * 0.9)}",
-                "--telemetry-enabled=false",
-                f"--bolt-num-workers={n}",
-                f"--storage-snapshot-thread-count={n}",
-                f"--storage-recovery-thread-count={n}",
-            ],
-        ),
-        Falkor("falkordb", "default", PINS["falkordb"], 6379, env=["-e", "BROWSER=0"]),
-        Falkor(
-            "falkordb",
-            "harness",
-            PINS["falkordb"],
-            6379,
-            env=["-e", "BROWSER=0", "-e", f"FALKORDB_ARGS=THREAD_COUNT {n} RESULTSET_SIZE -1"],
-        ),
-        Crate(
-            "cratedb",
-            "default",
-            PINS["cratedb"],
-            4200,
-            env=["-e", "CRATE_HEAP_SIZE=1g"],
-            cmd=["-Cdiscovery.type=single-node"],
-        ),
-        Crate(
-            "cratedb",
-            "harness",
-            PINS["cratedb"],
-            4200,
-            env=["-e", "CRATE_HEAP_SIZE=1g"],
-            cmd=["-Cdiscovery.type=single-node", f"-Cprocessors={n}"],
-        ),
         Arango(
             "arangodb",
             "harness",
@@ -779,7 +641,6 @@ def served_specs(cpus, share=None):
             27017,
             cmd=["mongod", "--replSet", "rs0", "--bind_ip_all", "--nounixsocket", "--wiredTigerCacheSizeGB", "1"],
         ),
-        Quest("questdb", "default", PINS["questdb"], 9000, env=["-e", "QDB_TELEMETRY_ENABLED=false"]),
         Arango(
             "arangodb",
             "default",
@@ -938,25 +799,6 @@ con.execute('UNWIND range(1,2000) AS i CREATE (:N {id:i})')
 for _ in range(3): con.execute('MATCH (n:N) RETURN count(n)').get_next()
 out['threads_load'] = threads()
 """,
-    "lancedb": """
-import lancedb, numpy as np, importlib.metadata as m
-out['version'] = m.version('lancedb')
-db = lancedb.connect('/tmp/lance'); out['threads_idle'] = threads()
-t = db.create_table('t', data=[{'id': i, 'vector': np.random.rand(8).astype('float32').tolist()} for i in range(2000)])
-for _ in range(3): t.search(np.random.rand(8).astype('float32')).limit(5).to_list()
-out['threads_load'] = threads()
-out['pool'] = {'LANCE_CPU_THREADS': os.environ.get('LANCE_CPU_THREADS')}
-""",
-    "chroma": """
-import chromadb, numpy as np, importlib.metadata as m
-out['version'] = m.version('chromadb')
-c = chromadb.PersistentClient(path='/tmp/chroma'); out['threads_idle'] = threads()
-col = c.create_collection('tt1', metadata={'hnsw:space': 'cosine'})
-col.add(ids=[str(i) for i in range(2000)], embeddings=np.random.rand(2000, 8).astype('float32').tolist())
-for _ in range(3): col.query(query_embeddings=[np.random.rand(8).astype('float32').tolist()], n_results=5)
-out['threads_load'] = threads()
-out['pool'] = {}
-""",
     "ladybug-fit": """
 import ladybug as lb, importlib.metadata as m
 out['version'] = m.version('ladybug')
@@ -1003,8 +845,6 @@ EMBEDDED = [
     ("sqlite", "dbbench:dense", "sqlite"),
     ("ladybugdb", "dbbench:dense", "ladybug"),
     ("ladybugdb-harness", "dbbench:dense", "ladybug-fit"),
-    ("lancedb", "dbbench:dense", "lancedb"),
-    ("chroma", "dbbench:dense", "chroma"),
     ("arcadedb-embedded-jvm", "dbbench:arcadedb-26.11.1-jvm", "arcadedb-embedded"),
     ("arcadedb-embedded-native", "dbbench:arcadedb-26.11.1-native", "arcadedb-embedded"),
     ("humemdb", UV_IMAGE, "humemdb"),
@@ -1458,25 +1298,12 @@ def plain_table(rows):
     ]
     keep = {  # the thread-pool entries only: an engine's whole option listing is in the raw file
         "arangodb": lambda k: k.startswith("server.") and "thread" in k,
-        "questdb": lambda k: (
-            k
-            in (
-                "shared.worker.count",
-                "shared.query.worker.count",
-                "shared.write.worker.count",
-                "shared.network.worker.count",
-            )
-        ),
     }
     for r in rows:
         if r["engine"].endswith("-harness"):
             r["engine"], r["variant"] = r["engine"][: -len("-harness")], "harness"
         if r["engine"] in keep and r.get("pool"):
             r["pool"] = {k: v for k, v in r["pool"].items() if keep[r["engine"]](k)}
-        if r["engine"] == "falkordb":
-            r["version"] = (
-                "4.20.6"  # `MODULE LIST` prints the module's ver as a build number; the pin is FalkorDB 4.20.6 (FAIRNESS F6)
-            )
         if "error" in r:
             out.append(f"| {r['engine']} | {r['variant']} | n/a | n/a | n/a | not measured: {r['error'][:90]} |")
             continue

@@ -1,12 +1,11 @@
 #!/usr/bin/env bash
 # One claim of the table-lane study, started by the host's Worker as `bash ./run_ab.sh` with OUT=<phase> in the environment (PREREG-pass-1.md).
-# Phases: check, load, qualify, solo, then plan, parallel, analyze (or `par`, the three in one claim). The second pass (PREREG-pass-2) adds reuse (import the
-# solo rows of the first pass, then the solo runs of TL_ONLY), and the parallel pass is one shared queue. Run them in this order, one claim each; each reads what the earlier ones wrote under $TL_WORK.
+# Phases: check, load, qualify, solo, then plan, parallel, analyze (or `par`, the three in one claim). The parallel pass is one shared queue. Run them in this order, one claim each; each reads what the earlier ones wrote under $TL_WORK.
 # Every write cell runs in the class `bounded`; `solo` also runs the check cell `read_modify_write@strict` (n=3), which the parallel phases leave out.
 # Environment: TL_DATA (the dbgen folder: data/, updates/, queries-validation/, answers/), TL_WORK (the study folder), TL_RUN (run name, YY.MM),
 # HUMEM_HOST_CPUS (the solo lane's cpus, default 0-11), TL_MEM_GB (memory cap of one cell, default 24: two caps fit in 48 GB),
 # TL_KEEP_RUN_COPIES=1 keeps the per-run database copies under $TL_WORK/run after the last phase (by default `analyze` and `par` remove the files of 10 MB or more there with `humemops worker cleanup-out`; the stores, rows and verdicts stay, humem-ops#743).
-# TL_ONLY (comma list of workloads for `solo`, e.g. q17), TL_SOLO_ROWS and TL_SOLO_SHA256 (reuse), TABLELANES_PG_IMAGE (default: the digest pinned in table_engines.py; `docker pull` it first).
+# TL_ONLY (comma list of workloads for `solo`, e.g. q17), TABLELANES_PG_IMAGE (default: the digest pinned in table_engines.py; `docker pull` it first).
 # Parallel pass (shared queue, humemai/mmdbbench#378): the workers follow from the cores (HUMEM_HOST_CPUS, else the affinity; worker_sets.py). QUEUE_BUDGET_GB, QUEUE_MARGIN_MB. No defaults: the pass refuses to start without them (set after humem-ops#771). QUEUE_PEAK_FALLBACK_GB (optional, `plan` only): the memory cap in GiB that a cell with no measured solo peak is queued at; QUEUE_CALIBRATION_FIRST_GB (optional, with it, `plan` only): a cell with no measured peak is first calibrated at this smaller cap in GiB so several calibration runs fit the budget at once, and again at the fallback cap if it goes over (#676); without it such a cell stays solo only.
 set -euo pipefail
 OUT=${OUT:?OUT is the phase: check, load, qualify, solo, plan, parallel, analyze or par}
@@ -45,8 +44,6 @@ case "$OUT" in
   qualify) first=""; case ",$BACKENDS," in *,duckdb,*) qualify_one duckdb; first=duckdb ;; esac
            for b in ${BACKENDS//,/ }; do [ "$b" = "$first" ] || qualify_one "$b"; done ;;
   solo)    cli solo "${COMMON[@]}" "${STUDY[@]}" ${TL_ONLY:+--only "$TL_ONLY"} ;;
-  reuse)   cli import-solo "${COMMON[@]}" --source "${TL_SOLO_ROWS:?TL_SOLO_ROWS is the rows file of the first pass}" --source-sha256 "${TL_SOLO_SHA256:?TL_SOLO_SHA256}"
-           cli solo "${COMMON[@]}" "${STUDY[@]}" --only "${TL_ONLY:?TL_ONLY names the new cells}" ;;
   plan)    cli plan "${COMMON[@]}" "${STUDY[@]}" ${QUEUE_PEAK_FALLBACK_GB:+--peak-fallback-gb "$QUEUE_PEAK_FALLBACK_GB"} ${QUEUE_CALIBRATION_FIRST_GB:+--calibration-first-gb "$QUEUE_CALIBRATION_FIRST_GB"} ;;
   parallel) cli parallel "${COMMON[@]}" "${STUDY[@]}" ;;
   analyze) cli analyze "${COMMON[@]}" "${STUDY[@]}"; cleanup ;;

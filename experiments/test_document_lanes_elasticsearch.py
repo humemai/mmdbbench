@@ -127,8 +127,8 @@ def test_every_workload_has_a_form_and_no_cell_is_a_scan():
 
 
 def test_the_image_is_the_pin_of_the_other_lanes():
-    audit = TEXT("durability_audit", "engines.py")
-    digest = re.search(r"elasticsearch@sha256:([0-9a-f]{64})", audit).group(1)
+    other = TEXT("text_search_lane", "text_search_engines.py")
+    digest = re.search(r"elasticsearch@sha256:([0-9a-f]{64})", other).group(1)
     assert ees.ES_IMAGE.endswith("@sha256:" + digest) or os.environ.get("DOCLANES_ES_IMAGE")
     assert f"sha256:{digest[:8]}" in TEXT("COMPARATORS.md")
 

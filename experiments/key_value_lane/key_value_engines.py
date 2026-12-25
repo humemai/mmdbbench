@@ -3,7 +3,7 @@
 An engine is loaded once into a store (`load`, by its documented bulk path), then every run calls `open(store, run_dir, writable)` and works on that store: the same
 contract as the table lanes' and the document lanes' engines, whose classes these extend (settings read back from the running engine, clone per writing run).
 What is new is the session: one client is one session, and a run with N clients opens N of them, each in its own process (the registered client mode; a
-thread is an opt-in, see `key_value_cells.CLIENT_MODES`), so that every client has its own connection (SQLite, DuckDB) or its own socket (Redis). A process opens its
+thread is an opt-in, see `key_value_cells.CLIENT_MODES`), so that every client has its own connection (SQLite) or its own socket (Redis). A process opens its
 session from `client_spec()`: a module-level function and its keyword arguments, which is what `spawn` can pass on.
 
 A session has the five operations of YCSB's core workloads and nothing else:

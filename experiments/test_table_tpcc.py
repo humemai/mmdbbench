@@ -11,6 +11,7 @@ import json
 import os
 import sys
 import time
+import types
 
 import pytest
 
@@ -171,6 +172,91 @@ def test_a_lost_update_of_the_next_order_id_is_caught(loaded):
         assert any(b.startswith("2:") for b in tpcc.check(eng, 1))
     finally:
         eng.close()
+
+
+def test_a_row_that_must_exist_and_is_missing_is_a_wrong_answer(loaded):
+    """The oldest new order has no row in `orders` (ArcadeData/arcadedb#15998 gave such answers): the database answered wrongly, the harness did not crash."""
+    if loaded[0] == "surrealdb_embedded":
+        pytest.skip("its transaction is one script, with no read in the client")
+    eng = _open(loaded, "missing")
+    try:
+        eng.exec("DELETE FROM orders WHERE o_w_id = 1 AND o_d_id = 1 AND o_id > 2100")
+        with pytest.raises(tpcc.client_runner.WrongAnswer, match=r"no row in orders for the key \(1, 1, 2101\)"):
+            tpcc.session(eng).op(("delivery", {"w": 1, "carrier": 1}))
+    finally:
+        eng.close()
+
+
+@pytest.mark.parametrize("clients", [1, 4])
+def test_a_wrong_answer_in_a_client_makes_the_row_wrong(loaded, clients, monkeypatch):
+    name, work, store = loaded
+    if name == "surrealdb_embedded":
+        pytest.skip("its transaction is one script, with no read in the client")
+    monkeypatch.setattr(tpcc, "run_cell", functools.partial(tpcc.run_cell, transactions=200, warm=20))
+    cell = {
+        "backend": name,
+        "lane": "table_oltp",
+        "scale": "tpcc_1w",
+        "workload": tpcc.workload_of(clients),
+        "durability_class": "bounded",
+    }
+    eng = engines.ENGINES[name](cpus="0", mem_gb=2)
+    eng.schema = tpcc.SCHEMA
+    rows = []
+
+    def body(row, on_cap):
+        eng.exec("DELETE FROM orders WHERE o_w_id = 1 AND o_id > 2100")
+        row.update(cells.run_oltp(eng, cell, None, row))
+
+    run_dir = str(work / f"wrong-{clients}")
+    cells.run_envelope(cell, eng, store, run_dir, "0", lambda r, hard: rows.append(r), True, body, cold_start=False)
+    (row,) = rows
+    assert row["outcome"] == "wrong" and row["answer_ok"] is False, row.get("error")
+    assert "which must have one" in row["answer_note"] and "pending_check" not in row and row["valid"]
+
+
+class _Refusing:
+    """A dialect whose first commit is refused: what an optimistic engine does with a transaction that read what another one was changing."""
+
+    def __init__(self):
+        self.commits = 0
+
+    def open(self, eng):
+        pass
+
+    def begin(self, eng, read_only):
+        pass
+
+    def rollback(self, eng):
+        pass
+
+    def commit(self, eng):
+        self.commits += 1
+        if self.commits == 1:
+            raise RuntimeError("conflict")
+
+    def is_conflict(self, eng, exc):
+        return "conflict" in str(exc)
+
+
+def test_a_missing_row_in_a_transaction_that_is_refused_and_run_again_is_not_a_wrong_answer(monkeypatch):
+    monkeypatch.setattr(tpcc, "dialect", lambda name: _Refusing())
+
+    class Once(tpcc.TpccSession):
+        tries = 0
+
+        def delivery(self, p, done):
+            self.tries += 1
+            if self.tries == 1:
+                self.found([], "orders", (1, 1, 2101))
+
+    session = Once(types.SimpleNamespace(name="x"))
+    assert session.op(("delivery", {}))[1:3] == ("committed", 1) and session.tries == 2
+
+
+def test_a_document_read_that_must_find_a_row_says_which_key():
+    with pytest.raises(tpcc.client_runner.WrongAnswer, match=r"no row in orders for the key \(1, 2, 3\)"):
+        tpcc_docs.DocSession.must(None, [], "orders", {"o_w_id": 1, "o_d_id": 2, "o_id": 3})
 
 
 def test_a_cell_with_a_failed_transaction_says_so_in_the_table():

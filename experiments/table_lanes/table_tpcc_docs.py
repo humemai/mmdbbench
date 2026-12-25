@@ -109,6 +109,14 @@ class DocSession(tpcc.TpccSession):
         rows = self.where(table, key, cols)
         return rows[0] if rows else None
 
+    def must(self, rows, table, key):
+        """The first of `rows`, the answer to a read whose row must exist: `found` for documents."""
+        if not rows:
+            raise tpcc.client_runner.WrongAnswer(
+                f"TPC-C: no row in {table} for the key {tuple(key.values())}, which must have one"
+            )
+        return rows[0]
+
     def rows(self, table, cols, eq):
         """For the check: the rows of the table with `eq`, as tuples in the order of `cols`, outside any transaction."""
         return [tuple(r.get(c) for c in cols) for r in self.where(table, eq, cols)]
@@ -120,6 +128,7 @@ class DocSession(tpcc.TpccSession):
         rows = self.where(
             "customer", {"c_w_id": w, "c_d_id": d, "c_last": p["c_last"]}, ["c_id", "c_first"], order="c_first"
         )
+        self.must(rows, "customer", {"c_w_id": w, "c_d_id": d, "c_last": p["c_last"]})
         return rows[(len(rows) - 1) // 2]["c_id"]
 
     def new_order(self, p, done):
@@ -127,7 +136,10 @@ class DocSession(tpcc.TpccSession):
         district = {"d_w_id": w, "d_id": d}
         self.one("warehouse", {"w_id": w}, ["w_tax"])
         self.change("district", district, incs={"d_next_o_id": 1})
-        o = self.one("district", district, ["d_next_o_id", "d_tax"])["d_next_o_id"] - 1
+        o = (
+            self.must(self.where("district", district, ["d_next_o_id", "d_tax"]), "district", district)["d_next_o_id"]
+            - 1
+        )
         self.one("customer", {"c_w_id": w, "c_d_id": d, "c_id": c}, ["c_discount", "c_last", "c_credit"])
         local = int(all(s == w for _, s, _ in p["lines"]))
         self.put(
@@ -150,7 +162,7 @@ class DocSession(tpcc.TpccSession):
             if not found:
                 raise tpcc.Unused
             stock = {"s_w_id": supply, "s_i_id": item}
-            s = self.one("stock", stock, ["s_quantity", dist, "s_data"])
+            s = self.must(self.where("stock", stock, ["s_quantity", dist, "s_data"]), "stock", stock)
             have = s["s_quantity"]
             have = have - qty if have >= qty + 10 else have - qty + 91
             self.change(
@@ -165,20 +177,21 @@ class DocSession(tpcc.TpccSession):
     def payment(self, p, done):
         w, d, cw, cd, amount = p["w"], p["d"], p["c_w"], p["c_d"], self.money(p["amount"])
         self.change("warehouse", {"w_id": w}, incs={"w_ytd": amount})
-        w_name = self.one(
+        warehouse = self.where(
             "warehouse", {"w_id": w}, ["w_name", "w_street_1", "w_street_2", "w_city", "w_state", "w_zip"]
-        )["w_name"]
+        )
+        w_name = self.must(warehouse, "warehouse", {"w_id": w})["w_name"]
         district = {"d_w_id": w, "d_id": d}
         self.change("district", district, incs={"d_ytd": amount})
-        d_name = self.one("district", district, ["d_name", "d_street_1", "d_street_2", "d_city", "d_state", "d_zip"])[
-            "d_name"
-        ]
+        row = self.where("district", district, ["d_name", "d_street_1", "d_street_2", "d_city", "d_state", "d_zip"])
+        d_name = self.must(row, "district", district)["d_name"]
         c = self._customer(cw, cd, p)
         customer = {"c_w_id": cw, "c_d_id": cd, "c_id": c}
         self.change("customer", customer, incs={"c_balance": -amount, "c_ytd_payment": amount, "c_payment_cnt": 1})
-        credit = self.one("customer", customer, ["c_credit", "c_first", "c_middle", "c_last", "c_balance"])["c_credit"]
+        row = self.where("customer", customer, ["c_credit", "c_first", "c_middle", "c_last", "c_balance"])
+        credit = self.must(row, "customer", customer)["c_credit"]
         if credit == "BC":
-            old = self.one("customer", customer, ["c_data"])["c_data"]
+            old = self.must(self.where("customer", customer, ["c_data"]), "customer", customer)["c_data"]
             self.change("customer", customer, {"c_data": f"{c} {cd} {cw} {d} {w} {amount:.2f} {old}"[:500]})
         self.put(
             "history",
@@ -208,7 +221,11 @@ class DocSession(tpcc.TpccSession):
         )
         self.where(
             "order_line",
-            {"ol_w_id": w, "ol_d_id": d, "ol_o_id": last[0]["o_id"]},
+            {
+                "ol_w_id": w,
+                "ol_d_id": d,
+                "ol_o_id": self.must(last, "orders", {"o_w_id": w, "o_d_id": d, "o_c_id": c})["o_id"],
+            },
             ["ol_i_id", "ol_supply_w_id", "ol_quantity", "ol_amount", "ol_delivery_d"],
         )
 
@@ -221,7 +238,7 @@ class DocSession(tpcc.TpccSession):
             o = oldest[0]["no_o_id"]
             self.drop("new_order", {"no_w_id": w, "no_d_id": d, "no_o_id": o})
             order = {"o_w_id": w, "o_d_id": d, "o_id": o}
-            c = self.one("orders", order, ["o_c_id"])["o_c_id"]
+            c = self.must(self.where("orders", order, ["o_c_id"]), "orders", order)["o_c_id"]
             self.change("orders", order, {"o_carrier_id": p["carrier"]})
             lines = {"ol_w_id": w, "ol_d_id": d, "ol_o_id": o}
             self.change("order_line", lines, {"ol_delivery_d": self.stamp})
@@ -235,7 +252,8 @@ class DocSession(tpcc.TpccSession):
 
     def stock_level(self, p, done):
         w, d = p["w"], p["d"]
-        nxt = self.one("district", {"d_w_id": w, "d_id": d}, ["d_next_o_id"])["d_next_o_id"]
+        district = {"d_w_id": w, "d_id": d}
+        nxt = self.must(self.where("district", district, ["d_next_o_id"]), "district", district)["d_next_o_id"]
         self.low_stock(w, d, nxt - 20, nxt, p["threshold"])
 
 

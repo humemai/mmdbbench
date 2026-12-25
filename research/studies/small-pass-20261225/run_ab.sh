@@ -39,7 +39,7 @@ set -a
 set +a
 # the host group of the label (config.env): `<step>.graph` or `<step>.rest` for the steps that work on many lanes; the other labels name their lane
 GROUP=""; STEP="$OUT"
-case "$OUT" in *.graph | *.rest) GROUP="${OUT##*.}"; STEP="${OUT%.*}" ;; esac
+case "$OUT" in *.graph | *.rest) GROUP="${OUT##*.}"; STEP="${OUT%.*}" ;; *.*) echo "no host group '${OUT##*.}': the groups are graph and rest" >&2; exit 2 ;; esac
 case "$STEP" in
 setup | pull | envs | smoke | answers | audit | confirm-capped | dry-run | mixed-*) [ -n "$GROUP" ] || { echo "$STEP is a step of a host group: $STEP.graph or $STEP.rest" >&2; exit 2; } ;;
 *) [ -z "$GROUP" ] || { echo "$STEP is not a step of a host group: run it without .$GROUP" >&2; exit 2; } ;;

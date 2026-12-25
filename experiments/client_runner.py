@@ -57,6 +57,10 @@ def percentile(xs, q):
     return xs[min(len(xs) - 1, int(q * len(xs)))] if xs else None
 
 
+class WrongAnswer(Exception):
+    """A session got an answer that cannot be right, such as no row for a key that must exist. It is the database's result, not a failure of the harness."""
+
+
 class ClientError(RuntimeError):
     """A client failed; the text names the first failure (`Type: message`)."""
 
@@ -272,6 +276,7 @@ def _client(t, opener, warm, timed, start, go, release, failed, out, cap, run_s,
                     "error": f"{type(e).__name__}: {e}"[:500],
                     "secondary": isinstance(e, PeerFailed),
                     "over_cap": type(e).__name__ == "OpOverCap",
+                    "wrong_answer": type(e).__name__ == "WrongAnswer",
                 },
             )
         )
@@ -481,6 +486,9 @@ def run(opener, warm, timed, mode="processes", cap=False, clients=CLIENTS, run_s
             import table_cells
 
             raise table_cells.OpOverCap(over["error"])
+        wrong = next((r for r in errors if r.get("wrong_answer")), None)
+        if wrong is not None:
+            raise WrongAnswer(wrong["error"])
         raise ClientError(next((r for r in errors if not r["secondary"]), errors[0])["error"])
     answers = [(t + k * clients, a) for t in range(clients) for k, a in results[t]["first"].items()]
     answers += [(t + k * clients, a) for t in range(clients) for k, vs in results[t]["other"].items() for a in vs]

@@ -26,7 +26,7 @@ A roster engine that a lane has no class for is listed in the dry run, never ski
 
 TPC-C: WHAT A READER MUST KNOW
 Text columns that TPC-C declares as char(n) are VARCHAR, or the engine's own text type without a length, in every database.
-ArcadeDB 26.12.1 sometimes returns the wrong row for `ORDER BY ... LIMIT 1` with 4 clients, seen in Delivery. The consistency check after the cell catches it. A failed check is the database's own fault: that one run ends the cell as `wrong` (rule 1).
+ArcadeDB 26.12.1 can return the wrong record from an index lookup under REPEATABLE_READ, after a deleted record's slot was reused (https://github.com/ArcadeData/arcadedb/issues/15998). In TPC-C with 4 clients this was seen in Delivery: wrong reads, and runs that ended with an IndexError. No wrong delivery was committed. A read of a row that must exist and comes back empty, and a failed consistency check, are the database's own fault: that one run ends the cell as `wrong` (rule 1).
 TWO HOST GROUPS
 The pass is split over two hosts, by lane (config.env, LANES_GRAPH):
   graph   graph, graph_lsqb, graph_snb, graph_snb_bi

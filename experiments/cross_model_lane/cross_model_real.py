@@ -605,7 +605,7 @@ def draw_params_real(root, profile="small", seed=data.SEED):
         res = topk_batch(corpus.mm, qs, k, yrs, corpus.years)
         golden[op] = [{"exact": r} for r in res]
         if gt is not None and op != "CM02":
-            ov = [len(set(r) & set(int(x) for x in gt[b["query_index"]][:k])) / k for r, b in zip(res, params[op])]
+            ov = [len(set(r) & set(int(x) for x in gt[b["query_index"]][:k])) / len(r) for r, b in zip(res, params[op])]
             published[op] = {f"mean_overlap_at_{k}": round(sum(ov) / len(ov), 4), f"min_overlap_at_{k}": min(ov)}
     if published:
         params["published_gt"] = published

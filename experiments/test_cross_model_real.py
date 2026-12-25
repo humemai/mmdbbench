@@ -67,11 +67,11 @@ def sources(tmp_path_factory):
     _write_edges(d / "edges_1000000.u32", _edges())
     base = real.open_vectors(str(d / "caselaw_base_prefix1M.bin"), N, DIM)
     qs = real.open_vectors(str(d / "caselaw_query_embeddings.bin"), 8, DIM)
-    top = real.topk_batch(base, np.asarray(qs), 20)
+    top = real.topk_batch(base, np.asarray(qs), 100)  # 100 per query as published; the slice has only 64 cases
     with open(d / "caselaw_gt_1M.bin", "wb") as fh:  # the published layout: uint32 (nq, k), the ids, then the scores
-        fh.write(struct.pack("<II", 8, 20))
+        fh.write(struct.pack("<II", 8, len(top[0])))
         fh.write(np.array(top, dtype="<u4").tobytes())
-        fh.write(np.zeros((8, 20), dtype="<f4").tobytes())
+        fh.write(np.zeros((8, len(top[0])), dtype="<f4").tobytes())
     return str(d)
 
 
@@ -206,7 +206,9 @@ def test_prepare_draws_published_queries_and_exact_answers_deterministically(roo
         "CM03",
         "CM04",
         "CM07",
+        "CM12",
     }
+    assert a["published_gt"]["CM12"]["mean_overlap_at_100"] == 1.0 and all(len(g["exact"]) == 64 for g in ga["CM12"])
     assert len({tuple(x["q"][:3]) for x in a["CM01"]}) == len(a["CM01"])  # drawn without repeat
     grader = cc.Grader(root, a, ga)
     exact = ga["CM01"][0]["exact"]

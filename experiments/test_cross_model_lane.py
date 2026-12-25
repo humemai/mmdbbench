@@ -281,6 +281,7 @@ def test_the_ladder_of_cm12_has_no_candidate_list_shorter_than_the_answer(prepar
 
     class E(_Ladder):
         EFFORT_OPS = ("CM12",)
+        FORMS = {}
 
         def cm12(self, b):
             return {"seeds": list(self.golden["CM12"][self.params["CM12"].index(b)]["exact"]), "rows": []}
@@ -605,7 +606,7 @@ def test_the_arangodb_class_keeps_the_record_and_its_vector_in_one_document_and_
 def test_the_arcadedb_classes_keep_the_corpus_as_papers_and_citations_and_print_cm04_as_glue():
     emb, srv = ce.ENGINES["arcadedb_embedded"], ce.ENGINES["arcadedb_server"]
     assert (
-        emb.KIND_OF == {"cm04": "glue"}
+        emb.KIND_OF == {"cm04": "glue", "cm12": "glue"}
         and emb.MODELS["record"] == "node properties"
         and srv.klass == "served"
         and "@sha256:" in srv.IMAGE
@@ -622,7 +623,7 @@ def test_the_neo4j_class_keeps_papers_and_citations_and_is_flagged_stricter():
         and neo.MODELS == {"vector": "built in", "graph": "built in", "record": "node properties"}
     )
     assert (
-        "db.index.vector.queryNodes" in neo.TOP
+        "db.index.vector.queryNodes('paper_emb', 10," in object.__new__(neo).top()
         and bc.flag_of(neo.DESIGN_ROW) == "stricter"
         and not bc.has_check_cell(neo.DESIGN_ROW)
     )

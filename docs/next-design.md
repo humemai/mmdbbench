@@ -551,7 +551,7 @@ OpenAlex is not used here: it has no published vectors, and computing them is a 
 | graph and write: a graph write with vectors in one transaction | 2 |
 | record and text: text search joined to record reads | 2 |
 
-Nine timed operations and one untimed trial:
+Ten timed operations and one untimed trial:
 
 | Logical operation on the corpus | Id | Class (frameworks issuing it, of five) | Evidence | Timed |
 |---|---|---|---|---|

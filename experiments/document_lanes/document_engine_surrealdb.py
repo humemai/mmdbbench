@@ -474,6 +474,24 @@ class DocSurreal(de.DocBase, tl.Engine):
     def d07b(self, v):
         return len(self.cx.query("DELETE $rid RETURN BEFORE", v).execute()[-1])
 
+    def prep_d20(self, y, t, c, status):
+        return ({"y": y, "t": t, "c": c, "s": status},)
+
+    def prep_d21(self, key, doc):
+        content = {k: v for k, v in doc.items() if k != "id"}  # the id is the record id
+        return ({"rid": self._rid(key), "doc": surreal_common.with_null(content)},)
+
+    def d20(self, v):
+        return len(
+            self._rows(
+                "UPDATE works SET open_access.oa_status = $s WHERE publication_year = $y AND type = $t AND cited_by_count >= $c RETURN VALUE id",
+                v,
+            )
+        )
+
+    def d21(self, v):
+        self.cx.query("UPSERT $rid CONTENT $doc RETURN NONE", v).execute()
+
     def replace_doc(self, key, doc):
         self.cx.query(
             self.REPLACE_STMT + " RETURN NONE", {"rid": self._rid(key), "doc": surreal_common.with_null(doc)}

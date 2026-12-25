@@ -24,9 +24,9 @@ LANES: list[dict] = [
     {
         "slug": "document-oltp",
         "title": "Document OLTP",
-        "measures": "Read by key, insert, partial update of a nested value, upsert, and delete on documents, with one client and with eight at the same time. Latency and throughput.",
+        "measures": "Read by key, insert, partial update of a nested value, upsert, replace, update by filter, and delete on documents, with one client and with eight at the same time. Latency and throughput.",
         "data": "OpenAlex works, a seeded subset",
-        "queries": "D01 to D07 of the next design",
+        "queries": "D01 to D07, D20, and D21 of the next design",
     },
     {
         "slug": "document-olap",

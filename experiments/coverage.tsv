@@ -9,7 +9,7 @@ load all data	key-value	yes	key_value_lane/key_value_cells.py
 load all data	cross-model	yes	cross_model_lane/cross_model_cells.py
 load all data	lifecycle	yes	lifecycle_lane/lifecycle_cells.py
 add	table OLTP	yes	table_lanes/table_cells.py
-add	document OLTP	yes	document_lanes/document_cells.py	D02, D03
+add	document OLTP	yes	document_lanes/document_cells.py	D02, D03, D21
 add	graph OLTP	yes	graph_lanes/graph_writes.py
 add	vector	yes	vector_lane/changes.py
 add	text search	yes	text_search_lane/text_search_cells.py	the insert batch
@@ -28,7 +28,7 @@ read with the queries of the model	key-value	yes	key_value_lane/key_value_cells.
 read with the queries of the model	cross-model	yes	cross_model_lane/cross_model_cells.py	CM01 to CM04, CM11
 read with the queries of the model	lifecycle	yes	lifecycle_lane/lifecycle_cells.py
 change	table OLTP	yes	table_lanes/table_cells.py
-change	document OLTP	yes	document_lanes/document_cells.py	D04, D05
+change	document OLTP	yes	document_lanes/document_cells.py	D04, D05, D20, D21
 change	graph OLTP	yes	graph_lanes/graph_writes.py
 change	vector	yes	vector_lane/changes.py
 change	text search	yes	text_search_lane/text_search_cells.py	T10

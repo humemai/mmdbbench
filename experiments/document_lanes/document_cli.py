@@ -171,7 +171,7 @@ def _qualify_body(a):
         print("settings differ:", bad)
         eng.close()
         return 1
-    for wl in dc.OLTP_READ + dc.OLAP + dc.OLTP_WRITE:
+    for wl in dc.QUALIFY_ORDER:
         if wl in forms:
             continue
         forms[wl] = dc.qualify_cell(eng, wl, params, golden, ins, params["profile"], classify(eng))

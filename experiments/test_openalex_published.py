@@ -23,7 +23,8 @@ import document_data as dd  # noqa: E402
 @pytest.fixture(scope="module")
 def root(tmp_path_factory):
     r = tmp_path_factory.mktemp("oa")
-    dd.write_synthetic(str(r / "raw"), 3000, 400)
+    # The small draw needs 44 (type, year) pairs (6 types x 8 years) and, as the load is its own insert set, 11,551 works.
+    dd.write_synthetic(str(r / "raw"), 12_000, 400, years=8)
     os.symlink(r / "raw" / "load", r / "small")
     os.symlink(r / "raw" / "insert", r / "large")
     return r
@@ -33,8 +34,8 @@ def test_scan_counts_the_works_the_bytes_and_the_hash(root):
     p = sorted(os.listdir(root / "small"))[0]
     r = chk.scan_file(str(root / "small" / p))
     assert r["sha256"] == hashlib.sha256(open(root / "small" / p, "rb").read()).hexdigest()
-    assert len(r["lens"]) == 750 and min(r["lens"]) > 100
-    assert sum(r["type_year"].values()) == 750
+    assert len(r["lens"]) == 3000 and min(r["lens"]) > 100
+    assert sum(r["type_year"].values()) == 3000
 
 
 def test_a_d07a_cut_exists_only_when_a_count_lies_in_10_to_30():
@@ -58,13 +59,10 @@ def test_the_draw_runs_the_harness_and_reports_every_family(root):
         capture_output=True,
         text=True,
     )
-    assert out.returncode in (0, 1), out.stderr
-    assert "pass 1: 3000 works" in out.stdout
-    if out.returncode == 0:
-        res = json.loads([ln for ln in out.stdout.splitlines() if ln.startswith("{")][-1])
-        assert set(res["match_counts"]) == {"D08", "D09", "D10", "D11", "D13", "D15", "D16", "D18", "D19", "D07a"}
-    else:
-        assert "FAIL" in out.stdout  # the synthetic pool is small: a draw that stops on a floor is the checker working
+    assert out.returncode == 0, out.stdout + out.stderr
+    assert "pass 1: 12000 works" in out.stdout
+    res = json.loads([ln for ln in out.stdout.splitlines() if ln.startswith("{")][-1])
+    assert set(res["match_counts"]) == {"D08", "D09", "D10", "D11", "D13", "D15", "D16", "D18", "D19", "D07a", "D20"}
 
 
 def test_the_pin_holds_the_works_and_bytes_of_both_sizes():

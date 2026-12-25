@@ -145,7 +145,8 @@ class DocMongoDB(de.DocBase, tl.Engine):
     DESIGN_ROW = "mongodb"
     # the registration says D03 is "in one transaction"; the bulk form of MongoDB is not (a transaction would be, and is not the bulk form), so the row says what it is
     FORM_NOTES = {
-        "D03": "insert_many(ordered=False): MongoDB's bulk form, not atomic; a failed batch can leave part of its works stored"
+        "D03": "insert_many(ordered=False): MongoDB's bulk form, not atomic; a failed batch can leave part of its works stored",
+        "D20": "update_many outside a transaction: each work is changed atomically, the set is not",
     }
     # design 6.6: bounded is w=1 with j=false and a journal commit interval of 100 ms; strict is w=1 with j=true. The keys are what this class reads back.
     CLASS_SETTINGS = {
@@ -555,6 +556,13 @@ class DocMongoDB(de.DocBase, tl.Engine):
 
     def d07b(self, key):
         return self.coll.delete_one({"id": key}).deleted_count
+
+    def d20(self, y, t, c, status):
+        query = {"publication_year": y, "type": t, "cited_by_count": {"$gte": c}}
+        return self.coll.update_many(query, {"$set": {"open_access.oa_status": status}}).matched_count
+
+    def d21(self, key, doc):
+        self.coll.replace_one({"id": key}, doc, upsert=True)
 
     def replace_doc(self, key, doc):
         self.coll.replace_one({"id": key}, dict(doc))

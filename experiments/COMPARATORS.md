@@ -451,6 +451,20 @@ Added on 2026-12-25. Every database answers in its own language; the texts are i
 
 CM11 ranks, exactly, the cases within 2 citation hops of a given case. No database got an index of its own for it. MongoDB's `$vectorSearch` can filter only on fields that are `filter` fields of its index, so the lane's one vector index has `_id` as a second `filter` field next to `year`; this is the documented way to filter a vector search, and the vendor's page shows a filter on `_id` (https://www.mongodb.com/docs/vector-search/query/aggregation-stages/vector-search-stage/). CM01 to CM04 use the same index. Their statements do not filter on `_id`, but the index of this lane is built and stored with that field, so MongoDB's load time, disk, and memory in this lane include it.
 
+## D20 and D21 in the document lanes (humemai/mmdbbench#993)
+
+Added on 2026-12-25, in the durability class `bounded`, one request or statement per operation. D20 is not atomic over its works on MongoDB (`update_many`) and Elasticsearch (`_update_by_query`): a failure part way can leave some of them updated.
+
+| Database | D20 (set one field by a filter) | D21 (replace a work by key, or add it) |
+|---|---|---|
+| SQLite, HumemDB | `UPDATE ... SET doc = json_set(...)` | `INSERT ... ON CONFLICT (id) DO UPDATE` |
+| PostgreSQL | `UPDATE ... SET doc = jsonb_set(...)` | `INSERT ... ON CONFLICT (id) DO UPDATE` |
+| MongoDB | `update_many` with `$set` | `replace_one` with `upsert` |
+| ArangoDB | one AQL `FOR ... UPDATE` | `insert` with `overwriteMode=replace` |
+| SurrealDB | `UPDATE ... SET ... WHERE` | `UPSERT $rid CONTENT` |
+| ArcadeDB | `UPDATE Work SET ... WHERE` | `UPDATE Work CONTENT ... UPSERT WHERE` |
+| Elasticsearch | `_update_by_query` with a script (refresh after, as D07a) | the index API with the id |
+
 ## Elasticsearch in the document lanes (D01 to D13)
 
 The class is `experiments/document_lanes/document_engine_elasticsearch.py` (its docstring holds the same list). It is one engine among the peers of the lane and runs on the same rules as the others: the memory cap of the cell, the class `bounded` for every write cell, D02 once more at `strict` (the check cell), every answer checked against the oracle's, and a form that fails or answers wrong is a result of its cell. The server is the pin of the other lanes (`sha256:33178ff49e06…`, 9.5.4) and the client is `elasticsearch==9.5.1`, the newest release on PyPI on 2026-12-05. A client call is one HTTP request with no retry, so the request, the response and the parse of its JSON are inside the clock.
@@ -464,7 +478,7 @@ The class is `experiments/document_lanes/document_engine_elasticsearch.py` (its 
 | Load | the `parallel_bulk` helper (the `_bulk` API), 4 threads, 2,000 works or 15 MiB per request, each work sent as the parse of its published record (the server refuses a JSON object with a repeated key, which OpenAlex records have inside `abstract_inverted_index`; the last value wins, as in Python, PostgreSQL `jsonb` and the oracle); `refresh_interval: -1` and `translog.durability: async` while loading, then refresh, force-merge into one segment, flush | Elastic's documented bulk-load path and tuning for bulk indexing. The force-merge is the settle step this harness gives Elasticsearch on every lane (FAIRNESS.md); Elastic advises it for an index that is no longer written, and the timed cells write a few thousand works onto the merged index | https://www.elastic.co/guide/en/elasticsearch/reference/current/tune-for-indexing-speed.html |
 | Durability, `bounded` | `index.translog.durability=async`, `index.translog.sync_interval=1s`, put on the opened index and read back with `GET /works/_settings?flat_settings=true&include_defaults=true` | design 6.6: a loss window of one second, configured (the audit counted the 5 s default, not 1 s) | https://www.elastic.co/docs/reference/elasticsearch/index-settings/translog |
 | Durability, `strict` (the D02 check cell) | `index.translog.durability=request` | design 6.6 | same page |
-| Refresh | the engine default (1 s) while a cell runs; no timed write asks for a refresh; the checks read by key (realtime) or refresh first, after the clock | a user does not refresh after every write | https://www.elastic.co/guide/en/elasticsearch/reference/current/near-real-time.html |
+| Refresh | the engine default (1 s) while a cell runs; no timed write asks for a refresh, except D07a and D20 (`_delete_by_query` and `_update_by_query` refresh after); the checks read by key (realtime) or refresh first, after the clock | a user does not refresh after every write | https://www.elastic.co/guide/en/elasticsearch/reference/current/near-real-time.html |
 
 | Workload | Form | Notes |
 |---|---|---|

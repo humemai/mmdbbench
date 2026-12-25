@@ -279,6 +279,18 @@ class DocSQLite(DocBase, tl.SQLiteEngine):
     def d07b(self, key):
         return self.cx.execute("DELETE FROM works WHERE id = ?", (key,)).rowcount
 
+    def d20(self, y, t, c, status):
+        return self.cx.execute(
+            f"UPDATE works SET doc = json_set(doc, '$.open_access.oa_status', ?) WHERE {self.j('$.publication_year')} = ? "
+            f"AND {self.j('$.type')} = ? AND {self.j('$.cited_by_count')} >= ?",
+            (status, y, t, c),
+        ).rowcount
+
+    def d21(self, key, doc):
+        self.cx.execute(
+            "INSERT INTO works VALUES (?, ?) ON CONFLICT (id) DO UPDATE SET doc = excluded.doc", (key, json.dumps(doc))
+        )
+
     def replace_doc(self, key, doc):
         self.cx.execute("UPDATE works SET doc = ? WHERE id = ?", (json.dumps(doc), key))
 
@@ -520,6 +532,19 @@ class DocPostgres(DocBase, tl.PostgresEngine):
 
     def d07b(self, key):
         return self.cx.execute("DELETE FROM works WHERE id = %s", (key,)).rowcount
+
+    def d20(self, y, t, c, status):
+        return self.cx.execute(
+            f"UPDATE works SET doc = jsonb_set(doc, '{{open_access,oa_status}}', %s::jsonb) WHERE {self.YEAR} = %s "
+            f"AND doc->>'type' = %s AND {self.CBC} >= %s",
+            (json.dumps(status), y, t, c),
+        ).rowcount
+
+    def d21(self, key, doc):
+        self.cx.execute(
+            "INSERT INTO works VALUES (%s, %s::jsonb) ON CONFLICT (id) DO UPDATE SET doc = excluded.doc",
+            (key, json.dumps(doc)),
+        )
 
     def replace_doc(self, key, doc):
         self.cx.execute("UPDATE works SET doc = %s::jsonb WHERE id = %s", (json.dumps(doc), key))
@@ -783,6 +808,16 @@ class DocArcade(DocBase, tl.ArcadeEngine):
     def d07b(self, key):
         r = self._cmd("DELETE FROM Work WHERE id = ?", key)
         return int(next(iter(r[0].values()))) if r else 0
+
+    def d20(self, y, t, c, status):
+        sql = (
+            "UPDATE Work SET open_access.oa_status = ? WHERE publication_year = ? AND type = ? AND cited_by_count >= ?"
+        )
+        r = self._cmd(sql, status, y, t, c)
+        return int(next(iter(r[0].values()))) if r else 0
+
+    def d21(self, key, doc):
+        self._cmd("UPDATE Work CONTENT :d UPSERT WHERE id = :k", {"d": doc, "k": key})
 
     def replace_doc(self, key, doc):
         self._cmd("UPDATE Work CONTENT :d WHERE id = :k", {"d": doc, "k": key})

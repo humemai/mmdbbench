@@ -1,4 +1,4 @@
-"""The cells of the document lanes (design 3.3 and 3.4, queries D01 to D19) as data, and the executor of one run.
+"""The cells of the document lanes (design 3.3 and 3.4, queries D01 to D21) as data, and the executor of one run.
 
 A cell is (backend, lane, scale, workload, durability class), the key format of the table lanes (`table_core.cell_id`). Reads have no durability class (`-`),
 writes run in the one class, `bounded`, and D02 also runs once at `strict` (the check cell, small size only). The logical definitions below are the design page's own words; a definition the page leaves open is marked
@@ -118,6 +118,26 @@ CELLS = [
         "state: the work is gone, others unchanged",
         "code",
         "see D04a: a cell per parameter set",
+    ),
+    (
+        "D20",
+        LANE_OLTP,
+        "write",
+        "update by filter",
+        "set `open_access.oa_status` on every work matching a predicate of the form of D07a, siblings unchanged",
+        "matched count, then state: every matched work read back",
+        "code",
+        None,
+    ),
+    (
+        "D21",
+        LANE_OLTP,
+        "write",
+        "replace by key",
+        "replace the whole work of key K by a new version, creating it if absent; fields that the new version lacks are gone",
+        "state: the whole document read back",
+        "code",
+        None,
     ),
     (
         "D08",
@@ -244,7 +264,7 @@ BY_ID = {
     c[0]: dict(zip(("id", "lane", "kind", "name", "logical", "compare", "evidence", "question"), c)) for c in CELLS
 }
 OLTP_READ = ["D01"]
-OLTP_WRITE = ["D02", "D03", "D04a", "D04b", "D05", "D06", "D07a", "D07b"]
+OLTP_WRITE = ["D02", "D03", "D04a", "D04b", "D05", "D06", "D07a", "D07b", "D20", "D21"]
 OLAP = ["D08", "D09", "D10", "D11", "D12", "D13", "D14", "D15", "D16", "D17", "D18", "D19"]
 WRITES = set(OLTP_WRITE)
 
@@ -272,6 +292,8 @@ ARGS = {
     "D05": lambda o: (o["key"], o["keyword"]),
     "D06": lambda o: (o["key"], o["cited_by_count"], o["type"]),
     "D07a": lambda o: (o["year"], o["type"], o["cbc_min"]),
+    "D20": lambda o: (o["year"], o["type"], o["cbc_min"], o["status"]),
+    "D21": lambda o: (o["key"], o["doc"]),
     "D07b": lambda o: (o["key"],),
 }
 
@@ -392,6 +414,8 @@ def ops_of(wl, params, profile, insert_files):
         ops, k = [docs[i * b : (i + 1) * b] for i in range(p["batches"] + data.warm_of(p["batches"]))], p["batches"]
     elif wl == "D07a":
         ops, k = params["D07a"], p["d07a_ops"]
+    elif wl == "D20":
+        ops, k = params["D20"]["ops"], p["d07a_ops"]
     else:
         ops, k = params[wl]["ops"], p["ops"]
     w = data.warm_of(k)
@@ -399,7 +423,7 @@ def ops_of(wl, params, profile, insert_files):
 
 
 def check_state(eng, wl, params, golden, ops, before, counts):
-    """(ok, note) from reads taken after the clock stopped (design 3.3: the answer of a write is the state). `counts` are the matched counts of D07a."""
+    """(ok, note) from reads taken after the clock stopped (design 3.3: the answer of a write is the state). `counts` are the matched counts of D07a and D20."""
     if wl == "D02":
         miss = [d["id"] for d in ops if not data.equal(read(eng, d["id"]), d)]
         return not miss, f"{len(miss)} works read back differ" if miss else ""
@@ -414,9 +438,22 @@ def check_state(eng, wl, params, golden, ops, before, counts):
         left = eng.present_ids([i for j in range(len(ops)) for i in params["expected_d07a"][j]])
         ok = got == want and not left and eng.count() == before - sum(want)
         return ok, "" if ok else f"matched {got} expected {want}, {len(left)} matched works remain"
+    if wl == "D20":
+        want = params["expected_d20"][: len(ops)]
+        got = [int(c) for c in counts]
+        bad = [
+            i
+            for op, ids in zip(ops, want)
+            for i in ids
+            if not data.equal(read(eng, i), data.apply_op("D20", op, golden[i]))
+        ]
+        ok = got == [len(x) for x in want] and not bad and eng.count() == before
+        return ok, "" if ok else f"matched {got} expected {[len(x) for x in want]}, {len(bad)} works differ"
     bad = []
     for op in ops:
-        if wl == "D06":
+        if wl == "D21":
+            want = op["doc"]
+        elif wl == "D06":
             base = golden.get(op["key"]) if op["exists"] else None
             want = data.apply_op("D06", op, base) if base is not None else data.new_work_for_d06(op)
         else:
@@ -427,7 +464,7 @@ def check_state(eng, wl, params, golden, ops, before, counts):
     ok = (
         not bad
         and (wl != "D07b" or n_after == before - len(ops))
-        and (wl != "D06" or n_after == before + sum(1 for o in ops if not o["exists"]))
+        and (wl not in ("D06", "D21") or n_after == before + sum(1 for o in ops if not o["exists"]))
     )
     return ok, "" if ok else f"{len(bad)} works differ from the oracle; count {n_after} (before {before})"
 
@@ -445,8 +482,8 @@ def run_oltp(eng, cell, form, params, golden, insert_files, profile, row, loaded
     wl, clients = client_runner.split(cell["workload"])
     warm, timed = ops_of(wl, params, profile, insert_files)
     # The count before the first operation is the load's own record, for every engine alike: asking the engine would warm a PostgreSQL, SQLite or SurrealDB store (a scan) and not a
-    # MongoDB or ArangoDB one (metadata) before the first read (humemai/mmdbbench#880). Only D06, D07a and D07b use it. The engine is asked only when the store has no load record.
-    before = (loaded if loaded is not None else eng.count()) if wl in ("D06", "D07a", "D07b") else None
+    # MongoDB or ArangoDB one (metadata) before the first read (humemai/mmdbbench#880). Only D06, D07a, D07b, D20 and D21 use it. The engine is asked only when the store has no load record.
+    before = (loaded if loaded is not None else eng.count()) if wl in ("D06", "D07a", "D07b", "D20", "D21") else None
     # The inputs of every operation are converted before the clock; the timed part is the form's call, and the answers are normalised after it.
     warm_args = [prepared(eng, wl, x) for x in warm]
     timed_args = [prepared(eng, wl, x) for x in timed]
@@ -598,6 +635,9 @@ def execute(cell, eng, store, run_dir, forms, params, golden, insert_files, prof
 
 # ---------------------------------------------------------------- qualify: pick the form of each cell, untimed
 
+# D20 goes first among the writes: its works must still be loaded as drawn, and the cells share one copy (D07a deletes, and the 6-work pool reuses D07a's predicates).
+QUALIFY_ORDER = OLTP_READ + OLAP + sorted(OLTP_WRITE, key=lambda w: w != "D20")
+
 
 def qualify_cell(eng, wl, params, golden, insert_files, profile, classify):
     """Try the engine's forms of one workload in order on ops outside the timed set; the first with a right answer wins.
@@ -629,6 +669,26 @@ def qualify_cell(eng, wl, params, golden, insert_files, profile, classify):
                     and d["cited_by_count"] >= pred["cbc_min"]
                 )
                 ok, note = len(want) <= n <= len(want) + extra and not eng.present_ids(want), f"matched {n}"
+            elif wl == "D20":
+                pool = params["D20"]["ops"]
+                j = min(k, len(pool) - 1)
+                op, ids = pool[j], params["expected_d20"][j]
+                pre = {i: read(eng, i) for i in ids}  # earlier cells on this copy may have written or deleted some
+                n = int(call(eng, form, wl, op))
+                left = [  # an earlier cell may have changed a work so that the filter no longer matches it
+                    i
+                    for i in ids
+                    if pre[i] is not None
+                    and pre[i].get("type") == op["type"]
+                    and pre[i].get("publication_year") == op["year"]
+                    and (pre[i].get("cited_by_count") or 0) >= op["cbc_min"]
+                ]
+                ok = (
+                    bool(left)
+                    and n >= len(left)
+                    and all(data.equal(read(eng, i), data.apply_op("D20", op, pre[i])) for i in left)
+                )
+                note = f"matched {n}, {len(left)} read back"
             else:
                 warm, timed = ops_of(wl, params, profile, insert_files)
                 pool = warm + timed
@@ -636,6 +696,8 @@ def qualify_cell(eng, wl, params, golden, insert_files, profile, classify):
                 # list. Cells share this copy, so the base of an update is the work as the engine holds it now (it can have been written by an
                 # earlier cell), not the loaded record.
                 op = pool[k] if wl == "D02" else pool[-1 - k]
+                if wl == "D21":  # qualify on a key that exists: the replacement is the point of the cell
+                    op = [o for o in pool if o["exists"]][-1 - k]
                 pre = read(eng, op["key"]) if "key" in op else None
                 call(eng, form, wl, op)
                 if wl == "D02":
@@ -645,7 +707,9 @@ def qualify_cell(eng, wl, params, golden, insert_files, profile, classify):
                     ok, note = len(eng.present_ids(ids)) == len(ids), ""
                 else:
                     want = (
-                        data.new_work_for_d06(op)
+                        op["doc"]
+                        if wl == "D21"
+                        else data.new_work_for_d06(op)
                         if wl == "D06" and not op["exists"]
                         else data.apply_op(wl, op, pre)
                         if pre is not None

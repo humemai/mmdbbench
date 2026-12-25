@@ -92,7 +92,7 @@ def make_engine(name, a, durability=None):
 
 
 def scale_of(a):
-    return gc.scale_name(a.profile, lsqb.suite_of(a.data_root))
+    return lsqb.scale_name(a.data_root, a.profile)
 
 
 def check(a):

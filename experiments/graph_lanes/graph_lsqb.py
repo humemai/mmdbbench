@@ -106,6 +106,15 @@ def suite_of(root):
         return "lanes"
 
 
+def scale_name(root, profile):
+    """The scale of a cell of `root`: LSQB's files say their own size (SF1 is small, SF10 large), a stand-in has the profile's name."""
+    if suite_of(root) != SUITE:
+        return gc.scale_name(profile)
+    with open(os.path.join(root, "inputs.json")) as fh:
+        sf = json.load(fh)["generator"].get("sf")
+    return gc.scale_name({None: profile, "1": "small", "10": "large"}.get(sf, sf), SUITE)
+
+
 # ---------------------------------------------------------------- data roots
 
 
@@ -332,9 +341,6 @@ class Lsqb:
     def read_input(self, data_dir):
         return read_data(data_dir)
 
-    def index_plan(self):
-        return ["the key `id` of every node type"]
-
 
 # -- SQLite reference: LSQB's published SQL (`ldbc/lsqb` sql/q*.sql, views.sql), on its schema
 
@@ -402,6 +408,25 @@ SQL = {
 }
 
 
+SQL_COLUMNS = {  # edge file -> (node table, column) of the relational schema
+    "Company_isLocatedIn_Country": ("Company", "isLocatedIn_CountryId"),
+    "University_isLocatedIn_City": ("University", "isLocatedIn_CityId"),
+    "Country_isPartOf_Continent": ("Country", "isPartOf_ContinentId"),
+    "City_isPartOf_Country": ("City", "isPartOf_CountryId"),
+    "Tag_hasType_TagClass": ("Tag", "hasType_TagClassId"),
+    "TagClass_isSubclassOf_TagClass": ("TagClass", "isSubclassOf_TagClassId"),
+    "Forum_hasModerator_Person": ("Forum", "hasModerator_PersonId"),
+    "Comment_hasCreator_Person": ("Comment", "hasCreator_PersonId"),
+    "Comment_isLocatedIn_Country": ("Comment", "isLocatedIn_CountryId"),
+    "Comment_replyOf_Post": ("Comment", "replyOf_PostId"),
+    "Comment_replyOf_Comment": ("Comment", "replyOf_CommentId"),
+    "Post_hasCreator_Person": ("Post", "hasCreator_PersonId"),
+    "Forum_containerOf_Post": ("Post", "Forum_containerOfId"),
+    "Post_isLocatedIn_Country": ("Post", "isLocatedIn_CountryId"),
+    "Person_isLocatedIn_City": ("Person", "isLocatedIn_CityId"),
+}
+
+
 def sql_rows(nodes, edges):
     """The rows of LSQB's relational schema (`sql/schema.sql`) from the graph form: a many-to-one edge is a column of its node."""
     col = {name: dict(edges[name]) for name, *_ in EDGES}
@@ -465,10 +490,15 @@ class LsqbSQLite(Lsqb):
         cx.execute("ANALYZE")
         cx.execute("PRAGMA wal_checkpoint(TRUNCATE)")
         build_s = time.time() - t0
-        counts = {n: cx.execute(f"SELECT count(*) FROM {n}").fetchone()[0] for n in NODES}
+        one = lambda q: cx.execute(q).fetchone()[0]  # noqa: E731
+        counts = {n: one(f"SELECT count(*) FROM {n}") for n in NODES}
         counts.update(dict.fromkeys(TYPES, 0))
-        for name, rtype, _, _ in EDGES:
-            counts[rtype] += len(edges[name])  # held as rows and columns of the relational schema
+        for name, rtype, _, _ in EDGES:  # an edge is a row of its own table, or a column of its node
+            if name in SQL_COLUMNS:
+                counts[rtype] += one("SELECT count({1}) FROM {0}".format(*SQL_COLUMNS[name]))
+            else:
+                rows_n = one(f"SELECT count(*) FROM {name}")
+                counts[rtype] += rows_n // 2 if name == "Person_knows_Person" else rows_n
         cx.close()
         return {
             "build_s": build_s,
@@ -495,9 +525,10 @@ class LsqbArcade(Lsqb):
         + [f"CREATE INDEX ON {n} (id) UNIQUE" for n in NODES]
     )
     INDEXES = ["UNIQUE on id of every vertex type"]
-    GAV_VERTEX_TYPES, GAV_EDGE_TYPES = set(NODES), set(TYPES)
+    # every vertex type, the abstract `Message` too: the planner uses a view only when it covers them all
+    GAV_VERTEX_TYPES, GAV_EDGE_TYPES = set(NODES) | {"Message"}, set(TYPES)
     GAV_DDL = (
-        f"CREATE GRAPH ANALYTICAL VIEW {arcadedb.GAV_NAME} VERTEX TYPES ({', '.join(NODES)}) EDGE TYPES ({', '.join(TYPES)}) "
+        f"CREATE GRAPH ANALYTICAL VIEW {arcadedb.GAV_NAME} VERTEX TYPES (Message, {', '.join(NODES)}) EDGE TYPES ({', '.join(TYPES)}) "
         "PROPERTIES (id) UPDATE MODE OFF"
     )
 
@@ -819,6 +850,9 @@ class LsqbArango(Lsqb):
 
     def counts(self):
         return self.stored_counts(self.db)
+
+    def index_plan(self):
+        return ["the primary index on `_key`", "the edge index on `_from` and `_to` (automatic)"]
 
     def fill(self, db, tables):
         nodes, edges = tables

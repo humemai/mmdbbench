@@ -32,6 +32,6 @@ case "$OUT" in
   analyze) cli analyze "${COMMON[@]}" "${STUDY[@]}" ;;
   par)     cli plan "${COMMON[@]}" "${STUDY[@]}" ${QUEUE_PEAK_FALLBACK_GB:+--peak-fallback-gb "$QUEUE_PEAK_FALLBACK_GB"} ${QUEUE_CALIBRATION_FIRST_GB:+--calibration-first-gb "$QUEUE_CALIBRATION_FIRST_GB"}; cli parallel "${COMMON[@]}" "${STUDY[@]}"; cli analyze "${COMMON[@]}" "${STUDY[@]}" ;;
   preflight) CLI="$HERE/../small_pass.py" cli preflight graph "$BACKENDS" ;;  # every engine of the list has its class, packages and image: run it before the first load
-  smoke)   ready=$(CLI="$HERE/../small_pass.py" cli ready graph "$BACKENDS") && [ -n "$ready" ] && cli smoke --work "${GL_WORK}/smoke" --backends "$ready" --cpus "${SMOKE_CPUS:-0-3}" --mem-gb 2 --profile micro ;;  # the lane's own smallest scale, the engines whose image is here
+  smoke)   ready=$(CLI="$HERE/../small_pass.py" cli ready graph "$BACKENDS") && [ -n "$ready" ] && cli smoke --work "${GL_WORK}/smoke" --backends "$ready" --suite "${GL_SUITE:-lanes}" --cpus "${SMOKE_CPUS:-0-3}" --mem-gb 2 --profile micro ;;  # the lane's own smallest scale, the engines whose image is here
   *) echo "unknown OUT=$OUT" >&2; exit 2 ;;
 esac

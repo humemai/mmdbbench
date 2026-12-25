@@ -85,5 +85,6 @@ def test_the_loader_of_lsqbs_files(root, tmp_path):
     out = str(tmp_path / "data")
     man = lsqb.build(str(src), out, "1")
     assert lsqb.read_data(out) == (nodes, edges)
+    assert lsqb.scale_name(out, "smoke") == "lsqb_small" and lsqb.scale_name(root, "smoke") == "lsqb_smoke"
     assert man["tables"] == json.load(open(os.path.join(root, "inputs.json")))["tables"]
     assert [v[0][0][0] for v in lsqb.draw_params(out)[1].values()] == lsqb.EXPECTED["1"]

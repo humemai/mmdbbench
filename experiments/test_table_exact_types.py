@@ -103,6 +103,7 @@ def test_answer_rows_are_normalised_after_the_clock(monkeypatch):
     assert row["answer_ok"] is True and row["answer_cold_ok"] is True, row["answer_note"]
     assert row["max_ms"] == 0 and row["cold_ms"] == 0 and clock[0] > 0
     assert cells._same_row((DAY, 1), ["1996-01-02", "1"])  # the read-backs of the write cells
+    assert nat.to_rows([{"d": DAY}], ["d"]) == [(DAY,)]  # an engine hands on what its driver gave
 
 
 def _leaves(v):

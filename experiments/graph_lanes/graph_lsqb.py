@@ -593,16 +593,22 @@ class LsqbArcade(Lsqb):
         with open(path, "w") as fh:
             for line in itertools.chain(arcadedb.vertex_lines(plan), arcadedb.edge_lines(plan)):
                 fh.write(json.dumps(line) + "\n")
+            fh.flush()
+            os.fsync(fh.fileno())  # out of the page cache, so the load's memory peak does not count the harness's file
+            os.posix_fadvise(fh.fileno(), 0, 0, os.POSIX_FADV_DONTNEED)
 
         def body():
             with open(path, "rb") as fh:
                 yield from iter(lambda: b"".join(fh.readlines(1 << 20)), b"")
-            os.remove(path)
 
         return body()
 
     def load(self, data_dir, store):
-        info = super().load(data_dir, store)
+        try:
+            info = super().load(data_dir, store)
+        finally:  # after the clock, and also when the load fails
+            if os.path.exists(os.path.join(store, "batch.jsonl")):
+                os.remove(os.path.join(store, "batch.jsonl"))
         if self.FORM == "embedded":  # the one whole structure the harness holds, because the API needs it
             info["bulk_path"] += (
                 "; `GraphBatch` takes the record ids of an edge's ends, so the load holds a map from every vertex id to its record id"
@@ -1069,7 +1075,7 @@ ENGINES = {c.name: type(f"Lsqb_{c.name}", (mixin, c), {}) for mixin, classes in 
 
 
 def query_texts():
-    """Every query text of the suite, per language, as markdown (`print-queries --suite lsqb`)."""
+    """Every query text of the suite, per language, as markdown (`print-queries --data-root <an LSQB data root>`)."""
     out = [
         "# Query texts of the LSQB cells",
         "",

@@ -4,7 +4,7 @@ A data root of its own (`snb_data`), loaded into a store of its own: nothing of 
 `make-synth --suite snb` for the stand-in).
 
 Query texts (`snb_queries/`): the Cypher of `ldbc_snb_interactive_v1_impls` (Apache-2.0) in `cypher/`; an engine's own file of the same name replaces one, and its
-`rewrite:` line says why. `sqlite/` is the reference: the official PostgreSQL texts ported to SQLite. A query an engine cannot run ends `cannot express` with the
+`rewrite:` line says why; `fixed/` holds the three official texts that give wrong answers on Neo4j itself (IC1, IS7, INS1). `sqlite/` is the reference: the official PostgreSQL texts ported to SQLite. A query an engine cannot run ends `cannot express` with the
 engine's own error.
 
 Answers: `qualify` replays the operations of the published validation run in order on a writable copy of the store, updates and reads, and compares every read with its
@@ -35,6 +35,7 @@ for p_ in (HERE, os.path.dirname(HERE), os.path.join(os.path.dirname(HERE), "tab
 import graph_data as data  # noqa: E402
 import graph_engine_arcadedb as arcadedb  # noqa: E402
 import graph_engine_bolt as bolt  # noqa: E402
+import graph_engine_embedded as embedded  # noqa: E402
 import snb_data as sd  # noqa: E402
 
 SUITE = sd.SUITE
@@ -50,8 +51,8 @@ def file_of(q):
 
 
 def cypher_text(q, port=None):
-    """(text, why it was changed or None): the engine's own file when `port` has one, else the official one."""
-    for folder in ([port] if port else []) + ["cypher"]:
+    """(text, why it was changed or None): the engine's own file when `port` has one, else the fix of `fixed/` (needed by every engine), else the official one."""
+    for folder in ([port] if port else []) + ["fixed", "cypher"]:
         path = os.path.join(QUERIES, folder, file_of(q) + ".cypher")
         if os.path.exists(path):
             with open(path, encoding="utf-8") as fh:
@@ -75,7 +76,7 @@ def return_columns(text):
             cur = ""
         else:
             cur += ch
-    return [re.split(r"\s+AS\s+", p.strip())[-1].strip() for p in parts + [cur] if p.strip()]
+    return [re.split(r"\s+AS\s+", p.strip(), flags=re.I)[-1].strip() for p in parts + [cur] if p.strip()]
 
 
 def sql_text(q):
@@ -113,12 +114,17 @@ def check_counts(name, got, want):
         raise RuntimeError(f"{name}: (stored, expected) {bad}")
 
 
+CYPHER_ORDER = {"IS4": (1, 0)}  # the official text returns the date first; the published result names the content first
+
+
 class _Cypher(Snb):
     """The openCypher engines: one text per query."""
 
     def snb_rows(self, q, params):
         text, _ = cypher_text(q, self.PORT)
-        return self.cypher_rows(text, params)
+        rows = self.cypher_rows(text, params)
+        order = CYPHER_ORDER.get(q)
+        return [tuple(r[i] for i in order) for r in rows] if order else rows
 
     def snb_update(self, q, params):
         self.cy_write(cypher_text(q, self.PORT)[0], params)
@@ -570,9 +576,78 @@ class SnbArcade(_Cypher):
         return [tuple(r.get(c) for c in cols) for r in self.run("opencypher", text, params or None)]
 
 
+# -- LadybugDB: `Message` and `Organisation` are label unions, a relationship table holds several pairs of node tables
+
+
+class SnbLadybug(_Cypher):
+    PORT = "ladybug"
+    TYPE = {"int": "INT64", "str": "STRING", "list": "STRING[]"}
+
+    def load(self, data_dir, store):
+        os.makedirs(store, exist_ok=True)
+        path = os.path.join(store, self.FILE)
+        for suffix in ("", ".wal", ".shadow"):
+            if os.path.exists(path + suffix):
+                os.remove(path + suffix)
+        pairs = {t: [e for e in sd.EDGES if e[1] == t] for t in sd.TYPES}
+        with tempfile.TemporaryDirectory(dir=store) as tmp:
+
+            def put(name, records):
+                with open(os.path.join(tmp, name + ".csv"), "w", newline="", encoding="utf-8") as fh:
+                    w = csv.writer(fh, lineterminator="\n")
+                    for r in records:  # a list is `[a,b]`
+                        w.writerow(f"[{','.join(v)}]" if isinstance(v, list) else v for v in r)
+
+            for label in sd.NODES:
+                put(label, sd.rows(data_dir, label))
+            for e in sd.EDGES:
+                put(e[0], sd.rows(data_dir, e[0]))
+            self._db(path)
+            t0 = time.time()
+            for label in sd.NODES:
+                cols = ", ".join(f"{c} {self.TYPE[k]}" for c, k in sd.columns(label))
+                self.cx.execute(f"CREATE NODE TABLE {label}({cols}, PRIMARY KEY(id))")
+            for t, es in pairs.items():
+                ends = ", ".join(f"FROM {a} TO {b}" for _, _, a, b, _ in es)
+                prop = "".join(f", {p} INT64" for p in dict.fromkeys(e[4] for e in es if e[4]))
+                self.cx.execute(f"CREATE REL TABLE {t}({ends}{prop})")
+            options = "header=false, quote='\"', escape='\"', parallel=false, auto_detect=false"
+            for label in sd.NODES:
+                self.cx.execute(f"COPY {label} FROM '{tmp}/{label}.csv' ({options})")
+            for t, es in pairs.items():
+                for f, _, a, b, _ in es:
+                    pair = f", from='{a}', to='{b}'" if len(es) > 1 else ""
+                    self.cx.execute(f"COPY {t} FROM '{tmp}/{f}.csv' ({options}{pair})")
+            build_s = time.time() - t0
+        counts = self.snb_counts()
+        self.close()
+        check_counts("ladybugdb load", counts, manifest_counts(data_dir))
+        return {
+            "build_s": build_s,
+            "rows": counts,
+            "store_apparent_bytes": os.path.getsize(path),
+            "bulk_path": self.BULK_PATH,
+            "indexes": ["the primary key of each node table"],
+        }
+
+    def cypher_rows(self, text, params):
+        used = set(re.findall(r"\$(\w+)", text))  # LadybugDB refuses a parameter the text does not name
+        return self._rows(text, {k: v for k, v in params.items() if k in used})
+
+    def cy_write(self, text, params):
+        statements = [t for t in text.split(";\n") if t.strip()]
+        if len(statements) == 1:
+            self.cypher_rows(text, params)
+            return
+        self.cx.execute("BEGIN TRANSACTION")  # one update is one transaction
+        for t in statements:
+            self.cypher_rows(t, params)
+        self.cx.execute("COMMIT")
+
+
 # ---------------------------------------------------------------- the classes: an SNB class is the lane's class of the same name with the methods above in front
 
-_MIXINS = [(SnbArcade, arcadedb.CLASSES), (SnbNeo4j, bolt.CLASSES)]
+_MIXINS = [(SnbArcade, arcadedb.CLASSES), (SnbNeo4j, bolt.CLASSES), (SnbLadybug, embedded.CLASSES)]
 ENGINES = {}
 
 
@@ -819,6 +894,9 @@ def generate(root, profile="smoke", seed=data.GEN_SEED):
         "Person_studyAt_University": [(a, b, 2000 + a % 10) for a, b in some("Person", "University", 0, 1)],
         "Person_workAt_Company": [(a, b, 2000 + a % 12) for a, b in some("Person", "Company", 0, 2)],
     }
+    written = {r[0]: r[2] for r in rows["Post"]} | {r[0]: r[1] for r in rows["Comment"]}
+    for f in ("Person_likes_Post", "Person_likes_Comment"):  # a like comes after its message, as in LDBC's data
+        edges[f] = [(a, b, written[b] + rnd.randrange(1, 30 * DAY)) for a, b, _ in edges[f]]
     w = sd._Writer(root)
     for f in sd.NODES:
         w.put(f, rows[f])

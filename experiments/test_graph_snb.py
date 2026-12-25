@@ -41,7 +41,9 @@ def test_snb_is_off_unless_the_data_root_is_snb(root, tmp_path):
 def test_every_query_has_its_official_text_and_the_reference_one():
     assert len(sd.IDS) == 29
     for q in sd.IDS:
-        assert snb.cypher_text(q)[1] is None, q  # the files of `cypher/` are the official ones, unchanged
+        assert bool(snb.cypher_text(q)[1]) == (q in ("IC1", "IS7", "INS1")), (
+            q
+        )  # the three texts of `fixed/`; the rest is official
     for q in sd.READS:
         if q not in ("IC13", "IC14"):  # searched in Python (`SnbSQLite._paths`)
             assert snb.sql_text(q).startswith("-- From ldbc_snb_interactive_v1_impls"), q

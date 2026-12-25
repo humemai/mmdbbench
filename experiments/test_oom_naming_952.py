@@ -262,7 +262,7 @@ def test_the_cross_model_trial_and_search_name_a_server_killed_for_memory(monkey
         KIND = {cc.TRIAL: "one"}
 
         def effort_ladder(self):
-            return [1]
+            return [10]  # no shorter than the top 10 it looks for
 
         EFFORT_KNOB = "k"
 

@@ -59,10 +59,6 @@ def run_ab_specs():
                     spec = (
                         spec.split("==")[0] + "==0"
                     )  # a version the script itself defaults (`AVER="${{ARCADEDB_VERSION:-26.12.1.post1}}"`)
-                if spec == "humemdb==$HUMEMDB" and re.search(
-                    r"^\s*HUMEMDB=\$\(sed [^\n]*humemdb_pin\.py", text, re.M
-                ):  # the script reads the one pin (humemdb_pin.py)
-                    spec = humemdb_pin.REQUIREMENT
                 out.append((f"{rel}:{n}", spec))
     return out
 
@@ -112,10 +108,12 @@ def test_the_check_refuses_what_it_should():
 
 
 def test_every_typed_humemdb_version_is_the_pin():
-    """The workflow, the run instructions and the usage lines type the version out: each one is the pin's."""
+    """The lane scripts, the workflow, the run instructions and the usage lines type the version out: each one is the pin's. The lane scripts keep it typed because
+    `mixed_pass.wrapper_deps` and the pass kit read their `cli()` lines as text."""
     root = os.path.dirname(HERE)
     files = glob.glob(os.path.join(root, ".github", "workflows", "*.yml")) + glob.glob(os.path.join(HERE, "*.py"))
     files.append(os.path.join(root, "docs", "reproduce-next.md"))
+    files += glob.glob(os.path.join(HERE, "**", "run_ab.sh"), recursive=True)
     bad = []
     for path in files:
         for spec in re.findall(r"humemdb==[0-9][0-9A-Za-z.]*[0-9A-Za-z]", open(path, encoding="utf-8").read()):

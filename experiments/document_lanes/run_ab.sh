@@ -10,8 +10,6 @@
 set -euo pipefail
 OUT=${OUT:?OUT is the phase: inputs, check, load, qualify, solo, plan, parallel, analyze or par}
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-HUMEMDB=$(sed -n 's/^VERSION = "\([^"]*\)".*/\1/p' "$HERE/../humemdb_pin.py")  # the one HumemDB pin
-: "${HUMEMDB:?no VERSION in humemdb_pin.py}"
 CLI=${DL_CLI:-$HERE/document_cli.py}
 DL_DATA=${DL_DATA:?DL_DATA is the data root}
 DL_WORK=${DL_WORK:?DL_WORK is the study folder}
@@ -19,7 +17,7 @@ DL_RUN=${DL_RUN:?DL_RUN is the run name, YY.MM}
 CPUS=${HUMEM_HOST_CPUS:-0-11}
 BACKENDS=${DL_BACKENDS:-arcadedb_embedded,arcadedb_server,arcadedb_server_native,arangodb,surrealdb_embedded,surrealdb,humemdb,sqlite,mongodb,postgresql}
 REAL=${DL_REAL:-$BACKENDS}  # the databases that run are the ones that are loaded and qualified (humemai/mmdbbench#880)
-cli() { uv run --no-project --python 3.12 --with "humemdb==$HUMEMDB" --with duckdb==2.0.1 --with sqlean.py==3.55.0 --with arcadedb-jvm==26.12.1.post1 --with 'psycopg[binary]==3.3.11' --with python-arango==8.3.8 --with 'surrealdb[embedded]==3.0.0' --with pymongo==4.20.3 --with elasticsearch==9.6.2 python -I "$CLI" "$@"; }
+cli() { uv run --no-project --python 3.12 --with humemdb==0.6.0 --with duckdb==2.0.1 --with sqlean.py==3.55.0 --with arcadedb-jvm==26.12.1.post1 --with 'psycopg[binary]==3.3.11' --with python-arango==8.3.8 --with 'surrealdb[embedded]==3.0.0' --with pymongo==4.20.3 --with elasticsearch==9.6.2 python -I "$CLI" "$@"; }
 COMMON=(--data-root "$DL_DATA" --work "$DL_WORK" --mem-gb "${DL_MEM_GB:-24}" --cpus "$CPUS" --profile "${DL_PROFILE:-small}")
 STUDY=(--backends "$BACKENDS" --solo-cpus "$CPUS" ${QUEUE_BUDGET_GB:+--budget-gb "$QUEUE_BUDGET_GB"} ${QUEUE_MARGIN_MB:+--margin-mb "$QUEUE_MARGIN_MB"} --run-name "$DL_RUN")
 mkdir -p "$DL_WORK"

@@ -11,8 +11,6 @@
 set -euo pipefail
 OUT=${OUT:?OUT is the phase: inputs, check, load, qualify, sample-check, t02-apart, solo, plan, parallel, analyze or par}
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-HUMEMDB=$(sed -n 's/^VERSION = "\([^"]*\)".*/\1/p' "$HERE/../humemdb_pin.py")  # the one HumemDB pin
-: "${HUMEMDB:?no VERSION in humemdb_pin.py}"
 CLI=${TX_CLI:-$HERE/text_search_cli.py}
 TX_DATA=${TX_DATA:?TX_DATA is the data root}
 TX_WORK=${TX_WORK:?TX_WORK is the study folder}
@@ -23,7 +21,7 @@ REAL=${TX_REAL:-sqlite}
 DATASETS=${TX_DATASETS:-nq,cohere}
 CONFIGS=${TX_CONFIGS:-aligned,vendor}
 PROFILE=${TX_PROFILE:-small}
-cli() { uv run --no-project --with duckdb==2.0.1 --with sqlean.py==3.55.0 --with 'psycopg[binary]==3.3.11' --with elasticsearch==9.6.2 --with 'surrealdb[embedded]==3.0.0' --with neo4j==6.4.1 --with python-arango==8.3.8 --with pymongo==4.20.3 --with "humemdb==$HUMEMDB" --with numpy==2.5.5 --with arcadedb-jvm==26.12.1.post1 python -I "$CLI" "$@"; }
+cli() { uv run --no-project --with duckdb==2.0.1 --with sqlean.py==3.55.0 --with 'psycopg[binary]==3.3.11' --with elasticsearch==9.6.2 --with 'surrealdb[embedded]==3.0.0' --with neo4j==6.4.1 --with python-arango==8.3.8 --with pymongo==4.20.3 --with humemdb==0.6.0 --with numpy==2.5.5 --with arcadedb-jvm==26.12.1.post1 python -I "$CLI" "$@"; }
 COMMON=(--data-root "$TX_DATA" --work "$TX_WORK" --mem-gb "${TX_MEM_GB:-24}" --cpus "$CPUS" --profile "$PROFILE")
 STUDY=(--backends "$BACKENDS" --datasets "$DATASETS" --configs "$CONFIGS" --solo-cpus "$CPUS" ${QUEUE_BUDGET_GB:+--budget-gb "$QUEUE_BUDGET_GB"} ${QUEUE_MARGIN_MB:+--margin-mb "$QUEUE_MARGIN_MB"} --run-name "$TX_RUN")
 mkdir -p "$TX_WORK"

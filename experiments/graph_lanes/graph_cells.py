@@ -159,7 +159,13 @@ for q_ in sd.IDS:
 WRITES |= set(sd.INS)
 BI = [f"BI{i}" for i in range(1, 21)]  # LDBC SNB BI, only on an SNB BI data root (`graph_snb_bi`)
 for q_ in BI:
-    BY_ID[q_] = {"id": q_, "lane": LANE_OLAP, "name": f"LDBC SNB {q_}", "suite": f"LDBC SNB BI Q{q_[2:]}", "params": "published"}
+    BY_ID[q_] = {
+        "id": q_,
+        "lane": LANE_OLAP,
+        "name": f"LDBC SNB {q_}",
+        "suite": f"LDBC SNB BI Q{q_[2:]}",
+        "params": "published",
+    }
 ALL = (
     QUERIES + writes.IDS
 )  # every cell of the two lanes; `QUERIES` are the reads, which have a binding and an expected answer

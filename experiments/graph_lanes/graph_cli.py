@@ -1133,7 +1133,10 @@ def parser():
     s.add_argument("--data-root", required=True)
     s.add_argument("--profile", default="smoke", choices=sorted(data.PROFILES))
     s.add_argument(
-        "--suite", default="lanes", choices=["lanes", *SUITES], help="lsqb, snb, or snb_bi: that suite's schema and cells"
+        "--suite",
+        default="lanes",
+        choices=["lanes", *SUITES],
+        help="lsqb, snb, or snb_bi: that suite's schema and cells",
     )
     s.set_defaults(f=cmd_make_synth)
     s = sub.add_parser("make-lsqb")
@@ -1157,8 +1160,14 @@ def parser():
     s.set_defaults(f=cmd_make_snb)
     s = sub.add_parser("make-snb-bi")
     s.add_argument("--data-root", required=True)
-    s.add_argument("--snapshot", required=True, help="the `initial_snapshot` folder of an unpacked bi-sf<N>-composite-merged-fk archive")
-    s.add_argument("--parameters", required=True, help="the unpacked `parameters-sf<N>` folder of the published BI parameters")
+    s.add_argument(
+        "--snapshot",
+        required=True,
+        help="the `initial_snapshot` folder of an unpacked bi-sf<N>-composite-merged-fk archive",
+    )
+    s.add_argument(
+        "--parameters", required=True, help="the unpacked `parameters-sf<N>` folder of the published BI parameters"
+    )
     s.add_argument("--sf", required=True, type=_number, help="the scale factor of both, such as 0.1 or 1")
     s.add_argument("--per-variant", type=int, default=5, help="bindings of each parameter file")
     s.set_defaults(f=cmd_make_snb_bi)

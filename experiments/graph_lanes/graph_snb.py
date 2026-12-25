@@ -673,7 +673,9 @@ class SnbLadybug(_Cypher):
                 self.cx.execute(f"CREATE NODE TABLE {label}({cols}, PRIMARY KEY(id))")
             for t, es in pairs.items():
                 ends = ", ".join(f"FROM {a} TO {b}" for _, _, a, b, _ in es)
-                prop = "".join(f", {p} {self.TEMPORAL.get(p, 'INT64')}" for p in dict.fromkeys(e[4] for e in es if e[4]))
+                prop = "".join(
+                    f", {p} {self.TEMPORAL.get(p, 'INT64')}" for p in dict.fromkeys(e[4] for e in es if e[4])
+                )
                 self.cx.execute(f"CREATE REL TABLE {t}({ends}{prop})")
             options = "header=false, quote='\"', escape='\"', parallel=false, auto_detect=false"
             for label in sd.NODES:

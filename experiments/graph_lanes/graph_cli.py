@@ -164,7 +164,7 @@ def cmd_print_queries(a):
     for q in gc.QUERIES:
         c = gc.BY_ID[q]
         out += [f"## {q} {c['name']} ({c['lane']})", "", c["logical"], "", "```sql", ge.sql_text(q), "```", ""]
-    text = "\n".join(out)
+    text = lsqb.query_texts() if a.suite == lsqb.SUITE else "\n".join(out)
     if a.out:
         open(a.out, "w").write(text)
     else:
@@ -812,14 +812,14 @@ def cmd_analyze(a):
 # ---------------------------------------------------------------- smoke
 
 
-def outcome_table(rows, backends):
+def outcome_table(rows, backends, cells=gc.ALL):
     """Cells x engines: the outcome of the one run of each cell (static rows included), generated from the rows file."""
     first = {}
     for r in rows:
         if r.get("mode") in ("solo", "static") and r.get("role") in ("data", "static"):
             first.setdefault((r["workload"], r["backend"]), r)
     lines = ["| cell | " + " | ".join(backends) + " |", "|---|" + "---|" * len(backends)]
-    for q in [q for q in gc.ALL + gc.LSQB if any(w == q for w, _ in first)]:
+    for q in cells:
         cols = []
         for b in backends:
             r = first.get((q, b))
@@ -957,7 +957,9 @@ def _smoke(a, lock):
             print(f"{b}: qualify stopped with code {rc}: {QUALIFY_CODES.get(rc, 'failed')}")
             return 1
     cmd_solo(sub)
-    table = outcome_table(core.read_rows(p(sub.work, "rows.jsonl")), backends)
+    table = outcome_table(
+        core.read_rows(p(sub.work, "rows.jsonl")), backends, gc.LSQB if a.suite == lsqb.SUITE else gc.ALL
+    )
     open(p(sub.work, "smoke_outcomes.md"), "w").write(table + "\n")
     print("\nOutcomes of one run of each cell (stand-in smoke data, never a result of the study):\n")
     print(table)
@@ -1061,6 +1063,7 @@ def parser():
     s.set_defaults(f=cmd_prepare)
     s = sub.add_parser("print-queries")
     s.add_argument("--out", default="")
+    s.add_argument("--suite", default="lanes", choices=["lanes", lsqb.SUITE])
     s.set_defaults(f=cmd_print_queries)
     s = sub.add_parser("options")
     s.set_defaults(f=cmd_options)

@@ -23,7 +23,7 @@ STUDY=(--backends "$BACKENDS" --solo-cpus "$CPUS" ${QUEUE_BUDGET_GB:+--budget-gb
 mkdir -p "$GL_WORK"
 case "$OUT" in
   inputs)  cli make-synth --data-root "$GL_DATA" --profile "${GL_PROFILE:-small}" --suite "${GL_SUITE:-lanes}" ;;
-  check)   cli check-data "${COMMON[@]}"; cli prepare "${COMMON[@]}"; cli print-queries --out "$GL_WORK/queries_sql.md"; cli options > "$GL_WORK/analytics_options.md" ;;
+  check)   cli check-data "${COMMON[@]}"; cli prepare "${COMMON[@]}"; cli print-queries --suite "${GL_SUITE:-lanes}" --out "$GL_WORK/queries_sql.md"; cli options > "$GL_WORK/analytics_options.md" ;;
   load)    for b in ${REAL//,/ }; do cli load "${COMMON[@]}" --backend "$b"; done ;;
   qualify) for b in ${REAL//,/ }; do cli qualify "${COMMON[@]}" --backend "$b"; done ;;
   solo)    cli solo "${COMMON[@]}" "${STUDY[@]}" ${GL_ONLY:+--only "$GL_ONLY"} ;;

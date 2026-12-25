@@ -384,13 +384,12 @@ class GraphArcadeEmbedded(ArcadeGraphBase):
         n_edges = sum(len(pairs) for _, pairs, _ in plan["edges"])
         with self.db.graph_batch(use_wal=True, expected_edge_count=n_edges) as gb:
             for label, tag, rows in plan["vertices"]:
-                for i in range(0, len(rows), BATCH):
-                    chunk = rows[i : i + BATCH]
+                for chunk in self.batches(rows, BATCH):
                     for r, v in zip(chunk, gb.create_vertices(label, chunk)):
                         rid[f"{tag}{r['id']}"] = v
             for etype, ends, props in plan["edges"]:
-                for i in range(0, len(ends), BATCH):
-                    chunk = ends[i : i + BATCH]
+                for n, chunk in enumerate(self.batches(ends, BATCH)):
+                    i = n * BATCH
                     gb.new_edges(
                         [rid[a] for a, _ in chunk],
                         etype,
@@ -567,14 +566,8 @@ class GraphArcadeServer(ArcadeGraphBase):
             n_edges = sum(len(pairs) for _, pairs, _ in plan["edges"])
 
             def body():
-                buf = []
-                for ln in itertools.chain(vertex_lines(plan), edge_lines(plan)):
-                    buf.append(json.dumps(ln))
-                    if len(buf) >= BATCH:
-                        yield ("\n".join(buf) + "\n").encode()
-                        buf = []
-                if buf:
-                    yield ("\n".join(buf) + "\n").encode()
+                for part in self.batches(itertools.chain(vertex_lines(plan), edge_lines(plan)), BATCH):
+                    yield ("\n".join(map(json.dumps, part)) + "\n").encode()
 
             r = requests.post(
                 f"{self.url}/api/v1/batch/{DB}?wal=true&expectedEdgeCount={n_edges}",

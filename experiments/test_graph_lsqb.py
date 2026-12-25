@@ -44,6 +44,8 @@ def test_lsqb_is_off_unless_the_data_root_is_lsqb(root, tmp_path):
 def test_the_published_counts_are_the_design_pages():
     text = "; ".join(f"Q{i} {n:,}" for i, n in enumerate(lsqb.EXPECTED["1"], 1))
     assert text in DESIGN
+    for sf in ("1", "10"):
+        assert all(f"{n:,}" in DESIGN for n in lsqb.SIZES[sf])
 
 
 def test_every_graph_database_of_the_kit_has_the_nine_queries():
@@ -74,7 +76,7 @@ def test_the_oracle_and_the_published_sql_agree_on_the_stand_in(root, tmp_path, 
     assert sorted(forms) == gc.LSQB and {f["outcome"] for f in forms.values()} == {"answered"}, forms
 
 
-def test_the_loader_of_lsqbs_files(root, tmp_path):
+def test_the_loader_of_lsqbs_files(root, tmp_path, monkeypatch):
     nodes, edges = lsqb.read_data(root)
     src = tmp_path / "projected-fk"
     src.mkdir()
@@ -83,8 +85,23 @@ def test_the_loader_of_lsqbs_files(root, tmp_path):
     for f, _, a, b in lsqb.EDGES:
         (src / f"{f}.csv").write_text(f":START_ID({a})|:END_ID({b})\n" + "".join(f"{x}|{y}\n" for x, y in edges[f]))
     out = str(tmp_path / "data")
+    with pytest.raises(SystemExit, match="not written"):
+        lsqb.build(str(src), out, "1")  # the stand-in is not SF1
+    assert not os.path.exists(out)
+    monkeypatch.setitem(lsqb.SIZES, "1", (sum(map(len, nodes.values())), sum(map(len, edges.values()))))
     man = lsqb.build(str(src), out, "1")
     assert lsqb.read_data(out) == (nodes, edges)
     assert lsqb.scale_name(out, "smoke") == "lsqb_small" and lsqb.scale_name(root, "smoke") == "lsqb_smoke"
     assert man["tables"] == json.load(open(os.path.join(root, "inputs.json")))["tables"]
     assert [v[0][0][0] for v in lsqb.draw_params(out)[1].values()] == lsqb.EXPECTED["1"]
+
+
+def test_a_load_reads_in_batches_and_the_texts_and_table_follow_the_suite(root):
+    nodes, _ = lsqb.stream_data(root)
+    eng = lsqb.ENGINES["sqlite"](cpus="0-1", mem_gb=1)
+    parts = list(eng.batches(nodes["Person"], 7))
+    assert [i for p in parts for i in p] == lsqb.read_data(root)[0]["Person"] and max(map(len, parts)) == 7
+    assert len(nodes["Person"]) == sum(map(len, parts)) and eng.harness_s > 0
+    assert all(f"## {q} " in lsqb.query_texts() for q in gc.LSQB)
+    table = graph_cli.outcome_table([], ["sqlite"], gc.LSQB).splitlines()
+    assert len(table) == 2 + len(gc.LSQB) and all(line.endswith("| no row |") for line in table[2:])

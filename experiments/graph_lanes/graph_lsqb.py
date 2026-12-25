@@ -51,6 +51,9 @@ EXPECTED = {
     "10": [3113376721, 11407928, 15028644, 191214151, 141703753, 23728082322, 312803927, 70770955, 22851049394],
 }
 
+# (nodes, edge rows) of the projected-foreign-keys files of each data set (docs/next-design.md 3.5; `example` is the folder in the LSQB repository)
+SIZES = {"example": (28, 72), "1": (3955790, 22196676), "10": (35496603, 217044821)}
+
 # ---------------------------------------------------------------- the schema (LSQB neo4j/load.sh: the graph form)
 
 NODES = [
@@ -150,15 +153,12 @@ def _write(root, nodes, edges, generator):
 def build(lsqb_dir, root, sf):
     """The data root of an unpacked LSQB `social-network-sf<N>-projected-fk` folder (`|` separated, one header line). `sf` picks the expected counts."""
 
-    def read(name, width):
-        with open(os.path.join(lsqb_dir, name + ".csv"), newline="") as fh:
-            rd = csv.reader(fh, delimiter="|")
-            next(rd)
-            for r in rd:
-                yield tuple(int(v) for v in r[:width])
-
-    nodes = {n: (r[0] for r in read(n, 1)) for n in NODES}
-    edges = {e[0]: read(e[0], 2) for e in EDGES}
+    nodes, edges = stream_data(lsqb_dir, "|")
+    got = (sum(map(len, nodes.values())), sum(map(len, edges.values())))
+    if got != SIZES[str(sf)]:
+        raise SystemExit(
+            f"{lsqb_dir} holds {got[0]} nodes and {got[1]} edge rows; LSQB SF {sf} has {SIZES[str(sf)][0]} and {SIZES[str(sf)][1]}: not written"
+        )
     return _write(root, nodes, edges, {"kind": "lsqb", "suite": SUITE, "name": "graph_lsqb.build", "sf": str(sf)})
 
 
@@ -238,16 +238,53 @@ def generate(root, profile="smoke", seed=data.GEN_SEED):
     )
 
 
-def read_data(root):
-    """({label: [id]}, {file: [(src, dst)]})."""
+class Rows:
+    """The rows of one CSV file, read again at each iteration and never held: `make` turns a line's fields into an item. `len` is the number of rows."""
 
-    def read(name):
-        with open(os.path.join(root, data.LOAD, name + ".csv"), newline="") as fh:
-            rd = csv.reader(fh)
+    def __init__(self, path, make, delimiter=",", n=None):
+        self.path, self.make, self.delimiter = path, make, delimiter
+        if n is None:
+            with open(path, "rb") as fh:
+                n = sum(1 for _ in fh) - 1  # the header
+        self.n = n
+
+    def __len__(self):
+        return self.n
+
+    def __iter__(self):
+        with open(self.path, newline="") as fh:
+            rd = csv.reader(fh, delimiter=self.delimiter)
             next(rd)
-            return [tuple(int(v) for v in r) for r in rd]
+            for r in rd:
+                yield self.make(r)
 
-    return {n: [r[0] for r in read(n)] for n in NODES}, {e[0]: read(e[0]) for e in EDGES}
+    def map(self, f):
+        make = self.make
+        return Rows(self.path, lambda r: f(make(r)), self.delimiter, self.n)
+
+
+def _id(r):
+    return int(r[0])
+
+
+def _pair(r):
+    return int(r[0]), int(r[1])
+
+
+def stream_data(root, delimiter=","):
+    """({label: ids}, {file: (src, dst) pairs}) as `Rows`, from `load/` of a data root (or, with `|`, from LSQB's own folder when `root` holds the files)."""
+    d = os.path.join(root, data.LOAD) if delimiter == "," else root
+    path = lambda name: os.path.join(d, name + ".csv")  # noqa: E731
+    return (
+        {n: Rows(path(n), _id, delimiter) for n in NODES},
+        {e[0]: Rows(path(e[0]), _pair, delimiter) for e in EDGES},
+    )
+
+
+def read_data(root):
+    """The same as lists, for the oracle."""
+    nodes, edges = stream_data(root)
+    return {n: list(v) for n, v in nodes.items()}, {f: list(v) for f, v in edges.items()}
 
 
 def oracle(nodes, edges):
@@ -336,10 +373,19 @@ def _count(rows):
 
 
 class Lsqb:
-    """What every LSQB class shares. It comes first in the bases, so its methods replace the ones of the lane's class that read the five tables."""
+    """What every LSQB class shares. It comes first in the bases, so its methods replace the ones of the lane's class that read the five tables.
+
+    The load's clock is the database's own calls (and, for a database whose importer reads files, that reading): the time `batches` spends making the rows is taken out.
+    The classes with a `load` of their own do that themselves; for the others this `load` wraps the lane's."""
 
     def read_input(self, data_dir):
-        return read_data(data_dir)
+        return stream_data(data_dir)
+
+    def load(self, data_dir, store):
+        self.harness_s = 0.0
+        info = super().load(data_dir, store)
+        info["build_s"] -= self.harness_s
+        return info
 
 
 # -- SQLite reference: LSQB's published SQL (`ldbc/lsqb` sql/q*.sql, views.sql), on its schema
@@ -427,36 +473,15 @@ SQL_COLUMNS = {  # edge file -> (node table, column) of the relational schema
 }
 
 
-def sql_rows(nodes, edges):
-    """The rows of LSQB's relational schema (`sql/schema.sql`) from the graph form: a many-to-one edge is a column of its node."""
-    col = {name: dict(edges[name]) for name, *_ in EDGES}
-    forum = {p: f for f, p in edges["Forum_containerOf_Post"]}
-    rows = {t: edges[t] for t in SQL_TABLES if t not in NODES}
-    knows = edges["Person_knows_Person"]
-    rows["Person_knows_Person"] = knows + [(b, a) for a, b in knows]  # both directions, as `sql/snb-load.sql` loads it
-    rows["Company"] = [(i, col["Company_isLocatedIn_Country"][i]) for i in nodes["Company"]]
-    rows["University"] = [(i, col["University_isLocatedIn_City"][i]) for i in nodes["University"]]
-    rows["Continent"] = [(i,) for i in nodes["Continent"]]
-    rows["Country"] = [(i, col["Country_isPartOf_Continent"][i]) for i in nodes["Country"]]
-    rows["City"] = [(i, col["City_isPartOf_Country"][i]) for i in nodes["City"]]
-    rows["Tag"] = [(i, col["Tag_hasType_TagClass"][i]) for i in nodes["Tag"]]
-    rows["TagClass"] = [(i, col["TagClass_isSubclassOf_TagClass"].get(i)) for i in nodes["TagClass"]]
-    rows["Forum"] = [(i, col["Forum_hasModerator_Person"][i]) for i in nodes["Forum"]]
-    rows["Comment"] = [
-        (
-            i,
-            col["Comment_hasCreator_Person"][i],
-            col["Comment_isLocatedIn_Country"][i],
-            col["Comment_replyOf_Post"].get(i),
-            col["Comment_replyOf_Comment"].get(i),
-        )
-        for i in nodes["Comment"]
-    ]
-    rows["Post"] = [
-        (i, col["Post_hasCreator_Person"][i], forum[i], col["Post_isLocatedIn_Country"][i]) for i in nodes["Post"]
-    ]
-    rows["Person"] = [(i, col["Person_isLocatedIn_City"][i]) for i in nodes["Person"]]
-    return rows
+def sql_insert(table):
+    """The INSERT of a node table of the relational schema from the staged ids (`n`) and the staged many-to-one edges, one join per column."""
+    select, joins = ["n.id"], []
+    for k, col in enumerate(SQL_TABLES[table].split(", ")[1:]):
+        name = next(f for f, at in SQL_COLUMNS.items() if at == (table, col))
+        key, value = ("dst", "src") if name == "Forum_containerOf_Post" else ("src", "dst")  # a post has one forum
+        select.append(f"e{k}.{value}")
+        joins.append(f"LEFT JOIN temp.e_{name} e{k} ON e{k}.{key} = n.id")
+    return f"INSERT INTO {table} SELECT {', '.join(select)} FROM temp.n_{table} n {' '.join(joins)}"
 
 
 class LsqbSQLite(Lsqb):
@@ -471,16 +496,35 @@ class LsqbSQLite(Lsqb):
             if os.path.exists(path + suffix):
                 os.remove(path + suffix)
         nodes, edges = self.read_input(data_dir)
-        rows = sql_rows(nodes, edges)
+        self.harness_s = 0.0
         cx = sqlite3.connect(path, isolation_level=None)
         cx.execute("PRAGMA journal_mode=WAL")
         cx.execute("PRAGMA synchronous=OFF")
         t0 = time.time()
         cx.execute("BEGIN")
+
+        def put(table, rows, width):
+            for part in self.batches(rows, 5000):
+                cx.executemany(f"INSERT INTO {table} VALUES ({', '.join('?' * width)})", part)
+
         for t, cols in SQL_TABLES.items():
-            names = cols.split(", ")
-            cx.execute(f"CREATE TABLE {t} ({', '.join(c + ' BIGINT' for c in names)})")
-            cx.executemany(f"INSERT INTO {t} VALUES ({', '.join('?' * len(names))})", rows[t])
+            cx.execute(f"CREATE TABLE {t} ({', '.join(c + ' BIGINT' for c in cols.split(', '))})")
+        for name, (table, _) in SQL_COLUMNS.items():  # staged, then joined into the node's row by SQLite
+            key = "dst" if name == "Forum_containerOf_Post" else "src"
+            cx.execute(f"CREATE TEMP TABLE e_{name} (src BIGINT, dst BIGINT, UNIQUE ({key}))")
+            put(f"temp.e_{name}", edges[name], 2)
+        for t in NODES:
+            if len(SQL_TABLES[t].split(", ")) == 1:
+                put(t, nodes[t].map(lambda i: (i,)), 1)
+            else:
+                cx.execute(f"CREATE TEMP TABLE n_{t} (id INTEGER PRIMARY KEY)")
+                put(f"temp.n_{t}", nodes[t].map(lambda i: (i,)), 1)
+                cx.execute(sql_insert(t))
+        for t in SQL_TABLES:
+            if t not in NODES:
+                put(t, edges[t], 2)
+        # both directions, as `sql/snb-load.sql` loads it
+        cx.execute("INSERT INTO Person_knows_Person SELECT Person2Id, Person1Id FROM Person_knows_Person")
         cx.execute("COMMIT")
         for t, cols in SQL_TABLES.items():  # every id column and foreign key, one index each
             for c in cols.split(", "):
@@ -489,7 +533,7 @@ class LsqbSQLite(Lsqb):
             cx.execute(v)
         cx.execute("ANALYZE")
         cx.execute("PRAGMA wal_checkpoint(TRUNCATE)")
-        build_s = time.time() - t0
+        build_s = time.time() - t0 - self.harness_s
         one = lambda q: cx.execute(q).fetchone()[0]  # noqa: E731
         counts = {n: one(f"SELECT count(*) FROM {n}") for n in NODES}
         counts.update(dict.fromkeys(TYPES, 0))
@@ -504,7 +548,7 @@ class LsqbSQLite(Lsqb):
             "build_s": build_s,
             "rows": counts,
             "store_apparent_bytes": os.path.getsize(path),
-            "bulk_path": self.BULK_PATH,
+            "bulk_path": "`executemany` INSERT in batches of 5,000, one transaction; the many-to-one edges staged in temporary tables and joined into the node rows by SQLite",
             "indexes": ["one index on every id and foreign key column"],
         }
 
@@ -534,11 +578,22 @@ class LsqbArcade(Lsqb):
 
     def plan(self, data_dir):
         nodes, edges = self.tables = self.read_input(data_dir)
+        key = lambda label, i: f"{label}:{i}"  # noqa: E731
         return {
             "schema": self.SCHEMA,
-            "vertices": [(n, f"{n}:", [{"id": i} for i in nodes[n]]) for n in NODES],
-            "edges": [(t, [(f"{a}:{x}", f"{b}:{y}") for x, y in edges[f]], None) for f, t, a, b in EDGES],
+            "vertices": [(n, f"{n}:", nodes[n].map(lambda i: {"id": i})) for n in NODES],
+            "edges": [
+                (t, edges[f].map(lambda e, a=a, b=b: (key(a, e[0]), key(b, e[1]))), None) for f, t, a, b in EDGES
+            ],
         }
+
+    def load(self, data_dir, store):
+        info = super().load(data_dir, store)
+        if self.FORM == "embedded":  # the one whole structure the harness holds, because the API needs it
+            info["bulk_path"] += (
+                "; `GraphBatch` takes the record ids of an edge's ends, so the load holds a map from every vertex id to its record id"
+            )
+        return info
 
     def verify_load(self):
         nodes, edges = self.tables
@@ -757,17 +812,24 @@ class LsqbHumemDB(Lsqb):
             if os.path.exists(path + suffix):
                 os.remove(path + suffix)
         nodes, edges = self.read_input(data_dir)
+        self.harness_s = 0.0
         self._connect(path)
         cx = self.cx
         t0 = time.time()
         cx.executescript(self.SCHEMA)
+
+        def put(stmt, rows):
+            with cx.transaction():  # one per table
+                for part in self.batches(rows, 5000):
+                    cx.executemany(stmt, part)
+
         for n in NODES:
-            cx.executemany(f"INSERT INTO {n}(id) VALUES (?)", [(i,) for i in nodes[n]])
+            put(f"INSERT INTO {n}(id) VALUES (?)", nodes[n].map(lambda i: (i,)))
         for f, t, a, b in EDGES:
-            cx.executemany(f"INSERT INTO {humem_rel(t, a, b)}(src, dst) VALUES (?, ?)", edges[f])
+            put(f"INSERT INTO {humem_rel(t, a, b)}(src, dst) VALUES (?, ?)", edges[f])
         cx.execute("ANALYZE")
         cx.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchall()
-        build_s = time.time() - t0
+        build_s = time.time() - t0 - self.harness_s
         counts = self.counts()
         cx.close()
         self.cx = None
@@ -862,17 +924,20 @@ class LsqbArango(Lsqb):
             db.create_collection(arango_coll(t), edge=True, sync=False)
 
         def put(coll, rows):
-            for i in range(0, len(rows), arango.BATCH):
-                part = rows[i : i + arango.BATCH]
+            for part in self.batches(rows, arango.BATCH):
                 r = db.collection(coll).import_bulk(part, halt_on_error=True, details=False, sync=False)
                 if r.get("errors") or r.get("created") != len(part):
                     raise RuntimeError(f"the import into {coll} answered {r}")
 
         for n in NODES:
             extra = {"mtype": n.lower()} if n in MESSAGES else {}
-            put(doc_coll(n), [{"_key": str(i), "id": i, **extra} for i in nodes[n]])
+            put(doc_coll(n), nodes[n].map(lambda i, extra=extra: {"_key": str(i), "id": i, **extra}))
         for f, t, a, b in EDGES:
-            put(arango_coll(t), [{"_from": f"{doc_coll(a)}/{x}", "_to": f"{doc_coll(b)}/{y}"} for x, y in edges[f]])
+            src, dst = doc_coll(a), doc_coll(b)
+            put(
+                arango_coll(t),
+                edges[f].map(lambda e, src=src, dst=dst: {"_from": f"{src}/{e[0]}", "_to": f"{dst}/{e[1]}"}),
+            )
 
     def stored_counts(self, db):
         out = {n: db.collection(doc_coll(n)).count() for n in NODES if n not in MESSAGES}
@@ -925,7 +990,9 @@ class LsqbSurreal(Lsqb):
         return ["the record id is the key", "the graph pointers of the RELATION tables (automatic)"]
 
     def _load_data(self, data_dir):
+        t0 = time.time()
         nodes, edges = self.read_input(data_dir)
+        self.harness_s += time.time() - t0  # this class's clock is already running
         for c in dict.fromkeys(doc_coll(n) for n in NODES):
             self._retry(f"DEFINE TABLE {c} SCHEMALESS")
         for t in TYPES:
@@ -934,21 +1001,27 @@ class LsqbSurreal(Lsqb):
             self._retry(f"DEFINE TABLE {rel_coll(t)} TYPE RELATION IN {a} OUT {b} SCHEMALESS")
 
         def put(stmt, rows):
-            for i in range(0, len(rows), surreal.BATCH):
-                self._retry(stmt, {"rows": rows[i : i + surreal.BATCH]})
+            for part in self.batches(rows, surreal.BATCH):
+                self._retry(stmt, {"rows": part})
 
         for n in NODES:
-            extra = {"mtype": n.lower()} if n in MESSAGES else {}
+            coll, extra = doc_coll(n), {"mtype": n.lower()} if n in MESSAGES else {}
             put(
-                f"INSERT INTO {doc_coll(n)} $rows RETURN NONE",
-                [{"id": surreal._rid(doc_coll(n), i), **extra} for i in nodes[n]],
+                f"INSERT INTO {coll} $rows RETURN NONE",
+                nodes[n].map(lambda i, coll=coll, extra=extra: {"id": surreal._rid(coll, i), **extra}),
             )
         for f, t, a, b in EDGES:
+            src, dst = doc_coll(a), doc_coll(b)
             put(
                 f"INSERT RELATION INTO {rel_coll(t)} $rows RETURN NONE",
-                [{"in": surreal._rid(doc_coll(a), x), "out": surreal._rid(doc_coll(b), y)} for x, y in edges[f]],
+                edges[f].map(
+                    lambda e, src=src, dst=dst: {"in": surreal._rid(src, e[0]), "out": surreal._rid(dst, e[1])}
+                ),
             )
-        return self.counts()
+        t0 = time.time()
+        counts = self.counts()
+        self.harness_s += time.time() - t0  # the check of the counts is not part of the load
+        return counts
 
     def counts(self):
         import surreal_common
@@ -979,6 +1052,28 @@ _MIXINS = [
     (LsqbSurreal, surreal.CLASSES),
 ]
 ENGINES = {c.name: type(f"Lsqb_{c.name}", (mixin, c), {}) for mixin, classes in _MIXINS for c in classes}
+
+
+def query_texts():
+    """Every query text of the suite, per language, as markdown (`print-queries --suite lsqb`)."""
+    out = [
+        "# Query texts of the LSQB cells",
+        "",
+        "`graph_lanes/graph_lsqb.py`; a database's row names its form.",
+        "",
+    ]
+    for q in IDS:
+        out += [f"## {q} (LSQB Q{q[4:]})", ""]
+        for title, lang, text in (
+            ("ArcadeDB, Neo4j, HumemDB (published Cypher)", "cypher", CYPHER[q]),
+            ("HumemDB, one relationship table per pair (counts added)", "cypher", "\n".join(humem_texts(q))),
+            ("LadybugDB", "cypher", LB_CYPHER[q]),
+            ("ArangoDB", "aql", AQL[q]),
+            ("SurrealDB", "sql", SURREAL[q]),
+            ("SQLite reference", "sql", SQL[q]),
+        ):
+            out += [f"{title}:", "", f"```{lang}", text, "```", ""]
+    return "\n".join(out)
 
 
 def add_reference(sqlite_class):

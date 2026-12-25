@@ -23,7 +23,6 @@ import os
 import random
 import re
 import shutil
-import sqlite3
 import statistics
 import sys
 import tempfile
@@ -1139,6 +1138,8 @@ class SnbMongo(_Own):
 
     def _write_ndjson(self, root, out):
         """{collection: NDJSON file}. The to-one relationships are joined to their documents through a scratch SQLite file, so no file is held in memory."""
+        import sqlean as sqlite3  # the pinned SQLite, sqlite_pin.py
+
         join = sqlite3.connect(os.path.join(out, "join.sqlite"))
         for c, field, _ in dict.fromkeys(self.TO_ONE.values()):
             join.execute(f'CREATE TABLE "{c}.{field}" (id INTEGER PRIMARY KEY, other INTEGER)')

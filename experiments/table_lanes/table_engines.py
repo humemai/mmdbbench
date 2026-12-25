@@ -155,6 +155,8 @@ class Engine:
     klass = "in-process"
     ph = "?"
     has_txn = True
+    schema = tpch  # the data set `load` reads: `table_tpcc.SCHEMA` for the TPC-C store
+    TPCC = False  # True: the class runs the TPC-C transactions (table_tpcc.py)
     TXN_CHECK = False  # True: the adapter job also runs `table_cli.py txncheck` (a failure inside a read_modify_write leaves no partial write, #547)
 
     # Durability (design 3.0 and 6.6). DESIGN_ROW is the key of the engine's row in `bounded_class.ROWS`, which holds the words of 6.6 (the setting, the loss window,
@@ -227,6 +229,12 @@ class Engine:
         raise NotImplementedError
 
     def open(self, store, run_dir, writable):
+        raise NotImplementedError
+
+    keep_store = False  # True: `close` leaves the run's copy of the store (a served engine's volume), for another process to `reopen`
+
+    def reopen(self, run_dir, run_vol):
+        """Open the copy an earlier `open(store, run_dir, ...)` left, as it is (the TPC-C check)."""
         raise NotImplementedError
 
     def close(self):
@@ -331,8 +339,9 @@ class Engine:
 
 class SQLiteEngine(Engine):
     name = "sqlite"
+    TPCC = True
     FILE = "tpch.sqlite"  # a lane family with another data set names its own file
-    TYPES = {"int": "INTEGER", "dec": "REAL", "text": "TEXT", "date": "TEXT"}
+    TYPES = {"int": "INTEGER", "dec": "REAL", "text": "TEXT", "date": "TEXT", "rate": "REAL", "stamp": "TEXT"}
     DESIGN_ROW = "sqlite"
     LOAD_BATCH = 50000  # rows per batch and per transaction of the load; HumemDB's `BATCH` is the same number (table_engine_humemdb.py)
     CLASS_SETTINGS = {
@@ -355,8 +364,8 @@ class SQLiteEngine(Engine):
         cx.execute(f"PRAGMA synchronous={self.CLASS_SETTINGS[self.durability]['synchronous']}")
         t0 = time.time()
         counts = {}
-        for t in tpch.LOAD_ORDER:
-            cols = tpch.TABLES[t]
+        for t in self.schema.LOAD_ORDER:
+            cols = self.schema.TABLES[t]
             cx.execute(f"CREATE TABLE {t} ({', '.join(f'{c} {self.TYPES[k]}' for c, k in cols)})")
             sql = f"INSERT INTO {t} VALUES ({', '.join('?' * len(cols))})"
             batch, n = [], 0
@@ -366,7 +375,7 @@ class SQLiteEngine(Engine):
                 cx.executemany(sql, rows)
                 cx.execute("COMMIT")
 
-            for row in tpch.read_table(os.path.join(data_dir, f"{t}.tbl"), t, as_decimal=False):
+            for row in self.schema.read_table(os.path.join(data_dir, f"{t}.tbl"), t, as_decimal=False):
                 batch.append(row)
                 n += 1
                 if len(batch) >= self.LOAD_BATCH:
@@ -375,7 +384,7 @@ class SQLiteEngine(Engine):
             if batch:
                 flush(batch)
             counts[t] = n
-        for t, cols, uniq in tpch.INDEXES:
+        for t, cols, uniq in self.schema.INDEXES:
             cx.execute(
                 f"CREATE {'UNIQUE ' if uniq else ''}INDEX {tpch.index_name(t, cols, uniq)} ON {t} ({', '.join(cols)})"
             )
@@ -407,6 +416,12 @@ class SQLiteEngine(Engine):
         self.cx.execute(f"PRAGMA synchronous={self.CLASS_SETTINGS[self.durability]['synchronous']}")
         self.sqlite3 = sqlite3
         self.path = dst
+
+    def reopen(self, run_dir, run_vol):
+        import sqlean as sqlite3  # the pinned SQLite, sqlite_pin.py
+
+        self.sqlite3, self.path = sqlite3, os.path.join(run_dir, self.FILE)
+        self.cx = sqlite3.connect(self.path, isolation_level=None)
 
     CLIENT_STATE = ("path",)
     BUSY_TIMEOUT_S = 30.0  # how long a client waits for another writer's lock before SQLite says `database is locked`
@@ -488,8 +503,16 @@ class SQLiteEngine(Engine):
 
 class DuckDBEngine(Engine):
     name = "duckdb"
+    TPCC = True
     FILE = "tpch.duckdb"
-    TYPES = {"int": "INTEGER", "dec": "DECIMAL(15,2)", "text": "VARCHAR", "date": "DATE"}
+    TYPES = {
+        "int": "INTEGER",
+        "dec": "DECIMAL(15,2)",
+        "text": "VARCHAR",
+        "date": "DATE",
+        "rate": "DECIMAL(6,4)",
+        "stamp": "TIMESTAMP",
+    }
     DESIGN_ROW = "duckdb"
 
     def load(self, data_dir, store):
@@ -503,16 +526,18 @@ class DuckDBEngine(Engine):
         cx = duckdb.connect(path, config=self.duckdb_config())
         t0 = time.time()
         counts = {}
-        for t in tpch.LOAD_ORDER:
-            cols = tpch.TABLES[t]
+        for t in self.schema.LOAD_ORDER:
+            cols = self.schema.TABLES[t]
             cx.execute(f"CREATE TABLE {t} ({', '.join(f'{c} {self.TYPES[k]}' for c, k in cols)})")
-            spec = ", ".join(f"'{c}': '{self.TYPES[k]}'" for c, k in cols) + ", 'dummy': 'VARCHAR'"
+            spec = ", ".join(f"'{c}': '{self.TYPES[k]}'" for c, k in cols)
+            if self.schema is tpch:
+                spec += ", 'dummy': 'VARCHAR'"  # dbgen ends every line with a delimiter
             cx.execute(
                 f"INSERT INTO {t} SELECT {', '.join(c for c, _ in cols)} FROM read_csv('{os.path.join(data_dir, t + '.tbl')}', "
                 f"delim='|', header=false, columns={{{spec}}})"
             )
             counts[t] = cx.execute(f"SELECT count(*) FROM {t}").fetchone()[0]
-        for t, cols, uniq in tpch.INDEXES:
+        for t, cols, uniq in self.schema.INDEXES:
             cx.execute(
                 f"CREATE {'UNIQUE ' if uniq else ''}INDEX {tpch.index_name(t, cols, uniq)} ON {t} ({', '.join(cols)})"
             )
@@ -541,6 +566,12 @@ class DuckDBEngine(Engine):
             pagecache.copyfile(src, dst)
             self.cx = duckdb.connect(dst, read_only=True, config=self.duckdb_config())
         self.path = dst
+
+    def reopen(self, run_dir, run_vol):
+        import duckdb
+
+        self.duckdb, self.path = duckdb, os.path.join(run_dir, self.FILE)
+        self.cx = duckdb.connect(self.path, config=self.duckdb_config())
 
     def client_mode(self, writes):
         return "threads" if writes else "processes"  # one process writes; several may read a read-only file
@@ -661,10 +692,18 @@ def pg_memory_flags(mem_gb):
 
 class PostgresEngine(Engine):
     name = "postgresql"
+    TPCC = True
     DBNAME = DB
     klass = "served"
     ph = "%s"
-    TYPES = {"int": "INTEGER", "dec": "DECIMAL(15,2)", "text": "VARCHAR", "date": "DATE"}
+    TYPES = {
+        "int": "INTEGER",
+        "dec": "DECIMAL(15,2)",
+        "text": "VARCHAR",
+        "date": "DATE",
+        "rate": "DECIMAL(6,4)",
+        "stamp": "TIMESTAMP",
+    }
     # `fsync` stays on at both classes; `bounded` turns the wait at commit off and leaves the 200 ms writer delay, which makes the window 3 x 200 ms
     DESIGN_ROW = "postgresql"
     CLASS_SETTINGS = {
@@ -765,12 +804,15 @@ class PostgresEngine(Engine):
             host="127.0.0.1", port=self.port, user="postgres", password="bench", dbname=self.DBNAME, autocommit=True
         )
         counts = {}
-        for t in tpch.LOAD_ORDER:
-            cols = tpch.TABLES[t]
+        for t in self.schema.LOAD_ORDER:
+            cols = self.schema.TABLES[t]
             cx.execute(f"CREATE TABLE {t} ({', '.join(f'{c} {self.TYPES[k]}' for c, k in cols)})")
-            cx.execute(f"COPY {t} FROM PROGRAM $$sed 's/|$//' /data/{t}.tbl$$ WITH (FORMAT text, DELIMITER '|')")
+            if self.schema is tpch:
+                cx.execute(f"COPY {t} FROM PROGRAM $$sed 's/|$//' /data/{t}.tbl$$ WITH (FORMAT text, DELIMITER '|')")
+            else:  # TPC-C: no trailing delimiter, NULL is the empty field
+                cx.execute(f"COPY {t} FROM '/data/{t}.tbl' WITH (FORMAT text, DELIMITER '|', NULL '')")
             counts[t] = cx.execute(f"SELECT count(*) FROM {t}").fetchone()[0]
-        for t, cols, uniq in tpch.INDEXES:
+        for t, cols, uniq in self.schema.INDEXES:
             cx.execute(
                 f"CREATE {'UNIQUE ' if uniq else ''}INDEX {tpch.index_name(t, cols, uniq)} ON {t} ({', '.join(cols)})"
             )
@@ -786,7 +828,7 @@ class PostgresEngine(Engine):
             "build_s": time.time() - t0,
             "rows": counts,
             "volume": vol,
-            "ingest_path": "`COPY ... FROM PROGRAM` (PostgreSQL's documented bulk-load path), server flags as shipped for the load",
+            "ingest_path": f"`{'COPY ... FROM PROGRAM' if self.schema is tpch else 'COPY ... FROM'}` (PostgreSQL's documented bulk-load path), server flags as shipped for the load",
         }
 
     def open(self, store, run_dir, writable):
@@ -795,6 +837,13 @@ class PostgresEngine(Engine):
         _sh("docker", "volume", "create", "--label", RUN_LABEL, self.run_vol)
         r = copy_volume(vol, self.run_vol, PG_IMAGE, self.mem_gb)
         self.clone_checked(r)
+        self._serve()
+
+    def reopen(self, run_dir, run_vol):
+        self.run_vol = run_vol
+        self._serve()
+
+    def _serve(self):
         cx0 = self._start(
             self.run_vol,
             None,
@@ -860,8 +909,10 @@ class PostgresEngine(Engine):
         finally:
             self.cx = None
             if getattr(self, "cname", None):
+                if self.keep_store:  # a clean stop: a killed server loses the commits it has not flushed
+                    _sh("docker", "stop", "-t", "600", self.cname, check=False)
                 remove_container(self.cname, check=False)
-            if getattr(self, "run_vol", None):
+            if getattr(self, "run_vol", None) and not self.keep_store:
                 _sh("docker", "volume", "rm", "-f", self.run_vol, check=False)
 
     def version(self):
@@ -915,6 +966,7 @@ class PostgresEngine(Engine):
 
 class ArcadeEngine(al.ArcadeLinks, Engine):
     name = "arcadedb_embedded"
+    TPCC = True
     OWN_JOB = True  # an adapter smoke job of its own (adapter_ci.served_engines)
     EXTRA_DEPS = [
         "arcadedb-jvm==26.12.1.post1"
@@ -922,11 +974,20 @@ class ArcadeEngine(al.ArcadeLinks, Engine):
     JAVA = "21"
     ARCADEDB_BUILD = "jvm"  # `arcadedb_embedded_native` is this class on the `arcadedb` wheel (arcadedb_build.variant)
     FORM = "embedded"
-    TYPES = {"int": "LONG", "dec": "DOUBLE", "text": "STRING", "date": "STRING"}
+    TYPES = {"int": "LONG", "dec": "DOUBLE", "text": "STRING", "date": "STRING", "rate": "DOUBLE", "stamp": "STRING"}
     # `txWalFlush` is set as a JVM argument at process start (a cell is one process), so the setting is read from the opened database and not from an
     # `ALTER DATABASE` that reads back at once and takes effect only after a reopen (design 6.6).
     DESIGN_ROW = "arcadedb"
     CLASS_SETTINGS = {CLASS_BOUNDED: {"txWalFlush": 0}, CLASS_STRICT: {"txWalFlush": 1}}
+    isolation = None  # the isolation level `begin` asks for; None is the engine's default
+
+    def begin(self):
+        if not self.isolation:
+            return super().begin()
+        self._tx = True
+        self.db.command(
+            "sql", f"BEGIN ISOLATION {self.isolation}"
+        )  # the SQL statement: the same on the JVM and the native build
 
     def _lib(self):
         import _arcadedb_import
@@ -954,16 +1015,18 @@ class ArcadeEngine(al.ArcadeLinks, Engine):
         db = arcadedb.create_database(path, **self._kw())
         t0 = time.time()
         counts, maps = {}, {}
-        for t in tpch.LOAD_ORDER:
-            cols = tpch.TABLES[t]
+        for t in self.schema.LOAD_ORDER:
+            cols = self.schema.TABLES[t]
             db.command("sql", f"CREATE DOCUMENT TYPE {t}")
             for c, k in cols:
                 db.command("sql", f"CREATE PROPERTY {t}.{c} {self.TYPES[k]}")
-            for ddl in aq.link_ddl(t):
+            links = self.schema is tpch  # the record links are TPC-H's; TPC-C has tables of the same names
+            for ddl in aq.link_ddl(t) if links else ():
                 db.command("sql", ddl)
             batch, n = [], 0
-            for row in tpch.read_table(os.path.join(data_dir, f"{t}.tbl"), t, as_decimal=False):
-                batch.append(aq.with_links(t, {c: v for (c, _), v in zip(cols, row)}, maps))
+            for row in self.schema.read_table(os.path.join(data_dir, f"{t}.tbl"), t, as_decimal=False):
+                doc = {c: v for (c, _), v in zip(cols, row)}
+                batch.append(aq.with_links(t, doc, maps) if links else doc)
                 n += 1
                 if len(batch) >= 20000:
                     db.insert_many(t, batch, parallel=True)
@@ -974,10 +1037,10 @@ class ArcadeEngine(al.ArcadeLinks, Engine):
             if stored != n:
                 raise SystemExit(f"{t}: stored {stored} of {n} rows, the load lost records")
             counts[t] = stored
-            if t in aq.PARENT_KEYS:  # the record ids of the parents, for the links of the tables that follow
+            if links and t in aq.PARENT_KEYS:  # the record ids of the parents, for the links of the tables that follow
                 maps[t] = aq.read_rid_map(lambda q: [dict(d) for d in db.query("sql", q).to_list()], t)
         t_ix = time.time()
-        for t, cols, uniq in tpch.INDEXES:
+        for t, cols, uniq in self.schema.INDEXES:
             db.command("sql", f"CREATE INDEX ON {t} ({', '.join(cols)}) {'UNIQUE' if uniq else 'NOTUNIQUE'}")
         index_s = time.time() - t_ix
         db.close()
@@ -986,8 +1049,12 @@ class ArcadeEngine(al.ArcadeLinks, Engine):
             "index_s": index_s,
             "rows": counts,
             **self.link_fields(),
-            "ingest_path": f"`insert_many(parallel=True)` batches of 20,000 (the engine's batch insert API), `txWalFlush={self.CLASS_SETTINGS[self.durability]['txWalFlush']}` (class `{self.durability}`) set explicitly; "
-            f"the links are set in the same insert from the record ids of the parents (read back by unique key after each parent table)",
+            "ingest_path": f"`insert_many(parallel=True)` batches of 20,000 (the engine's batch insert API), `txWalFlush={self.CLASS_SETTINGS[self.durability]['txWalFlush']}` (class `{self.durability}`) set explicitly"
+            + (
+                "; the links are set in the same insert from the record ids of the parents (read back by unique key after each parent table)"
+                if self.schema is tpch
+                else ""
+            ),
         }
 
     def open(self, store, run_dir, writable):
@@ -997,6 +1064,10 @@ class ArcadeEngine(al.ArcadeLinks, Engine):
         shutil.rmtree(dst, ignore_errors=True)
         pagecache.copytree(os.path.join(store, "db"), dst)  # one JVM per database directory: every run has its own copy
         self.db = arcadedb.open_database(dst, **self._kw())
+        self.cx = self.db
+
+    def reopen(self, run_dir, run_vol):
+        self.db = self._lib().open_database(os.path.join(run_dir, "db"), **self._kw())
         self.cx = self.db
 
     def client_mode(self, writes):

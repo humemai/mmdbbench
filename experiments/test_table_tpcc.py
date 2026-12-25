@@ -1,0 +1,264 @@
+"""The TPC-C transactions of the table lane (humemai/mmdbbench#993) at 1 warehouse with few transactions: SQLite, HumemDB and DuckDB, and no network.
+
+A database whose package is not installed is skipped. PostgreSQL and ArcadeDB need their server or their JVM and are not run here.
+"""
+
+import argparse
+import copy
+import functools
+import importlib.util
+import json
+import os
+import sys
+import time
+
+import pytest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(HERE, "table_lanes"))
+import table_analyze as analyze  # noqa: E402
+import table_cells as cells  # noqa: E402
+import table_cli as cli  # noqa: E402
+import table_core as core  # noqa: E402
+import table_driver as driver  # noqa: E402
+import table_engines as engines  # noqa: E402
+import table_tpcc as tpcc  # noqa: E402
+
+PACKAGE = {"sqlite": "sqlean", "humemdb": "humemdb", "duckdb": "duckdb"}
+
+
+def test_the_streams_are_the_published_ones():
+    for warehouses, want in tpcc.STREAM_SHA256.items():
+        assert tpcc.stream_sha256(warehouses) == want
+
+
+def test_the_stream_follows_the_mix_and_the_input_rules():
+    s = tpcc.stream(10, 10000)
+    assert {t: sum(k == t for k, _ in s) for t in tpcc.MIX} == {t: n * 100 for t, n in tpcc.MIX.items()}
+    orders = [p for k, p in s if k == "new_order"]
+    lines = [(p["w"], line) for p in orders for line in p["lines"]]
+    assert 0.005 < sum(bool(p.get("rollback")) for p in orders) / len(orders) < 0.015
+    assert 0.005 < sum(w != line[1] for w, line in lines) / len(lines) < 0.015
+    paid = [p for k, p in s if k == "payment"]
+    assert 0.12 < sum(p["c_w"] != p["w"] for p in paid) / len(paid) < 0.18
+    load = tpcc.tpcc_data.c_load(tpcc.SEED)
+    delta = abs(tpcc.c_run(tpcc.SEED) - load)
+    assert 65 <= delta <= 119 and delta not in (96, 112)
+
+
+def test_the_tpcc_cells_are_off_by_default():
+    assert not [c for c in cells.cell_list(["sqlite"], "tpch_small") if tpcc.is_tpcc(c["workload"])]
+    on = [c for c in cells.cell_list(["sqlite", "mongodb"], "tpch_small", 10) if tpcc.is_tpcc(c["workload"])]
+    assert [(c["backend"], c["workload"]) for c in on] == [
+        ("sqlite", "tpcc"),
+        ("sqlite", "tpcc.4clients"),
+        ("sqlite", "tpcc.16clients"),
+    ]
+    assert all(cells.is_write(c) and core.store_name(c) == "sqlite.tpcc_small" for c in on)
+    assert {c["scale"] for c in on} == {"tpcc_small"} and core.size_of_scale(tpcc.scale_of(100)) == "large"
+    assert [core.is_client_cell(core.cell_id(c)) for c in on] == [False, True, True]
+
+
+@pytest.mark.parametrize("over", ["sqlite", "sqlite.tpcc_large"])
+def test_a_load_over_its_limit_drops_the_rows_of_its_own_store_only(tmp_path, over):
+    rows = [
+        {"backend": "sqlite", "scale": "tpch_small", "workload": "insert"},
+        {"backend": "sqlite", "scale": "tpcc_small", "workload": "tpcc"},
+        {"backend": "sqlite", "scale": "tpcc_large", "workload": "tpcc.4clients"},
+    ]
+    core.write_json_atomic(
+        core.load_over_cap_path(str(tmp_path), over), {"name": over, "scale": "x", "cap_s": 1, "error": "e"}
+    )
+    if "." in over:
+        core.write_json_atomic(
+            core.load_over_cap_path(str(tmp_path), over),
+            {"name": over, "scale": "tpcc_large", "cap_s": 1, "error": "e"},
+        )
+    kept = core.without_over_cap_loads(str(tmp_path), rows)
+    assert [r["scale"] for r in kept] == (["tpch_small", "tpcc_small"] if "." in over else ["tpcc_small", "tpcc_large"])
+    with_forms = core.with_load_over_cap(str(tmp_path), [(dict(r, lane="table_oltp"), {}) for r in rows])
+    assert [c["scale"] for c, f in with_forms if not f] == [r["scale"] for r in kept]
+
+
+@pytest.fixture(scope="module", params=list(PACKAGE))
+def loaded(request, tmp_path_factory):
+    name = request.param
+    if importlib.util.find_spec(PACKAGE[name]) is None:
+        pytest.skip(f"{PACKAGE[name]} is not installed")
+    work = tmp_path_factory.mktemp(f"tpcc-{name}")
+    eng = engines.ENGINES[name](cpus="0", mem_gb=2)
+    eng.schema = tpcc.SCHEMA
+    store = str(work / "store")
+    eng.load(tpcc.data_dir(str(work), 1), store)
+    return name, work, store
+
+
+def _open(loaded, tag):
+    name, work, store = loaded
+    eng = engines.ENGINES[name](cpus="0", mem_gb=2)
+    eng.open(store, str(work / tag), True)
+    return eng
+
+
+@pytest.mark.parametrize("clients", [1, 4])
+def test_a_cell_runs_the_mix_and_the_conditions_hold(loaded, clients):
+    eng = _open(loaded, f"cell-{clients}")
+    try:
+        row = tpcc.run_cell(eng, {"workload": tpcc.workload_of(clients)}, {}, transactions=200, warm=20)
+        row.update(tpcc.verdict(eng, row.pop("pending_check")))
+    finally:
+        eng.close()
+    assert row["answer_ok"], row["answer_note"]
+    assert row["ops"] == 200 and row["failed_transactions"] == 0 and row["clients"] == clients
+    assert all(row["transactions"][t]["count"] == n * 2 for t, n in tpcc.MIX.items())
+
+
+def test_the_customer_of_a_last_name_is_the_middle_one_in_byte_order(loaded):
+    eng = _open(loaded, "names")
+    try:
+        # byte order is Bbb, Zzz, aaa, so the middle one is Zzz; a locale order (aaa, Bbb, Zzz) would take Bbb
+        for c, first in ((1, "aaa"), (2, "Bbb"), (3, "Zzz")):
+            eng.exec(
+                f"UPDATE customer SET c_last = 'MIXEDCASE', c_first = '{first}' WHERE c_w_id = 1 AND c_d_id = 1 AND c_id = {c}"
+            )
+        assert tpcc.TpccSession(eng)._customer(1, 1, {"c_last": "MIXEDCASE"}) == 3
+    finally:
+        eng.close()
+
+
+def test_a_new_order_with_an_unused_item_leaves_nothing(loaded):
+    eng = _open(loaded, "rollback")
+    try:
+        txn = copy.deepcopy(next(x for x in tpcc.stream(1, 100) if x[0] == "new_order"))
+        txn[1]["lines"][-1][0] = tpcc.tpcc_data.ITEMS + 1
+        assert tpcc.TpccSession(eng).op(txn)[1] == "rolled back"
+        assert tpcc.check(eng, 1) == []
+        assert eng.fetch("SELECT count(*) FROM orders")[0][0] == 30000
+    finally:
+        eng.close()
+
+
+class LostNextOrderId(tpcc.TpccSession):
+    """A New-Order whose update of the district's next order id is lost: another writer put the old value back."""
+
+    def new_order(self, p, done):
+        super().new_order(p, done)
+        self.x("UPDATE district SET d_next_o_id = d_next_o_id - 1 WHERE d_w_id = ? AND d_id = ?", (p["w"], p["d"]))
+
+
+def test_a_lost_update_of_the_next_order_id_is_caught(loaded):
+    eng = _open(loaded, "lost")
+    try:
+        txn = next(x for x in tpcc.stream(1, 100) if x[0] == "new_order" and not x[1].get("rollback"))
+        assert LostNextOrderId(eng).op(txn)[1] == "committed"
+        assert any(b.startswith("2:") for b in tpcc.check(eng, 1))
+    finally:
+        eng.close()
+
+
+def test_a_cell_with_a_failed_transaction_says_so_in_the_table():
+    cell = {"outcome": "answered", "short": False, "index_mean": None, "failed_transactions": 2}
+    assert "**2 transactions failed**" in analyze.table({"cells": {"sqlite/table_oltp/tpcc_small/tpcc@bounded": cell}})
+
+
+def test_the_check_runs_after_the_cell_on_the_store_the_cell_left(loaded, monkeypatch, capsys):
+    """`run_envelope` leaves the run's copy of the store and no verdict; `check-one`, the driver's second process, opens that copy and gives it."""
+    name, work, store = loaded
+    monkeypatch.setattr(tpcc, "run_cell", functools.partial(tpcc.run_cell, transactions=100, warm=10))
+    cell = {
+        "backend": name,
+        "lane": "table_oltp",
+        "scale": "tpcc_1w",
+        "workload": "tpcc",
+        "durability_class": "bounded",
+    }
+    eng = engines.ENGINES[name](cpus="0", mem_gb=2)
+    eng.schema = tpcc.SCHEMA
+    run_dir = str(work / "envelope")
+    rows = []
+
+    def body(row, on_cap):
+        row.update(cells.run_oltp(eng, cell, None, row))
+
+    cells.run_envelope(cell, eng, store, run_dir, "0", lambda r, hard: rows.append(r), True, body, cold_start=False)
+    (row,) = rows
+    assert row["outcome"] == "not checked" and "answer_ok" not in row, row.get("error")
+    a = argparse.Namespace(
+        cell_json=json.dumps(cell), pending=json.dumps(row["pending_check"]), cpus="0", mem_gb=2, durability="bounded"
+    )
+    capsys.readouterr()
+    assert cli.cmd_check_one(a) == 0
+    res = json.loads(capsys.readouterr().out.split("CHECK ", 1)[1])
+    assert res == {"answer_ok": True, "answer_note": ""}
+
+
+# a stand-in for the lane's CLI: `run-one` prints a row that waits for its check, `check-one` uses 600 MiB and some seconds
+STAND_IN = """
+import json, sys, time
+arg = lambda name: sys.argv[sys.argv.index(name) + 1]
+if sys.argv[1] == "run-one":
+    print("ROW " + json.dumps({**json.loads(arg("--cell-json")), "outcome": "not checked", "error": "x", "metrics": {"ops_per_s": 1.0}, "pending_check": {"seconds": SECONDS}}))
+    time.sleep(0.5)
+else:
+    open(arg("--work") + "/checking", "w").close()
+    used = b"x" * (600 * 1024 * 1024)
+    time.sleep(json.loads(arg("--pending"))["seconds"])
+    print("CHECK " + json.dumps({"answer_ok": True, "answer_note": ""}))
+"""
+
+
+def _driven(tmp_path, monkeypatch, seconds, extra):
+    script = tmp_path / "stand_in.py"
+    script.write_text(STAND_IN.replace("SECONDS", str(seconds)))
+    monkeypatch.setattr(driver, "CLI", str(script))
+    cell = {
+        "backend": "sqlite",
+        "lane": "table_oltp",
+        "scale": "tpcc_1w",
+        "workload": "tpcc",
+        "durability_class": "bounded",
+    }
+    ctx = {"work": str(tmp_path), "data_root": str(tmp_path), "mem_gb": 1, "allow_foreign": True}
+    cpu = str(min(os.sched_getaffinity(0)))
+    run = driver.Run(cell, cpu, cpu, ctx, "data", "solo", extra)
+    while not run.poll():
+        time.sleep(0.05)
+    return run.finish(ctx)
+
+
+@pytest.mark.parametrize("real_scope", [False, True])
+def test_a_large_and_slow_check_changes_neither_the_peak_nor_the_outcome(tmp_path, monkeypatch, real_scope):
+    if real_scope and not core.can_scope():
+        pytest.skip("no systemd scope can be made here")
+    if not real_scope:  # the peak is read from a stand-in: 100 MiB while the cell runs, 900 once the check has started
+        monkeypatch.setattr(driver.sq, "cgroup_prefix", lambda *a: [])
+        read = lambda pid: 900.0 if (tmp_path / "checking").exists() else 100.0  # noqa: E731
+        monkeypatch.setattr(driver.memory_peak, "Watch", functools.partial(driver.memory_peak.Watch, read=read))
+    monkeypatch.setenv("MMDB_CELL_LIMIT_S", "1")  # the check takes longer than the limit of the whole cell
+    row = _driven(tmp_path, monkeypatch, 2, {"need_mb": 2000, "cgroup": True})
+    assert row["outcome"] == "answered" and row["answer_ok"] and "error" not in row and "pending_check" not in row, row
+    assert row["cgroup_peak_mib"] is not None and row["cgroup_peak_mib"] < 500
+    assert row["check_s"] >= 2 and row["t1"] - row["t0"] < row["check_s"] + 1.5
+
+
+def test_a_check_over_its_own_limit_says_so_and_is_not_over_cap(tmp_path, monkeypatch):
+    monkeypatch.setenv(core.CHECK_LIMIT_ENV, "0.5")
+    row = _driven(tmp_path, monkeypatch, 60, {})
+    assert row["outcome"] == "error" and "the check after the cell was stopped" in row["error"], row
+    assert row["metrics"] == {} and row["check_s"] < 10
+
+
+def test_a_damaged_data_folder_is_refused(tmp_path):
+    out = tpcc.data_dir(str(tmp_path), 1)
+    assert tpcc.data_dir(str(tmp_path), 1) == out and os.listdir(tmp_path) == ["tpcc-data-1"]
+    with open(os.path.join(out, "item.tbl"), "a") as fh:
+        fh.write("x\n")
+    with pytest.raises(SystemExit, match="item.tbl does not have the SHA-256"):
+        tpcc.data_dir(str(tmp_path), 1)
+
+
+def test_only_the_two_study_sizes_take_their_scale_names():
+    assert [tpcc.scale_of(n) for n in (1, 10, 100, 1000)] == ["tpcc_1w", "tpcc_small", "tpcc_large", "tpcc_1000w"]
+    assert core.is_client_cell("a/table/s/tpcc.4clients@bounded") and not core.is_client_cell(
+        "a/key_value/s/C.1clients@-"
+    )

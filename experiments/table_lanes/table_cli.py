@@ -10,6 +10,7 @@
   parallel     the shared-queue parallel pass (--budget-gb, --margin-mb: no default; the workers follow from the cores, worker_sets.py)
   analyze      verdict per cell, class verdicts, the A/A control, a markdown table
   run-one      (internal) one run in this process, prints one ROW line
+  check-one    (internal) the check of the database after a TPC-C run, in a process of its own, prints one CHECK line
   txncheck     untimed: on a class with a transaction, a read_modify_write whose second write fails leaves no partial write (#547)
   readback     untimed: open the loaded engine at each class it has (bounded, and strict where it has a check cell), apply and READ BACK the class settings, fail on a difference
   durability   untimed: the setting read back at each class and the durability calls per commit under a tracer (design 3.0), in-process engines
@@ -38,6 +39,7 @@ import table_core as core  # noqa: E402
 import table_driver as driver  # noqa: E402
 import table_engines as engines  # noqa: E402
 import table_standin as standin  # noqa: E402
+import table_tpcc as tpcc  # noqa: E402
 import table_tpch as tpch  # noqa: E402
 
 BACKENDS = list(engines.ENGINES)
@@ -108,29 +110,52 @@ def make_engine(name, a, durability=None):
 
 def cmd_load(a):
     """One load with its index build, under the limit of its size (`core.load_supervised`), enforced from outside the process that loads."""
-    return core.load_supervised(
-        a.work, a.backend, p(a.work, "store", a.backend), scale_tag(manifest_for(a)[0]), lambda: _load_body(a)
-    )
+    name, scale = _store_of(a)
+    if getattr(a, "tpcc", 0) and not engines.ENGINES[a.backend].TPCC:
+        print(a.backend, "has no TPC-C transactions in this lane")
+        return 1
+    os.makedirs(a.work, exist_ok=True)  # `load --tpcc` needs no `prepare` before it
+    return core.load_supervised(a.work, name, p(a.work, "store", name), scale, lambda: _load_body(a))
+
+
+def _store_of(a):
+    """(store folder name, scale) of the load."""
+    warehouses = getattr(a, "tpcc", 0)
+    scale = tpcc.scale_of(warehouses) if warehouses else scale_tag(manifest_for(a)[0])
+    return core.store_name({"backend": a.backend, "workload": "tpcc" if warehouses else "", "scale": scale}), scale
 
 
 def _load_body(a):
+    name, scale = _store_of(a)
+    warehouses = getattr(a, "tpcc", 0)
     m, _ = manifest_for(a)
-    probs = core.verify_inputs(a.data_root, m)
+    probs = [] if warehouses else core.verify_inputs(a.data_root, m)
     if probs:
         print("inputs differ from their manifest, nothing is loaded:\n  " + "\n  ".join(probs))
         return 1
     eng = make_engine(a.backend, a)
     core.track_resources(eng)
-    store = p(a.work, "store", a.backend)
-    info = eng.load(os.path.join(a.data_root, "data"), store)
+    store = p(a.work, "store", name)
+    if warehouses:
+        eng.schema = tpcc.SCHEMA
+        data = tpcc.data_dir(a.work, warehouses)
+        inputs = os.path.join(data, "tpcc.json")  # the generator's manifest: seed, C_LOAD and the SHA-256 of every file
+    else:
+        data = os.path.join(a.data_root, "data")
+        inputs = a.manifest or os.path.join(HERE, "inputs_small.json")
+    info = eng.load(data, store)
     info.update(
         {
             "backend": a.backend,
-            "scale": scale_tag(m),
-            "manifest_sha256": core.sha256_file(a.manifest or os.path.join(HERE, "inputs_small.json")),
+            "scale": scale,
+            "manifest_sha256": core.sha256_file(inputs),
             "ts_utc": core.now_utc(),
         }
     )
+    if warehouses:
+        with open(inputs) as fh:
+            made = json.load(fh)
+        info.update({"warehouses": warehouses, "data_sha256": {k: v["sha256"] for k, v in made["files"].items()}})
     core.write_load(store, info, eng)
     print(a.backend, "loaded in", round(info["build_s"], 1), "s", info["rows"])
     return 0
@@ -348,7 +373,11 @@ def cmd_run_one(a):
     forms = json.load(open(fpath)) if os.path.exists(fpath) else {}
     ws = _load_ctx(a)
 
+    kept = []  # a row that waits for the check of its database keeps the run folder
+
     def emit(row, hard):
+        if row.get("outcome") == "not checked" and row.get("pending_check"):
+            kept.append(True)
         sys.stdout.write("ROW " + json.dumps(row, default=str) + "\n")
         sys.stdout.flush()
         if hard:
@@ -357,7 +386,7 @@ def cmd_run_one(a):
     cells.execute(
         cell,
         eng,
-        p(a.work, "store", cell["backend"]),
+        p(a.work, "store", core.store_name(cell)),
         a.run_dir,
         forms,
         qs,
@@ -369,7 +398,17 @@ def cmd_run_one(a):
     )
     import shutil
 
-    shutil.rmtree(a.run_dir, ignore_errors=True)
+    if not kept:
+        shutil.rmtree(a.run_dir, ignore_errors=True)
+    return 0
+
+
+def cmd_check_one(a):
+    """The check of the database a TPC-C cell left, in a process of its own (`table_driver.Run.start_check`)."""
+    engines.install_term_handlers()
+    cell = json.loads(a.cell_json)
+    eng = make_engine(cell["backend"], a, None if cell["durability_class"] == "-" else cell["durability_class"])
+    sys.stdout.write("CHECK " + json.dumps(tpcc.check_store(eng, json.loads(a.pending))) + "\n")
     return 0
 
 
@@ -383,7 +422,7 @@ def _study_cells(a):
     only = set(a.only.split(",")) if a.only else None
     m, _ = manifest_for(a)
     tag = scale_tag(m)
-    for c in cells.cell_list(a.backends.split(","), tag):
+    for c in cells.cell_list(a.backends.split(","), tag, getattr(a, "tpcc", 0)):
         if only and c["workload"] not in only:
             continue
         f = {}
@@ -657,6 +696,13 @@ def parser():
         if study:
             sp.add_argument("--backends", default=",".join(BACKENDS))
             sp.add_argument("--only", default="", help="comma list of workloads to keep (smoke)")
+            sp.add_argument(
+                "--tpcc",
+                type=int,
+                default=0,
+                metavar="WAREHOUSES",
+                help="add the TPC-C cells (table_tpcc.py; off by default) at 10 (small) or 100 (large) warehouses; each engine needs `load --tpcc` first",
+            )
             sp.add_argument("--solo-cpus", default="0-11")
             sp.add_argument(
                 "--budget-gb",
@@ -702,6 +748,13 @@ def parser():
     s = sub.add_parser("load")
     common(s)
     s.add_argument("--backend", required=True, choices=BACKENDS)
+    s.add_argument(
+        "--tpcc",
+        type=int,
+        default=0,
+        metavar="WAREHOUSES",
+        help="load the TPC-C store (generated into the work folder) instead of TPC-H: 10 warehouses is the small size, 100 the large one",
+    )
     s.set_defaults(f=cmd_load)
     s = sub.add_parser("qualify")
     common(s)
@@ -713,6 +766,11 @@ def parser():
     s.add_argument("--claim-cpus", required=True)
     s.add_argument("--run-dir", required=True)
     s.set_defaults(f=cmd_run_one)
+    s = sub.add_parser("check-one")
+    common(s)
+    s.add_argument("--cell-json", required=True)
+    s.add_argument("--pending", required=True)
+    s.set_defaults(f=cmd_check_one)
     s = sub.add_parser("solo")
     common(s, True)
     s.add_argument("--reps", type=int, default=core.N_RUNS)

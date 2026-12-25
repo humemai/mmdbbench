@@ -220,7 +220,7 @@ def test_the_runs_above_the_share_are_listed_per_part_and_none_is_no_reading():
     mixed = _mp()
     row = lambda used: {"cell_cores": 2, "cpu_cores_used_mean": used}  # noqa: E731
     lines = mixed.over_share_report(
-        {"one-client rows": [("t|a", row(2.5)), ("t|b", row(1.0)), ("t|c", row(None))], "8-client rows": []}
+        {"one-client rows": [("t|a", row(2.5)), ("t|b", row(1.0)), ("t|c", row(None))], "several-client rows": []}
     )
     assert (
         lines[0] == "cpu use, one-client rows: 1 of 2 rows with a reading used more than the share (1 rows have none):"
@@ -470,8 +470,8 @@ def test_the_rows_of_the_lanes_are_split_into_one_client_and_8_client_parts():
             return [{**base, "workload": "C.1clients"}, {**base, "workload": "C.8clients"}]
 
     got = mixed.rows_by_part([Lane()], "p")
-    assert [len(got["one-client rows"]), len(got["8-client rows"])] == [1, 1]
-    assert "8clients" in got["8-client rows"][0][0]
+    assert [len(got["one-client rows"]), len(got["several-client rows"])] == [1, 1]
+    assert "8clients" in got["several-client rows"][0][0]
 
 
 def test_a_queued_run_without_a_scope_records_no_quota(monkeypatch):

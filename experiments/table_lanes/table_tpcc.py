@@ -257,6 +257,10 @@ STOCK_LEVEL_JOIN = (
 )
 
 
+def exact_money(self, amount):
+    return Decimal(f"{amount:.2f}")  # the columns are `DECIMAL`: bind the exact decimal, not the float
+
+
 class Dialect:
     """SQLite and HumemDB: one writer at a time, so serializable; writers queue for the lock."""
 
@@ -297,11 +301,13 @@ class HumemDB(Dialect):
 
 class DuckDB(Dialect):
     isolation = "snapshot"  # TPC-C is serializable under snapshot isolation (Fekete et al., TODS 2005)
+    money = exact_money
 
 
 class PostgreSQL(Dialect):
     isolation = "serializable"  # Clause 3.4.1 asks for it between the four read-write and Order-Status transactions
     first_name_order = 'c_first COLLATE "C"'  # not the database's locale, which sorts mixed case differently
+    money = exact_money
 
     def begin(self, eng, read_only):
         eng.exec("BEGIN ISOLATION LEVEL SERIALIZABLE")
@@ -311,8 +317,7 @@ class ArcadeDB(Dialect):
     isolation = "repeatable read"  # the highest level ArcadeDB has
     dump_tail = " LIMIT 100000000"  # the server cuts an answer without a LIMIT at 20,000 rows
 
-    def money(self, amount):
-        return Decimal(f"{amount:.2f}")  # the columns are `DECIMAL`: bind the exact decimal, not the float
+    money = exact_money
 
     def open(self, eng):
         eng.isolation = "REPEATABLE_READ"  # `begin` asks for it

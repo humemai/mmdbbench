@@ -568,6 +568,11 @@ class SurrealEmbeddedEngine(SurrealEngine):
         version = self.version()
         for t in self.schema.LOAD_ORDER:
             names = [c for c, _ in self.schema.TABLES[t]]
+            # the in-process SDK speaks plain `cbor`, which carries a date as a `datetime` at midnight; a `date` field turns it into a date on every write
+            # (https://surrealdb.com/docs/surrealql/statements/define/field)
+            for c, k in self.schema.TABLES[t]:
+                if k == "date":
+                    self._retry(f"DEFINE FIELD {c} ON TABLE {t} TYPE date")
             batch, n = [], 0
             for row in self.schema.read_table(os.path.join(data_dir, f"{t}.tbl"), t, as_decimal=True):
                 d = dict(zip(names, row))
@@ -596,7 +601,7 @@ class SurrealEmbeddedEngine(SurrealEngine):
             "indexes": self.index_plan(),
             "server_version": version,
             "load_conflict_retries": self.retries,
-            "ingest_path": f"`INSERT INTO t $docs RETURN NONE`, {BATCH} records per statement through the in-process SDK on the SurrealKV store, record id = primary key; indexes after the load "
+            "ingest_path": f"`INSERT INTO t $docs RETURN NONE`, {BATCH} records per statement through the in-process SDK on the SurrealKV store, record id = primary key; indexes after the load; a date column is a `TYPE date` field, because the in-process SDK sends a date as a `datetime` "
             f"(`DEFINE INDEX ... CONCURRENTLY`, polled until `ready`); store path `sync={self.CLASS_SETTINGS[self.durability]['sync']}` (class `{self.durability}`)",
         }
 

@@ -19,7 +19,7 @@ import table_tpcc as tpcc  # noqa: E402
 
 DAY = datetime.datetime(1996, 1, 2, tzinfo=datetime.timezone.utc)
 ORDER = ("1", "2", "O", "173665.47", "1996-01-02", "5-LOW", "Clerk#1", "0", "c")  # a line of orders.tbl
-EXACT = ["mongodb", "surrealdb", "surrealdb_embedded", "arcadedb_server", "arcadedb_embedded"]
+EXACT = ["duckdb", "postgresql", "mongodb", "surrealdb", "surrealdb_embedded", "arcadedb_server", "arcadedb_embedded"]
 
 
 def engine(name):
@@ -30,7 +30,7 @@ def engine(name):
 def test_exact_classes_bind_a_decimal_and_their_date_type(name):
     row = engine(name).adapt_row("orders", ORDER)
     assert row[3] == Decimal("173665.47") and isinstance(row[3], Decimal)
-    assert row[4] == ("1996-01-02" if name.startswith("arcadedb") else DAY)
+    assert row[4] == ("1996-01-02" if name.startswith("arcadedb") or name in ("duckdb", "postgresql") else DAY)
 
 
 @pytest.mark.parametrize("name", ["sqlite", "arangodb"])
@@ -98,6 +98,11 @@ def test_surrealdb_stores_a_date_column_as_its_date_type():
     assert doc["o_orderdate"] == surrealdb.PlainDate(1996, 1, 2)
 
 
-def test_tpcc_binds_exact_money_on_arcadedb():
-    assert tpcc.dialect("arcadedb_server").money(0.1 + 0.2) == Decimal("0.30")
+@pytest.mark.parametrize("name", ["arcadedb_server", "duckdb", "postgresql"])
+def test_tpcc_binds_exact_money(name):
+    money = tpcc.dialect(name).money(0.1 + 0.2)
+    assert isinstance(money, Decimal) and money == Decimal("0.30")
+
+
+def test_tpcc_binds_a_float_where_money_is_a_float():
     assert type(tpcc.dialect("sqlite").money(0.3)) is float

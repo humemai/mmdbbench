@@ -80,7 +80,7 @@ DB = "tpch"
 
 CLASS_BOUNDED, CLASS_STRICT = bc.BOUNDED, bc.STRICT
 
-# The rewrite rules each engine may use, in the order tried (PREREG section 4). Dates are ISO text in SQLite and ArcadeDB.
+# The rewrite rules each engine may use, in the order tried (PREREG section 4). A date is ISO text in SQLite, a `DATE` in ArcadeDB.
 RULES = {
     "duckdb": ["interval-precision"],
     "postgresql": ["interval-precision"],
@@ -517,6 +517,7 @@ class DuckDBEngine(Engine):
     TPCC = True
     FILE = "tpch.duckdb"
     STORED_TYPES = "money `DECIMAL(15,2)`, rates `DECIMAL(6,4)`, dates `DATE`, time stamps `TIMESTAMP`"
+    VALUES = {**tpch.EXACT, "date": str}  # money `Decimal`; the driver casts an update file's ISO date
     TYPES = {
         "int": "INTEGER",
         "dec": "DECIMAL(15,2)",
@@ -709,6 +710,7 @@ class PostgresEngine(Engine):
     klass = "served"
     ph = "%s"
     STORED_TYPES = "money `DECIMAL(15,2)`, rates `DECIMAL(6,4)`, dates `DATE`, time stamps `TIMESTAMP`"
+    VALUES = {**tpch.EXACT, "date": str}  # money `Decimal`; the driver casts an update file's ISO date
     TYPES = {
         "int": "INTEGER",
         "dec": "DECIMAL(15,2)",

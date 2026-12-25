@@ -195,15 +195,22 @@ def rows(out, table):
 
 def check(warehouses, out):
     """The twelve consistency conditions of Clause 3.3.2 on the files. Returns the list of failures (empty when all hold)."""
+    return check_rows(warehouses, lambda table: rows(out, table))
+
+
+def check_rows(warehouses, rows, delivered=None):
+    """The same on any source: `rows(table)` yields the text fields of each row in the column order of the file. `delivered` is {(w, d): orders delivered since
+    the load}: the 2100 of condition 11 is the initial population's, and every delivery takes one NEW-ORDER row away."""
+    delivered = delivered or {}
     bad = []
 
     def need(ok, msg):
         if not ok:
             bad.append(msg)
 
-    w_ytd = {int(r[0]): round(float(r[8]) * 100) for r in rows(out, "warehouse")}
+    w_ytd = {int(r[0]): round(float(r[8]) * 100) for r in rows("warehouse")}
     d_ytd, d_next = {}, {}
-    for r in rows(out, "district"):
+    for r in rows("district"):
         d_ytd[(int(r[1]), int(r[0]))] = round(float(r[9]) * 100)
         d_next[(int(r[1]), int(r[0]))] = int(r[10])
     sum_d = {}
@@ -212,7 +219,7 @@ def check(warehouses, out):
     for w in range(1, warehouses + 1):
         need(w_ytd[w] == sum_d[w], f"1: warehouse {w}: W_YTD {w_ytd[w]} != sum D_YTD {sum_d[w]}")
     h_w, h_d, h_c = {}, {}, {}
-    for r in rows(out, "history"):
+    for r in rows("history"):
         a = round(float(r[6]) * 100)
         h_w[int(r[4])] = h_w.get(int(r[4]), 0) + a
         h_d[(int(r[4]), int(r[3]))] = h_d.get((int(r[4]), int(r[3])), 0) + a
@@ -223,7 +230,7 @@ def check(warehouses, out):
     for k, v in d_ytd.items():
         need(v == h_d.get(k), f"9: district {k}: D_YTD {v} != sum H_AMOUNT {h_d.get(k)}")
     o_max, o_cnt, o_olcnt, o_carrier, o_cust = {}, {}, {}, {}, {}
-    for r in rows(out, "orders"):
+    for r in rows("orders"):
         k = (int(r[2]), int(r[1]))
         oid = int(r[0])
         o_max[k] = max(o_max.get(k, 0), oid)
@@ -232,7 +239,7 @@ def check(warehouses, out):
         o_carrier[(k, oid)] = r[5] != ""
         o_cust[(k, oid)] = int(r[3])
     no_min, no_max, no_cnt, no_set = {}, {}, {}, set()
-    for r in rows(out, "new_order"):
+    for r in rows("new_order"):
         k = (int(r[2]), int(r[1]))
         oid = int(r[0])
         no_min[k] = min(no_min.get(k, oid), oid)
@@ -240,7 +247,7 @@ def check(warehouses, out):
         no_cnt[k] = no_cnt.get(k, 0) + 1
         no_set.add((k, oid))
     ol_cnt, ol_per_order, ol_sum_c = {}, {}, {}
-    for r in rows(out, "order_line"):
+    for r in rows("order_line"):
         k = (int(r[2]), int(r[1]))
         oid = int(r[0])
         ol_cnt[k] = ol_cnt.get(k, 0) + 1
@@ -252,26 +259,26 @@ def check(warehouses, out):
             ol_sum_c[c] = ol_sum_c.get(c, 0) + round(float(r[8]) * 100)
     for k in d_next:
         need(
-            d_next[k] - 1 == o_max[k] == no_max[k],
-            f"2: district {k}: D_NEXT_O_ID-1 {d_next[k] - 1}, max O_ID {o_max[k]}, max NO_O_ID {no_max[k]}",
+            d_next[k] - 1 == o_max.get(k) == no_max.get(k),
+            f"2: district {k}: D_NEXT_O_ID-1 {d_next[k] - 1}, max O_ID {o_max.get(k)}, max NO_O_ID {no_max.get(k)}",
         )
         need(
-            no_max[k] - no_min[k] + 1 == no_cnt[k],
-            f"3: district {k}: new orders {no_min[k]}..{no_max[k]} are {no_cnt[k]} rows",
+            no_max.get(k, 0) - no_min.get(k, 1) + 1 == no_cnt.get(k, 0),
+            f"3: district {k}: new orders {no_min.get(k)}..{no_max.get(k)} are {no_cnt.get(k, 0)} rows",
         )
         need(
-            o_cnt[k] - no_cnt[k] == DELIVERED,
-            f"11: district {k}: {o_cnt[k]} orders - {no_cnt[k]} new orders != {DELIVERED}",
+            o_cnt.get(k, 0) - no_cnt.get(k, 0) == DELIVERED + delivered.get(k, 0),
+            f"11: district {k}: {o_cnt.get(k, 0)} orders - {no_cnt.get(k, 0)} new orders != {DELIVERED + delivered.get(k, 0)}",
         )
     sums = {}
     for (k, _), v in o_olcnt.items():
         sums[k] = sums.get(k, 0) + v
     for k, v in sums.items():
-        need(v == ol_cnt[k], f"4: district {k}: sum O_OL_CNT {v} != order lines {ol_cnt[k]}")
+        need(v == ol_cnt.get(k), f"4: district {k}: sum O_OL_CNT {v} != order lines {ol_cnt.get(k)}")
     for key, v in o_olcnt.items():
         need(v == ol_per_order.get(key, 0), f"6: order {key}: O_OL_CNT {v} != {ol_per_order.get(key, 0)} lines")
         need(o_carrier[key] == (key not in no_set), f"5: order {key}: O_CARRIER_ID and NEW-ORDER disagree")
-    for r in rows(out, "customer"):
+    for r in rows("customer"):
         c = (int(r[2]), int(r[1]), int(r[0]))
         bal, ytd = round(float(r[16]) * 100), round(float(r[17]) * 100)
         need(

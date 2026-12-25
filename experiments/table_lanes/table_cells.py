@@ -16,6 +16,7 @@ import time
 
 import table_core as core
 import table_engines as engines  # puts experiments/ on sys.path
+import table_tpcc as tpcc
 import table_tpch as tpch
 import hostjob  # noqa: E402
 import memory_peak  # noqa: E402
@@ -36,7 +37,7 @@ OLTP_WRITE = ["insert", "update", "delete", "read_modify_write", "tpch_rf1", "tp
 CHECK_WORKLOAD = "read_modify_write"
 
 
-def cell_list(backends, scale):
+def cell_list(backends, scale, with_tpcc=False):
     """Every cell of the study for the given engines. Reads and analytics have no durability class (`-`); writes run in the one class, `bounded`, and the check
     workload also at `strict` for an engine that has a relaxed setting to compare with (an engine that is stricter than the class has only the one cell)."""
     cells = []
@@ -82,6 +83,17 @@ def cell_list(backends, scale):
                         "scale": scale,
                         "workload": w,
                         "durability_class": engines.CLASS_STRICT,
+                    }
+                )
+        if with_tpcc and b in engines.ENGINES and engines.ENGINES[b].TPCC:
+            for n in tpcc.CLIENT_COUNTS:
+                cells.append(
+                    {
+                        "backend": b,
+                        "lane": LANE_OLTP,
+                        "scale": scale,
+                        "workload": tpcc.workload_of(n),
+                        "durability_class": engines.CLASS_BOUNDED,
                     }
                 )
     return cells
@@ -185,9 +197,10 @@ def has_check_cell(backend, scale):
 
 def is_write(cell):
     """A cell works on its own copy of the store when it writes, and Q15 does: it creates and drops a view."""
-    return (cell["lane"] == LANE_OLTP and client_runner.split(cell["workload"])[0] in OLTP_WRITE) or (
-        cell["lane"] == LANE_OLAP and cell["workload"] == "q15"
-    )
+    return (
+        cell["lane"] == LANE_OLTP
+        and (client_runner.split(cell["workload"])[0] in OLTP_WRITE or tpcc.is_tpcc(cell["workload"]))
+    ) or (cell["lane"] == LANE_OLAP and cell["workload"] == "q15")
 
 
 def family(cell):
@@ -648,6 +661,8 @@ def read_back_lines(eng, sets):
 
 def run_oltp(eng, cell, ws, row):
     w = cell["workload"]
+    if tpcc.is_tpcc(w):
+        return tpcc.run_cell(eng, cell, row)
     ph = eng.ph
     before = state(eng)
     lat = []

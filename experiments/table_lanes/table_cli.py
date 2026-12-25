@@ -38,6 +38,7 @@ import table_core as core  # noqa: E402
 import table_driver as driver  # noqa: E402
 import table_engines as engines  # noqa: E402
 import table_standin as standin  # noqa: E402
+import table_tpcc as tpcc  # noqa: E402
 import table_tpch as tpch  # noqa: E402
 
 BACKENDS = list(engines.ENGINES)
@@ -108,21 +109,31 @@ def make_engine(name, a, durability=None):
 
 def cmd_load(a):
     """One load with its index build, under the limit of its size (`core.load_supervised`), enforced from outside the process that loads."""
+    name = a.backend + (".tpcc" if a.tpcc else "")
+    if a.tpcc and not engines.ENGINES[a.backend].TPCC:
+        print(a.backend, "has no TPC-C transactions in this lane")
+        return 1
+    os.makedirs(a.work, exist_ok=True)  # `load --tpcc` needs no `prepare` before it
     return core.load_supervised(
-        a.work, a.backend, p(a.work, "store", a.backend), scale_tag(manifest_for(a)[0]), lambda: _load_body(a)
+        a.work, name, p(a.work, "store", name), scale_tag(manifest_for(a)[0]), lambda: _load_body(a)
     )
 
 
 def _load_body(a):
     m, _ = manifest_for(a)
-    probs = core.verify_inputs(a.data_root, m)
+    probs = [] if a.tpcc else core.verify_inputs(a.data_root, m)
     if probs:
         print("inputs differ from their manifest, nothing is loaded:\n  " + "\n  ".join(probs))
         return 1
     eng = make_engine(a.backend, a)
     core.track_resources(eng)
-    store = p(a.work, "store", a.backend)
-    info = eng.load(os.path.join(a.data_root, "data"), store)
+    store = p(a.work, "store", a.backend + (".tpcc" if a.tpcc else ""))
+    if a.tpcc:
+        eng.schema = tpcc.SCHEMA
+        data = tpcc.data_dir(a.work, a.warehouses)
+    else:
+        data = os.path.join(a.data_root, "data")
+    info = eng.load(data, store)
     info.update(
         {
             "backend": a.backend,
@@ -357,7 +368,7 @@ def cmd_run_one(a):
     cells.execute(
         cell,
         eng,
-        p(a.work, "store", cell["backend"]),
+        p(a.work, "store", core.store_name(cell)),
         a.run_dir,
         forms,
         qs,
@@ -383,7 +394,7 @@ def _study_cells(a):
     only = set(a.only.split(",")) if a.only else None
     m, _ = manifest_for(a)
     tag = scale_tag(m)
-    for c in cells.cell_list(a.backends.split(","), tag):
+    for c in cells.cell_list(a.backends.split(","), tag, getattr(a, "tpcc", False)):
         if only and c["workload"] not in only:
             continue
         f = {}
@@ -657,6 +668,11 @@ def parser():
         if study:
             sp.add_argument("--backends", default=",".join(BACKENDS))
             sp.add_argument("--only", default="", help="comma list of workloads to keep (smoke)")
+            sp.add_argument(
+                "--tpcc",
+                action="store_true",
+                help="add the TPC-C cells (table_tpcc.py; off by default); each engine needs `load --tpcc` first",
+            )
             sp.add_argument("--solo-cpus", default="0-11")
             sp.add_argument(
                 "--budget-gb",
@@ -702,6 +718,10 @@ def parser():
     s = sub.add_parser("load")
     common(s)
     s.add_argument("--backend", required=True, choices=BACKENDS)
+    s.add_argument(
+        "--tpcc", action="store_true", help="load the TPC-C store (generated into the work folder) instead of TPC-H"
+    )
+    s.add_argument("--warehouses", type=int, default=10, help="with --tpcc: 10 is the small size, 100 the large one")
     s.set_defaults(f=cmd_load)
     s = sub.add_parser("qualify")
     common(s)

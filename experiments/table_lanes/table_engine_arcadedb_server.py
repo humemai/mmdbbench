@@ -83,6 +83,8 @@ def flush_value(settings):
 
 class ArcadeServerEngine(al.ArcadeLinks, tl.Engine):
     name = "arcadedb_server"
+    TPCC = True
+    isolation = None  # the isolation level `begin` asks for; None is the server's default
     klass = "served"
     ph = "?"
     has_txn = True
@@ -90,7 +92,7 @@ class ArcadeServerEngine(al.ArcadeLinks, tl.Engine):
     IMAGE = IMAGE
     ARCADEDB_BUILD = "jvm"
     FORM = "server"
-    TYPES = {"int": "LONG", "dec": "DOUBLE", "text": "STRING", "date": "STRING"}
+    TYPES = {"int": "LONG", "dec": "DOUBLE", "text": "STRING", "date": "STRING", "rate": "DOUBLE", "stamp": "STRING"}
     DESIGN_ROW = "arcadedb"
     CLASS_SETTINGS = {tl.CLASS_BOUNDED: {"txWalFlush": 0}, tl.CLASS_STRICT: {"txWalFlush": 1}}
     run_stats = tl.PostgresEngine.run_stats  # the container's cgroup counters (reads `self.cname`)
@@ -211,12 +213,13 @@ class ArcadeServerEngine(al.ArcadeLinks, tl.Engine):
         try:
             self._start(vol)
             self.server_command(f"create database {ARCADE_DB}")
-            for t in tpch.LOAD_ORDER:
-                cols = tpch.TABLES[t]
+            for t in self.schema.LOAD_ORDER:
+                cols = self.schema.TABLES[t]
                 self.run(f"CREATE DOCUMENT TYPE {t}")
                 for c, k in cols:
                     self.run(f"CREATE PROPERTY {t}.{c} {self.TYPES[k]}")
-                for ddl in aq.link_ddl(t):
+                links = self.schema is tpch  # the record links are TPC-H's; TPC-C has tables of the same names
+                for ddl in aq.link_ddl(t) if links else ():
                     self.run(ddl)
                 names = [c for c, _ in cols]
                 batch, n = [], 0
@@ -227,8 +230,9 @@ class ArcadeServerEngine(al.ArcadeLinks, tl.Engine):
                     )
                     self.run(script, language="sqlscript")
 
-                for row in tpch.read_table(os.path.join(data_dir, f"{t}.tbl"), t, as_decimal=False):
-                    batch.append(aq.with_links(t, dict(zip(names, row)), maps))
+                for row in self.schema.read_table(os.path.join(data_dir, f"{t}.tbl"), t, as_decimal=False):
+                    doc = dict(zip(names, row))
+                    batch.append(aq.with_links(t, doc, maps) if links else doc)
                     n += 1
                     if len(batch) >= BATCH:
                         flush(batch)
@@ -239,12 +243,14 @@ class ArcadeServerEngine(al.ArcadeLinks, tl.Engine):
                 if stored != n:
                     raise SystemExit(f"{t}: stored {stored} of {n} rows, the load lost records")
                 counts[t] = stored
-                if t in aq.PARENT_KEYS:  # the record ids of the parents, for the links of the tables that follow
+                if (
+                    links and t in aq.PARENT_KEYS
+                ):  # the record ids of the parents, for the links of the tables that follow
                     maps[t] = aq.read_rid_map(
                         lambda q: [{k: v for k, v in d.items() if not k.startswith("@")} for d in self.run(q)], t
                     )
             t_ix = time.time()
-            for t, cols, uniq in tpch.INDEXES:
+            for t, cols, uniq in self.schema.INDEXES:
                 self.run(f"CREATE INDEX ON {t} ({', '.join(cols)}) {'UNIQUE' if uniq else 'NOTUNIQUE'}")
             index_s = time.time() - t_ix
             version = str(self._http("/api/v1/server?mode=basic", None, "GET").get("version", ""))
@@ -329,13 +335,17 @@ class ArcadeServerEngine(al.ArcadeLinks, tl.Engine):
         return [self._row(d) for d in docs] if rows is None else rows
 
     def begin(self):
-        _, got = self._http(f"/api/v1/begin/{ARCADE_DB}", None, want_headers=True)
+        body = {"isolationLevel": self.isolation} if self.isolation else None
+        _, got = self._http(f"/api/v1/begin/{ARCADE_DB}", body, want_headers=True)
         self.sid = got.get("arcadedb-session-id")
         if not self.sid:
             raise HttpError("the server answered no session id to begin")
 
     def _end(self, verb):
         self._http(f"/api/v1/{verb}/{ARCADE_DB}", None, session=True)
+
+    def set_isolation(self, level):
+        self.isolation = level
 
     def commit(self):
         try:

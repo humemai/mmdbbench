@@ -24,6 +24,7 @@ BATCH = (
 
 class HumemDBEngine(tl.SQLiteEngine):
     name = "humemdb"
+    TPCC = True
     klass = "in-process"
     OWN_JOB = True
     EXTRA_DEPS = [f"humemdb=={PINNED}"]
@@ -66,12 +67,12 @@ class HumemDBEngine(tl.SQLiteEngine):
         cx = self.cx
         t0 = time.time()
         counts = {}
-        for t in tpch.LOAD_ORDER:
-            cols = tpch.TABLES[t]
+        for t in self.schema.LOAD_ORDER:
+            cols = self.schema.TABLES[t]
             cx.execute(f"CREATE TABLE {t} ({', '.join(f'{c} {self.TYPES[k]}' for c, k in cols)})")
             sql = f"INSERT INTO {t} VALUES ({', '.join('?' * len(cols))})"
             batch, n = [], 0
-            for row in tpch.read_table(os.path.join(data_dir, f"{t}.tbl"), t, as_decimal=False):
+            for row in self.schema.read_table(os.path.join(data_dir, f"{t}.tbl"), t, as_decimal=False):
                 batch.append(row)
                 n += 1
                 if len(batch) >= BATCH:
@@ -80,7 +81,7 @@ class HumemDBEngine(tl.SQLiteEngine):
             if batch:
                 cx.executemany(sql, batch)
             counts[t] = n
-        for t, cols, uniq in tpch.INDEXES:
+        for t, cols, uniq in self.schema.INDEXES:
             cx.execute(
                 f"CREATE {'UNIQUE ' if uniq else ''}INDEX {tpch.index_name(t, cols, uniq)} ON {t} ({', '.join(cols)})"
             )

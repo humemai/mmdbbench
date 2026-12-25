@@ -988,11 +988,17 @@ def over_cap_form(work, name, form=None):
 OLTP_LANES_WITHOUT_FORMS = ("table_oltp",)
 
 
+def store_name(cell):
+    """The store a cell runs on: the engine's, or its TPC-C store (another data set)."""
+    tpcc = str(cell.get("workload", "")).split(".")[0] == "tpcc"
+    return cell["backend"] + (".tpcc" if tpcc else "")
+
+
 def with_load_over_cap(work, cells_with_forms):
     """[(cell, form)] with the over-cap entry in place of the form of every cell whose engine's load passed its limit."""
     # table OLTP cells use no form of `qualify`: a store that did not open there leaves them to their own runs
     return [
-        (c, over_cap_form(work, c["backend"], f or c.get("lane") in OLTP_LANES_WITHOUT_FORMS) or f)
+        (c, over_cap_form(work, store_name(c), f or c.get("lane") in OLTP_LANES_WITHOUT_FORMS) or f)
         for c, f in cells_with_forms
     ]
 

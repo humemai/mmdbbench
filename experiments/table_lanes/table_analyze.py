@@ -6,6 +6,7 @@ import statistics
 import sys
 
 import table_core as core
+import table_tpcc as tpcc
 import row_provenance
 
 sq = core.sq
@@ -274,6 +275,8 @@ def table(v):
             f"| `{cid}` | {c.get('outcome', 'answered')}{' (short)' if c['short'] else ''}{_flag_note(c)} | {runs or '0'} | {ix} | {mets} |"
         )
     out = "\n".join(lines) + "\n"
+    if any(tpcc.is_tpcc(cid.split("/")[-1].split("@")[0]) for cid in v["cells"]):
+        out += f"\nThe `tpcc` cells: {tpcc.NOTE}.\n"
     aa = v.get("aa")
     if aa:
         out += (

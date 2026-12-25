@@ -2,7 +2,7 @@
 """Every version pin says the same thing in every file that states one.
 
 THE PINS LIVE IN FIVE PLACES AND NOTHING CHECKED THEY AGREE. Image digests
-are in `runner.py` (BACKENDS) and the two Dockerfiles; client library
+are in the lane adapters and the Dockerfiles; client library
 versions are in `build_images.sh` (PKGS); and COMPARATORS.md states both for
 a reader. That is 86 pins with no cross-check, and the failure mode is not
 theoretical: on 2026-09-21 `dbbench:pg-age` was running PostgreSQL 17.11
@@ -37,6 +37,7 @@ Usage:  python version_pin_check.py            # files agree with each other
         python version_pin_check.py --runtime  # ... and the images agree too
 """
 
+import glob
 import os
 import re
 import subprocess  # nosec B404
@@ -46,7 +47,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from hostjob import JOB_LABEL  # noqa: E402  the label of a host job's containers (humem-ops#971)
 
-CODE_FILES = ["runner.py", "build_images.sh", "Dockerfile.pgage", "Dockerfile.mongosearch", "Dockerfile.composed"]
+CODE_FILES = ["build_images.sh", "Dockerfile.pgage", "Dockerfile.mongosearch", "Dockerfile.composed", "adapter_ci.py"]
+# the images the lanes start are pinned in the adapters themselves
+CODE_FILES += sorted(os.path.relpath(p, HERE) for p in glob.glob(os.path.join(HERE, "*_lane*", "*engine*.py")))
 DOC = "COMPARATORS.md"
 _DIGEST = re.compile(r"sha256:([0-9a-f]{8,64})")
 # `name==1.2.3` or `name[extra]==1.2.3` in a PKGS line or in the doc's prose; the extras are not part of the name
@@ -161,10 +164,8 @@ def check_runtime(code):
     for target in sorted(targets):
         pins = targets[target]
         if target == "arcadedb":
-            # tagged dbbench:arcadedb-<version>, never floating: runner.py reads its version back before cell 1 (engine_pin.py)
-            notes.append(
-                "dbbench:arcadedb-<version> is read back by runner.py before the first cell (engine_pin.py), not here"
-            )
+            # tagged dbbench:arcadedb-<version>, never floating
+            notes.append("dbbench:arcadedb-<version> carries the version its tag names, not checked here")
             continue
         if target not in present:
             # A MISSING IMAGE IS NOT A PASS. qOD ran two arms whose images
@@ -228,48 +229,7 @@ def check_runtime(code):
     return bad
 
 
-def list_pins() -> int:
-    """Print what every engine is pinned to, from the code that pins it.
-
-    Added because the question "what version is X?" kept being answered from
-    `docker images`, and a host's image list is a cache, not a record: it
-    holds whatever was pulled, including builds no longer pinned and tags that
-    moved. Answering from it produced three wrong calls in one session -- most
-    plainly running `mongo:8` instead of the pinned digest and concluding the
-    engine could not start on this kernel.
-
-    Deleting stale images does not fix that, which is the point worth keeping:
-    docker re-pulls whatever name it is given, so an empty cache reaches the
-    same wrong answer one download later. The fix is to read the pin, and this
-    makes reading the pin the easy thing to do.
-    """
-    import runner
-
-    rows = []
-    for name, spec in sorted(getattr(runner, "BACKENDS", {}).items()):
-        img = None
-        if isinstance(spec, dict):
-            img = spec.get("server_image") or spec.get("image")
-        if not img:
-            continue
-        rows.append((name, str(img)))
-    if not rows:
-        print("runner.BACKENDS names no images; nothing to list")
-        return 1
-    w = max(len(n) for n, _ in rows)
-    print(f"{len(rows)} pinned image(s), read from runner.BACKENDS:\n")
-    for name, img in rows:
-        repo, _, ref = img.partition("@")
-        print(f"  {name:<{w}}  {repo}" + (f"\n  {'':<{w}}  {ref}" if ref else ""))
-    print(
-        "\nThis is the pin. A host's `docker images` is a cache and may hold builds that are\nno longer pinned; never read a version from it."
-    )
-    return 0
-
-
 def main() -> int:
-    if "--list" in sys.argv:
-        return list_pins()
     code = {f: _read(f) for f in CODE_FILES if os.path.isfile(os.path.join(HERE, f))}
     doc = _strip_history(_read(DOC))
     code_digests = set()

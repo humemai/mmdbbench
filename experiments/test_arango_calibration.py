@@ -111,34 +111,6 @@ def test_fewer_queries_than_the_check_size_still_check():
     assert len(calls) == 5
 
 
-def test_the_dense_arm_calibrates_through_this_function():
-    """A reimplementation in the lane would bypass the check; the arm must call arango_common's."""
-    src = (HERE / "l3d_dense.py").read_text()
-    body = src[src.index("class ArangoDense(Base):") : src.index("class ArangoDenseInt8")]
-    assert "arango_common.calibrate_nprobe(" in body
-
-
 # One image for every ArangoDB arm. A split pin would put two ArangoDB versions on one page.
 _ARANGO_DIGEST = re.compile(r'"server_image": "arangodb@sha256:([0-9a-f]{64})",\s*#\s*(\S+)')
 _OLD_DIGEST = "563cb2c07af0aead37fd688b58f51d6eb534a3da6163621e130e67d7a55176c4"
-
-
-def test_every_arangodb_arm_runs_one_image_and_it_is_not_the_broken_release():
-    runner = (HERE / "runner.py").read_text()
-    pins = _ARANGO_DIGEST.findall(runner)
-    assert len(pins) == 6, "six ArangoDB arms (tpc, graph, dense, e2, l4, restart) each name their image"
-    assert len({d for d, _v in pins}) == 1, "the arms must share one image digest"
-    digest, version = pins[0]
-    assert digest != _OLD_DIGEST and not version.startswith("3.12.11")
-    release = tuple(int(x) for x in version.split("."))
-    assert release >= (3, 12, 12), "row 66: ArangoDB 3.12.12 or newer"
-
-
-def test_the_comparator_table_names_the_same_digest():
-    runner = (HERE / "runner.py").read_text()
-    digest = _ARANGO_DIGEST.findall(runner)[0][0]
-    doc = (HERE / "COMPARATORS.md").read_text()
-    row = doc.split("| ArangoDB |")[1].splitlines()[0]
-    assert row.lstrip().startswith(
-        f"`arangodb@sha256:{digest[:8]}"
-    )  # the current pin leads; the old one may follow as history

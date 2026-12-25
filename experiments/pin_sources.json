@@ -15,56 +15,12 @@
         "3e66b3fa4cfd5657d43bd80a0536bbf5344541a3362ae3d9beb513d3e0b035b1": "26.12.1"
       }
     },
-    "crate": {
-      "digest": "978bd9be5585eef8dc11d29043c858278ef25fb0ec3b160c2c18bea0da9115b8",
-      "version": "6.4.7",
-      "source": "dockerhub",
-      "repository": "library/crate",
-      "stable": "^(?P<v>\\d+\\.\\d+\\.\\d+)$",
-      "exception": "CrateDB (cratedb_tpc)"
-    },
     "docker.elastic.co/elasticsearch/elasticsearch": {
       "digest": "ff159fe107068d95a96c377267b193194875e855fd488df289be80da1e8a2d3b",
       "version": "9.6.0",
       "source": "github",
       "repository": "elastic/elasticsearch",
       "stable": "^v(?P<v>\\d+\\.\\d+\\.\\d+)$"
-    },
-    "falkordb/falkordb": {
-      "digest": "2756fdea96acff753e49c459dc279a21a50915d7b2b38bff8a3950d10f984fd8",
-      "version": "6.0.1",
-      "source": "dockerhub",
-      "repository": "falkordb/falkordb",
-      "stable": "^v?(?P<v>\\d+\\.\\d+\\.\\d+)$",
-      "exception": "FalkorDB, Milvus (not run in the 26.12.1 small pass)"
-    },
-    "memgraph/memgraph": {
-      "digest": "c7478d1737edb77fa2b1fcd4e37e34a68f10272d0ec7d7f9aa92d0afc8e0be9f",
-      "version": "3.14.0",
-      "source": "dockerhub",
-      "repository": "memgraph/memgraph",
-      "stable": "^(?P<v>\\d+\\.\\d+\\.\\d+)$",
-      "exception": "Memgraph server (memgraph_graph, memgraph_dense, memgraph_e2)"
-    },
-    "milvusdb/milvus": {
-      "digest": "812cb91ad04e847e5ebb4d19593c69f2e207593073063ede0fd604bbba5fddf1",
-      "version": "v3.0.3",
-      "source": "github",
-      "repository": "milvus-io/milvus",
-      "stable": "^v(?P<v>\\d+\\.\\d+\\.\\d+)$",
-      "exception": "FalkorDB, Milvus (not run in the 26.12.1 small pass)"
-    },
-    "milvusdb/minio": {
-      "digest": "34c8e2f52a5984492555427fee07254c80036bdb7079bb91679232abd7a4fa20",
-      "version": "RELEASE.2024-12-18T13-15-44Z",
-      "source": "dockerhub",
-      "repository": "milvusdb/minio",
-      "stable": "^(?P<v>RELEASE\\.\\d{4}-\\d\\d-\\d\\dT\\d\\d-\\d\\d-\\d\\dZ)$",
-      "compatible": {
-        "tags": "^RELEASE\\.2024-12-18T13-15-44Z$",
-        "because": "the compose file of the pinned Milvus server names this release",
-        "constraint": "etcd and MinIO of the Milvus standalone compose"
-      }
     },
     "mongo": {
       "digest": "d1abe5d5fdd87e8f4b69dc66cc7f969d56dc723de91cb17bb5a56ab428f06dd8",
@@ -122,26 +78,6 @@
       "source": "dockerhub",
       "repository": "qdrant/qdrant",
       "stable": "^v(?P<v>\\d+\\.\\d+\\.\\d+)$"
-    },
-    "quay.io/coreos/etcd": {
-      "digest": "dc2bdc588d2adc5272204a1fff7f1d89f31e8caacea78fdf509fd409d7162a9d",
-      "version": "v3.5.25",
-      "source": "github",
-      "repository": "etcd-io/etcd",
-      "stable": "^v(?P<v>\\d+\\.\\d+\\.\\d+)$",
-      "compatible": {
-        "tags": "^v3\\.5\\.25$",
-        "because": "the compose file of the pinned Milvus server names this release",
-        "constraint": "etcd and MinIO of the Milvus standalone compose"
-      }
-    },
-    "questdb/questdb": {
-      "digest": "931af4156771ee2948ec2431988c3a93b257487d993f1b74771545c8dce5c23d",
-      "version": "10.0.1",
-      "source": "dockerhub",
-      "repository": "questdb/questdb",
-      "stable": "^(?P<v>\\d+\\.\\d+\\.\\d+)$",
-      "exception": "QuestDB, LanceDB (no landed rows)"
     },
     "redis": {
       "digest": "4c66dca3c1a2ef28c0f5967e7a12302740a331785af5d39450e02d024b234177",

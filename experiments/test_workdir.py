@@ -12,31 +12,22 @@ sys.path.insert(0, HERE)
 
 # Lane scripts: the cells (e2, e3, e4, l1 to l6 and the l5 variants), the vector lane package and the smoke that removes a lane database.
 # l6_restart.py names /tmp/trace.txt twice: that is a file inside the strace sidecar container, not a host path.
-LITERAL_OK = {"l6_restart.py": 2}
+LITERAL_OK = {"lifecycle_lane/lifecycle_engines.py": 2}  # a path inside the database's own container
 
 
 def lane_scripts():
-    out = [f for f in sorted(os.listdir(HERE)) if re.fullmatch(r"(e|l)\d[a-z0-9_]*\.py", f)]
-    out.append("smoke_backend_rows.py")
-    out += [
-        os.path.join("vector_lane", f)
-        for f in sorted(os.listdir(os.path.join(HERE, "vector_lane")))
-        if f.endswith(".py")
+    return [
+        os.path.join(d, f)
+        for d in sorted(os.listdir(HERE))
+        if re.fullmatch(r"\w+_lanes?", d)
+        for f in sorted(os.listdir(os.path.join(HERE, d)))
+        if f.endswith(".py") and not f.startswith("test_")
     ]
-    return out
 
 
 def test_the_scan_finds_the_lane_scripts():
     names = lane_scripts()
-    for want in (
-        "e2_hybrid.py",
-        "l1_tpc.py",
-        "l2_graph.py",
-        "l3d_dense.py",
-        "l4_tsbs.py",
-        "l6_restart.py",
-        os.path.join("vector_lane", "engines.py"),
-    ):
+    for want in (os.path.join("table_lanes", "table_cells.py"), os.path.join("vector_lane", "engines.py")):
         assert want in names
 
 

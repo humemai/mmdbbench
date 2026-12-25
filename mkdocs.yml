@@ -94,9 +94,7 @@ nav:
   - Methodology: methodology.md
   - Built-in type or plain table: model-types.md
   - Decisions: decisions.md
-  - Engines: engines.md
   - Licenses: licenses.md
-  - Reproduce: reproduce.md
   - Reproduce the next run's data: reproduce-next.md
   - Reproduce the next run's vector lane: reproduce-vector.md
   - SQL for relational users: sql-for-relational-users.md

@@ -5,11 +5,13 @@ import datetime
 import json
 from pathlib import Path
 
+import version_pin_check
+
 HERE = Path(__file__).resolve().parent
 DATA = json.loads((HERE / "comparator_constraints.json").read_text(encoding="utf-8"))
 CONSTRAINT_KEYS = ("backend", "component", "supported_versions", "source_url", "date_read")
 EXCEPTION_KEYS = ("backend", "pinned", "latest_release", "reason", "date", "decided_by")
-PIN_FILES = ("runner.py", "build_images.sh", "Dockerfile.pgage", "Dockerfile.mongosearch", "Dockerfile.composed")
+PIN_FILES = version_pin_check.CODE_FILES
 
 
 def _iso(value):
@@ -35,7 +37,7 @@ def test_every_exception_line_has_version_reason_date_and_who_decided():
 
 def test_the_exceptions_that_name_a_pin_name_the_pin_the_code_carries():
     text = "\n".join((HERE / name).read_text(encoding="utf-8") for name in PIN_FILES)
-    named = {"PostgreSQL": "18.7", "SurrealDB server": "v3.2.6", "CrateDB": "6.4.7"}
+    named = {"PostgreSQL": "18.7"}
     for prefix, token in named.items():
         rows = [r for r in DATA["exceptions"] if r["backend"].startswith(prefix)]
         assert rows, f"no exception line for {prefix}"

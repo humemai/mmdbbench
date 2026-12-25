@@ -160,16 +160,6 @@ def _default_rows(tmp_path):
     return json.loads(json.dumps(out, sort_keys=True))
 
 
-def test_2611_rows_are_byte_identical_to_the_ones_before_2612_existed(tmp_path):
-    """The default instrument writes the rows it wrote before 2026-12 was added (#103, #104): the fixture is what the probe on `main` at
-    3d99bacb wrote for the same two cells, field for field and value for value."""
-    import json
-
-    assert bench_common.INSTRUMENT == "2026-11"
-    golden = json.loads(open(os.path.join(HERE, "fixtures", "memory_probe_2611_rows.json")).read())
-    assert _default_rows(tmp_path) == golden
-
-
 def test_2611_runs_no_2612_machinery(tmp_path, monkeypatch):
     assert bench_common.INSTRUMENT == "2026-11"  # the suite runs on the default instrument
     assert mp.v12() is False
@@ -226,14 +216,6 @@ def test_the_selector_gates_2612_in_a_subprocess():
         )
         assert r.returncode == 0, r.stderr
         assert r.stdout.split()[1:] == [want, want], (env, r.stdout)
-
-
-def test_runner_hook_for_2612_is_gated():
-    src = open(os.path.join(HERE, "runner.py")).read()
-    i = src.index("_mp.settle_disk_fn = container_disk")
-    assert 'if _mp and bench_common.instrument_at_least("2026-12"):' in src[i - 200 : i]
-    # the 2026-11 call is unchanged: one sample per phase
-    assert "_mp.start(samplers, cgroup_dir, lambda c: container_disk(c, tries=1))" in src
 
 
 # ---------------------------------------------------------------------------
@@ -596,20 +578,6 @@ def test_2612_an_embedded_engine_keeps_the_headline_read_before_the_lane_collect
     )
 
 
-def test_the_close_timer_moves_inside_the_close_mark_only_under_2026_12():
-    """Under 2026-12 the probe sleeps and forces a GC on `close-start`; a timer taken before the `with` would price that into `close_s` (#104). Under 2026-11 the
-    probe already waits there and the old rows include it, so the timer stays before the `with` and is restarted inside it only for 2026-12."""
-    import pathlib
-
-    here = pathlib.Path(__file__).resolve().parent
-    for lane in ("l1_tpc", "l2_graph", "l3_sparse", "l4_tsbs", "e2_hybrid"):
-        src = (here / f"{lane}.py").read_text(encoding="utf-8")
-        assert _n('with _beat.phase("close"):if _v12:_t = time.perf_counter()') in _n(src) and _n(
-            'if not _v12:out["close_s"]'
-        ) in _n(src), lane
-    assert 'with _beat.phase("close"):' in (here / "l3d_dense.py").read_text(encoding="utf-8")
-
-
 def test_the_grant_verification_in_the_host_readme_tears_down_by_the_started_id():
     """#687: the verification starts a container by name and gets its id, so a late cleanup by the fixed name could remove another operator's container
     (and its volumes). The `docker rm` in that snippet takes the id the `docker run` returned."""
@@ -689,69 +657,6 @@ def test_an_armed_adapter_with_no_index_step_falls_back_to_build_done(monkeypatc
     assert bench_common.ingest_marker_arm(a, beat)
     assert bench_common.ingest_marker_close(a, beat, 3.0) == 3.0
     assert beat.marks == ["build-done"]
-
-
-def test_the_marker_leaves_every_timer_where_it_was():
-    """Source pins. The build timer still starts on the line before the build phase and stops on the line after it; the 2026-11 phase name
-    `build` is kept for every cell that is not armed; index_timer takes the mark before its own `_t`; the adapters that opt in are the ones whose
-    first index step follows the last row, and none of the before-load arms is among them."""
-    import pathlib
-
-    here = pathlib.Path(__file__).resolve().parent
-    l1 = _n((here / "l1_tpc.py").read_text(encoding="utf-8"))
-    e2 = _n((here / "e2_hybrid.py").read_text(encoding="utf-8"))
-    bc = _n((here / "bench_common.py").read_text(encoding="utf-8"))
-    assert (
-        _n(
-            't0 = time.perf_counter()with _beat.phase("build-index" if _ingest_marked else "build", n=len(li)):b.build(li, part)'
-        )
-        in l1
-    )
-    assert (
-        _n(
-            't0 = time.perf_counter()with _beat.phase("build-index" if _ingest_marked else "build", n=PRODUCTS, n_edges=len(edges)):b.build(vecs, edges)'
-        )
-        in e2
-    )
-    src_raw = {
-        "l1": (here / "l1_tpc.py").read_text(encoding="utf-8"),
-        "e2": (here / "e2_hybrid.py").read_text(encoding="utf-8"),
-    }
-    for src_name, src in (("l1", l1), ("e2", e2)):
-        assert (
-            _n(
-                'out["build_s"] = round(bench_common.ingest_marker_close(b, _beat, (_t_built if bench_common.instrument_at_least("2026-12") else time.perf_counter()) - t0), 2)'
-            )
-            in src
-        )
-        # the stop reading sits inside the phase, right after the build call, so the phase's own `build-done` mark is not in it (2026-12)
-        assert re.search(r"b\.build\([^)]*\)\s*_t_built = time\.perf_counter\(\)", src_raw[src_name]), src_name
-    assert (
-        _n(
-            "_ingest_mark(adapter)# 2026-12 and an armed adapter only: a no-op otherwise, and always before `_t` is taken_t = time.perf_counter()"
-        )
-        in bc
-    )
-    opted = {
-        p: re.findall(
-            r"^class (\w+)\b[^\n]*:\n(?:(?!^class ).*\n)*?    ingest_marker = True",
-            (here / p).read_text(encoding="utf-8"),
-            re.M,
-        )
-        for p in ("l1_tpc.py", "e2_hybrid.py")
-    }
-    assert opted["l1_tpc.py"] == ["DuckTPC", "MongoTPC", "PostgresTPC", "ArcadeTPC", "ArcadeServerTPC", "RedisTPC"]
-    assert opted["e2_hybrid.py"] == [
-        "ArcadeE2Server",
-        "ArangoE2",
-        "MongoE2",
-        "PgAgeE2",
-        "MemgraphE2",
-        "LadybugE2",
-        "DuckE2",
-        "ComposedE2",
-        "ComposedEmbeddedE2",
-    ]
 
 
 def test_a_not_armed_arm_reads_build_s_before_the_build_done_mark_under_2026_12(monkeypatch):

@@ -21,6 +21,7 @@ import statistics
 import threading
 import time
 import types
+from multiprocessing import connection
 
 import memory_peak
 
@@ -79,43 +80,97 @@ def watch_parent(pid):
             os._exit(1)
 
 
+class Outbox:
+    """The writing end of one client process's own pipe. `put` sends in the calling thread. A `multiprocessing.Queue` sends from a feeder thread under a lock
+    that all clients share, so a client killed in that moment left the others unable to send anything (#999)."""
+
+    def __init__(self, conn):
+        self.conn = conn
+
+    def put(self, message):
+        self.conn.send(message)
+
+
+def pipes(ctx, clients):
+    """One (reading end, `Outbox`) per client process: what `collect` reads."""
+    ends = [ctx.Pipe(duplex=False) for _ in range(clients)]
+    return [(reader, Outbox(writer)) for reader, writer in ends]
+
+
+def _take(message, results, on_note):
+    """One message of a client: a result (client, payload), or a note (kind, value) that goes to `on_note`."""
+    t, payload = message
+    if isinstance(t, str):
+        on_note(t, payload)
+        return
+    results[t] = payload
+    if isinstance(payload, dict) and "error" in payload:
+        on_note("error", t)  # the others wait for this client
+
+
+def _gone(t, worker):
+    return {
+        "error": f"client {t} ended without a result (exit code {getattr(worker, 'exitcode', None)})",
+        "secondary": False,
+    }
+
+
 def collect(workers, out, on_gone=lambda: None, on_note=lambda kind, payload: None):
-    """Start the workers and return {client: payload}. The queue is read before any join: a client with a large answer blocks until the parent has read it. A
-    worker that ended without a result gets an `error` payload, and `on_gone` releases whoever waits for it. A message whose first item is a string is not a result:
-    it goes to `on_note`."""
+    """Start the workers and return {client: payload}. `out` is the queue of clients that are threads, or the `pipes` of clients that are processes. It is read
+    before any join: a client with a large answer blocks until the parent has read it. A worker that ended without a result gets an `error` payload, and
+    `on_gone` releases whoever waits for it. A message whose first item is a string is not a result: it goes to `on_note`."""
+    if isinstance(out, list):
+        return _collect_pipes(workers, out, on_gone, on_note)
     clients = len(workers)
     for w in workers:
         w.start()
     results = {}
     while len(results) < clients:
         try:
-            t, payload = out.get(timeout=1)
-            if isinstance(t, str):
-                on_note(t, payload)
-                continue
-            results[t] = payload
-            if isinstance(payload, dict) and "error" in payload:
-                on_note("error", t)
+            _take(out.get(timeout=1), results, on_note)
             continue
         except queue.Empty:
             pass
         gone = [t for t, w in enumerate(workers) if t not in results and not w.is_alive()]
         if gone:
             try:  # a result put just before the exit may still be on its way
-                t, payload = out.get(timeout=2)
-                if isinstance(t, str):
-                    on_note(t, payload)
-                    continue
-                results[t] = payload
-                if isinstance(payload, dict) and "error" in payload:
-                    on_note("error", t)  # as above: the others wait for this client
+                _take(out.get(timeout=2), results, on_note)
             except queue.Empty:
                 for t in gone:
-                    results[t] = {
-                        "error": f"client {t} ended without a result (exit code {getattr(workers[t], 'exitcode', None)})",
-                        "secondary": False,
-                    }
+                    results[t] = _gone(t, workers[t])
                 on_gone()
+    for w in workers:
+        w.join()
+    return results
+
+
+def _collect_pipes(workers, ends, on_gone, on_note):
+    """`collect` for processes: the parent waits on the pipes and on the processes together."""
+    for w, (_, box) in zip(workers, ends):
+        w.start()
+        box.conn.close()  # the client holds the only writing end, so its death is the end of its pipe
+    results = {}
+    while len(results) < len(workers):
+        waiting = [t for t in range(len(workers)) if t not in results]
+        connection.wait([ends[t][0] for t in waiting] + [workers[t].sentinel for t in waiting])
+        gone = []
+        for t in waiting:
+            reader = ends[t][0]
+            ended = not workers[
+                t
+            ].is_alive()  # asked before the reading: what it sent before it ended is then in the pipe
+            try:
+                while t not in results and reader.poll():
+                    _take(reader.recv(), results, on_note)
+            except (EOFError, OSError):  # the end of the pipe, or a message that the kill cut off
+                ended = True
+            if ended and t not in results:
+                gone.append(t)
+        for t in gone:
+            workers[t].join(5)  # for the exit code
+            results[t] = _gone(t, workers[t])
+        if gone:
+            on_gone()
     for w in workers:
         w.join()
     return results
@@ -391,7 +446,7 @@ def run(opener, warm, timed, mode="processes", cap=False, clients=CLIENTS, run_s
         ]
     else:
         ctx = multiprocessing.get_context("spawn")
-        out = ctx.Queue()
+        out = pipes(ctx, clients)
         start, go, release = (ctx.Semaphore(0) for _ in range(3))
         failed = ctx.RawValue("b", 0)
         workers = [
@@ -407,7 +462,7 @@ def run(opener, warm, timed, mode="processes", cap=False, clients=CLIENTS, run_s
                     go,
                     release,
                     failed,
-                    out,
+                    out[t][1],
                     cap,
                     run_s,
                     variants,

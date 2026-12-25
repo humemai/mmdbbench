@@ -385,17 +385,17 @@ class GraphArcadeEmbedded(ArcadeGraphBase):
         with self.db.graph_batch(use_wal=True, expected_edge_count=n_edges) as gb:
             for label, tag, rows in plan["vertices"]:
                 for chunk in self.batches(rows, BATCH):
-                    for r, v in zip(chunk, gb.create_vertices(label, chunk)):
-                        rid[f"{tag}{r['id']}"] = v
+                    made = gb.create_vertices(label, chunk)
+                    with self.harness():
+                        for r, v in zip(chunk, made):
+                            rid[f"{tag}{r['id']}"] = v
             for etype, ends, props in plan["edges"]:
                 for n, chunk in enumerate(self.batches(ends, BATCH)):
-                    i = n * BATCH
-                    gb.new_edges(
-                        [rid[a] for a, _ in chunk],
-                        etype,
-                        [rid[b] for _, b in chunk],
-                        props[i : i + BATCH] if props else None,
-                    )
+                    with self.harness():
+                        src = [rid[a] for a, _ in chunk]
+                        dst = [rid[b] for _, b in chunk]
+                        part = props[n * BATCH : (n + 1) * BATCH] if props else None
+                    gb.new_edges(src, etype, dst, part)
         self.after_load(plan)
         build_s = time.time() - t0  # the clock ends when the queries are allowed; the count check is not part of it
         counts = self.verify_load()
@@ -548,6 +548,11 @@ class GraphArcadeServer(ArcadeGraphBase):
     def sqlscript(self, text, params=None):
         return self.run("sqlscript", text, params)
 
+    def batch_body(self, plan, store):
+        """The JSONL of the plan for `/api/v1/batch`, in batches as the request streams it."""
+        for part in self.batches(itertools.chain(vertex_lines(plan), edge_lines(plan)), BATCH):
+            yield ("\n".join(map(json.dumps, part)) + "\n").encode()
+
     def load(self, data_dir, store):
         import requests
 
@@ -555,6 +560,7 @@ class GraphArcadeServer(ArcadeGraphBase):
         golden = f"gl_adb_{uuid.uuid4().hex[:8]}"
         self._docker("volume", "create", "--label", tl.LABEL, "--label", tl.RUN_LABEL, golden)
         plan = self.plan(data_dir)
+        body = self.batch_body(plan, store)
         t_start = time.time()
         self._start(golden)
         container_start_s = time.time() - t_start  # the container start is apart from the clock of the load (#883)
@@ -565,13 +571,9 @@ class GraphArcadeServer(ArcadeGraphBase):
                 self._post(f"/api/v1/command/{DB}", {"language": "sql", "command": st})
             n_edges = sum(len(pairs) for _, pairs, _ in plan["edges"])
 
-            def body():
-                for part in self.batches(itertools.chain(vertex_lines(plan), edge_lines(plan)), BATCH):
-                    yield ("\n".join(map(json.dumps, part)) + "\n").encode()
-
             r = requests.post(
                 f"{self.url}/api/v1/batch/{DB}?wal=true&expectedEdgeCount={n_edges}",
-                data=body(),
+                data=body,
                 auth=(USER, PASSWORD),
                 headers={"Content-Type": "application/x-ndjson"},
                 timeout=36000,

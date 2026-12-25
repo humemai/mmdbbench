@@ -587,6 +587,20 @@ class LsqbArcade(Lsqb):
             ],
         }
 
+    def batch_body(self, plan, store):
+        """The server takes the upload while the client makes it, so the two times cannot be told apart: the file is written before the clock, then streamed."""
+        path = os.path.join(store, "batch.jsonl")
+        with open(path, "w") as fh:
+            for line in itertools.chain(arcadedb.vertex_lines(plan), arcadedb.edge_lines(plan)):
+                fh.write(json.dumps(line) + "\n")
+
+        def body():
+            with open(path, "rb") as fh:
+                yield from iter(lambda: b"".join(fh.readlines(1 << 20)), b"")
+            os.remove(path)
+
+        return body()
+
     def load(self, data_dir, store):
         info = super().load(data_dir, store)
         if self.FORM == "embedded":  # the one whole structure the harness holds, because the API needs it
@@ -620,7 +634,7 @@ class LsqbNeo4j(Lsqb):
     def write_import_files(self, tables, out):
         nodes, edges = tables
         os.makedirs(out, exist_ok=True)
-        files = {f"{n}.csv": (f"id:ID({n})", [(i,) for i in nodes[n]]) for n in NODES}
+        files = {f"{n}.csv": (f"id:ID({n})", nodes[n].map(lambda i: (i,))) for n in NODES}
         files.update({f"{f}.csv": (f":START_ID({a}),:END_ID({b})", edges[f]) for f, _, a, b in EDGES})
         for name, (header, rows) in files.items():
             with open(os.path.join(out, name), "w", newline="", encoding="utf-8") as fh:
@@ -724,7 +738,7 @@ class LsqbLadybug(Lsqb):
                     csv.writer(fh, lineterminator="\n").writerows(rows)
 
             for n in LB_NODES:
-                ids = [i for m in MESSAGES for i in nodes[m]] if n == "Message" else nodes[n]
+                ids = itertools.chain.from_iterable(nodes[m] for m in MESSAGES) if n == "Message" else nodes[n]
                 put(n, ((i,) for i in ids))
             for r, (_, _, files) in LB_RELS.items():
                 put(r, (e for f in files for e in edges[f]))
@@ -837,7 +851,7 @@ class LsqbHumemDB(Lsqb):
             "build_s": build_s,
             "rows": counts,
             "store_apparent_bytes": os.path.getsize(path),
-            "bulk_path": self.BULK_PATH,
+            "bulk_path": "`executemany` INSERT in batches of 5,000 into the tables of `CREATE NODE TABLE` and `CREATE REL TABLE`, one transaction per table, then `ANALYZE`",
             "indexes": self.index_plan(),
             "graph_form": "cypher",
         }

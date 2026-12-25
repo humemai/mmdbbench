@@ -1,5 +1,6 @@
 """What the engine classes of the graph lanes share: durability read-back, the analytics-option arm of the row, the counts and the default form of a cell."""
 
+import contextlib
 import itertools
 import os
 import sys
@@ -35,6 +36,13 @@ class GraphBase:
         bc.check_class(durability)
         super().__init__(cpus, mem_gb, **kw)
         self.durability = durability
+
+    @contextlib.contextmanager
+    def harness(self):
+        """Time of the harness's own work inside a load, counted into `harness_s`."""
+        t0 = time.perf_counter()
+        yield
+        self.harness_s += time.perf_counter() - t0
 
     def batches(self, rows, size):
         """Lists of at most `size` items of any iterable, so that a load never needs a whole table in memory."""

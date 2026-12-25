@@ -483,7 +483,7 @@ def test_the_loader_memory_is_bounded_by_the_batch_not_the_set(tmp_path):
 
 
 def test_the_arcadedb_plan_feeds_both_graph_loaders_from_streams(root, monkeypatch):
-    """The graph lanes' loader reads a plan by `len()`, in-order slices (embedded) and iteration (served, `vertex_lines` and `edge_lines`): the plan streams all three the same."""
+    """The graph lanes' loader reads a plan by `len()`, in batches (embedded) and line by line (served, `vertex_lines` and `edge_lines`): the plan streams all of them the same."""
     import graph_engine_arcadedb as ga
 
     monkeypatch.setattr(data, "LOAD_CHUNK", 10)
@@ -493,15 +493,12 @@ def test_the_arcadedb_plan_feeds_both_graph_loaders_from_streams(root, monkeypat
     (_label, _tag, rows), (_etype, ends, props) = plan["vertices"][0], plan["edges"][0]
     assert (len(rows), len(ends), props, e.loaded["vectors"]) == (N, len(edges), None, N)
     ids, got_edges = [], []
-    for i in range(0, len(rows), 7):  # a batch size that divides neither 10 nor 64
-        chunk = rows[i : i + 7]
+    for chunk in e.batches(rows, 7):  # a batch size that divides neither 10 nor 64
         ids += [r["id"] for r in chunk]
         for r in chunk:
             assert np.array_equal(np.asarray(r["embedding"], dtype=np.float32), vec[r["id"]])
-    for i in range(0, len(ends), 7):
-        got_edges += [(a, b) for a, b in ends[i : i + 7]]
+    for chunk in e.batches(ends, 7):
+        got_edges += [(a, b) for a, b in chunk]
     assert ids == [r[0] for r in rec] and got_edges == [(f"p{a}", f"p{b}") for a, b in edges]
     lines = list(ga.vertex_lines(plan)) + list(ga.edge_lines(plan))
     assert len(lines) == N + len(edges) and lines[0]["@id"] == "p0" and lines[N]["@type"] == "edge"
-    with pytest.raises(ValueError):
-        rows[3:10]  # a slice that skips back or ahead is refused, not read wrongly

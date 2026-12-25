@@ -164,7 +164,7 @@ def cmd_print_queries(a):
     for q in gc.QUERIES:
         c = gc.BY_ID[q]
         out += [f"## {q} {c['name']} ({c['lane']})", "", c["logical"], "", "```sql", ge.sql_text(q), "```", ""]
-    text = lsqb.query_texts() if a.suite == lsqb.SUITE else "\n".join(out)
+    text = lsqb.query_texts() if lsqb.suite_of(a.data_root) == lsqb.SUITE else "\n".join(out)
     if a.out:
         open(a.out, "w").write(text)
     else:
@@ -1063,7 +1063,9 @@ def parser():
     s.set_defaults(f=cmd_prepare)
     s = sub.add_parser("print-queries")
     s.add_argument("--out", default="")
-    s.add_argument("--suite", default="lanes", choices=["lanes", lsqb.SUITE])
+    s.add_argument(
+        "--data-root", default="", help="print the texts of this data root's suite (without it: the lane's SQL)"
+    )
     s.set_defaults(f=cmd_print_queries)
     s = sub.add_parser("options")
     s.set_defaults(f=cmd_options)

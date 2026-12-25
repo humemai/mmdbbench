@@ -1076,7 +1076,7 @@ class SnbMongo(_Own):
     """A collection per node super label, with each to-one relationship as a field of the document (as `message.creator` of this lane), and a collection per many-to-many
     relationship; `knows` holds a friendship once per direction, which `$graphLookup` walks. A query is an aggregation pipeline written as JSON, `"@name"` its parameters."""
 
-    FORM = "mql"
+    QUERY_FORM = "mql"
     PORT = "mongodb"
     NODE_COLLECTIONS = list(dict.fromkeys(x.lower() for x in BASES.values()))
     TO_ONE = {  # (file of the relationship) -> (collection, field, the file names the document second)

@@ -1111,7 +1111,7 @@ class SnbMongo(_Own):
     NAMED = [("person", "firstName"), ("tag", "name"), ("tagclass", "name"), ("place", "name")]
     BULK_PATH = (
         "`mongoimport` of the pinned image, one process per collection fed with NDJSON written before the clock (each to-one relationship already a field of its document), "
-        "write concern {w: 1, j: false}; the indexes after the load"
+        "one insertion worker per core (at most 8), write concern {w: 1, j: false}; the indexes after the load"
     )
 
     def index_plan(self):
@@ -1185,7 +1185,9 @@ class SnbMongo(_Own):
         vol = f"gl_mongo_golden_{uuid.uuid4().hex[:8]}"
         ok = False
         try:
+            t_prepare = time.time()
             files = self._write_ndjson(data_dir, tmp)
+            prepare_s = time.time() - t_prepare  # the to-one fields joined to their documents, outside `build_s`
             tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, vol)
             t_start = time.time()
             self._up(vol)
@@ -1212,6 +1214,7 @@ class SnbMongo(_Own):
             json.dump({"volume": vol, "image": self.IMAGE}, fh)
         return {
             "build_s": build,
+            "prepare_s": prepare_s,
             "container_start_s": container_start_s,
             "rows": counts,
             "bulk_path": self.BULK_PATH,

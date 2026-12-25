@@ -1051,7 +1051,7 @@ def write_load(store, info, eng):
 
 def load_records(work):
     """{store folder under `work/store`: the figures of its `load.json`} for the verdict: the load with its index build (`build_s`), the index part (`index_s`) and the
-    disk after it (`store_bytes`), as the lane's load recorded them. One load per store, not a repeated run; a load that passed its limit has no record."""
+    disk after it (`store_bytes`), as the lane's load recorded them, and `prepare_s` where a load had to prepare its files before the clock. One load per store, not a repeated run; a load that passed its limit has no record."""
     import glob
 
     out, root = {}, os.path.join(work, "store")
@@ -1060,7 +1060,7 @@ def load_records(work):
             rec = json.load(f)
         out[os.path.relpath(os.path.dirname(path), root)] = {
             k: rec.get(k) for k in ("build_s", "index_s", "store_bytes")
-        }
+        } | {k: rec[k] for k in ("prepare_s",) if k in rec}
     return out
 
 

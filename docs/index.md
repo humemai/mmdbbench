@@ -4,8 +4,8 @@ MMDBBench is an open, independent benchmark of databases that serve several data
 that produced it, and keeps the history, so a number can always be traced and a change can always be seen.
 
 !!! note "Status"
-    The project page shows the 26.12 run as measured, with the protocol version `2026-11`; runs are named `YY.MM`. The next run is a redesign, described in [The next design](next-design.md). The benchmark code is in [`experiments/`](https://github.com/humemai/mmdbbench/tree/main/experiments) of this repository, copied in steps from
-    [humemai/arcadedb-embedded-python](https://github.com/humemai/arcadedb-embedded-python), which is archived; the benchmark lives here, and new work goes here. The Python bindings of ArcadeDB are developed in [ArcadeData/arcadedb-python](https://github.com/ArcadeData/arcadedb-python) (`uv add arcadedb`). The live results are on
+    All databases are being measured again, as described in [The next design](next-design.md). Results of earlier runs are archived in the [releases](https://github.com/humemai/mmdbbench/releases) and under the DOI [10.5281/zenodo.23481288](https://doi.org/10.5281/zenodo.23481288). The code of run 26.12 and its table of rows are at the tag [`freeze-2026-12-07`](https://github.com/humemai/mmdbbench/tree/freeze-2026-12-07). The benchmark code is in [`experiments/`](https://github.com/humemai/mmdbbench/tree/main/experiments) of this repository, copied in steps from
+    [humemai/arcadedb-embedded-python](https://github.com/humemai/arcadedb-embedded-python), which is archived; the benchmark lives here, and new work goes here. The Python bindings of ArcadeDB are developed in [ArcadeData/arcadedb-python](https://github.com/ArcadeData/arcadedb-python) (`uv add arcadedb`). The results are published on
     the [project page](https://humem.ai/research/mmdbbench); these documents describe how they are produced.
 
 ## Lanes
@@ -30,8 +30,7 @@ The next timed pass runs 4 multi-model databases on all seven models (ArcadeDB, 
 - [Names](naming.md): the one scheme for lanes, sizes, queries and directories.
 - [Methodology](methodology.md): the rules of the next run, with links to each lane's rule file, and the rules of the published run.
 - [Licenses](licenses.md): the license of each database on the list, read at the pinned version, and whether it is permissive, copyleft or source-available.
-- [Engines](engines.md): what we run for each engine, and how to tell us it is wrong (generated from the 2026-11 rows; not generated yet).
-- [Reproduce](reproduce.md): how to repeat a result on your own hardware.
+- [Reproduce](reproduce-next.md): the data of every lane and the commands to run it.
 - [Result rows](results-schema.md): what one published measurement contains.
 - [SQL for relational users](sql-for-relational-users.md): the PostgreSQL-style SQL acceptance corpus and what it checks.
 - [Reproduce the next run's data](reproduce-next.md): the URL, size, SHA-256 and licence of every dataset file of the next run's small size, and how to check your copy.

@@ -5,6 +5,8 @@ from __future__ import annotations
 import copy
 import json
 
+import pytest
+
 import page_build
 import page_model_check
 
@@ -20,27 +22,50 @@ def test_committed_pages_pass_the_checker():
         assert page_model_check.problems(page_build.build(name), run) == []
 
 
-def test_lane_without_rows_says_not_run():
-    model = page_build.build("26.12")
+def table(table_id):
+    return {
+        "id": table_id,
+        "title": table_id,
+        "dataset": "d",
+        "columns": ["p50 ms"],
+        "rows": [],
+        "conditions": ["The same sentence under two tables."],
+    }
+
+
+@pytest.fixture
+def run_of_two_tables(tmp_path, monkeypatch):
+    """A run `99.01` with two document tables and no other lane."""
+    folder = tmp_path / "99.01"
+    folder.mkdir()
+    (folder / "run.json").write_text(json.dumps({"run": "99.01", "payload": "payload.json"}))
+    payload = {
+        "tables": [table("a"), table("b")],
+        "lane_tables": {"document-oltp": ["a"], "document-olap": ["b"]},
+        "compares": "Run 99.01 is the first.",
+        "status": {"stamp": "A test run.", "release": "No release."},
+        "conditions": [],
+    }
+    (folder / "payload.json").write_text(json.dumps(payload))
+    monkeypatch.setattr(page_build, "RUNS", tmp_path)
+
+
+def test_lane_without_rows_says_not_run(run_of_two_tables):
+    model = page_build.build("99.01")
     lane = next(s for s in model["sections"] if s["id"] == "key-value")
     assert [b["type"] for b in lane["body"] if isinstance(b, dict)] == ["notRun"]
-    assert not any(isinstance(b, dict) and b["type"] == "benchmarkTable" for b in lane["body"])
 
 
-def test_shared_sentence_is_said_once():
-    model = page_build.build("26.12")
-    seen: dict[str, int] = {}
-    for table in model["dataset"]["tables"]:
-        for sentence in table["conditions"] + table["gaps"]:
-            seen[sentence] = seen.get(sentence, 0) + 1
-    assert all(n == 1 for n in seen.values())
+def test_shared_sentence_is_said_once(run_of_two_tables):
+    model = page_build.build("99.01")
+    assert json.dumps(model).count("The same sentence under two tables.") == 1
+    assert all(not t["conditions"] for t in model["dataset"]["tables"])
 
 
-def test_checker_catches_repeat_dead_anchor_and_solo():
-    run = {"run": "26.12"}
-    model = copy.deepcopy(page_build.build("26.12"))
+def test_checker_catches_repeat_dead_anchor_and_solo(run_of_two_tables):
+    model = copy.deepcopy(page_build.build("99.01"))
     long = "x" * 90
     model["sections"][0]["body"] += [long, long, "[a](#nowhere)"]
     model["dataset"]["tables"][0]["columns"].append("solo p50 ms")
-    found = " ".join(page_model_check.problems(model, run))
+    found = " ".join(page_model_check.problems(model, {"run": "99.01"}))
     assert "appears 2 times" in found and "#nowhere" in found and "solo column" in found

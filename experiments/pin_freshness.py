@@ -6,7 +6,7 @@
     uv run python pin_freshness.py --list             # the pins as the files carry them; no network
 
 THE PINS are read from the files the images are built from and the cells start from (PIN_FILES): every `name==version` of build_images.sh,
-every image pinned by digest in runner.py and the Dockerfiles, the pinned apt package and JPype version, and the base images that float.
+every image pinned by digest in the lane adapters and the Dockerfiles, the pinned apt package and JPype version, and the base images that float.
 
 THE SOURCES are PyPI, Docker Hub, GitHub releases and the PGDG apt index. pin_sources.json says where each image and apt package is read, which
 version its digest stands for, which releases are stable, and which of those the lanes can use (`compatible`, with the row of
@@ -50,7 +50,6 @@ HERE = Path(__file__).resolve().parent
 SOURCES = HERE / "pin_sources.json"
 CONSTRAINTS = HERE / "comparator_constraints.json"
 PIN_FILES = (
-    "runner.py",
     "build_images.sh",
     "Dockerfile.bench",
     "Dockerfile.client-arcadedb",
@@ -109,8 +108,7 @@ def collect_pins(root: Path = HERE) -> list:
         for line in (root / name).read_text(encoding="utf-8").splitlines():
             code = code_of(line)
             hits = [("image", m["name"], None, m["digest"]) for m in IMAGE_RE.finditer(code)]
-            if name != "runner.py":  # in Python source `==` is a comparison
-                hits += [("pypi", m["name"].lower(), m["version"], None) for m in PACKAGE_RE.finditer(code)]
+            hits += [("pypi", m["name"].lower(), m["version"], None) for m in PACKAGE_RE.finditer(code)]
             if name.startswith("Dockerfile"):
                 hits += [("apt", m["name"], m["version"], None) for m in APT_RE.finditer(code)]
                 m = JPYPE_RE.match(code)
@@ -121,6 +119,14 @@ def collect_pins(root: Path = HERE) -> list:
                     hits.append(("floating", m["name"], None, None))
             for key in hits:
                 files = found.setdefault(key, [])
+                if name not in files:
+                    files.append(name)
+    # THE IMAGES THE LANES START are pinned by digest in the adapters themselves, so they are read from there.
+    for path in sorted({p for pattern in LANE_FILES for p in root.glob(pattern)}):
+        name = str(path.relative_to(root))
+        for line in path.read_text(encoding="utf-8").splitlines():
+            for m in IMAGE_RE.finditer(code_of(line)):
+                files = found.setdefault(("image", m["name"], None, m["digest"]), [])
                 if name not in files:
                     files.append(name)
     for name, versions in lane_pins(root).items():

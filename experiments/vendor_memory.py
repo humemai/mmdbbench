@@ -12,7 +12,7 @@ rest of the harness uses (`runner.HEAP_BY_SCALE`), so their arms take their heap
     not above 30.5GB" (https://cratedb.com/docs/guide/admin/memory.html), set with `CRATE_HEAP_SIZE`. The rest of the cap is
     left to Lucene's memory-mapped files and the file system cache, as the page says.
 
-Nothing here imports the runner, so the runner, the tests and the page generator all read one table.
+The lanes and the tests read this one table.
 """
 
 import json
@@ -166,7 +166,6 @@ def regenerate(caps):
 if __name__ == "__main__":
     if "--regenerate" not in sys.argv:
         sys.exit(__doc__)
-    sys.path.insert(0, HERE)
-    import runner
-
-    regenerate(sorted(set(runner.MEM_BY_SCALE.values()), key=_gib))
+    with open(NEO4J_RECOMMENDATION_FILE) as f:  # the caps already listed, plus any named after --regenerate
+        listed = set(json.load(f)["caps"])
+    regenerate(sorted(listed | set(sys.argv[sys.argv.index("--regenerate") + 1 :]), key=_gib))

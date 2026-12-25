@@ -1,4 +1,4 @@
-# Runs the benchmark harness's own tests (experiments/test_*.py: the runner's guards, the stage generator, the exporter, the publish gates,
+# Runs the benchmark harness's own tests (experiments/test_*.py: the lanes' adapters and checks, the page builder,
 # and the test that every path the harness names resolves in this layout). No Docker, no timed cell and no engine runs here: the tests fake
 # docker and read the fixtures that are in the repository. It needs no data and no benchmark host.
 # It also runs once a day (03:47 UTC), so a change outside this repository is seen within a day (humemai/mmdbbench#379).
@@ -11,7 +11,6 @@ on:
     paths:
       - 'experiments/**'
       - 'benchmarks/**'
-      - 'docs/reproduce.md'
       - 'docs/reproduce-next.md'
       - 'datasets/**'
       - 'README.md'
@@ -23,7 +22,6 @@ on:
     paths:
       - 'experiments/**'
       - 'benchmarks/**'
-      - 'docs/reproduce.md'
       - 'docs/reproduce-next.md'
       - 'datasets/**'
       - 'README.md'
@@ -73,52 +71,13 @@ jobs:
       # `python -m pytest`, so a missing package fails instead of skipping. pytest-xdist, 4 workers (the 4 cores of the runner), and pytest-split into 4 shards: the serial run took 8 minutes.
       - name: Run the harness tests
         working-directory: experiments
-        run: uv run --no-project --with pytest --with numpy --with pandas --with pyarrow --with requests --with matplotlib --with pymongo --with redis --with sqlean.py==3.54.1.0 --with humemdb==0.5.1 --with 'surrealdb[embedded]==3.0.0' --with pytest-xdist --with pytest-split python -m pytest -q -rs -p no:cacheprovider -n 4 --splits 4 --group ${{ matrix.shard }} --ignore=test_land_stage_2611.py --ignore=test_publish_gates_2611.py .
-
-  # The figure step of a landing runs two programs (pdftotext and Ghostscript), and only the tests of these two files run it
-  # (test_land_stage_2611.py, test_publish_gates_2611.py). They have a job of their own, so a slow package mirror cannot cancel a
-  # shard of the suite (humemai/mmdbbench#942). The install has a short limit and a second try.
-  figures:
-    name: pytest experiments (figure tools)
-    runs-on: ubuntu-26.04
-    timeout-minutes: 20
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Set up Python
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.12"
-
-      - name: Setup UV package manager
-        run: |
-          # The uv version is pinned in the install URL, with a retry.
-          installer="$(mktemp)"
-          curl -LsSf --retry 5 --retry-all-errors --retry-delay 5 -o "$installer" https://astral.sh/uv/0.13.4/install.sh
-          sh "$installer"
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-          export PATH="$HOME/.local/bin:$PATH"
-          uv --version
-
-      - name: Install pdftotext and Ghostscript
-        timeout-minutes: 11
-        run: |
-          get_tools() {
-            sudo dpkg --configure -a
-            sudo timeout --kill-after=10 300 sh -c 'apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=20 update -qq && apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=20 install -y -qq --no-install-recommends poppler-utils ghostscript'
-          }
-          get_tools || { echo "the first try did not finish; trying again"; get_tools; }
-
-      - name: Run the tests that draw figures
-        working-directory: experiments
-        run: uv run --no-project --with pytest --with numpy --with pandas --with pyarrow --with requests --with matplotlib --with pymongo --with redis --with sqlean.py==3.54.1.0 --with humemdb==0.5.1 --with pytest-xdist python -m pytest -q -rs -p no:cacheprovider -n 4 --dist loadgroup test_land_stage_2611.py test_publish_gates_2611.py
+        run: uv run --no-project --with pytest --with numpy --with pandas --with pyarrow --with requests --with matplotlib --with pymongo --with redis --with sqlean.py==3.54.1.0 --with humemdb==0.5.1 --with 'surrealdb[embedded]==3.0.0' --with pytest-xdist --with pytest-split python -m pytest -q -rs -p no:cacheprovider -n 4 --splits 4 --group ${{ matrix.shard }} .
 
   # A failed run on main or on the schedule opens one issue per workflow (or comments on the open one), so a failure nobody was watching
   # for is seen. It posts nothing else and uses no key: the token of the run, issues: write on this job only.
   report-failure:
     name: open or comment on the failure issue
-    needs: [test, figures]
+    needs: [test]
     if: ${{ failure() && github.event_name != 'pull_request' && github.event_name != 'workflow_dispatch' }}
     runs-on: ubuntu-26.04
     timeout-minutes: 5

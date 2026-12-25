@@ -141,46 +141,6 @@ def _build(e2, cls, monkeypatch):
     return a, calls, evidence
 
 
-def test_embedded_build_does_not_settle_and_settle_after_build_does(e2, monkeypatch):
-    a, calls, evidence = _build(e2, e2.SurrealE2, monkeypatch)
-    assert e2.SurrealE2.SETTLE_HNSW is False
-    assert calls == []  # build() waits for nothing, so build_s and ingest_s keep their meaning
-    assert not hasattr(a, "settle")
-    a.settle_after_build()
-    assert calls == [("product", "embedding", e2.DIM)]
-    assert a.settle == evidence
-
-
-def test_embedded_settle_is_bounded_and_a_timeout_fails_the_cell(e2, monkeypatch):
-    seen = {}
-
-    def never(db, table, field, dim, deadline_s=None, **kw):
-        seen["deadline_s"] = deadline_s
-        raise RuntimeError("HNSW index on product.embedding did not settle in 600s")
-
-    monkeypatch.setattr(surreal_common, "await_hnsw_settled", never)
-    a = object.__new__(e2.SurrealE2)
-    a.db = FakeEmbeddedDb()
-    with pytest.raises(RuntimeError, match="did not settle"):
-        a.settle_after_build()
-    assert seen["deadline_s"] == e2.SurrealE2.SETTLE_AFTER_BUILD_DEADLINE_S
-
-
-def test_driver_settles_after_the_build_timer_and_before_the_first_search():
-    src = open(os.path.join(HERE, "e2_hybrid.py"), encoding="utf-8").read()
-    built = src.index('out["build_s"] = round(')
-    settled = src.index("b.settle_after_build()")
-    copied = src.index('for _k, _v in (getattr(b, "settle", None) or {}).items():')
-    assert built < settled < copied
-
-
-def test_the_served_arm_has_no_after_build_settle(e2, monkeypatch):
-    a, calls, _ = _build(e2, e2.SurrealServedE2, monkeypatch)
-    n = len(calls)
-    a.settle_after_build()
-    assert len(calls) == n
-
-
 def test_sdk_reconnect_during_the_first_timed_query_discards_that_sample():
     sdk = SdkLikeClient()
     ad = Adapter()
@@ -190,22 +150,3 @@ def test_sdk_reconnect_during_the_first_timed_query_discards_that_sample():
     surreal_common.keep(ad, samples, 999.0)
     surreal_common.keep(ad, samples, 1.0)
     assert samples == [1.0]
-
-
-def test_served_build_still_settles_inside_the_index_timer(e2, monkeypatch):
-    timed = []
-    real = e2.bench_common.index_timer
-
-    import contextlib
-
-    @contextlib.contextmanager
-    def spy(adapter):
-        timed.append("enter")
-        with real(adapter):
-            yield
-        timed.append("exit")
-
-    monkeypatch.setattr(e2.bench_common, "index_timer", spy)
-    a, calls, _ = _build(e2, e2.SurrealServedE2, monkeypatch)
-    assert len(calls) == 1 and a.settle
-    assert timed.count("enter") == 2  # DEFINE INDEX and the settle wait

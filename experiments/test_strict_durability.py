@@ -31,17 +31,6 @@ def test_the_async_executors_own_spelling_is_the_one_that_matches():
     assert B.arcade_async_sync("strict") == "yes_nometadata" and B.arcade_async_sync("relaxed") == "no"
 
 
-def test_the_served_container_gets_the_same_flag():
-    import runner
-
-    cfg = {"server_env": ["JAVA_OPTS=-Xmx2g"], "server_cmd": []}
-    patched, note = runner.durability_server_patch(cfg, "strict")
-    env = " ".join(str(x) for x in patched["server_env"])
-    assert "-Darcadedb.txWalFlush=1" in env and "txWalFlush=2" not in env and "txWalFlush=1" in note
-    relaxed, _ = runner.durability_server_patch(cfg, "relaxed")
-    assert relaxed["server_env"] == ["JAVA_OPTS=-Xmx2g"]
-
-
 def test_the_strings_classify_and_the_full_sync_one_is_still_strict():
     assert B.durability_class(B.DURABILITY_ARCADEDB_STRICT) == "strict"
     assert B.durability_class(B.DURABILITY_ARCADEDB_STRICT_FULL_SYNC) == "strict"  # the full-sync rows

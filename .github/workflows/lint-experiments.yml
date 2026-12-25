@@ -1,16 +1,10 @@
 # Lints what a landing would refuse, on every pull request that touches the harness or the page payload, so the refusal is seen when the change is made and
 # not on landing day (humemai/mmdbbench#343, #202, #197, #124, #123). No Docker, no data, no engine runs: it reads the committed files, and asks GitHub only whether an issue is open (#900).
 #
-#   version_consistency_check.py  one engine wears one version in each size on the committed payload (#202: CrateDB 6.4.6 and 6.4.7 in one size)
 #   version_pin_check.py          the digests and package pins of the code, build_images.sh and COMPARATORS.md agree
 #   tools/prereg_markers.py       the PLACEHOLDER and UNVERIFIED counts of every PREREG file may only fall (#343); `--freeze` says 0 on freeze day
-#   tools/payload_lint.py         placeholder text, numeric oddities, contradicting absences and labels, time-budget forms of the payload (#124, #197)
 #   coverage_check.py             every kind of work has a state for every part of the benchmark, a yes has its file, a no has an open issue or a line on the page (#900)
-#   comparator_pins_check.py      REPORT ONLY: the published rows against today's pins. It names the rows that a landing has not replaced yet, so it is
-#                                 red by design until the 26.12.1 rows land; it sets a warning here and fails nothing
 #
-# Not here, and why: claims_check.py reads `results/runs.jsonl` (the host's append log, ignored by git), and page_check.py reads the bench host's overlay
-# directories (`e4decomp_<pin>`, `dense_mp5_<pin>`, `sparse_mp_<pin>`, #123); neither input is in a checkout. They run in the landing (refresh_web_page.py).
 # About 1 minute on the free runner. Run it by hand from `experiments/`: the commands below, each with `uv run --no-project python`.
 name: Lint Experiments
 
@@ -68,9 +62,6 @@ jobs:
           export PATH="$HOME/.local/bin:$PATH"
           uv --version
 
-      - name: One version per engine in each size (payload)
-        run: uv run --no-project python version_consistency_check.py results/web_benchmarks.json
-
       - name: Pins agree across the code and COMPARATORS.md
         if: ${{ !cancelled() }}
         run: uv run --no-project python version_pin_check.py
@@ -79,20 +70,8 @@ jobs:
         if: ${{ !cancelled() }}
         run: uv run --no-project python tools/prereg_markers.py --markdown | tee -a "$GITHUB_STEP_SUMMARY"
 
-      - name: Page payload lint
-        if: ${{ !cancelled() }}
-        run: uv run --no-project python tools/payload_lint.py --markdown | tee -a "$GITHUB_STEP_SUMMARY"
-
       - name: The list of what is tested, and its page
         if: ${{ !cancelled() }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: uv run --no-project python coverage_check.py
-
-      - name: Published rows against today's pins (report only)
-        if: ${{ !cancelled() }}
-        run: |
-          # Exit 1 means rows predate a pin bump; that is expected until the rows of the pass land. Say it, do not fail on it.
-          uv run --no-project python comparator_pins_check.py > "$RUNNER_TEMP/pins.txt" && rc=0 || rc=$?
-          tail -4 "$RUNNER_TEMP/pins.txt"
-          if [ "$rc" -ne 0 ]; then echo "::warning title=comparator_pins_check::$(tail -3 "$RUNNER_TEMP/pins.txt" | head -1 | sed 's/^ *//') (report only, see the log)"; fi

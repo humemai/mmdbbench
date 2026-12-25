@@ -7,7 +7,6 @@ import ast
 import contextlib
 import io
 import json
-import shutil
 from pathlib import Path
 
 import bounded_class as bc
@@ -696,15 +695,14 @@ def test_a_99th_percentile_of_fewer_than_1000_operations_is_not_shown(built):
 def test_the_page_of_the_run_passes_the_page_model_check(tmp_path, built, monkeypatch):
     root, _ = built
     runs = tmp_path / "runs"
-    shutil.copytree(HERE / "runs" / "26.12", runs / "26.12")
-    (runs / RUN).mkdir()
+    (runs / RUN).mkdir(parents=True)
     (runs / RUN / "run.json").write_text(json.dumps(run_json()))
     monkeypatch.setattr(page_build, "RUNS", runs)
     assert rp.main(["--results", str(root), "--run", RUN]) == 0
     model = json.loads((runs / RUN / "page.json").read_text())
     assert page_model_check.problems(model, run_json()) == []
     text = json.dumps(model["sections"], ensure_ascii=False)
-    assert f"Run {RUN} does not compare with run 26.12, because the design changed." in text
+    assert f"Run {RUN} does not compare with run 26.12, because the design changed." in text  # what run_json() says
     assert "1.2.3" in text and "4.5.6" in text and "data of vector, version 1" in text
     assert "not run yet" not in text.lower()
     # the built page keeps the notes of the scores under each table that shows them, not in the list of shared notes
@@ -766,11 +764,6 @@ def test_the_payload_marks_the_best_cells(built):
         for column in scores:
             assert table["directions"][column] == "up" and "best" not in rows[database][column], column
     assert "marked together" in payload["method"][4] and "scores are never bold" in payload["method"][4]
-
-
-def test_run_2612_builds_to_the_same_bytes(monkeypatch):
-    monkeypatch.setattr(page_build, "run_names", lambda: ["26.12"])
-    assert page_build.render("26.12") == (HERE / "runs" / "26.12" / "page.json").read_text()
 
 
 def test_the_page_says_what_a_latency_holds_and_who_runs_it(built, tmp_path, monkeypatch):

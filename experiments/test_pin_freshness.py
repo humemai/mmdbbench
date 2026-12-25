@@ -29,7 +29,10 @@ def _code_lines(name):
 def test_every_image_digest_in_the_code_is_a_pin():
     collected = {p.digest for p in P.collect_pins() if p.kind == "image"}
     in_code = {
-        d for name in P.PIN_FILES for line in _code_lines(name) for d in re.findall(r"@sha256:([0-9a-f]{64})", line)
+        d
+        for name in [*P.PIN_FILES, *(str(p.relative_to(HERE)) for pattern in P.LANE_FILES for p in HERE.glob(pattern))]
+        for line in _code_lines(name)
+        for d in re.findall(r"@sha256:([0-9a-f]{64})", line.split(" #")[0])
     }
     assert in_code and in_code == collected
 
@@ -55,7 +58,7 @@ def test_a_pin_in_a_comment_is_not_a_pin_and_python_comparisons_are_not_packages
         tmp_path,
         {
             "build_images.sh": f'# old==9.9 x@sha256:{OTHER}\nPKGS="alpha==1.0 beta[extra]==2.0"  # gamma==3.0\n',
-            "runner.py": f'if rep==1:\n    image = "repo/app@sha256:{DIGEST}"  # was repo/app@sha256:{OTHER}\n',
+            "adapter_ci.py": f'if rep==1:\n    image = "repo/app@sha256:{DIGEST}"  # was repo/app@sha256:{OTHER}\n',
         },
     )
     assert [(p.kind, p.name, p.version, p.digest) for p in P.collect_pins(root)] == [
@@ -115,7 +118,7 @@ def test_every_exception_and_constraint_an_entry_names_exists_and_names_the_pinn
 
 # ------------------------------------------------------------------ what it says
 def _root(tmp_path, contents):
-    for name in P.PIN_FILES:
+    for name in {*P.PIN_FILES, *contents}:
         (tmp_path / name).write_text(contents.get(name, ""), encoding="utf-8")
     return tmp_path
 
@@ -252,19 +255,6 @@ def test_a_line_names_a_release_only_as_a_whole_version():
         assert not P.names_version(text, version), (text, version)
 
 
-def test_the_milvus_services_are_held_to_the_compose_of_the_pinned_server():
-    server = SOURCES["images"]["milvusdb/milvus"]["version"]
-    for name in ("quay.io/coreos/etcd", "milvusdb/minio"):
-        spec = SOURCES["images"][name]
-        row = next(c for c in CONSTRAINTS["constraints"] if c["component"] == spec["compatible"]["constraint"])
-        assert re.search(spec["compatible"]["tags"], spec["version"]), (
-            name,
-            "the rule does not allow the pinned release",
-        )
-        assert f"{name}:{spec['version']}" in row["supported_versions"], name
-        assert f"/blob/{server}/" in row["source_url"], "the Milvus pin moved: read its compose file again"
-
-
 def test_the_exit_status_is_behind_before_unread_before_clean():
     def rows(*statuses):
         return {"pins": [{"status": s} for s in statuses]}
@@ -322,11 +312,6 @@ def test_a_report_older_than_a_week_or_without_a_date_stops_the_landing():
 def test_a_missing_report_file_is_a_problem_that_names_the_command(tmp_path):
     got = P.landing_check(tmp_path / "nope.json", today="2026-12-03")
     assert len(got) == 1 and "pin_freshness.py --json" in got[0]
-
-
-def test_the_landing_calls_the_gate_before_it_pulls_or_merges():
-    src = (HERE / "land_stage.py").read_text(encoding="utf-8")
-    assert src.index("pin_freshness.landing_check()") < src.index("published_large_commits(SITE_PAYLOAD, args.pin)")
 
 
 # ------------------------------------------------------------------ the lane wrappers (humemai/mmdbbench#649)
@@ -454,39 +439,17 @@ def test_the_report_reads_the_image_digests_of_the_sources_it_is_given(tmp_path)
     assert "digest dddddddddddd" in split["versions"]
 
 
-def test_every_pgvector_pin_but_the_age_image_is_the_one_in_runner():
-    """#651: the pin collector reads `runner.py` and the Dockerfiles; the vector and cross-model adapters and `adapter_ci.py` pin the same image in their
-    own constants. If those drifted together to another build, a fresh report would see the old digest only in `Dockerfile.pgage` (the one image that stays
-    on PostgreSQL 18) and the adapters would still agree with each other. Every `pgvector/pgvector@sha256:` digest outside `Dockerfile.pgage` is the one in
-    `runner.py`."""
-    pin = re.compile(r"pgvector/pgvector@sha256:([0-9a-f]{64})")
-    want = {d for line in _code_lines("runner.py") for d in pin.findall(line)}
-    assert len(want) == 1, want
-    seen = {}
-    for f in list(HERE.rglob("*.py")) + list(HERE.glob("Dockerfile*")) + list(HERE.rglob("*.sh")):
-        rel = f.relative_to(HERE).as_posix()
-        if f.name.startswith("test_") or f.name == "Dockerfile.pgage" or rel.startswith(("research/", "results/")):
-            continue
-        for line in f.read_text(encoding="utf-8").splitlines():
-            if not line.lstrip().startswith("#"):
-                seen.setdefault(rel, set()).update(pin.findall(line))
-    seen = {rel: ds for rel, ds in seen.items() if ds}
-    for adapter in ("vector_lane/engines.py", "cross_model_lane/cross_model_engines.py", "adapter_ci.py"):
-        assert adapter in seen, f"{adapter} no longer pins pgvector, or the scan misses it"
-    assert {rel: ds for rel, ds in seen.items() if ds != want} == {}
-
-
 def test_one_image_name_carries_two_pins_through_variants(tmp_path):
     """The vector lane and the AGE base are both `pgvector/pgvector`: each digest is judged against its own version, rule and exception."""
     other = "b" * 64
     root = _root(
         tmp_path,
-        {"runner.py": f'a = "db@sha256:{DIGEST}"\n', "Dockerfile.pgage": f"FROM db@sha256:{other}\n"},
+        {"adapter_ci.py": f'a = "db@sha256:{DIGEST}"\n', "Dockerfile.pgage": f"FROM db@sha256:{other}\n"},
     )
     (tmp_path / "stray").mkdir()
     stray = _root(
         tmp_path / "stray",
-        {"runner.py": f'a = "db@sha256:{other}"\n', "Dockerfile.pgage": f"FROM db@sha256:{other}\n"},
+        {"adapter_ci.py": f'a = "db@sha256:{other}"\n', "Dockerfile.pgage": f"FROM db@sha256:{other}\n"},
     )
     sources = {
         "images": {
@@ -519,10 +482,12 @@ def test_one_image_name_carries_two_pins_through_variants(tmp_path):
             )
     assert rows[DIGEST]["status"] == "current" and rows[DIGEST]["pinned"] == "19.0"
     assert rows[other]["status"] == "blocked" and rows[other]["pinned"] == "18.7"
-    # the same old digest in runner.py (a vector arm reverted to the pg18 build) is not covered by the AGE-only exception
+    # the same old digest in adapter_ci.py (a vector arm reverted to the pg18 build) is not covered by the AGE-only exception
     (pin,) = [p for p in P.collect_pins(stray) if p.kind == "image"]
-    assert set(pin.files) == {"runner.py", "Dockerfile.pgage"}
+    assert set(pin.files) == {"adapter_ci.py", "Dockerfile.pgage"}
     row = P.judge(pin, sources, {"constraints": [{"component": "ext"}], "exceptions": []}, _fetcher(answers), {})
     assert (
-        row["status"] == "behind" and "allowed only in Dockerfile.pgage" in row["note"] and "runner.py" in row["note"]
+        row["status"] == "behind"
+        and "allowed only in Dockerfile.pgage" in row["note"]
+        and "adapter_ci.py" in row["note"]
     )

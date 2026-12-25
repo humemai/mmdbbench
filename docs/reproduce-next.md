@@ -1,7 +1,7 @@
 # Reproduce the next run: the data of the small and large sizes
 
 !!! note "Status"
-    This page is for the next run of MMDBBench, which is still a design ([The next design](next-design.md)). No result of it exists yet. The page tells you how to get every dataset of the small size and the large sizes pinned so far, with the URL, the size, the SHA-256 and the licence of each file, so that you can check your copy against ours. After the datasets it shows [what the next small pass runs](#the-next-small-pass) and how to run each lane. For the run that is published today, see [Run it yourself](reproduce.md).
+    This page is for the next run of MMDBBench, which is still a design ([The next design](next-design.md)). No result of it exists yet. The page tells you how to get every dataset of the small size and the large sizes pinned so far, with the URL, the size, the SHA-256 and the licence of each file, so that you can check your copy against ours. After the datasets it shows [what the next small pass runs](#the-next-small-pass) and how to run each lane. Results of earlier runs are archived in the [releases](https://github.com/humemai/mmdbbench/releases) and under the DOI [10.5281/zenodo.23481288](https://doi.org/10.5281/zenodo.23481288).
 
 !!! note "Durability class"
     The class of the next run is `bounded` with a small `strict` check cell ([3.0](next-design.md#30-what-every-lane-shares), [6.6](next-design.md#66-durability-settings)).
@@ -631,6 +631,74 @@ The next small pass is one kit, `research/studies/small-pass-20261218`. It runs 
 | cross-model | PostgreSQL with pgvector, and Qdrant + Neo4j + SQLite as one stack | the Caselaw and CourtListener join, 1,000,000 cases |
 
 The sections below run one lane by itself. Each lane's `run_ab.sh` still has a `solo` step (one cell at a time), which the next small pass does not use. The workers follow from your machine: one per physical core of one kind, from the cores in `HUMEM_HOST_CPUS` or, without it, the cores the process may run on (`experiments/worker_sets.py`, which prints the sets and the idle cpus). `plan` and `parallel` also need `--budget-gb` (memory for all cells together), and `--margin-mb` (added to each cell's memory need). With no solo figures, `plan` also needs `--peak-fallback-gb`, the memory limit of a cell whose peak is not known yet. The values in the examples are placeholders for a small machine.
+
+## Table lanes: harness and smoke
+
+### table_lanes: the table lanes, small size, mixed pass
+
+The harness of the table OLTP and table OLAP lanes of the next run ([#118](https://github.com/humemai/mmdbbench/issues/118), harness [#266](https://github.com/humemai/mmdbbench/issues/266)). Its rules are fixed in `experiments/table_lanes/PREREG-pass-1.md` before any timed run. The cross-modality mixed pass that gives the cells their mixed-load figures is the `mixed_pass.py` command of [Reproduce the next run's data](reproduce-next.md); the commands below are the table-lane study on its own (`table_cli.py parallel` runs the table-lane queue only, with table cells as the only co-runners). Every cell runs, until it has 3 valid runs (5 when the first 3 spread by more than 5 percent), and `analyze` prints one figure row per cell (the mixed-load figure from the cell's valid runs) and one A/A verdict for the pass, from the rows of the pass. A cell an engine cannot run is a row with the error and the forms that were tried, never a missing row. Every write cell runs in the class `bounded` (SQLite `synchronous=NORMAL`, PostgreSQL `synchronous_commit=off`, ArcadeDB `txWalFlush=0`, each read back onto the row with its loss window), and `read_modify_write` also runs once at `strict` as the check cell, solo and never in the parallel pass; DuckDB has no relaxed setting, so its rows carry the flag `stricter` and it has no check cell.
+
+The data is not downloaded and not re-hosted. Download the TPC-H tools 3.0.1 from tpc.org (a registration form, TPC EULA: results must be labelled as not comparable to TPC Benchmark Results), build `dbgen` and `qgen` unmodified, and generate SF1 into one folder. `check-data` compares every file with its SHA-256 in `experiments/table_lanes/inputs_small.json` and stops on a difference.
+
+```bash
+export KIT=$HOME/tpch-kit/dbgen          # the built dbgen folder of the official kit
+export OUT=$HOME/bench-data/tpch-official-3.0.1
+mkdir -p "$OUT/data" "$OUT/updates" "$OUT/queries-validation" "$OUT/answers"
+(cd "$KIT" && DSS_PATH="$OUT/data" ./dbgen -f -s 1 && DSS_PATH="$OUT/updates" ./dbgen -f -s 1 -U 150)
+(cd "$KIT" && for n in $(seq 1 22); do DSS_QUERY="$KIT/queries" ./qgen -d -s 1 $n > "$OUT/queries-validation/q$n.sql"; done)
+cp "$KIT"/answers/q*.out "$OUT/answers/"
+```
+
+The engines' packages go in one environment. DuckDB is 2.0.1, ArcadeDB is the pinned `arcadedb-jvm` release, and PostgreSQL 19 runs in a container started by digest (set `TABLELANES_PG_IMAGE` to use another reference).
+
+```bash
+cd experiments
+export TL_WORK=$HOME/bench-data/table-lanes-study
+TL="uv run --no-project --with duckdb==2.0.1 --with sqlean.py==3.54.1.0 --with arcadedb-jvm==26.11.1 --with psycopg[binary]==3.3.11 python table_lanes/table_cli.py"
+ARGS="--data-root $OUT --work $TL_WORK"
+$TL check-data $ARGS
+$TL prepare $ARGS
+for b in sqlite duckdb postgresql arcadedb_embedded; do $TL load $ARGS --backend $b; done
+for b in sqlite duckdb postgresql arcadedb_embedded; do $TL qualify $ARGS --backend $b; done
+```
+
+`load` loads one engine once into a store under `$TL_WORK/store`; every run opens that store, never the source files. `qualify` is untimed: for each query it tries the suite's text first, then the engine's named rewrites in a fixed order, checks the answer against the kit's answer file (counts exact, other numbers within 0.0051; for q17 the specification's 348406.05 replaces the kit file's 348406.02, see #281), and writes `forms_<engine>.json` with the outcome, the form and every error. The timed steps read that file.
+
+```bash
+STUDY="--budget-gb 56 --margin-mb 512 --run-name YY.MM"
+$TL solo $ARGS $STUDY            # the solo rows that plan reads for the queue's time prediction; no figure is taken from them
+$TL plan $ARGS $STUDY            # classes, the peaks, the anchors, the A/A cells
+$TL parallel $ARGS $STUDY        # the shared-queue pass (budget and margin have no default, the values here are an example; the workers follow from the machine, one per physical core: experiments/worker_sets.py)
+$TL analyze $ARGS $STUDY         # verdicts.json and verdicts.md
+```
+
+The second pass (`experiments/table_lanes/PREREG-pass-2.md`) takes its baseline from the anchors of its own rounds and its bound from their spread (`analyze`), runs table OLTP cells 20 times per side, and reuses the solo rows of the first pass as a separate column: the `import-solo` command (`--source ROWS.jsonl --source-sha256 SHA`) copies the valid solo runs once, and `solo --only q17` runs the cells that the first pass could not answer. The filler gap gate stops the pass after round 1 when the empty time between two fillers is above 15 ms (median).
+
+The rows are in `$TL_WORK/rows.jsonl`, one row per run, with the fields of [Result rows](results-schema.md#table-lane-rows). The study needs the benchmark host to itself: it pins the runs to the cpus it is given and voids a run when foreign load or a container of another user is present.
+
+The smoke of every step, at scale factor 0.01 and in seconds, on the cpus you give it (it never produces a row of the study):
+
+```bash
+CPUS=12-15 experiments/table_lanes/smoke.sh "$HOME/bench-data/table-lanes-smoke" "$KIT"
+```
+
+A runner cannot fetch the official `dbgen` and `qgen` (the registration form at tpc.org, and the EULA says not to re-host them), so the adapter smoke in CI (`.github/workflows/adapter-smoke.yml`, lane `table`) uses a stand-in: `table_cli.py standin-data --data-root DIR` writes the SF 0.01 tables, two refresh sets and the 22 queries from DuckDB's own `tpch` extension (`table_standin.py`). The query files are in the text form of `qgen -d` (`date '1998-12-01' - interval '90' day (3)`, the `where rownum <= N;` line, Q15 as create view, select, drop view), so the rewrites of `apply_form` run on text of the form they were written for. Before it returns, the command runs every query through the lane's own `load_queries` and `apply_form` in DuckDB, in the first form and in the date-folding form, and stops unless each answer equals the expected answer that DuckDB ships for SF 0.01. The other engines are then qualified against DuckDB's answers, as in `smoke.sh`. By hand: `uv run --no-project python -I experiments/adapter_ci.py run --lane table --backend postgresql` (needs docker). The stand-in is never a study input. In this smoke the cap of one execution is 20 s (`TABLELANES_SMOKE_CAP_S`, set only by `adapter_ci.py`), and a query that passes it is listed as `over cap`, not as a failure.
+
+The MongoDB class of the table lanes (`experiments/table_lanes/table_engine_mongodb.py`, job `table / mongodb`) is the first class whose engine does not take the lane's SQL. The 22 queries are aggregation pipelines (`table_mongo_queries.py`, form `mql`, outcome `rewrite`), the OLTP statements are the driver's own calls (`table_native.py` parses the lane's statements into seven operations), and one collection per TPC-H table holds the rows with the same ISO-text dates and double decimals as the other classes. All 22 queries have a form in the aggregation framework, so none is `cannot express`; an engine error is an `error` and a different answer is `wrong`. Durability is the write concern `{w: 1, j: false}` with `--journalCommitInterval 100` at `bounded` and `{w: 1, j: true}` at `strict`, both read back from the running server (`table_cli.py readback`). The server runs as a single-node replica set (`--replSet rs0`, one member, initiated at the start; since #547, 2026-12-08), because a multi-statement transaction needs one: the statements of one OLTP operation (`read_modify_write`, `tpch_rf1`, `tpch_rf2`) run in one session transaction, rolled back on a failure (`has_txn` is True; `table_cli.py txncheck` injects a failure into `read_modify_write` only and checks that it rolls back, so the rollback of `tpch_rf1` and `tpch_rf2` is not tested by it). The cost is an oplog entry written on every commit. The graph, text-search and time-series classes start the same server.
+
+The ArangoDB class of the table lanes (`experiments/table_lanes/table_engine_arangodb.py`, job `table / arangodb`) takes the same route through `table_native.py`: the 22 queries are AQL texts (`table_arango_queries.py`, form `aql`, outcome `rewrite`), one collection per TPC-H table, the lane's index list as persistent indexes, the pinned image of the document lanes. All 22 have a form in AQL, so none is `cannot express`. Durability is `waitForSync=false` with `rocksdb.sync-interval` 100 ms at `bounded` and `waitForSync=true` at `strict`, both read back (the property from every collection, the interval from `/_admin/options`). The statements of `read_modify_write`, `tpch_rf1` and `tpch_rf2` run in one stream transaction (`has_txn` is True); the adapter job also runs `table_cli.py txncheck`, a `read_modify_write` whose second write fails, and checks that the first write is gone (humemai/mmdbbench#547).
+
+The SurrealDB class of the table lanes (`experiments/table_lanes/table_engine_surrealdb.py`, job `table / surrealdb`, the served arm) takes the route of `table_native.py` too: the 22 queries are SurrealQL texts (`table_surreal_queries.py`, form `surrealql`, outcome `rewrite`). SurrealQL has no `JOIN`, so a related row is reached by record id (`type::record('orders', l_orderkey)`, the record id of a row is its primary key), a set by `LET` inside one `RETURN { ... }` expression, and a `LIKE` by the `string::` functions; all 22 have a form, so none is `cannot express`. The pinned image of the document lanes runs with the RocksDB path option `sync=1s` at `bounded` and `sync=every` at `strict`, both read back from the startup log (`table_cli.py readback`). The writes of `read_modify_write`, `tpch_rf1` and `tpch_rf2` are sent as one `BEGIN TRANSACTION; ...; COMMIT TRANSACTION;` query (`has_txn` is True for the served class and for the embedded class alike: the in-process client takes the same block through `query_raw`); the adapter job also runs `table_cli.py txncheck` (a failure of the second write on the client and on the server leaves no partial write, humemai/mmdbbench#547). The embedded arm needs a job path for in-process engines and is not in this class.
+
+### table_lanes/openalex: the OpenAlex works as tables
+
+This flattener is parked: it is not part of the first pass, whose table lanes run TPC-H and TPC-C, and it is revisited if a cross-model comparison on shared data is wanted. It flattens the canonical OpenAlex subset to tables, by our own program (`experiments/table_lanes/openalex`; the mapping, table by table, is `MAPPING.md` there, generated from the code). `flatten` writes one deterministic file per table and a manifest with the SHA-256 of every file, then runs the equivalence check against the JSON subset and fails on a mismatch. `smoke` loads the tables into SQLite, DuckDB, PostgreSQL and ArcadeDB embedded (its three forms: plain, links, edges), runs the check on each engine's own tables and every logical query once, and prints the outcome of each row on each engine. Nothing in it is timed. Without `--subset` it reads the 120-work fixture of the repository; give it the directory of a pool or of the small size to run on that.
+
+```bash
+nice -n 19 taskset -c 12-15 uv run --no-project --with duckdb==2.0.1 --with arcadedb-jvm==26.11.1 --with 'psycopg[binary]' \
+    python -I experiments/table_lanes/openalex/oa_cli.py smoke --subset "$SUBSET_DIR"
+uv run python -I experiments/table_lanes/openalex/oa_cli.py flatten --subset "$SUBSET_DIR" --out "$OUT_DIR"
+```
 
 ## Document lanes: harness and smoke
 

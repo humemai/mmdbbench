@@ -2,7 +2,7 @@
 """prep_data.py DATASET OUTDIR [--n 100000] [--nq 1000] [--cache DIR]: base.npy, q.npy, gt.npy and meta.json of one cell of the quantization screen (humemai/mmdbbench#106).
 
 DATASET
-  sift128    ann-benchmarks sift-128-euclidean.hdf5 (sha256 pinned, the same file as docs/reproduce.md): the first N train rows, the first NQ test rows, squared L2.
+  sift128    ann-benchmarks sift-128-euclidean.hdf5 (sha256 pinned, the same file as datasets/manifest.json): the first N train rows, the first NQ test rows, squared L2.
   dbpedia768 the real OpenAI text-embedding-3-large embeddings of DBpedia entities (HF dataset Qdrant/dbpedia-entities-openai3-text-embedding-3-large-1536-1M at a pinned
              revision, MIT): the first N rows of the 1M (shards 0 to 2), the LAST NQ rows (shard 25) as held-out queries, so no query is in the base. Each vector keeps its
              first 768 coordinates and is renormalised to unit length in float64 (the text-embedding-3 models are trained so that a prefix is a valid shorter embedding, which is

@@ -1,0 +1,10 @@
+// Written for mmdbbench from the query's definition (LDBC SNB Interactive v1): LDBC publishes no MongoDB text.
+{
+  "aggregate": "message",
+  "pipeline": [
+                {"$match": {"id": "@messageId"}},
+                {"$lookup": {"from": "person", "localField": "creator", "foreignField": "id", "as": "p"}},
+                {"$unwind": "$p"},
+                {"$project": {"_id": 0, "personId": "$p.id", "firstName": "$p.firstName", "lastName": "$p.lastName"}}
+              ]
+}

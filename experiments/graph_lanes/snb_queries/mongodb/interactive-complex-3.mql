@@ -1,0 +1,75 @@
+// Written for mmdbbench from the query's definition (LDBC SNB Interactive v1): LDBC publishes no MongoDB text.
+{
+  "aggregate": "person",
+  "pipeline": [
+                {"$match": {"id": "@personId"}},
+                {
+                  "$graphLookup": {
+                                    "from": "knows",
+                                    "startWith": "$id",
+                                    "connectFromField": "dst",
+                                    "connectToField": "src",
+                                    "maxDepth": 1,
+                                    "depthField": "d",
+                                    "as": "e"
+                                  }
+                },
+                {"$unwind": "$e"},
+                {"$group": {"_id": "$e.dst", "dist": {"$min": {"$add": ["$e.d", 1]}}}},
+                {"$match": {"_id": {"$ne": "@personId"}}},
+                {"$lookup": {"from": "person", "localField": "_id", "foreignField": "id", "as": "p"}},
+                {"$unwind": "$p"},
+                {"$lookup": {"from": "place", "localField": "p.city", "foreignField": "id", "as": "city"}},
+                {"$lookup": {"from": "place", "localField": "city.partOf", "foreignField": "id", "as": "home"}},
+                {"$match": {"home.name": {"$nin": ["@countryXName", "@countryYName"]}}},
+                {
+                  "$lookup": {
+                               "from": "message",
+                               "localField": "_id",
+                               "foreignField": "creator",
+                               "pipeline": [
+                                             {"$match": {"creationDate": {"$gte": "@startDate", "$lt": "@endDate"}}},
+                                             {
+                                               "$lookup": {
+                                                            "from": "place",
+                                                            "localField": "country",
+                                                            "foreignField": "id",
+                                                            "as": "c"
+                                                          }
+                                             },
+                                             {"$match": {"c.name": {"$in": ["@countryXName", "@countryYName"]}}},
+                                             {"$project": {"_id": 0, "country": {"$arrayElemAt": ["$c.name", 0]}}}
+                                           ],
+                               "as": "hit"
+                             }
+                },
+                {
+                  "$set": {
+                            "xCount": {
+                                        "$size": {
+                                                   "$filter": {
+                                                                "input": "$hit",
+                                                                "cond": {"$eq": ["$$this.country", "@countryXName"]}
+                                                              }
+                                                 }
+                                      }
+                          }
+                },
+                {"$set": {"yCount": {"$subtract": [{"$size": "$hit"}, "$xCount"]}}},
+                {"$match": {"xCount": {"$gt": 0}, "yCount": {"$gt": 0}}},
+                {"$set": {"count": {"$add": ["$xCount", "$yCount"]}}},
+                {"$sort": {"count": -1, "_id": 1}},
+                {"$limit": 20},
+                {
+                  "$project": {
+                                "_id": 0,
+                                "personId": "$_id",
+                                "personFirstName": "$p.firstName",
+                                "personLastName": "$p.lastName",
+                                "xCount": 1,
+                                "yCount": 1,
+                                "count": 1
+                              }
+                }
+              ]
+}

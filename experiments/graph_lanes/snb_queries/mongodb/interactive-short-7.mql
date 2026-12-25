@@ -1,0 +1,34 @@
+// Written for mmdbbench from the query's definition (LDBC SNB Interactive v1): LDBC publishes no MongoDB text.
+{
+  "aggregate": "message",
+  "pipeline": [
+                {"$match": {"id": "@messageId"}},
+                {"$lookup": {"from": "message", "localField": "id", "foreignField": "replyOf", "as": "c"}},
+                {"$unwind": "$c"},
+                {"$lookup": {"from": "person", "localField": "c.creator", "foreignField": "id", "as": "p"}},
+                {"$unwind": "$p"},
+                {
+                  "$lookup": {
+                               "from": "knows",
+                               "localField": "p.id",
+                               "foreignField": "src",
+                               "let": {"author": "$creator"},
+                               "pipeline": [{"$match": {"$expr": {"$eq": ["$dst", "$$author"]}}}],
+                               "as": "known"
+                             }
+                },
+                {"$sort": {"c.creationDate": -1, "p.id": 1}},
+                {
+                  "$project": {
+                                "_id": 0,
+                                "commentId": "$c.id",
+                                "commentContent": "$c.content",
+                                "commentCreationDate": "$c.creationDate",
+                                "replyAuthorId": "$p.id",
+                                "replyAuthorFirstName": "$p.firstName",
+                                "replyAuthorLastName": "$p.lastName",
+                                "isReplyAuthorKnowsOriginalMessageAuthor": {"$gt": [{"$size": "$known"}, 0]}
+                              }
+                }
+              ]
+}

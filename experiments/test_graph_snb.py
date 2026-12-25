@@ -89,6 +89,12 @@ def test_the_engines_with_their_own_language_have_every_query():
         assert snb.own_text("arangodb", q, "aql")[0].startswith("// Written for mmdbbench"), q
         if q not in ("IC13", "IC14"):  # SurrealDB searches them per level from the client
             assert snb.statements(snb.own_text("surrealdb", q, "surql")[0]), q
+        assert snb.SnbMongo._text(snb.SnbMongo, q), q  # JSON once the comment lines are out
+    # a run also reads why a text is a rewrite, by the name of the engine's query call
+    for engine in (snb.SnbArango, snb.SnbSurreal, snb.SnbMongo):
+        assert callable(getattr(engine, engine.QUERY_FORM)), engine
+        rewrites = [q for q in sd.IDS if engine.rewrite_of(engine, q)]  # reads the file of every query, updates too
+        assert engine is not snb.SnbMongo or "IC14" in rewrites, rewrites
 
 
 @pytest.mark.parametrize("name,module", [("humemdb", "humemdb"), ("surrealdb_embedded", "surrealdb")])

@@ -1,0 +1,59 @@
+// Written for mmdbbench from the query's definition (LDBC SNB Interactive v1): LDBC publishes no MongoDB text.
+{
+  "aggregate": "message",
+  "pipeline": [
+                {"$match": {"creator": "@personId"}},
+                {"$sort": {"creationDate": -1, "id": 1}},
+                {"$limit": 10},
+                {
+                  "$graphLookup": {
+                                    "from": "message",
+                                    "startWith": "$replyOf",
+                                    "connectFromField": "replyOf",
+                                    "connectToField": "id",
+                                    "as": "up"
+                                  }
+                },
+                {
+                  "$set": {
+                            "post": {
+                                      "$cond": [
+                                                 {"$eq": ["$label", "Post"]},
+                                                 "$$ROOT",
+                                                 {
+                                                   "$arrayElemAt": [
+                                                                     {
+                                                                       "$filter": {
+                                                                                    "input": "$up",
+                                                                                    "cond": {
+                                                                                              "$eq": [
+                                                                                                       "$$this.label",
+                                                                                                       "Post"
+                                                                                                     ]
+                                                                                            }
+                                                                                  }
+                                                                     },
+                                                                     0
+                                                                   ]
+                                                 }
+                                               ]
+                                    }
+                          }
+                },
+                {"$lookup": {"from": "person", "localField": "post.creator", "foreignField": "id", "as": "a"}},
+                {"$unwind": "$a"},
+                {"$sort": {"creationDate": -1, "id": 1}},
+                {
+                  "$project": {
+                                "_id": 0,
+                                "messageId": "$id",
+                                "messageContent": {"$ifNull": ["$imageFile", "$content"]},
+                                "messageCreationDate": "$creationDate",
+                                "originalPostId": "$post.id",
+                                "originalPostAuthorId": "$a.id",
+                                "originalPostAuthorFirstName": "$a.firstName",
+                                "originalPostAuthorLastName": "$a.lastName"
+                              }
+                }
+              ]
+}

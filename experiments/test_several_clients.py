@@ -1,7 +1,14 @@
 """The 8-client cells of the table, document, and text lanes (mmdbbench#898): which cells there are, and the shared runner (`client_runner`)."""
 
+import gc
+import multiprocessing
+import multiprocessing.queues
+import multiprocessing.synchronize
 import os
+import signal
+import struct
 import sys
+import threading
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 for d in ("", "table_lanes", "document_lanes", "text_search_lane"):
@@ -90,6 +97,55 @@ def die_once(marker):
     except FileExistsError:
         return Echo()
     os._exit(3)
+
+
+def die_holding(kind, marker=None):
+    """Die as a client that the kernel kills while it holds a lock that all clients share: take every such lock of one kind that this process was given (the
+    write lock of a queue, the lock of an event), then kill itself. A client that was given none just dies (#999)."""
+    for o in gc.get_objects():
+        if kind == "queue" and isinstance(o, multiprocessing.queues.Queue):
+            o._wlock.acquire(True, 10)
+        elif kind == "event" and isinstance(o, multiprocessing.synchronize.Event):
+            o._cond.acquire(True, 10)
+    if marker:
+        open(marker, "w").close()  # the locks are taken: a client that waits for this file meets them
+    os.kill(os.getpid(), signal.SIGKILL)
+
+
+class DiesHolding(Echo):
+    def op(self, x):
+        if x == 0:  # the first warm-up operation of client 0
+            die_holding("queue")
+        return super().op(x)
+
+
+def test_a_client_killed_while_it_holds_a_shared_lock_does_not_leave_the_others_waiting():
+    caught = []
+
+    def run():
+        try:
+            cr.run((DiesHolding, {}), list(range(4)), list(range(4)), "processes", clients=2, run_s=0.0)
+        except Exception as e:  # noqa: BLE001
+            caught.append(e)
+
+    runner = threading.Thread(target=run, daemon=True)
+    runner.start()
+    runner.join(60)
+    assert not runner.is_alive(), "the clients still wait for the one that is gone"
+    assert isinstance(caught[0], cr.ClientError) and "without a result (exit code -9)" in str(caught[0])
+
+
+def cut_off(box):
+    """A client killed in the middle of a send: the pipe holds the length of a message and only its first byte."""
+    os.write(box.conn.fileno(), struct.pack("!i", 100) + b"x")
+    os.kill(os.getpid(), signal.SIGKILL)
+
+
+def test_a_message_cut_off_by_the_kill_is_a_client_without_a_result():
+    ctx = multiprocessing.get_context("spawn")
+    ends = cr.pipes(ctx, 1)
+    results = cr.collect([ctx.Process(target=cut_off, args=(ends[0][1],), daemon=True)], ends)
+    assert "without a result (exit code -9)" in results[0]["error"]
 
 
 def test_a_refused_write_is_sent_again_and_counted():

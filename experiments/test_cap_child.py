@@ -5,6 +5,8 @@ An embedded engine that holds the GIL for a whole call keeps the in-child cap (a
 (`Watchdog` of the query, load and qualify paths, `capped_op` of the transactional loops, the key-value `replay`) around that call, and the driver ends it.
 """
 
+import gc
+import multiprocessing.synchronize
 import os
 import signal
 import sys
@@ -26,6 +28,7 @@ import key_value_data as data  # noqa: E402
 import table_cells as tcells  # noqa: E402
 import table_core as core  # noqa: E402
 import table_driver as driver  # noqa: E402
+from test_several_clients import die_holding  # noqa: E402
 
 CHILD = textwrap.dedent(
     """
@@ -182,6 +185,9 @@ class Sess:
     def read(self, key):
         if key == "slow":
             time.sleep(0.02)
+        elif key.startswith("over at "):
+            open(key.removeprefix("over at "), "w").close()
+            raise tcells.OpOverCap("one operation took 310 s, past the cap of 300 s")
         elif key == "over":
             raise tcells.OpOverCap("one operation took 310 s, past the cap of 300 s")
         elif key == "late_over":
@@ -230,21 +236,22 @@ def plan(keys):
 
 
 @pytest.mark.parametrize("mode", ["threads", "processes"])
-def test_peers_stop_at_their_next_operation_when_one_client_is_over_cap(mode):
-    plans = [plan(["over"]), plan(["slow"] * 1500)]  # the peer would replay 30 s
-    t0 = time.time()
+def test_peers_stop_at_their_next_operation_when_one_client_is_over_cap(mode, tmp_path):
+    went_over = tmp_path / "over"
+    plans = [plan([f"over at {went_over}"]), plan(["slow"] * 1500)]  # the peer would replay 30 s
     with pytest.raises(tcells.OpOverCap):
         kc.run_clients(FakeEng(), plans, 1500, {"read": "read"}, 0, False, mode)
-    assert time.time() - t0 < 15
+    # from the moment the client went over, not from before the processes started: starting them is not what is tested
+    assert time.time() - went_over.stat().st_mtime < 15
 
 
-def clients_end(eng, plans, mode):
+def clients_end(eng, plans, mode, n=1):
     """The exception of `run_clients`, or a failed test (not a stopped suite) when the clients are still waiting after 60 s."""
     caught = []
 
     def run():
         try:
-            kc.run_clients(eng, plans, 1, {"read": "read"}, 0, False, mode)
+            kc.run_clients(eng, plans, n, {"read": "read"}, 0, False, mode)
         except Exception as e:
             caught.append(e)
 
@@ -280,6 +287,48 @@ def test_a_client_killed_in_the_warm_up_does_not_leave_the_others_waiting():
     # #978: the kernel kills a client before the timed part (memory limit); the others wait for it and must be released.
     plans = [{"warm": plan([key])["timed"], "timed": plan(["slow"])["timed"]} for key in ("die", "slow")]
     e = clients_end(FakeEng(), plans, "processes")
+    assert isinstance(e, kc.ClientError) and "without a result (exit code -9)" in str(e)
+
+
+class DiesHolding(Sess):
+    def read(self, key):
+        if key.startswith("die holding "):
+            die_holding(*key.removeprefix("die holding ").split(" ", 1))
+        if key.startswith("wait for "):
+            while not os.path.exists(key.removeprefix("wait for ")):
+                time.sleep(0.01)
+        super().read(key)
+
+
+class NoSharedLock(Sess):
+    def read(self, key):
+        locks = (multiprocessing.synchronize.Lock, multiprocessing.synchronize.RLock)
+        assert not [o for o in gc.get_objects() if isinstance(o, locks)], (
+            "this client was given a lock that others share"
+        )
+
+
+def test_a_client_process_is_given_no_lock_that_others_share():
+    # #999: the deadline's lock is held too briefly to kill a client inside it on purpose, so its absence is what is checked.
+    class Eng:
+        def client_spec(self):
+            return NoSharedLock, {}
+
+    kc.run_clients(Eng(), [plan(["a"]), plan(["b"])], 2, {"read": "read"}, 0, False, "processes")
+
+
+@pytest.mark.parametrize("kind", ["queue", "event"])
+def test_a_client_killed_while_it_holds_a_shared_lock_does_not_leave_the_others_waiting(kind, tmp_path):
+    marker = str(tmp_path / "taken")
+
+    class Eng:
+        def client_spec(self):
+            return DiesHolding, {}
+
+    # the second client goes on only after the locks are taken, and then has another operation and another message to send
+    warm = ([f"die holding {kind} {marker}"], [f"wait for {marker}", "slow"])
+    plans = [{"warm": plan(keys)["timed"], "timed": plan(["slow"])["timed"]} for keys in warm]
+    e = clients_end(Eng(), plans, "processes", n=2)
     assert isinstance(e, kc.ClientError) and "without a result (exit code -9)" in str(e)
 
 

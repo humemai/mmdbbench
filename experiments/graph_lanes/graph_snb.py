@@ -99,7 +99,7 @@ def query_texts():
             out += [title, "", f"The text of {same}." if same else f"```cypher\n{text}\n```", ""]
         for title, port, ext in (("ArangoDB", SnbArango.PORT, "aql"), ("SurrealDB", SnbSurreal.PORT, "surql")):
             if ext == "surql" and q in ("IC13", "IC14"):
-                out += [title, "", "A search per level from the client (`SnbSurreal._paths`).", ""]
+                out += [title, "", "A search per level from the client (`search_paths`).", ""]
             else:
                 out += [title, "", f"```{ext}\n{own_text(port, q, ext)[0].rstrip()}\n```", ""]
     return "\n".join(out)
@@ -180,6 +180,32 @@ class _Cypher(Snb):
         out = {n: one(f"MATCH (x:{n}) RETURN count(x) AS n") for n in sd.NODES}
         out.update({t: one(f"MATCH ()-[r:{t}]->() RETURN count(r) AS n") for t in sd.TYPES})
         return out
+
+
+def search_paths(q, a, b, friends, weight):
+    """IC13 and IC14 as a breadth-first search from the client, one level at a time, which stops at the level that reaches `b`.
+
+    `friends(people)` gives the (person, friend) pairs of one level; `weight(x, y)` the replies between two people, asked in both directions of each pair of a path."""
+    dist, frontier, parents = {a: 0}, [a], {}
+    while frontier and b not in dist:
+        level = dist[frontier[0]] + 1
+        found = friends(frontier)
+        frontier = []
+        for x, y in found:
+            if y not in dist:
+                dist[y] = level
+                frontier.append(y)
+            if dist[y] == level:
+                parents.setdefault(y, []).append(x)
+    if q == "IC13":
+        return [(dist.get(b, -1),)]
+    if b not in dist:
+        return []
+
+    def back(n):
+        return [[a]] if n == a else [p + [n] for x in parents[n] for p in back(x)]
+
+    return [(p, float(sum(weight(x, y) + weight(y, x) for x, y in zip(p, p[1:])))) for p in back(b)]
 
 
 # -- the reference: SQLite
@@ -359,8 +385,7 @@ class SnbSQLite(Snb):
         return rows
 
     def _paths(self, q, a, b):
-        dist, frontier, parents = {a: 0}, [a], {}
-        while frontier and b not in dist:
+        def friends(frontier):
             found = []
             for i in range(0, len(frontier), 10000):  # SQLite limits the bound values of one statement
                 part = frontier[i : i + 10000]
@@ -368,31 +393,13 @@ class SnbSQLite(Snb):
                 found += self.cx.execute(
                     f"SELECT k_person1id, k_person2id FROM knows WHERE k_person1id IN ({marks})", part
                 ).fetchall()
-            level = dist[frontier[0]] + 1
-            frontier = []
-            for x, y in found:
-                if y not in dist:
-                    dist[y] = level
-                    frontier.append(y)
-                if dist[y] == level:
-                    parents.setdefault(y, []).append(x)
-        if q == "IC13":
-            return [(dist.get(b, -1),)]
-        if b not in dist:
-            return []
-
-        def back(n):
-            return [[a]] if n == a else [p + [n] for x in parents[n] for p in back(x)]
+            return found
 
         reply = (
             "SELECT coalesce(sum(CASE WHEN p1.m_c_replyof IS NULL THEN 1.0 ELSE 0.5 END), 0) FROM message p1, message p2 "
             "WHERE p2.m_c_replyof = p1.m_messageid AND p1.m_creatorid = ? AND p2.m_creatorid = ?"
         )
-
-        def weight(x, y):
-            return self.cx.execute(reply, (x, y)).fetchone()[0] + self.cx.execute(reply, (y, x)).fetchone()[0]
-
-        return [(p, float(sum(weight(x, y) for x, y in zip(p, p[1:])))) for p in back(b)]
+        return search_paths(q, a, b, friends, lambda x, y: self.cx.execute(reply, (x, y)).fetchone()[0])
 
     def snb_update(self, q, params):
         self.cx.execute("BEGIN")
@@ -772,16 +779,23 @@ class SnbHumemDB(_Cypher):
 
     def rewrite_of(self, q):
         if q == "IC14":
-            return re.search(r"^-- rewrite: (.*)$", self.ic14_sql(), re.M).group(1)
+            return own_text(self.PORT, q, "sql")[1]
         return super().rewrite_of(q)
 
-    def ic14_sql(self):
-        with open(os.path.join(QUERIES, self.PORT, file_of("IC14") + ".sql"), encoding="utf-8") as fh:
-            return fh.read()
+    def _paths(self, a, b):
+        level, reply = statements(own_text(self.PORT, "IC14", "sql")[0])
+
+        def friends(frontier):
+            return self.humem_sql(level, {"frontier": frontier}).fetchall()
+
+        def weight(x, y):
+            return self.humem_sql(reply, {"x": x, "y": y}).fetchone()[0]
+
+        return search_paths("IC14", a, b, friends, weight)
 
     def snb_rows(self, q, params):
         if q == "IC14":  # SQL: Cypher cannot return the shortest paths
-            return [(json.loads(p), w) for p, w in self.humem_sql(self.ic14_sql(), params).fetchall()]
+            return self._paths(params["person1Id"], params["person2Id"])
         rows = super().snb_rows(q, params)
         if q == "IC1":  # a list property of a mapped table is read as its JSON text
             rows = [(*r[:8], json.loads(r[8]), json.loads(r[9]), *r[10:]) for r in rows]
@@ -1018,28 +1032,13 @@ class SnbSurreal(_Own):
 
     def _paths(self, q, a, b):
         rid = surreal._rid
-        dist, frontier, parents = {a: 0}, [a], {}
-        while frontier and b not in dist:
-            level = dist[frontier[0]] + 1
+
+        def friends(frontier):
             found = self._last(
                 "SELECT key, array::concat(->KNOWS->person.key, <-KNOWS<-person.key) AS friends FROM $f",
                 {"f": [rid("person", k) for k in frontier]},
             )
-            frontier = []
-            for row in found:
-                for y in row["friends"]:
-                    if y not in dist:
-                        dist[y] = level
-                        frontier.append(y)
-                    if dist[y] == level:
-                        parents.setdefault(y, []).append(row["key"])
-        if q == "IC13":
-            return [(dist.get(b, -1),)]
-        if b not in dist:
-            return []
-
-        def back(n):
-            return [[a]] if n == a else [p + [n] for x in parents[n] for p in back(x)]
+            return [(row["key"], y) for row in found for y in row["friends"]]
 
         def weight(x, y):
             posts = self._last(
@@ -1048,7 +1047,7 @@ class SnbSurreal(_Own):
             )
             return sum(1.0 if label == "Post" else 0.5 for label in posts)
 
-        return [(p, float(sum(weight(x, y) + weight(y, x) for x, y in zip(p, p[1:])))) for p in back(b)]
+        return search_paths(q, a, b, friends, weight)
 
     def snb_update(self, q, params):
         self._txn(statements(own_text(self.PORT, q, "surql")[0]), _surreal_vars(q, params))

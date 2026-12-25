@@ -46,10 +46,13 @@ def date_plus(iso, days=0, months=0):
 
 
 def plain(v):
-    """A stored date as the driver gives it (a `date`, or a `datetime` at midnight) as the ISO text the lane's answers and update files hold."""
+    """A stored date as the driver gives it (a `date`, a `datetime` at midnight, or SurrealDB's `PlainDate`) as the ISO text the lane's answers and
+    update files hold. A time stamp with a time of day stays as it is."""
     if isinstance(v, datetime.datetime):
-        v = v.date()
-    return v.isoformat() if isinstance(v, datetime.date) else v
+        return v.date().isoformat() if v.time() == datetime.time() else v
+    if isinstance(v, datetime.date):
+        return v.isoformat()
+    return v.to_date().isoformat() if type(v).__name__ == "PlainDate" else v
 
 
 def to_rows(docs, cols, scalar=False):

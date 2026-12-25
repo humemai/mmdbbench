@@ -28,6 +28,8 @@ In the table lanes each database stores a column in the type its own documentati
 | SQLite, HumemDB | `REAL` (no decimal type) | `TEXT` (no date type) | `TEXT` | [datatypes](https://www.sqlite.org/datatype3.html) |
 | ArangoDB | double (no decimal type) | ISO text (no date type) | ISO text | [data types](https://docs.arangodb.com/stable/concepts/data-structure/documents/) |
 
+The served ArcadeDB arm sends a decimal parameter as a JSON number, because JSON has no decimal type; the number's text is the amount's own digits, and the column stays `DECIMAL`.
+
 ## Memory and cores
 
 - No run is pinned to cores of its own. A job asks only for a core type. All runs are placed on all performance cores, and each has a CPU quota with a 10 ms period ([decision](decisions.md#a-cell-is-not-pinned-to-cores-of-its-own-2026-12-24)). Efficiency cores stay idle.

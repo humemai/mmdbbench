@@ -43,6 +43,7 @@ class TextArcadeServer(te.ArcadeTextSql, te.TextMixin, tas.ArcadeServerEngine):
     name = "arcadedb_server"
     klass = "served"
     DESIGN_ROW = "arcadedb"
+    PARSE_FLOAT = float  # scores are doubles (the table class reads its `DECIMAL` money as `Decimal`)
     DOC_URL = "https://docs.arcadedb.com/arcadedb/how-to/data-modeling/full-text-index"
 
     def __init__(self, cpus="0-5", mem_gb=6, durability=bc.DEFAULT_CLASS, config="aligned", dataset="nq"):

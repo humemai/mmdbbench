@@ -30,6 +30,7 @@ The table lanes of the next run (`table_olap`, `table_oltp`; `experiments/table_
 | field | meaning |
 |---|---|
 | `lane`, `scale`, `workload` | `table_olap` or `table_oltp`; the dataset and scale (`tpch_small`); the query (`q01` to `q22`) or the write cell (`point_read`, `insert`, `update`, `delete`, `read_modify_write`, `tpch_rf1`, `tpch_rf2`) |
+| `stored_types` | how the database stores money, rates, dates, and time stamps in this run ([methodology](methodology.md#money-and-dates)) |
 | `outcome` | `answered`, `rewrite`, `cannot express`, `error`, `wrong`, `over cap` or `not run`; for a cell that did not run, `error` holds the engine's error and `tried` the forms that were tried |
 | `form` | `suite` (the text of the suite), or the rewrite rules applied, joined by `+` |
 | `mode` | `solo`, `parallel`, `anchor`, `drift`, `calibration` (a calibration run, never data) or `static` (a cell with no timed run) |

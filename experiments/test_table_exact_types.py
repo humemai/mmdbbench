@@ -14,6 +14,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "tab
 import table_arcadedb_links as al  # noqa: E402
 import table_engines as tl  # noqa: E402
 import table_mongo_queries as mq  # noqa: E402
+import table_native as nat  # noqa: E402
 import table_surreal_queries as sq  # noqa: E402
 import table_tpcc as tpcc  # noqa: E402
 
@@ -62,6 +63,15 @@ def test_arcadedb_server_reads_a_decimal_without_a_float():
     e = engine("arcadedb_server")
     e.sess, e.url_, e.sid = Session(), "", None
     assert e.query("SELECT sum(p) AS s FROM t") == [(Decimal("12345678901234.567891"),)]
+
+
+def test_a_stored_date_reads_back_as_iso_text_and_a_time_stamp_keeps_its_time():
+    class PlainDate:  # the SDK's class is not a `datetime.date`
+        def to_date(self):
+            return datetime.date(1996, 1, 2)
+
+    assert [nat.plain(v) for v in (DAY, DAY.date(), PlainDate(), 1)] == ["1996-01-02"] * 3 + [1]
+    assert nat.plain(DAY.replace(hour=13)) == DAY.replace(hour=13)
 
 
 def _leaves(v):

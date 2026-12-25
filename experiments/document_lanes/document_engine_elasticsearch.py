@@ -1,4 +1,4 @@
-"""Elasticsearch in the document lanes (D01 to D13 over OpenAlex works). A served engine: a container of the pinned image, one container per run,
+"""Elasticsearch in the document lanes (D01 to D19 over OpenAlex works). A served engine: a container of the pinned image, one container per run,
 the Python client `elasticsearch` over HTTP. Registered in `document_engines.py` (`ENGINES`, after `DocBase`: import `document_engines`, not this file); this file is the whole class.
 
 What the class does, and why (the same text is in COMPARATORS.md, "Elasticsearch in the document lanes"):
@@ -28,13 +28,13 @@ What the class does, and why (the same text is in COMPARATORS.md, "Elasticsearch
                 D12 a `terms` aggregation on `type` with `sum` and `avg` of `cited_by_count` as sub-aggregations, `size: 0`
               The harness's own execution of a request is the clock: the request, the response and the parse of its JSON are inside it for every engine.
   no refresh  no timed write asks for a refresh. The checks after the clock read by key (a realtime GET) or `mget`, and the counts refresh first, outside the clock.
-  scans       none: every predicate of D08 to D13 has an index form (inverted index, doc values), so `SCAN_CELLS` is empty.
+  scans       none: every predicate of D08 to D19 has an index form (inverted index, doc values), so `SCAN_CELLS` is empty.
   durability  class `bounded` (the default of every write cell): `index.translog.durability=async` and `index.translog.sync_interval=1s`; the check cell at `strict`:
               `index.translog.durability=request`. Both are dynamic index settings put on the opened index and READ BACK (`GET /works/_settings?flat_settings=true`),
               and a row says what the engine returned (design 3.0 and 6.6; the loss window of 6.6 is one second, configured, not counted in the audit).
   not run     no multi-document transaction (capability `txn_rollback`: cannot, the reason is the engine's own model), no per-document expiry (capability
               `time_to_live`: cannot, the mapping `_ttl` is refused by the pinned server), text search belongs to the text lane (design 3.4). Nothing else is
-              left out: every one of D01 to D13 has a form, so no cell is `not supported`.
+              left out: every one of D01 to D19 has a form, so no cell is `not supported`.
 """
 
 import json
@@ -360,10 +360,16 @@ class DocElasticsearch(de.DocBase, tl.Engine):
                 mappings={"dynamic": False, "properties": {"id": {"type": "keyword"}, "type": {"type": "keyword"}}},
             )
             es.reindex(source={"index": INDEX, "_source": ["id", "type"]}, dest={"index": LOOKUP}, refresh=True)
+            es.indices.forcemerge(index=LOOKUP, max_num_segments=1)
+            es.indices.flush(index=LOOKUP)
             stored = int(es.count(index=INDEX)["count"])
             if stored != n:
                 raise SystemExit(f"stored {stored} of {n} works, the load lost records")
-            size = int(es.indices.stats(index=INDEX, metric="store")["_all"]["primaries"]["store"]["size_in_bytes"])
+            size = int(
+                es.indices.stats(index=f"{INDEX},{LOOKUP}", metric="store")["_all"]["primaries"]["store"][
+                    "size_in_bytes"
+                ]
+            )
         finally:  # a failed load must not leave its container running
             self.es = None
             try:
@@ -389,7 +395,7 @@ class DocElasticsearch(de.DocBase, tl.Engine):
         r = tl.copy_volume(vol, self.run_vol, ES_IMAGE, self.mem_gb, user="root")
         self.clone_checked(r)
         es = self._start(self.run_vol)
-        es.cluster.health(index=INDEX, wait_for_status="green", timeout="120s")
+        es.cluster.health(index=f"{INDEX},{LOOKUP}", wait_for_status="green", timeout="120s")
         # the class of the cell, set explicitly on the open index and read back by `settings()` (design 3.0)
         es.indices.put_settings(index=INDEX, settings=dict(self.CLASS_SETTINGS[self.durability]))
 
@@ -533,7 +539,7 @@ class DocElasticsearch(de.DocBase, tl.Engine):
     def replace_doc(self, key, doc):
         self.es.index(index=INDEX, id=key, document=doc)
 
-    # ------------------------------------------------------------ D08 to D13
+    # ------------------------------------------------------------ D08 to D19
     def d08(self, t, y):
         return ids_of(self._search(req_d08(t, y)))
 

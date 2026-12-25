@@ -254,8 +254,16 @@ def draw_params(load_files, insert_files, profile, seed=SEED, log=print):
     cbc_by_ty = {}
     total, ids, years, date_years = 0, set(), {}, collections.Counter()
     authors = (collections.Counter(), collections.Counter())  # D15: works per country, same element and any two
+    ids_same, extra = {}, {}  # D15: the first ids of each country, and the smallest id only a two-element match finds
     for i, d, _ in iter_docs(load_files):
         total += 1
+        only_cross = collections.Counter(), collections.Counter()
+        corresponding_in(d, only_cross)
+        for c in only_cross[0]:
+            ids_same.setdefault(c, TopN(LIMITS["D15"])).add(i)
+        for c in only_cross[1]:
+            if c not in only_cross[0]:
+                extra[c] = min(i, extra.get(c, i))
         ids.add(i)
         corresponding_in(d, authors)
         if d.get("publication_date"):
@@ -288,7 +296,7 @@ def draw_params(load_files, insert_files, profile, seed=SEED, log=print):
     log(f"pass 1: {total} works, {len(type_year)} (type, year), {len(topics)} topics, {len(doi)} DOI prefixes")
     K, b = p["K"], rngs["bind"]
 
-    def popular(counter, k, name):
+    def popular(counter, k, name, b=b):
         """k values of the counter that match at least `floor` works; a value below the floor is never drawn. A binding drawn on a size runs on every
         larger size (the sizes are nested prefixes of one pool), where its count can only grow."""
         keep = [x for x, c in counter.items() if c >= floor]
@@ -320,18 +328,22 @@ def draw_params(load_files, insert_files, profile, seed=SEED, log=print):
     params["D12"] = [{}]
     params["D13"] = [{"prefix": x} for x in popular(doi, K, "D13")]
     params["D14"] = params["D17"] = [{}]
+    own = random.Random(f"{seed}/bind-d14")  # their own draws: the older queries and D07a draw what they drew before
     # D16: a year whose works cite at least `floor` loaded works (the sample is a small part of the snapshot, so most references leave it)
     cited = {y: len(s) for y, s in cited_in_load(load_files, ids).items()}
     if profile == "micro" and not cited:  # the 6-work smoke pool may cite nothing inside itself: smoke only
         params["D16"] = [{"year": min(years)}]
     else:
-        params["D16"] = [{"year": y} for y in popular(cited, K, "D16")]
+        params["D16"] = [{"year": y} for y in popular(cited, K, "D16", own)]
         if not params["D16"]:
             raise SystemExit(f"D16: no loaded work cites another loaded work ({total} works, profile {profile})")
     # D15: a country whose answer differs from a match over two different elements, so that a database that does that is wrong
     same, cross = authors
-    differs = {c: n for c, n in same.items() if cross[c] > n}
-    params["D15"] = [{"country": c} for c in popular(differs, K, "D15")]
+    first = LIMITS["D15"]
+    differs = {
+        c: n for c, n in same.items() if c in extra and (n < first or extra[c] < ids_same[c].a[-1])
+    }  # an id matched only across two elements lies inside the first 100, so the two readings give two answers
+    params["D15"] = [{"country": c} for c in popular(differs, K, "D15", own)]
     if not params["D15"]:
         if profile != "micro":
             raise SystemExit(
@@ -339,8 +351,8 @@ def draw_params(load_files, insert_files, profile, seed=SEED, log=print):
             )
         params["D15"] = [{"country": "US"}]
     # D18: one publication year as a range of `publication_date`, the first day included and the first day of the next year excluded
-    params["D18"] = [{"lo": f"{y}-01-01", "hi": f"{y + 1}-01-01"} for y in popular(date_years, K, "D18")]
-    params["D19"] = [{"status": s, "year": y} for s, y in popular(status_year, K, "D19")]
+    params["D18"] = [{"lo": f"{y}-01-01", "hi": f"{y + 1}-01-01"} for y in popular(date_years, K, "D18", own)]
+    params["D19"] = [{"status": s, "year": y} for s, y in popular(status_year, K, "D19", own)]
     # D07a: (year, type, cited_by_count >= C) with C chosen so that d07a_lo to d07a_hi works match; combinations used once, a combination with no such C is skipped
     d07a, used = [], set()
     combos = sorted(cbc_by_ty)
@@ -604,7 +616,7 @@ def check_floors(params):
     bad = []
     for q, ns in params["match_counts"].items():
         for j, n in enumerate(ns):
-            if (not lo <= n <= hi) if q == "D07a" else n < floor:
+            if (not lo <= n <= hi) if q == "D07a" else n < floor and not (q == "D15" and params["profile"] == "micro"):
                 bad.append(f"{q} {json.dumps(params[q][j], sort_keys=True)} matches {n}")
     if bad:
         raise SystemExit(

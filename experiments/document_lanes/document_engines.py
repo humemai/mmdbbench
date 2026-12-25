@@ -434,7 +434,7 @@ class DocPostgres(DocBase, tl.PostgresEngine):
         return [
             {"topic": r[0], "works": int(r[1]), "citations": int(r[2])}
             for r in self.cx.execute(
-                f"SELECT (j.t->>'id') COLLATE \"C\" AS t, count(*) AS n, sum({self.CBC}) FROM works, jsonb_array_elements(doc->'topics') AS j(t) "
+                f"SELECT (j.t->>'id') COLLATE \"C\" AS t, count(*) AS n, sum({self.CBC}) FROM works, jsonb_array_elements(CASE WHEN jsonb_typeof(doc->'topics') = 'array' THEN doc->'topics' ELSE '[]' END) AS j(t) "
                 "GROUP BY 1 ORDER BY n DESC, t LIMIT 20"
             ).fetchall()
         ]
@@ -453,7 +453,7 @@ class DocPostgres(DocBase, tl.PostgresEngine):
         return [
             {"type": r[0], "count": int(r[1])}
             for r in self.cx.execute(
-                "WITH cited AS (SELECT DISTINCT r.id FROM works, jsonb_array_elements_text(doc->'referenced_works') AS r(id) "
+                "WITH cited AS (SELECT DISTINCT r.id FROM works, jsonb_array_elements_text(CASE WHEN jsonb_typeof(doc->'referenced_works') = 'array' THEN doc->'referenced_works' ELSE '[]' END) AS r(id) "
                 f"WHERE {self.YEAR} = %s) "
                 "SELECT (c.doc->>'type') COLLATE \"C\" AS t, count(*) AS n FROM cited JOIN works c ON c.id = cited.id "
                 "GROUP BY 1 ORDER BY n DESC, t",

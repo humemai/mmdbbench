@@ -14,7 +14,7 @@ add	graph OLTP	yes	graph_lanes/graph_writes.py
 add	vector	yes	vector_lane/changes.py
 add	text search	yes	text_search_lane/text_search_cells.py	the insert batch
 add	time series	yes	time_series_lane/time_series_cells.py	the load, and small appends to loaded data
-add	key-value	yes	key_value_lane/key_value_cells.py	workload E (5 percent inserts)
+add	key-value	yes	key_value_lane/key_value_cells.py	workloads D and E (5 percent inserts)
 add	cross-model	yes	cross_model_lane/cross_model_cells.py	CM08
 add	lifecycle	yes	lifecycle_lane/lifecycle_cells.py
 add	table OLAP, document OLAP, graph OLAP	na		the analytical lanes only read; their writes are in the OLTP lane of the model
@@ -33,7 +33,7 @@ change	graph OLTP	yes	graph_lanes/graph_writes.py
 change	vector	yes	vector_lane/changes.py
 change	text search	yes	text_search_lane/text_search_cells.py	T10
 change	time series	na		measurements are added and never changed
-change	key-value	yes	key_value_lane/key_value_cells.py	workload A (half updates)
+change	key-value	yes	key_value_lane/key_value_cells.py	workloads A, B, and F (updates and read-modify-writes)
 change	cross-model	yes	cross_model_lane/cross_model_cells.py	CM06, CM07
 change	lifecycle	yes	lifecycle_lane/lifecycle_cells.py
 change	table OLAP, document OLAP, graph OLAP	na		the analytical lanes only read; their writes are in the OLTP lane of the model
@@ -62,7 +62,7 @@ several clients at once	document OLTP	yes	document_lanes/document_cells.py	8 cli
 several clients at once	text search	yes	text_search_lane/text_search_cells.py	8 clients: any of the words of a question
 several clients at once	graph OLTP, vector, time series, cross-model, lifecycle	no	page
 several clients at once	table OLAP, document OLAP, graph OLAP	na		one analytical query at a time uses all cores of the run
-searches while the data changes	key-value	yes	key_value_lane/key_value_cells.py	workloads A and E
+searches while the data changes	key-value	yes	key_value_lane/key_value_cells.py	workloads A, B, D, E, and F
 searches while the data changes	vector	yes	vector_lane/changes.py
 searches while the data changes	text search	no	page
 searches while the data changes	table OLTP, document OLTP, graph OLTP	no	page

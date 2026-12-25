@@ -86,7 +86,7 @@ DATASETS = [
         "id": "ycsb-1m",
         "name": "YCSB 0.17.0 (key-value lane)",
         "private": ("ycsb-1m", "downloads/"),
-        "use": "key-value lane, small size: 1,000,000 records; the timed design is workloads A, C, and E at 1 and 8 clients (amendment of 2026-12-18), and A to F at 1, 8, and 32 clients by option",
+        "use": "key-value lane, small size: 1,000,000 records; the timed design is workloads A to F at 1 and 8 clients (amendment of 2026-12-25), and 32 clients by option",
         "how": "download the release; YCSB generates its records at run time, so there are no data files and no seed",
     },
 ]

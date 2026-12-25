@@ -259,3 +259,11 @@ Where an earlier section says otherwise, it describes an earlier pass.
 - **Runs.** One mixed pass over all lanes, permuted, with no solo pass. A cell gets 3 valid runs, or 5 when the first 3 differ by more than 5 percent. The figure of a cell is the median of those runs, printed with the smallest and the largest one. The run counts per side named above (5 or 20) are not used.
 - **Comparing two figures.** Rule B1 of `docs/preregistration-draft.md`: the ranges do not overlap and the ratio is at least 1.3. The shared rules are in `docs/methodology.md`.
 - **Section 3** named ArcadeDB 26.11.1, HumemDB 0.2.0, and Redis 8.12.0. The pins are now 26.12.1, 0.5.1, and 8.12.2, and the table says so, so the earlier note that the table names HumemDB 0.2.0 no longer holds.
+
+## Amendment of 2026-12-25: the timed design runs all six workloads again (Refs #993; added before any timed run of the next pass)
+
+What changed: the default schedule of the lane is the workloads A to F, in the order A, B, C, F, D, E, at 1 and 8 clients. This replaces the choice of workloads in the amendment of 2026-12-18; `TIMED_WORKLOADS` in `key_value_cells.py` holds all six. That is 12 cells per engine and the strict check cell `A@strict` (13; DuckDB has no check cell: 12), plus the A/A copy.
+
+Why: the benchmark runs each model's standard suite whole, and three of six workloads are not YCSB.
+
+What stays: the trace, the mixes and distributions of the 0.17.0 workload files, the client counts 1 and 8, the durability classes, the strict check cell, the integrity checks, the time limit, and the fresh copy of the stored load for every cell, so that the inserts of D and E change no other cell's data.

@@ -64,4 +64,6 @@ class ArcadeLinks:
 
     def link_fields(self):
         """What the row says about the layout of the load."""
+        if self.schema is not tpch:  # TPC-C: no links
+            return {}
         return {"layout": self.LINK_LAYOUT, "links": [f"{c}.{p} -> {par}" for c, p, par, _ in aq.LINKS]}

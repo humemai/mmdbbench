@@ -192,7 +192,7 @@ def test_a_mixed_pass_splits_into_the_one_client_cells_and_the_8_client_cells():
     import shared_queue as sq
     import table_core as core
 
-    assert core.CLIENT_CELL_SUFFIX == cr.SUFFIX
+    assert core.CLIENT_CELL_SUFFIX.search(cr.SUFFIX) and core.is_client_cell("a/table/s/tpcc.16clients@bounded")
     one, many = "a/table/s/point_read@-", "a/table/s/point_read.8clients@-"
     other, others = "b/table/s/point_read@-", "b/table/s/point_read.8clients@-"  # a part needs one cell per worker
     assert not core.is_client_cell(one) and core.is_client_cell(many) and core.is_client_cell(many + core.AA_SUFFIX)

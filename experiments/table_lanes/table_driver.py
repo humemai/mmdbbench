@@ -126,6 +126,9 @@ class Run:
 
     slot = None  # the cap file of the run (set by __init__)
     capped = None  # the cap (seconds) of the execution that this driver ended, if it did
+    check = check_result = None  # the process that checks the database after the cell (TPC-C), and its answer
+    stopped = False  # `kill` was asked: no check starts
+    run_dir = None
     capped_scope = (
         None  # "cell" when the limit of the whole cell ended it (mmdbbench#857), None for the cap of one execution
     )
@@ -134,6 +137,8 @@ class Run:
         self.cell, self.cpus, self.role, self.mode = cell, cpus, role, mode
         self.extra = extra or {}
         self.run_id = uuid.uuid4().hex[:12]
+        self.cli, self.ctx = CLI, ctx  # a mixed pass sets `CLI` per lane: the check of this run goes to the same one
+        self.run_dir = os.path.join(ctx["work"], "run", self.run_id)
         os.makedirs(os.path.join(ctx["work"], "logs"), exist_ok=True)
         self.out = os.path.join(ctx["work"], "logs", self.run_id + ".out")
         self.err = os.path.join(ctx["work"], "logs", self.run_id + ".err")
@@ -160,7 +165,7 @@ class Run:
             "--mem-gb",
             str(ctx["mem_gb"]),
             "--run-dir",
-            os.path.join(ctx["work"], "run", self.run_id),
+            self.run_dir,
         ]
         env = dict(
             os.environ, TABLELANES_RUN_ID=self.run_id, MMDB_HELPER_CPUS=cpus
@@ -181,6 +186,7 @@ class Run:
             env["TABLELANES_MEM_LIMIT_MB"] = str(int(self.extra["need_mb"]))
         self.foreign0 = foreign_containers() if not ctx.get("allow_foreign") else []
         self.t0 = time.time()
+        self.env, self.share = env, share
         self.p = subprocess.Popen(cmd, stdout=open(self.out, "w"), stderr=open(self.err, "w"), env=env)
         self.t1 = None
         split = {"split_every_s": SPLIT_EVERY_S} if mode == "calibration" else {}
@@ -189,13 +195,92 @@ class Run:
         )  # only a run in its own scope has a cgroup of its own to read (the pid of systemd-run is the scope's)
 
     def poll(self):
-        if self.t1 is None and self.p.poll() is not None:
-            self.t1 = time.time()
-        elif self.t1 is None:
-            if self.watch:
-                self.watch.poll()
-            self.end_if_over_cap()
-        return self.t1 is not None
+        """True when the run is over: the child has ended (`t1`) and, where it left a check of its database, that process has ended too."""
+        if self.t1 is None:
+            if self.p.poll() is None:
+                if self.watch:
+                    self.watch.poll()
+                self.end_if_over_cap()
+                if self.t1 is None:
+                    return False
+            else:
+                self.t1 = time.time()
+            if self.capped is None and not self.stopped:
+                self.start_check()
+        return self.check is None or self.check_ended()
+
+    def _printed(self, path, tag):
+        """The last line of `path` that starts with `tag`, parsed, or None."""
+        found = None
+        try:
+            with open(path) as fh:
+                for ln in fh:
+                    if ln.startswith(tag + " "):
+                        found = json.loads(ln[len(tag) + 1 :])
+        except OSError:
+            pass
+        return found
+
+    def start_check(self):
+        """A cell that left `pending_check` in its row (TPC-C): check its database in a new process, after the child and its scope are gone. The process has its
+        own scope and its own time limit, and nothing it uses is in the cell's figures."""
+        row = self._printed(self.out, "ROW")
+        if not row or row.get("outcome") != "not checked" or not row.get("pending_check"):
+            return
+        cmd = ["taskset", "-c", self.cpus]
+        if self.ctx.get("nice") is not None:
+            cmd = ["nice", "-n", str(self.ctx["nice"])] + cmd
+        if self.limit_mb:
+            limit_mb = max(self.limit_mb, int(self.ctx["mem_gb"] * 1024))
+            cmd = (
+                sq.cgroup_prefix(limit_mb, "mmdb-check-" + self.run_id, self.share or hostjob.cpus_in(self.cpus)) + cmd
+            )
+        cmd += [child_python(self.cell), self.cli, "check-one", "--cell-json", json.dumps(self.cell)]
+        cmd += ["--work", self.ctx["work"], "--data-root", self.ctx["data_root"], "--cpus", self.cpus]
+        cmd += ["--mem-gb", str(self.ctx["mem_gb"]), "--pending", json.dumps(row["pending_check"])]
+        env = {k: v for k, v in self.env.items() if k not in (core.CAP_SLOT_ENV, "TABLELANES_MEM_LIMIT_MB")}
+        self.check_limit_s = core.check_limit_s(self.cell.get("scale"))
+        self.check_t0 = time.time()
+        self.check = subprocess.Popen(
+            cmd, stdout=open(self.out + ".check", "w"), stderr=open(self.err + ".check", "w"), env=env
+        )
+
+    def check_ended(self):
+        if self.check_result is not None:
+            return True
+        if self.check.poll() is None:
+            if time.time() - self.check_t0 <= self.check_limit_s:
+                return False
+            self._stop_check()
+            self.check_result = {
+                "error": f"the check after the cell was stopped at its own limit of {self.check_limit_s:g} s"
+            }
+        else:
+            self.check_result = self._printed(self.out + ".check", "CHECK")
+            if self.check_result is None:
+                with open(self.err + ".check") as fh:
+                    tail = fh.read()[-300:]
+                self.check_result = {
+                    "error": f"the check after the cell failed with exit code {self.check.returncode}: {tail}"
+                }
+        self.check_result["check_s"] = time.time() - self.check_t0
+        return True
+
+    def _stop_check(self):
+        _kill_descendants(self.check.pid)
+        self.check.kill()
+        self.check.wait()
+
+    def _apply_check(self, row):
+        pending = row.pop("pending_check", None)
+        if not pending or row.get("outcome") != "not checked":
+            return
+        res = dict(self.check_result or {"error": "the check after the cell did not run"})
+        if "error" in res:  # no verified answer, so no figure
+            row.update(outcome="error", metrics={}, **res)
+        else:
+            row.pop("error", None)
+            row.update(res, outcome="answered" if res["answer_ok"] else "wrong")
 
     def end_if_over_cap(self):
         """End the child when one execution is past its cap plus `core.CAP_GRACE_S` and the child has not ended it: the cap in the child is a timer thread that an
@@ -243,6 +328,9 @@ class Run:
 
     def kill(self):
         """Stop the child (SIGTERM, then SIGKILL after 15 s) and remove what it started. The child closes its engine on SIGTERM; the cleanup is the second line."""
+        self.stopped = True
+        if self.check is not None and self.check.poll() is None:
+            self._stop_check()
         if self.p.poll() is None:
             self.p.terminate()
             try:
@@ -255,16 +343,14 @@ class Run:
 
     def finish(self, ctx):
         self.poll()
-        row = None
-        try:
-            for ln in open(self.out):
-                if ln.startswith("ROW "):
-                    row = json.loads(ln[4:])
-        except OSError:
-            pass
+        row = self._printed(self.out, "ROW")
         # the second form is left by a lane that removes its server itself, inside the run (`lifecycle_served.ServedContainer.remove`)
         oom = server_oom_killed(self.run_id) or os.path.exists(getattr(self, "slot_path", "") + ".oom")
         cleanup_run(self.run_id)
+        if self.run_dir:
+            shutil.rmtree(self.run_dir, ignore_errors=True)  # a run that left its store for the check
+        if row is not None:
+            self._apply_check(row)
         if row is None and self.capped is not None:
             row = self.capped_row()
         if self.slot is not None:

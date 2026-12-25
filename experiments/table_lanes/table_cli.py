@@ -10,6 +10,7 @@
   parallel     the shared-queue parallel pass (--budget-gb, --margin-mb: no default; the workers follow from the cores, worker_sets.py)
   analyze      verdict per cell, class verdicts, the A/A control, a markdown table
   run-one      (internal) one run in this process, prints one ROW line
+  check-one    (internal) the check of the database after a TPC-C run, in a process of its own, prints one CHECK line
   txncheck     untimed: on a class with a transaction, a read_modify_write whose second write fails leaves no partial write (#547)
   readback     untimed: open the loaded engine at each class it has (bounded, and strict where it has a check cell), apply and READ BACK the class settings, fail on a difference
   durability   untimed: the setting read back at each class and the durability calls per commit under a tracer (design 3.0), in-process engines
@@ -109,27 +110,35 @@ def make_engine(name, a, durability=None):
 
 def cmd_load(a):
     """One load with its index build, under the limit of its size (`core.load_supervised`), enforced from outside the process that loads."""
-    scale = tpcc.scale_of(a.tpcc) if a.tpcc else scale_tag(manifest_for(a)[0])
-    name = core.store_name({"backend": a.backend, "workload": "tpcc" if a.tpcc else "", "scale": scale})
-    if a.tpcc and not engines.ENGINES[a.backend].TPCC:
+    name, scale = _store_of(a)
+    if getattr(a, "tpcc", 0) and not engines.ENGINES[a.backend].TPCC:
         print(a.backend, "has no TPC-C transactions in this lane")
         return 1
     os.makedirs(a.work, exist_ok=True)  # `load --tpcc` needs no `prepare` before it
-    return core.load_supervised(a.work, name, p(a.work, "store", name), scale, lambda: _load_body(a, name, scale))
+    return core.load_supervised(a.work, name, p(a.work, "store", name), scale, lambda: _load_body(a))
 
 
-def _load_body(a, name, scale):
+def _store_of(a):
+    """(store folder name, scale) of the load."""
+    warehouses = getattr(a, "tpcc", 0)
+    scale = tpcc.scale_of(warehouses) if warehouses else scale_tag(manifest_for(a)[0])
+    return core.store_name({"backend": a.backend, "workload": "tpcc" if warehouses else "", "scale": scale}), scale
+
+
+def _load_body(a):
+    name, scale = _store_of(a)
+    warehouses = getattr(a, "tpcc", 0)
     m, _ = manifest_for(a)
-    probs = [] if a.tpcc else core.verify_inputs(a.data_root, m)
+    probs = [] if warehouses else core.verify_inputs(a.data_root, m)
     if probs:
         print("inputs differ from their manifest, nothing is loaded:\n  " + "\n  ".join(probs))
         return 1
     eng = make_engine(a.backend, a)
     core.track_resources(eng)
     store = p(a.work, "store", name)
-    if a.tpcc:
+    if warehouses:
         eng.schema = tpcc.SCHEMA
-        data = tpcc.data_dir(a.work, a.tpcc)
+        data = tpcc.data_dir(a.work, warehouses)
         inputs = os.path.join(data, "tpcc.json")  # the generator's manifest: seed, C_LOAD and the SHA-256 of every file
     else:
         data = os.path.join(a.data_root, "data")
@@ -143,10 +152,10 @@ def _load_body(a, name, scale):
             "ts_utc": core.now_utc(),
         }
     )
-    if a.tpcc:
+    if warehouses:
         with open(inputs) as fh:
             made = json.load(fh)
-        info.update({"warehouses": a.tpcc, "data_sha256": {k: v["sha256"] for k, v in made["files"].items()}})
+        info.update({"warehouses": warehouses, "data_sha256": {k: v["sha256"] for k, v in made["files"].items()}})
     core.write_load(store, info, eng)
     print(a.backend, "loaded in", round(info["build_s"], 1), "s", info["rows"])
     return 0
@@ -364,7 +373,11 @@ def cmd_run_one(a):
     forms = json.load(open(fpath)) if os.path.exists(fpath) else {}
     ws = _load_ctx(a)
 
+    kept = []  # a row that waits for the check of its database keeps the run folder
+
     def emit(row, hard):
+        if row.get("outcome") == "not checked" and row.get("pending_check"):
+            kept.append(True)
         sys.stdout.write("ROW " + json.dumps(row, default=str) + "\n")
         sys.stdout.flush()
         if hard:
@@ -385,7 +398,17 @@ def cmd_run_one(a):
     )
     import shutil
 
-    shutil.rmtree(a.run_dir, ignore_errors=True)
+    if not kept:
+        shutil.rmtree(a.run_dir, ignore_errors=True)
+    return 0
+
+
+def cmd_check_one(a):
+    """The check of the database a TPC-C cell left, in a process of its own (`table_driver.Run.start_check`)."""
+    engines.install_term_handlers()
+    cell = json.loads(a.cell_json)
+    eng = make_engine(cell["backend"], a, None if cell["durability_class"] == "-" else cell["durability_class"])
+    sys.stdout.write("CHECK " + json.dumps(tpcc.check_store(eng, json.loads(a.pending))) + "\n")
     return 0
 
 
@@ -743,6 +766,11 @@ def parser():
     s.add_argument("--claim-cpus", required=True)
     s.add_argument("--run-dir", required=True)
     s.set_defaults(f=cmd_run_one)
+    s = sub.add_parser("check-one")
+    common(s)
+    s.add_argument("--cell-json", required=True)
+    s.add_argument("--pending", required=True)
+    s.set_defaults(f=cmd_check_one)
     s = sub.add_parser("solo")
     common(s, True)
     s.add_argument("--reps", type=int, default=core.N_RUNS)

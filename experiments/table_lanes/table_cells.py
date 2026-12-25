@@ -823,7 +823,7 @@ def execute(cell, eng, store, run_dir, forms, queries, ws, answers_dir, ref_dir,
         else:
             row["exec_t0"] = time.time()
             row.update(run_oltp(eng, cell, ws, row))
-            if "post_check" not in row:  # else `run_envelope` checks, after the cell's figures are read
+            if "pending_check" not in row:  # else the driver checks, in a process of its own, after this one has ended
                 row["outcome"] = "answered" if row.get("answer_ok") else "wrong"
 
     return run_limited(cell, eng, store, run_dir, claim_cpus, emit, is_write(cell), body)
@@ -949,16 +949,12 @@ def run_envelope(cell, eng, store, run_dir, claim_cpus, emit, writable, body, ha
         pass
     ru = resource.getrusage(resource.RUSAGE_SELF)
     wall_s = time.time() - t_start
-    # a check of the whole database (TPC-C) runs here: every memory and CPU figure above is read, so the harness's own work is in none of them
-    post_check = row.pop("post_check", None)
-    if post_check:
-        try:
-            post_check(row)
-            row["outcome"] = "answered" if row["answer_ok"] else "wrong"
-        except Exception as e:
-            row.update(
-                {"outcome": "error", "error": f"the check after the cell: {type(e).__name__}: {e}"[:600], "metrics": {}}
-            )
+    pending = row.get("pending_check")
+    if pending:  # TPC-C: the check of the database is a process of its own (`table_driver.Run`), and it opens the store this one leaves
+        eng.keep_store = True
+        pending.update(run_dir=run_dir, run_vol=getattr(eng, "run_vol", None))
+        if "outcome" not in row:
+            row.update({"outcome": "not checked", "error": "the check after the cell has not run"})
     try:
         eng.close()
     except Exception as e:

@@ -156,6 +156,14 @@ class cell_limit:
         _child.cell_deadline = None
 
 
+CHECK_LIMIT_ENV = "MMDB_CHECK_LIMIT_S"
+
+
+def check_limit_s(scale=None):
+    """The limit in seconds of the check of the database after a TPC-C cell: its own, the figure of a whole cell. `MMDB_CHECK_LIMIT_S` replaces it."""
+    return float(os.environ.get(CHECK_LIMIT_ENV) or CELL_LIMIT_S_BY_SIZE[size_of_scale(scale)])
+
+
 def over_limit_fields(limit_s):
     """The fields of a row of a cell that passed its limit: the outcome of the existing time bound, `over cap`, with the scope named."""
     cap = int(limit_s) if float(limit_s).is_integer() else limit_s
@@ -1698,7 +1706,7 @@ def row_key(row):
 
 
 CLIENT_CELL_SUFFIX = re.compile(
-    r"\.\d+clients$"
+    r"\.(?!1clients)\d+clients$"
 )  # the end of the workload name of a cell with several clients at once: `.8clients` (#898), and `.4clients` and `.16clients` of TPC-C
 
 

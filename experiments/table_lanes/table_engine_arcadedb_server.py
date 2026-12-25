@@ -105,7 +105,7 @@ class ArcadeServerEngine(al.ArcadeLinks, tl.Engine):
         self.sess = None  # the kept-alive HTTP session of this run's server (`_http`)
 
     def index_plan(self):
-        return [f"{t}({', '.join(c)}) {'UNIQUE' if u else 'NOTUNIQUE'}" for t, c, u in tpch.INDEXES]
+        return [f"{t}({', '.join(c)}) {'UNIQUE' if u else 'NOTUNIQUE'}" for t, c, u in self.schema.INDEXES]
 
     # ------------------------------------------------------------ HTTP
     def _session(self):
@@ -270,7 +270,7 @@ class ArcadeServerEngine(al.ArcadeLinks, tl.Engine):
             "volume": vol,
             "indexes": self.index_plan(),
             "server_version": version,
-            "ingest_path": f"`sqlscript` over HTTP, `BEGIN; INSERT INTO t CONTENT {{...}}; ... COMMIT;` of {BATCH} records per request, the links set in the same record from the record ids of the parents (read back by unique key after each parent table); indexes after the load; "
+            "ingest_path": f"`sqlscript` over HTTP, `BEGIN; INSERT INTO t CONTENT {{...}}; ... COMMIT;` of {BATCH} records per request, {'the links set in the same record from the record ids of the parents (read back by unique key after each parent table); ' if self.schema is tpch else ''}indexes after the load; "
             f"`arcadedb.txWalFlush={self.CLASS_SETTINGS[self.durability]['txWalFlush']}` (class `{self.durability}`) in `JAVA_OPTS`",
         }
 
@@ -293,10 +293,15 @@ class ArcadeServerEngine(al.ArcadeLinks, tl.Engine):
                 self.server_command(cmd)
             self.applied_by = "ALTER DATABASE, then close and open database"
 
+    def reopen(self, run_dir, run_vol):
+        self.run_vol = run_vol
+        self._start(run_vol)
+        self.cx = self
+
     def close(self):
         self.cx = None
         self._stop_container()
-        if self.run_vol:
+        if self.run_vol and not self.keep_store:
             tl._sh("docker", "volume", "rm", "-f", self.run_vol, check=False)
             self.run_vol = None
 

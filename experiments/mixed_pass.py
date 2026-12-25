@@ -56,7 +56,7 @@ def work_store(work, cell):
 PARTS = (
     "one",
     "clients",
-)  # the two parts of a pass (#898): every cell with one client, and the 8-client cells, which run on bigger workers
+)  # the two parts of a pass (#898): every cell with one client, and the several-client cells, which run on bigger workers
 
 
 def in_part(cid, part):
@@ -65,7 +65,7 @@ def in_part(cid, part):
 
 
 def part_tag(part):
-    """The suffix of the queue and result files of the 8-client part, so that both parts keep their own in one `--work` (they share the peaks and the excluded cells)."""
+    """The suffix of the queue and result files of the several-client part, so that both parts keep their own in one `--work` (they share the peaks and the excluded cells)."""
     return "_clients" if part == "clients" else ""
 
 
@@ -761,12 +761,12 @@ def over_share_report(rows_by_part):
 
 def rows_by_part(lanes, pass_id):
     """{part name: [(lane|cell, row)]} of the data rows of the pass."""
-    out = {"one-client rows": [], "8-client rows": []}
+    out = {"one-client rows": [], "several-client rows": []}
     for ln in lanes:
         ln.setup()
         for r in ln.resume_rows(pass_id):
             cid = f"{r['backend']}/{r['dataset']}" if isinstance(ln, VectorLane) else core.row_key(r)
-            part = "8-client rows" if core.is_client_cell(cid) else "one-client rows"
+            part = "several-client rows" if core.is_client_cell(cid) else "one-client rows"
             out[part].append((key(ln.name, cid), r))
     return out
 
@@ -1023,7 +1023,7 @@ def main(argv=None):
     ap.add_argument(
         "--part",
         choices=PARTS,
-        help="calibrate, plan, balance and parallel: only the one-client cells, or only the 8-client cells (on bigger workers, worker_sets.py); default: every cell, on one-client workers, which refuses 8-client cells",
+        help="calibrate, plan, balance and parallel: only the one-client cells, or only the several-client cells (on bigger workers, worker_sets.py); default: every cell, on one-client workers, which refuses several-client cells",
     )
     a = ap.parse_args(argv)
     if a.cmd == "deps":  # before any lane is loaded: loading needs the packages

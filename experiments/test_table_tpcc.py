@@ -3,10 +3,14 @@
 A database whose package is not installed is skipped. PostgreSQL and ArcadeDB need their server or their JVM and are not run here.
 """
 
+import argparse
 import copy
+import functools
 import importlib.util
+import json
 import os
 import sys
+import time
 
 import pytest
 
@@ -14,7 +18,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "table_lanes"))
 import table_analyze as analyze  # noqa: E402
 import table_cells as cells  # noqa: E402
+import table_cli as cli  # noqa: E402
 import table_core as core  # noqa: E402
+import table_driver as driver  # noqa: E402
 import table_engines as engines  # noqa: E402
 import table_tpcc as tpcc  # noqa: E402
 
@@ -99,7 +105,7 @@ def test_a_cell_runs_the_mix_and_the_conditions_hold(loaded, clients):
     eng = _open(loaded, f"cell-{clients}")
     try:
         row = tpcc.run_cell(eng, {"workload": tpcc.workload_of(clients)}, {}, transactions=200, warm=20)
-        row.pop("post_check")(row)
+        row.update(tpcc.verdict(eng, row.pop("pending_check")))
     finally:
         eng.close()
     assert row["answer_ok"], row["answer_note"]
@@ -153,3 +159,106 @@ def test_a_lost_update_of_the_next_order_id_is_caught(loaded):
 def test_a_cell_with_a_failed_transaction_says_so_in_the_table():
     cell = {"outcome": "answered", "short": False, "index_mean": None, "failed_transactions": 2}
     assert "**2 transactions failed**" in analyze.table({"cells": {"sqlite/table_oltp/tpcc_small/tpcc@bounded": cell}})
+
+
+def test_the_check_runs_after_the_cell_on_the_store_the_cell_left(loaded, monkeypatch, capsys):
+    """`run_envelope` leaves the run's copy of the store and no verdict; `check-one`, the driver's second process, opens that copy and gives it."""
+    name, work, store = loaded
+    monkeypatch.setattr(tpcc, "run_cell", functools.partial(tpcc.run_cell, transactions=100, warm=10))
+    cell = {
+        "backend": name,
+        "lane": "table_oltp",
+        "scale": "tpcc_1w",
+        "workload": "tpcc",
+        "durability_class": "bounded",
+    }
+    eng = engines.ENGINES[name](cpus="0", mem_gb=2)
+    eng.schema = tpcc.SCHEMA
+    run_dir = str(work / "envelope")
+    rows = []
+
+    def body(row, on_cap):
+        row.update(cells.run_oltp(eng, cell, None, row))
+
+    cells.run_envelope(cell, eng, store, run_dir, "0", lambda r, hard: rows.append(r), True, body, cold_start=False)
+    (row,) = rows
+    assert row["outcome"] == "not checked" and "answer_ok" not in row, row.get("error")
+    a = argparse.Namespace(
+        cell_json=json.dumps(cell), pending=json.dumps(row["pending_check"]), cpus="0", mem_gb=2, durability="bounded"
+    )
+    capsys.readouterr()
+    assert cli.cmd_check_one(a) == 0
+    res = json.loads(capsys.readouterr().out.split("CHECK ", 1)[1])
+    assert res == {"answer_ok": True, "answer_note": ""}
+
+
+# a stand-in for the lane's CLI: `run-one` prints a row that waits for its check, `check-one` uses 600 MiB and some seconds
+STAND_IN = """
+import json, sys, time
+arg = lambda name: sys.argv[sys.argv.index(name) + 1]
+if sys.argv[1] == "run-one":
+    print("ROW " + json.dumps({**json.loads(arg("--cell-json")), "outcome": "not checked", "error": "x", "metrics": {"ops_per_s": 1.0}, "pending_check": {"seconds": SECONDS}}))
+    time.sleep(0.5)
+else:
+    open(arg("--work") + "/checking", "w").close()
+    used = b"x" * (600 * 1024 * 1024)
+    time.sleep(json.loads(arg("--pending"))["seconds"])
+    print("CHECK " + json.dumps({"answer_ok": True, "answer_note": ""}))
+"""
+
+
+def _driven(tmp_path, monkeypatch, seconds, extra):
+    script = tmp_path / "stand_in.py"
+    script.write_text(STAND_IN.replace("SECONDS", str(seconds)))
+    monkeypatch.setattr(driver, "CLI", str(script))
+    cell = {
+        "backend": "sqlite",
+        "lane": "table_oltp",
+        "scale": "tpcc_1w",
+        "workload": "tpcc",
+        "durability_class": "bounded",
+    }
+    ctx = {"work": str(tmp_path), "data_root": str(tmp_path), "mem_gb": 1, "allow_foreign": True}
+    cpu = str(min(os.sched_getaffinity(0)))
+    run = driver.Run(cell, cpu, cpu, ctx, "data", "solo", extra)
+    while not run.poll():
+        time.sleep(0.05)
+    return run.finish(ctx)
+
+
+@pytest.mark.parametrize("real_scope", [False, True])
+def test_a_large_and_slow_check_changes_neither_the_peak_nor_the_outcome(tmp_path, monkeypatch, real_scope):
+    if real_scope and not core.can_scope():
+        pytest.skip("no systemd scope can be made here")
+    if not real_scope:  # the peak is read from a stand-in: 100 MiB while the cell runs, 900 once the check has started
+        monkeypatch.setattr(driver.sq, "cgroup_prefix", lambda *a: [])
+        read = lambda pid: 900.0 if (tmp_path / "checking").exists() else 100.0  # noqa: E731
+        monkeypatch.setattr(driver.memory_peak, "Watch", functools.partial(driver.memory_peak.Watch, read=read))
+    monkeypatch.setenv("MMDB_CELL_LIMIT_S", "1")  # the check takes longer than the limit of the whole cell
+    row = _driven(tmp_path, monkeypatch, 2, {"need_mb": 2000, "cgroup": True})
+    assert row["outcome"] == "answered" and row["answer_ok"] and "error" not in row and "pending_check" not in row, row
+    assert row["cgroup_peak_mib"] is not None and row["cgroup_peak_mib"] < 500
+    assert row["check_s"] >= 2 and row["t1"] - row["t0"] < row["check_s"] + 1.5
+
+
+def test_a_check_over_its_own_limit_says_so_and_is_not_over_cap(tmp_path, monkeypatch):
+    monkeypatch.setenv(core.CHECK_LIMIT_ENV, "0.5")
+    row = _driven(tmp_path, monkeypatch, 60, {})
+    assert row["outcome"] == "error" and "the check after the cell was stopped" in row["error"], row
+    assert row["metrics"] == {} and row["check_s"] < 10
+
+
+def test_a_damaged_data_folder_is_refused(tmp_path):
+    out = tpcc.data_dir(str(tmp_path), 1)
+    assert tpcc.data_dir(str(tmp_path), 1) == out and os.listdir(tmp_path) == ["tpcc-data-1"]
+    with open(os.path.join(out, "item.tbl"), "a") as fh:
+        fh.write("x\n")
+    with pytest.raises(SystemExit, match="item.tbl does not have the SHA-256"):
+        tpcc.data_dir(str(tmp_path), 1)
+
+
+def test_only_the_two_study_sizes_take_their_scale_names():
+    assert [tpcc.scale_of(n) for n in (1, 10, 100, 1000)] == ["tpcc_1w", "tpcc_small", "tpcc_large", "tpcc_1000w"]
+    assert core.is_client_cell("a/table/s/tpcc.4clients@bounded") and not core.is_client_cell(
+        "a/key_value/s/C.1clients@-"
+    )

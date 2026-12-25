@@ -16,6 +16,7 @@ import hashlib
 import json
 import os
 import random
+import shutil
 import sys
 import time
 import types
@@ -113,15 +114,48 @@ SCHEMA = types.SimpleNamespace(
 )
 
 
+# the published checksums of the two study sizes (datasets/manifest.json)
+MANIFEST = os.path.join(HERE, "..", "..", "datasets", "manifest.json")
+PUBLISHED = {10: "tpcc-small", 100: "tpcc-large"}
+
+
 def data_dir(work, warehouses):
-    """The generated data of `warehouses` warehouses under the work folder, made once."""
+    """The generated data of `warehouses` warehouses under the work folder, made once. It is generated beside its place and renamed there, so two loads cannot
+    write into each other's files and a stopped one leaves nothing that looks complete. A folder that is used again is checked (`check_data`)."""
     out = os.path.join(work, f"tpcc-data-{warehouses}")
-    done = os.path.join(out, "tpcc.json")
-    if not os.path.exists(done):
-        manifest = tpcc_data.generate(warehouses, SEED, out)
-        with open(done, "w") as fh:
+    if not os.path.exists(os.path.join(out, "tpcc.json")):
+        tmp = f"{out}.tmp-{os.getpid()}"
+        shutil.rmtree(tmp, ignore_errors=True)
+        manifest = tpcc_data.generate(warehouses, SEED, tmp)
+        with open(os.path.join(tmp, "tpcc.json"), "w") as fh:
             json.dump(manifest, fh)
+        try:
+            os.rename(tmp, out)
+        except OSError:  # another load put its copy there first
+            shutil.rmtree(tmp, ignore_errors=True)
+    check_data(out, warehouses)
     return out
+
+
+def check_data(out, warehouses):
+    """Stop unless every file of the folder has the SHA-256 its `tpcc.json` states and, for a study size, the published one."""
+    with open(os.path.join(out, "tpcc.json")) as fh:
+        made = json.load(fh)["files"]
+    wanted = [("tpcc.json", {name: f["sha256"] for name, f in made.items()})]
+    if warehouses in PUBLISHED:
+        with open(MANIFEST) as fh:
+            entry = next(d for d in json.load(fh)["datasets"] if d["id"] == PUBLISHED[warehouses])
+        published = {os.path.basename(f["path"]): f["sha256"] for f in entry["files"]}
+        wanted.append(("datasets/manifest.json", published))
+    for table in tpcc_data.TABLES:
+        name = table + ".tbl"
+        with open(os.path.join(out, name), "rb") as fh:
+            got = hashlib.file_digest(fh, "sha256").hexdigest()
+        for source, sums in wanted:
+            if sums.get(name) != got:
+                raise SystemExit(
+                    f"{out}/{name} does not have the SHA-256 in {source}: delete the folder and load again"
+                )
 
 
 # ---------------------------------------------------------------- the parameter streams
@@ -506,13 +540,37 @@ def check(eng, warehouses, delivered=None):
     return tpcc_data.check_rows(warehouses, rows, delivered)
 
 
+def verdict(eng, pending):
+    """`answer_ok` and `answer_note` of a cell, from the open database and what `run_cell` left in `pending_check`."""
+    delivered = {(w, d): n for w, d, n in pending["delivered"]}
+    bad = check(eng, pending["warehouses"], delivered)
+    if pending["rolled_back"] != pending["rollbacks_due"]:
+        bad.append(
+            f"{pending['rolled_back']} New-Order transactions rolled back, the stream has {pending['rollbacks_due']} that must"
+        )
+    note = "; ".join(bad[:5]) + (f" ({len(bad)} violations)" if len(bad) > 5 else "")
+    return {"answer_ok": not bad, "answer_note": note}
+
+
+def check_store(eng, pending):
+    """The check in its own process: open the store the cell left behind, as it is, and give the verdict. `close` then removes it."""
+    eng.schema = SCHEMA
+    eng.reopen(pending["run_dir"], pending["run_vol"])
+    try:
+        dialect(eng.name).open(eng)
+        return verdict(eng, pending)
+    finally:
+        eng.close()
+
+
 def is_tpcc(workload):
     return workload.split(".")[0] == "tpcc"
 
 
 def scale_of(warehouses):
-    """The scale name of the TPC-C cells and of their store: the small size is 10 warehouses, the large one 100 (it takes the large limits of the harness)."""
-    return "tpcc_small" if warehouses <= 10 else "tpcc_large"
+    """The scale name of the TPC-C cells and of their store. The two study sizes are `tpcc_small` (10 warehouses) and `tpcc_large` (100, it takes the large limits of
+    the harness); any other number has its own name, so its rows are never pooled with theirs."""
+    return {10: "tpcc_small", 100: "tpcc_large"}.get(warehouses, f"tpcc_{warehouses}w")
 
 
 def workload_of(clients):
@@ -529,8 +587,8 @@ def _pct(xs, q):
 
 
 def run_cell(eng, cell, row, transactions=TRANSACTIONS, warm=WARM):
-    """Run the mix once with the cell's number of clients. Fills `row`, and leaves the check of the database in `row["post_check"]`, which the caller runs after
-    it has read the cell's memory and CPU figures: `post_check(row)` sets `answer_ok` and `answer_note`."""
+    """Run the mix once with the cell's number of clients. Fills `row`, and leaves in `row["pending_check"]` what the check of the database needs. The check is not
+    part of the cell: the driver runs it in a process of its own after the cell has ended (`check_store`), so it is in none of the cell's figures or limits."""
     clients = clients_of(cell["workload"])
     warehouses = warehouses_of(eng)
     if cell.get("tpcc_warehouses", warehouses) != warehouses:
@@ -551,12 +609,12 @@ def run_cell(eng, cell, row, transactions=TRANSACTIONS, warm=WARM):
     rolled, failed = (sum(a[1] == s for a in everything) for s in ("rolled back", "failed"))
     lost = sum(a[1] == "failed" and bool(p.get("rollback")) for (i, a), p in _paired(got, warm_list, timed))
 
-    def post_check(row):
-        bad = check(eng, warehouses, delivered)
-        if rolled != want - lost:
-            bad.append(f"{rolled} New-Order transactions rolled back, the stream has {want} that must")
-        row["answer_ok"] = not bad
-        row["answer_note"] = "; ".join(bad[:5]) + (f" ({len(bad)} violations)" if len(bad) > 5 else "")
+    pending = {
+        "warehouses": warehouses,
+        "delivered": [[w, d, n] for (w, d), n in sorted(delivered.items())],
+        "rolled_back": rolled,
+        "rollbacks_due": want - lost,
+    }
 
     by_type = {}
     for t in MIX:
@@ -589,7 +647,7 @@ def run_cell(eng, cell, row, transactions=TRANSACTIONS, warm=WARM):
             "tpcc_warehouses": warehouses,
             "tpcc_stream_sha256": hashlib.sha256(_lines(warm_list + timed)).hexdigest(),
             "tpcc_note": NOTE,
-            "post_check": post_check,
+            "pending_check": pending,
             "metrics": metrics,
         }
     )

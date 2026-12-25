@@ -110,6 +110,10 @@ class HumemDBEngine(tl.SQLiteEngine):
         self._connect(dst)
         self.path = dst
 
+    def reopen(self, run_dir, run_vol):
+        self.path = os.path.join(run_dir, self.FILE)
+        self._connect(self.path)
+
     def client_connect(self, writes):
         self._connect(
             self.path

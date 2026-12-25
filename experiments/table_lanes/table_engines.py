@@ -231,6 +231,12 @@ class Engine:
     def open(self, store, run_dir, writable):
         raise NotImplementedError
 
+    keep_store = False  # True: `close` leaves the run's copy of the store (a served engine's volume), for another process to `reopen`
+
+    def reopen(self, run_dir, run_vol):
+        """Open the copy an earlier `open(store, run_dir, ...)` left, as it is (the TPC-C check)."""
+        raise NotImplementedError
+
     def close(self):
         pass
 
@@ -411,6 +417,12 @@ class SQLiteEngine(Engine):
         self.sqlite3 = sqlite3
         self.path = dst
 
+    def reopen(self, run_dir, run_vol):
+        import sqlean as sqlite3  # the pinned SQLite, sqlite_pin.py
+
+        self.sqlite3, self.path = sqlite3, os.path.join(run_dir, self.FILE)
+        self.cx = sqlite3.connect(self.path, isolation_level=None)
+
     CLIENT_STATE = ("path",)
     BUSY_TIMEOUT_S = 30.0  # how long a client waits for another writer's lock before SQLite says `database is locked`
     _begin = "BEGIN"
@@ -554,6 +566,12 @@ class DuckDBEngine(Engine):
             pagecache.copyfile(src, dst)
             self.cx = duckdb.connect(dst, read_only=True, config=self.duckdb_config())
         self.path = dst
+
+    def reopen(self, run_dir, run_vol):
+        import duckdb
+
+        self.duckdb, self.path = duckdb, os.path.join(run_dir, self.FILE)
+        self.cx = duckdb.connect(self.path, config=self.duckdb_config())
 
     def client_mode(self, writes):
         return "threads" if writes else "processes"  # one process writes; several may read a read-only file
@@ -810,7 +828,7 @@ class PostgresEngine(Engine):
             "build_s": time.time() - t0,
             "rows": counts,
             "volume": vol,
-            "ingest_path": "`COPY ... FROM PROGRAM` (PostgreSQL's documented bulk-load path), server flags as shipped for the load",
+            "ingest_path": f"`{'COPY ... FROM PROGRAM' if self.schema is tpch else 'COPY ... FROM'}` (PostgreSQL's documented bulk-load path), server flags as shipped for the load",
         }
 
     def open(self, store, run_dir, writable):
@@ -819,6 +837,13 @@ class PostgresEngine(Engine):
         _sh("docker", "volume", "create", "--label", RUN_LABEL, self.run_vol)
         r = copy_volume(vol, self.run_vol, PG_IMAGE, self.mem_gb)
         self.clone_checked(r)
+        self._serve()
+
+    def reopen(self, run_dir, run_vol):
+        self.run_vol = run_vol
+        self._serve()
+
+    def _serve(self):
         cx0 = self._start(
             self.run_vol,
             None,
@@ -884,8 +909,10 @@ class PostgresEngine(Engine):
         finally:
             self.cx = None
             if getattr(self, "cname", None):
+                if self.keep_store:  # a clean stop: a killed server loses the commits it has not flushed
+                    _sh("docker", "stop", "-t", "600", self.cname, check=False)
                 remove_container(self.cname, check=False)
-            if getattr(self, "run_vol", None):
+            if getattr(self, "run_vol", None) and not self.keep_store:
                 _sh("docker", "volume", "rm", "-f", self.run_vol, check=False)
 
     def version(self):
@@ -1022,8 +1049,12 @@ class ArcadeEngine(al.ArcadeLinks, Engine):
             "index_s": index_s,
             "rows": counts,
             **self.link_fields(),
-            "ingest_path": f"`insert_many(parallel=True)` batches of 20,000 (the engine's batch insert API), `txWalFlush={self.CLASS_SETTINGS[self.durability]['txWalFlush']}` (class `{self.durability}`) set explicitly; "
-            f"the links are set in the same insert from the record ids of the parents (read back by unique key after each parent table)",
+            "ingest_path": f"`insert_many(parallel=True)` batches of 20,000 (the engine's batch insert API), `txWalFlush={self.CLASS_SETTINGS[self.durability]['txWalFlush']}` (class `{self.durability}`) set explicitly"
+            + (
+                "; the links are set in the same insert from the record ids of the parents (read back by unique key after each parent table)"
+                if self.schema is tpch
+                else ""
+            ),
         }
 
     def open(self, store, run_dir, writable):
@@ -1033,6 +1064,10 @@ class ArcadeEngine(al.ArcadeLinks, Engine):
         shutil.rmtree(dst, ignore_errors=True)
         pagecache.copytree(os.path.join(store, "db"), dst)  # one JVM per database directory: every run has its own copy
         self.db = arcadedb.open_database(dst, **self._kw())
+        self.cx = self.db
+
+    def reopen(self, run_dir, run_vol):
+        self.db = self._lib().open_database(os.path.join(run_dir, "db"), **self._kw())
         self.cx = self.db
 
     def client_mode(self, writes):

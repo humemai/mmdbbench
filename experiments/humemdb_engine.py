@@ -5,8 +5,9 @@ the place of `eng.cx` right before the timed executions of a read cell, and `sto
 query of three statements adds three per execution.
 
 Counting costs about 0.3 microseconds per statement inside the clock: under 2 percent of the fastest query cell on tiny data, but a tenth of a read by key in a tight loop. So the
-cells that time each query by itself are watched. On every other HumemDB row (reads by key, writes, key-value, several clients, a cell that ended before its timed part) the field
-is null: not recorded, and not a statement about the engine. After an error it holds what was counted until then.
+cells that time each query by itself are watched. On every other HumemDB row (the table and document lanes' reads by key, writes, key-value,
+several clients, a cell that ended before its timed part) the field is null: not recorded, and not a statement about the engine. After an error it holds what was counted until
+then. A row that the time cap writes while a query still runs has no such field.
 """
 
 FIELD = "read_engines"

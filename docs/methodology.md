@@ -17,18 +17,15 @@ This page is the entry point to the rules of the next run, the next small pass (
 
 ## Money and dates
 
-In the table lanes each database stores a column in the type its own documentation gives for that kind of value: an exact decimal for money and a date type for dates where it has one. A database without them uses its closest type. The row of a cell that ran records the types (`stored_types`), and the answers are checked the same way for every database ([#1001](https://github.com/humemai/mmdbbench/issues/1001)).
+In the table lanes each database stores a column in the type its own documentation gives for that kind of value: an exact decimal for money and a date type for dates where it has one. A database without them uses its closest type. The row of a cell that ran records the types (`stored_types`), and the answers are checked the same way for every database ([#1001](https://github.com/humemai/mmdbbench/issues/1001)). ArcadeDB is not measured in the table lanes ([Decisions](decisions.md#arcadedb-is-not-measured-in-the-table-lane-2026-12-26)).
 
 | Database | Money | TPC-H dates | TPC-C time stamps | Vendor page |
 |---|---|---|---|---|
 | PostgreSQL, DuckDB | `DECIMAL(15,2)` | `DATE` | `TIMESTAMP` | [PostgreSQL](https://www.postgresql.org/docs/current/datatype-numeric.html), [DuckDB](https://duckdb.org/docs/stable/sql/data_types/numeric) |
-| ArcadeDB | `DECIMAL` | `DATE` | `DATETIME` | [data types](https://docs.arcadedb.com/arcadedb/reference/datatypes.html) |
 | MongoDB | `Decimal128` | BSON `date` | BSON `date` | [monetary data](https://www.mongodb.com/docs/manual/tutorial/model-monetary-data/), [BSON types](https://www.mongodb.com/docs/manual/reference/bson-types/#date) |
 | SurrealDB | `decimal` | `date` | `datetime` | [numbers](https://surrealdb.com/docs/surrealql/datamodel/numbers), [dates and times](https://surrealdb.com/docs/reference/query-language/language-primitives/data-types/dates-and-times) |
 | SQLite, HumemDB | `REAL` (no decimal type) | `TEXT` (no date type) | `TEXT` | [datatypes](https://www.sqlite.org/datatype3.html) |
 | ArangoDB | double (no decimal type) | ISO text (no date type) | ISO text | [data types](https://docs.arangodb.com/stable/concepts/data-structure/documents/) |
-
-The served ArcadeDB arm sends a decimal parameter as a JSON number, because JSON has no decimal type; the number's text is the amount's own digits, and the column stays `DECIMAL`.
 
 ## Memory and cores
 

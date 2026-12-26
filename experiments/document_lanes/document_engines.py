@@ -26,6 +26,7 @@ if TL not in sys.path:
 import document_data as data  # noqa: E402
 import document_indexes as idx  # noqa: E402
 import table_engines as tl  # noqa: E402
+import arcadedb_embedded as arc  # noqa: E402  (after `table_engines`, which puts experiments/ on the path)
 
 from document_base import IDS_CHUNK, DocBase  # noqa: E402,F401  (the base class is in its own module; the names stay here)
 
@@ -558,12 +559,12 @@ class DocPostgres(DocBase, tl.PostgresEngine):
 # ---------------------------------------------------------------- ArcadeDB embedded (document type)
 
 
-class DocArcade(DocBase, tl.ArcadeEngine):
+class DocArcade(DocBase, arc.ArcadeEngine):
     name = "arcadedb_embedded"
     OWN_JOB = True  # an adapter smoke job of its own (adapter_ci.served_engines)
     EXTRA_DEPS = [
         "arcadedb-jvm==26.12.1.post1"
-    ]  # the Java engine through JPype, the package of the table lane's embedded class
+    ]  # the Java engine through JPype, the package of the embedded class it builds on
     JAVA = "21"
     TABLE = "Work"
     SCAN_CELLS = {"D11", "D13", "D15"}  # D10 reads its year range from ix_year

@@ -2,7 +2,7 @@
 Registered by `text_search_engines.py`, which imports this file at its end. humemai/mmdbbench#332.
 
 What runs
-  the pinned image of the table lanes (`table_engine_arcadedb_server.IMAGE`, `arcadedata/arcadedb:26.12.1` by digest), one container per run on a copy of the loaded volume, `--cpuset-cpus` and
+  the pinned image of the shared server class (`arcadedb_server.IMAGE`, `arcadedata/arcadedb:26.12.1` by digest), one container per run on a copy of the loaded volume, `--cpuset-cpus` and
   `--memory` of the cell, SQL over HTTP (`POST /api/v1/command/<db>`, a read `POST /api/v1/query/<db>`, `docs/ ... /http-api`). The statements, the two indexes and the Lucene query strings are the embedded class's own
   (`ArcadeTextSql`): a `FULL_TEXT` index with BM25 (`bm25_k1` 1.2 and `bm25_b` 0.75 set in the index metadata), `SEARCH_INDEX` and `SEARCH_FIELDS`, ranked by `$score`.
   The bulk path is `BEGIN; INSERT INTO docs CONTENT :rows; COMMIT;`, 1,000 documents bound as data per request (one transaction; the answer is one row, not the documents), then `CREATE INDEX ... FULL_TEXT`
@@ -29,7 +29,7 @@ import uuid
 import text_search_engines as te  # noqa: E402
 import text_search_data as data  # noqa: E402
 import table_engines as tl  # noqa: E402
-import table_engine_arcadedb_server as tas  # noqa: E402
+import arcadedb_server as tas  # noqa: E402
 
 bc = te.bc
 TEXT_DB = "text"
@@ -46,7 +46,6 @@ class TextArcadeServer(te.ArcadeTextSql, te.TextMixin, tas.ArcadeServerEngine):
     name = "arcadedb_server"
     klass = "served"
     DESIGN_ROW = "arcadedb"
-    PARSE_FLOAT = float  # scores are doubles (the table class reads its `DECIMAL` money as `Decimal`)
     DOC_URL = "https://docs.arcadedb.com/arcadedb/how-to/data-modeling/full-text-index"
 
     def __init__(self, cpus="0-5", mem_gb=6, durability=bc.DEFAULT_CLASS, config="aligned", dataset="nq"):

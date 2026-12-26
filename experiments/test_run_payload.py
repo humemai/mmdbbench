@@ -382,7 +382,7 @@ def test_every_row_says_whether_the_database_used_a_built_in_type(built):
             assert all(e["metrics"]["stored as"]["text"] for e in table["entries"]), table["id"]
     _, rows = cells_of(payload, "table-olap-q02")
     assert rows["SQLite"]["stored as"] == {"text": "built-in: SQL tables"}
-    assert rows["ArcadeDB server JVM"]["stored as"] == {"text": "plain: a document type with declared properties"}
+    assert rows["ArcadeDB server JVM"]["stored as"] == {"text": "not measured"}
     assert any("model-types.md" in m for m in payload["method"])
 
 
@@ -421,10 +421,10 @@ def test_overview_size_and_cost_then_collapsed_tables(built):
         "table-olap-overview-server",
         "table-olap-size",
     ]
-    assert [b["type"] for b in blocks[3:]] == ["details", "details"]
-    assert blocks[4]["body"] == [
-        {"type": "benchmarkTable", "tableId": "table-olap-arcadedb"},
-        {"type": "benchmarkTable", "tableId": "table-olap-arcadedb-size"},
+    assert [b["type"] for b in blocks[3:]] == ["details"]  # no table of ArcadeDB's versions: it is not measured here
+    assert payload["lane_blocks"]["document-olap"][-1]["body"] == [
+        {"type": "benchmarkTable", "tableId": "document-olap-arcadedb"},
+        {"type": "benchmarkTable", "tableId": "document-olap-arcadedb-size"},
     ]
     table, rows = cells_of(payload, "table-olap-overview-embedded")
     assert "PostgreSQL" not in table["columns"] and "SQLite" in table["columns"]
@@ -517,10 +517,10 @@ FOUR_VERSIONS = {f"ArcadeDB {v}" for v in ("embedded JVM", "embedded native", "s
 def test_every_arcadedb_version_has_its_size_and_cost(built):
     """#793: the main tables show two versions, the ArcadeDB tables show all four, size and cost too."""
     _, payload = built
-    for table_id in ("table-olap-arcadedb-size", "vector-arcadedb-size"):
+    for table_id in ("document-olap-arcadedb-size", "vector-arcadedb-size"):
         _, four = cells_of(payload, table_id)
         assert {r.split(",")[0] for r in four} == FOUR_VERSIONS
-    for table_id in ("table-olap-size", "vector-size"):
+    for table_id in ("document-olap-size", "vector-size"):
         _, main = cells_of(payload, table_id)
         assert {r.split(",")[0] for r in main if r.startswith("ArcadeDB")} == {
             "ArcadeDB embedded native",
@@ -543,10 +543,36 @@ def test_order_ranking_groups_and_the_arcadedb_table(built):
     ]
     groups = {e["backend"]: e["scale"] for e in table["entries"]}
     assert groups["SQLite"] == groups["HumemDB embedded"] != groups["PostgreSQL"]
-    _, four = cells_of(payload, "table-olap-arcadedb")
+    _, four = cells_of(payload, "document-olap-arcadedb")
     assert {r.split(",")[0] for r in four} == {
         f"ArcadeDB {v}" for v in ("embedded JVM", "embedded native", "server JVM", "server native")
     }
+
+
+def test_arcadedb_is_not_measured_on_the_table_tables_and_the_reason_is_under_each(built):
+    """docs/decisions.md, 2026-12-26: never a blank, never an error, and the reason beside the cells."""
+    _, payload = built
+    reason = rp.small_pass.NOT_MEASURED["table"][2]
+    shown = ("ArcadeDB embedded native", "ArcadeDB server JVM")
+    seen = 0
+    for table in payload["tables"]:
+        tid = table["id"]
+        if not tid.startswith(("table-oltp", "table-olap")) or is_durability(tid):
+            assert reason not in table["conditions"], tid
+            continue
+        seen += 1
+        assert reason in table["conditions"] and "arcadedb" not in tid, tid
+        if "-overview-" in tid:
+            column = shown[0] if tid.endswith("-embedded") else shown[1]
+            assert table["columns"][0] == column, tid
+            assert all(e["metrics"][column] == {"text": "not measured"} for e in table["entries"]), tid
+        else:
+            rows = {e["backend"]: e["metrics"] for e in table["entries"]}
+            for label in shown:
+                assert set(rows[label]) == set(table["columns"]), tid
+                assert all(v == {"text": "not measured"} for v in rows[label].values()), tid
+    assert seen > 20
+    assert not any(reason in t["conditions"] for t in payload["tables"] if t["id"].startswith("document-"))
 
 
 def test_relevance_scores_and_the_sample_check_are_on_the_text_tables(built):
@@ -710,7 +736,7 @@ def test_the_page_of_the_run_passes_the_page_model_check(tmp_path, built, monkey
     for tid in ("text-search-t02-aligned", "text-search-t02-vendor", "text-search-t08-aligned", "text-search-arcadedb"):
         assert "200 of the 3,452 judged questions" in under[tid], tid
     assert "200 of the 3,452" not in text and '"keep_conditions"' not in json.dumps(model)
-    for tid in ("table-olap-size", "table-olap-arcadedb-size", "vector-size", "vector-arcadedb-size"):
+    for tid in ("table-olap-size", "document-olap-arcadedb-size", "vector-size", "vector-arcadedb-size"):
         assert "peak memory (owned)" in under[tid], tid
     assert "peak memory (owned)" not in text
     assert model["dataset"]["setup"]["hosts"]["test host"]["cpu"] == "a processor"

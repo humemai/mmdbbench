@@ -20,6 +20,7 @@ for p_ in (HERE, DL, TL):
     if p_ not in sys.path:
         sys.path.insert(0, p_)
 
+import arcadedb_embedded as arc  # noqa: E402
 import bounded_class as bc  # noqa: E402
 import document_cells as dc  # noqa: E402
 import document_cli  # noqa: E402
@@ -741,7 +742,7 @@ def test_every_document_engine_runs_bounded_by_default_with_the_settings_of_6_6(
     for name, doc, table in (
         ("sqlite", de.DocSQLite, tl.SQLiteEngine),
         ("postgresql", de.DocPostgres, tl.PostgresEngine),
-        ("arcadedb_embedded", de.DocArcade, tl.ArcadeEngine),
+        ("arcadedb_embedded", de.DocArcade, arc.ArcadeEngine),
     ):
         assert (
             doc.DESIGN_ROW == table.DESIGN_ROW

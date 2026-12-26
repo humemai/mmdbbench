@@ -1,8 +1,8 @@
-"""The engines of the table lanes (SQLite, DuckDB, PostgreSQL, ArcadeDB embedded and server, and the classes in their own files), behind one small interface.
+"""The engines of the table lanes (SQLite, DuckDB, PostgreSQL, and the classes in their own files), behind one small interface.
 
 An engine is loaded once into a store directory (`load`), then every run calls `open(store, run_dir, writable)` and works on that store: a
 read-only open of the file (SQLite, DuckDB), or a copy of it in the run's own directory or volume (writes, and every run of a database that
-takes a lock or a data directory of its own: PostgreSQL, ArcadeDB). Settings are asked from the running engine, never assumed.
+takes a lock or a data directory of its own: PostgreSQL). Settings are asked from the running engine, never assumed.
 
 Durability (design 3.0 and 6.6): the class of every write cell is `bounded`, with the closest documented setting of each engine set explicitly, and `strict`
 is the class of the check cell only. An engine that has no relaxed setting (DuckDB) runs the one setting it has and carries the flag `stricter`; an engine whose
@@ -13,15 +13,12 @@ write row through `durability_fields()`.
 import contextlib
 import copy
 import os
-import shutil
 import signal
 import subprocess
 import sys
 import time
 import uuid
 
-import table_arcadedb_links as al
-import table_arcadedb_queries as aq
 import table_tpch as tpch
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -29,7 +26,6 @@ EXPERIMENTS = os.path.dirname(HERE)
 if EXPERIMENTS not in sys.path:
     sys.path.insert(0, EXPERIMENTS)
 
-import arcadedb_build as ab  # noqa: E402
 import bounded_class as bc  # noqa: E402
 import client_runner  # noqa: E402
 import memory_peak  # noqa: E402
@@ -80,7 +76,7 @@ DB = "tpch"
 
 CLASS_BOUNDED, CLASS_STRICT = bc.BOUNDED, bc.STRICT
 
-# The rewrite rules each engine may use, in the order tried (PREREG section 4). A date is ISO text in SQLite, a `DATE` in ArcadeDB.
+# The rewrite rules each engine may use, in the order tried (PREREG section 4). A date is ISO text in SQLite.
 RULES = {
     "duckdb": ["interval-precision"],
     "postgresql": ["interval-precision"],
@@ -98,10 +94,6 @@ RULES = {
         "fold-literal-arith",
         "derived-column-names",
     ],  # SQLite SQL on a SQLite file
-    "arcadedb_embedded": ["interval-precision", "fold-date-arith", "fold-literal-arith"],
-    "arcadedb_server": ["interval-precision", "fold-date-arith", "fold-literal-arith"],
-    "arcadedb_embedded_native": ["interval-precision", "fold-date-arith", "fold-literal-arith"],
-    "arcadedb_server_native": ["interval-precision", "fold-date-arith", "fold-literal-arith"],
 }
 
 
@@ -976,214 +968,9 @@ class PostgresEngine(Engine):
         return isinstance(exc, (e.SyntaxError, e.UndefinedFunction, e.FeatureNotSupported))
 
 
-# ---------------------------------------------------------------- ArcadeDB embedded
-
-
-class ArcadeEngine(al.ArcadeLinks, Engine):
-    name = "arcadedb_embedded"
-    TPCC = True
-    OWN_JOB = True  # an adapter smoke job of its own (adapter_ci.served_engines)
-    EXTRA_DEPS = [
-        "arcadedb-jvm==26.12.1.post1"
-    ]  # the Java engine through JPype, the wheel of the lane's other commands (table_cli.py)
-    JAVA = "21"
-    ARCADEDB_BUILD = "jvm"  # `arcadedb_embedded_native` is this class on the `arcadedb` wheel (arcadedb_build.variant)
-    FORM = "embedded"
-    TYPES = al.TYPES
-    STORED_TYPES = "money and rates `DECIMAL`, dates `DATE`, time stamps `DATETIME`"
-    VALUES = {**tpch.EXACT, "date": str}  # money `Decimal`; an update file's ISO date is what `DATE` reads
-    # `txWalFlush` is set as a JVM argument at process start (a cell is one process), so the setting is read from the opened database and not from an
-    # `ALTER DATABASE` that reads back at once and takes effect only after a reopen (design 6.6).
-    DESIGN_ROW = "arcadedb"
-    CLASS_SETTINGS = {CLASS_BOUNDED: {"txWalFlush": 0}, CLASS_STRICT: {"txWalFlush": 1}}
-    isolation = None  # the isolation level `begin` asks for; None is the engine's default
-
-    def begin(self):
-        if not self.isolation:
-            return super().begin()
-        self._tx = True
-        self.db.command(
-            "sql", f"BEGIN ISOLATION {self.isolation}"
-        )  # the SQL statement: the same on the JVM and the native build
-
-    def _lib(self):
-        import _arcadedb_import
-        import bench_common
-
-        self.ai, self.bc = _arcadedb_import, bench_common
-        lib = _arcadedb_import.load()
-        ab.check_loaded(self.ARCADEDB_BUILD)
-        return lib
-
-    def _kw(self):
-        flush = self.CLASS_SETTINGS[self.durability]["txWalFlush"]
-        return {
-            "jvm_kwargs": {
-                "heap_size": f"{max(1, int(self.mem_gb * 0.75))}g",
-                "jvm_args": f"-Darcadedb.txWalFlush={flush}",
-            }
-        }
-
-    def load(self, data_dir, store):
-        arcadedb = self._lib()
-        os.makedirs(store, exist_ok=True)
-        path = os.path.join(store, "db")
-        shutil.rmtree(path, ignore_errors=True)
-        db = arcadedb.create_database(path, **self._kw())
-        t0 = time.time()
-        counts, maps = {}, {}
-        for t in self.schema.LOAD_ORDER:
-            cols = self.schema.TABLES[t]
-            db.command("sql", f"CREATE DOCUMENT TYPE {t}")
-            for c, k in cols:
-                db.command("sql", f"CREATE PROPERTY {t}.{c} {self.TYPES[k]}")
-            links = self.schema is tpch  # the record links are TPC-H's; TPC-C has tables of the same names
-            for ddl in aq.link_ddl(t) if links else ():
-                db.command("sql", ddl)
-            batch, n = [], 0
-            for row in self.schema.read_table(os.path.join(data_dir, f"{t}.tbl"), t, as_decimal=True):
-                doc = al.bind(cols, row)
-                batch.append(aq.with_links(t, doc, maps) if links else doc)
-                n += 1
-                if len(batch) >= 20000:
-                    db.insert_many(t, batch, parallel=True)
-                    batch = []
-            if batch:
-                db.insert_many(t, batch, parallel=True)
-            stored = int(db.query("sql", f"SELECT count(*) AS n FROM {t}").to_list()[0]["n"])
-            if stored != n:
-                raise SystemExit(f"{t}: stored {stored} of {n} rows, the load lost records")
-            counts[t] = stored
-            if links and t in aq.PARENT_KEYS:  # the record ids of the parents, for the links of the tables that follow
-                maps[t] = aq.read_rid_map(lambda q: [dict(d) for d in db.query("sql", q).to_list()], t)
-        t_ix = time.time()
-        for t, cols, uniq in self.schema.INDEXES:
-            db.command("sql", f"CREATE INDEX ON {t} ({', '.join(cols)}) {'UNIQUE' if uniq else 'NOTUNIQUE'}")
-        index_s = time.time() - t_ix
-        db.close()
-        return {
-            "build_s": time.time() - t0,
-            "index_s": index_s,
-            "rows": counts,
-            **self.link_fields(),
-            "ingest_path": f"`insert_many(parallel=True)` batches of 20,000 (the engine's batch insert API), `txWalFlush={self.CLASS_SETTINGS[self.durability]['txWalFlush']}` (class `{self.durability}`) set explicitly"
-            + (
-                "; the links are set in the same insert from the record ids of the parents (read back by unique key after each parent table)"
-                if self.schema is tpch
-                else ""
-            ),
-        }
-
-    def open(self, store, run_dir, writable):
-        arcadedb = self._lib()
-        os.makedirs(run_dir, exist_ok=True)
-        dst = os.path.join(run_dir, "db")
-        shutil.rmtree(dst, ignore_errors=True)
-        pagecache.copytree(os.path.join(store, "db"), dst)  # one JVM per database directory: every run has its own copy
-        self.db = arcadedb.open_database(dst, **self._kw())
-        self.cx = self.db
-
-    def reopen(self, run_dir, run_vol):
-        self.db = self._lib().open_database(os.path.join(run_dir, "db"), **self._kw())
-        self.cx = self.db
-
-    def client_mode(self, writes):
-        return "threads"  # one process may open a database
-
-    def client_thread_copy(self):
-        e = copy.copy(self)
-        e._tx = False  # ArcadeDB keeps a transaction per thread; this copy keeps its own flag
-        return e
-
-    def client_close(self):
-        pass  # the database is the cell's
-
-    def is_conflict(self, exc):
-        return "ConcurrentModification" in str(exc) or "NeedRetry" in str(exc)
-
-    def close(self):
-        if self.cx:
-            self.cx.close()
-            self.cx = None
-
-    def version(self):
-        return "arcadedb " + self.ai.dist_version()
-
-    def settings(self):
-        return {
-            "txWalFlush": self.tx_wal_flush(),
-            "heap": f"{max(1, int(self.mem_gb * 0.75))}g",
-            **ab.identity(self.FORM, self.ARCADEDB_BUILD),
-        }
-
-    def probe_open(self, run_dir):
-        arcadedb = self._lib()
-        os.makedirs(run_dir, exist_ok=True)
-        path = os.path.join(run_dir, "probe-db")
-        shutil.rmtree(path, ignore_errors=True)
-        self.db = self.cx = arcadedb.create_database(path, **self._kw())
-        self.db.command("sql", "CREATE DOCUMENT TYPE Probe")
-
-    def rollback(self):
-        self._tx = False
-        return self.db.rollback()
-
-    def probe_commit(self, i):
-        self.db.begin()
-        self.db.command("sql", "INSERT INTO Probe SET id = ?, v = 'x'", i)
-        self.db.commit()
-
-    def tx_wal_flush(self):
-        """`txWalFlush` as the opened database reports it (`SELECT settings FROM schema:database`), or None when it cannot be asked: a row without it is `not run`."""
-        try:
-            return int(self.bc.engine_database_settings(self.db)["arcadedb.txWalFlush"])
-        except Exception:
-            return None
-
-    def query(self, sql):
-        return [tuple(d.values()) for d in self.db.query("sql", sql).to_list()]
-
-    def exec(self, sql, params=()):
-        """ArcadeDB runs a command inside a transaction only: outside an explicit one, each statement is its own (autocommit)."""
-        if ":p0" in sql:  # named parameters (the inserts with links, table_arcadedb_queries.insert_sql)
-            params = ({f"p{i}": v for i, v in enumerate(params)},)
-        word = sql.strip().upper()
-        if word == "BEGIN":
-            self._tx = True
-            return self.db.begin()
-        if word == "COMMIT":
-            self._tx = False
-            return self.db.commit()
-        if getattr(self, "_tx", False) or word.startswith(("CREATE", "DROP", "ALTER")):
-            return self.db.command("sql", sql, *params)
-        self.db.begin()
-        try:
-            self.db.command("sql", sql, *params)
-            self.db.commit()
-        except Exception:
-            self.db.rollback()
-            raise
-
-    def fetch(self, sql, params=()):
-        docs = self.db.query("sql", sql, *params).to_list()
-        rows = al.star_rows(sql, docs)
-        return [tuple(d.values()) for d in docs] if rows is None else rows
-
-    def link_docs(self, language, text):
-        return self.db.query(language, text).to_list()
-
-    def is_syntax_error(self, exc):
-        m = str(exc).lower()
-        return super().is_syntax_error(exc) or any(
-            w in m
-            for w in ("syntax", "parse", "encountered", "mismatched", "unexpected", "not supported", "unsupported")
-        )
-
-
 from table_engine_mongodb import MongoEngine  # noqa: E402
 from table_engine_arangodb import ArangoEngine  # noqa: E402
 from table_engine_surrealdb import SurrealEngine, SurrealEmbeddedEngine  # noqa: E402
-from table_engine_arcadedb_server import ArcadeServerEngine  # noqa: E402
 from table_engine_humemdb import HumemDBEngine  # noqa: E402
 
 ENGINES = {
@@ -1192,21 +979,10 @@ ENGINES = {
         SQLiteEngine,
         DuckDBEngine,
         PostgresEngine,
-        ArcadeEngine,
         MongoEngine,
         ArangoEngine,
         SurrealEngine,
         SurrealEmbeddedEngine,
-        ArcadeServerEngine,
         HumemDBEngine,
     )
 }
-ENGINES.update(  # the native builds of ArcadeDB: the same classes on the `arcadedb` wheel and the `-native` server image (arcadedb_build.variant)
-    {
-        c.name: c
-        for c in (
-            ab.variant(ArcadeEngine, "arcadedb_embedded_native", "native"),
-            ab.variant(ArcadeServerEngine, "arcadedb_server_native", "native"),
-        )
-    }
-)

@@ -4,9 +4,8 @@ that holds it; each engine class says which (`client_mode`), from its own docume
 
     sqlite, humemdb   processes, one file in WAL mode (https://www.sqlite.org/wal.html); a writer takes `BEGIN IMMEDIATE` and waits (`busy_timeout`)
     duckdb            reads: processes on a read-only file; writes: threads, one cursor each (https://duckdb.org/docs/stable/connect/concurrency)
-    arcadedb_embedded threads: one process may open a database (https://docs.arcadedb.com/arcadedb/how-to/connectivity/python-embedded)
     surrealdb_embedded threads: one process holds the SurrealKV store
-    postgresql, arcadedb_server, mongodb, arangodb, surrealdb   processes, a connection each
+    postgresql, mongodb, arangodb, surrealdb   processes, a connection each
 
 A statement or a commit that the engine refused because another client was writing is retried inside the clock and counted (`is_conflict`)."""
 

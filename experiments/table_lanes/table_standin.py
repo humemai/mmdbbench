@@ -10,7 +10,7 @@ and the table lanes' smoke could not run there. This module produces their data,
 
 and checks the bridge before it returns: DuckDB runs each query text the way the lane runs it (the lane's own `load_queries` and `apply_form`) on the
 generated data, and its answer must equal the expected answer that DuckDB ships for SF 0.01 (`tpch_answers()`), in two forms: the form the DuckDB class
-tries first, and the form that folds the date arithmetic (`fold-date-arith`, the rule that the SQLite and ArcadeDB classes use). The second one is what proves
+tries first, and the form that folds the date arithmetic (`fold-date-arith`, the rule that the SQLite class uses). The second one is what proves
 that the dates `qgen_text` writes as `date '1998-12-01' - interval '90' day (3)` fold back to the dates of DuckDB's own text.
 
 What it is not: the rows are DuckDB's generator's, not `dbgen`'s (same schema, same scale rules, other random streams), the refresh sets are copies of

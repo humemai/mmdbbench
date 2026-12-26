@@ -635,7 +635,7 @@ def _sample(items, n=READBACK_SAMPLE):
 
 
 def _same_row(got, want):
-    """Whether a row of `SELECT *` is the row of the data, on the columns of the data (ArcadeDB's `*` adds its link properties after them)."""
+    """Whether a row of `SELECT *` is the row of the data, on the columns of the data."""
     return core.rows_equal(nat.plain_rows([list(got)[: len(want)]]), [list(want)])[0]
 
 
@@ -654,9 +654,7 @@ def read_back_lines(eng, sets):
     """(ok, note): the lineitem rows of a sample of the inserted orders, read back by `l_orderkey`, are the input's (as a multiset)."""
     ph = eng.ph
     bad = []
-    width = next(
-        (len(ls[0]) for _, ls in sets if ls), None
-    )  # the columns of an input line; ArcadeDB's `*` adds its link properties
+    width = next((len(ls[0]) for _, ls in sets if ls), None)  # the columns of an input line
     for o, lines in _sample(sets):
         got = eng.fetch(f"SELECT * FROM lineitem WHERE l_orderkey = {ph}", (int(o[0]),))
         if not core.rows_equal(nat.plain_rows(list(r)[:width] for r in got), [list(x) for x in lines])[0]:

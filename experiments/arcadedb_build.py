@@ -56,7 +56,6 @@ _STD = {
     ("server", "native"): "arcadedb_server_native",
 }
 VERSIONS = {
-    "table": _STD,
     "document": _STD,
     "graph": _STD,
     "text_search": _STD,

@@ -248,6 +248,8 @@ SHARED = [
     "experiments/sync_trace.py",
     "experiments/adapter_ci.py",
     "experiments/arcadedb_build.py",
+    "experiments/arcadedb_embedded.py",
+    "experiments/arcadedb_server.py",
     "experiments/net_retry.py",
     ".github/workflows/adapter-smoke.yml",
 ]
@@ -437,15 +439,6 @@ def engine_steps(lane, backend):
     if lane == "document":
         return [(st, []) for st in ("load", "qualify", "capabilities")] + readback_steps(lane, backend)
     if lane == "table":
-        if getattr(
-            registry(lane).get(backend), "JAVA", ""
-        ):  # the class is a JVM argument of the process: one process per class
-            return [
-                ("load", []),
-                ("qualify", []),
-                ("readback", ["--only-class", "bounded"]),
-                ("readback", ["--only-class", "strict"]),
-            ]
         steps = [(st, []) for st in ("load", "qualify", "readback")]
         if getattr(
             registry(lane).get(backend), "TXN_CHECK", False

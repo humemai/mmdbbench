@@ -13,7 +13,6 @@ The label says how the data is stored. It says nothing about speed, and a plain 
 
 | Lane | Database | stored as | Source |
 |---|---|---|---|
-| table | ArcadeDB embedded JVM, ArcadeDB embedded native, ArcadeDB server JVM, ArcadeDB server native | plain: a document type with declared properties | [docs](https://docs.arcadedb.com/arcadedb/concepts/schema) |
 | table | ArangoDB server | plain: a document collection | [docs](https://docs.arango.ai/arangodb/3.12/concepts/data-structure/collections/) |
 | table | SurrealDB embedded, SurrealDB server | plain: a table of records | [docs](https://surrealdb.com/docs/reference/query-language/statements/define/table) |
 | table | HumemDB embedded | built-in: SQL tables | [docs](https://docs.humem.ai/humemdb/latest/data-models/#table) |

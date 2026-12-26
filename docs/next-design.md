@@ -54,7 +54,7 @@ The table is the whole design. The next timed pass (small size) runs a part of i
 
 The 26.12 rows already split this way. The `l1tpc` cells carry an `oltp` and an `olap` workload at the sizes `tpch1` and `tpch10`, and the page has separate documents tables (`docs_oltp`, `docs_olap`) and graph tables (`l2`, `l2olap`). The table lanes keep that split and the same two sizes, so a 26.12 row and a new row of the same lane are laid out the same way, even though the runs do not compare. The graph lanes follow the same split: graph OLTP is the Interactive (transactional) table, `l2`, and graph OLAP is the BI with LSQB (analytical) table, `l2olap`. The twelve lanes replace the eleven of the first version of this design, which had one graph lane.
 
-The table lanes run TPC-H and TPC-C and the document lanes run OpenAlex works, so the two shapes do not share a dataset, and each is shown only in its own sections. SQL engines run tables natively and documents as JSON columns. Document engines run documents natively and the TPC tables as collections, with `$lookup` or an embedded copy, and the cell names the form. ArcadeDB runs both with its table-like and document types.
+The table lanes run TPC-H and TPC-C and the document lanes run OpenAlex works, so the two shapes do not share a dataset, and each is shown only in its own sections. SQL engines run tables natively and documents as JSON columns. Document engines run documents natively and the TPC tables as collections, with `$lookup` or an embedded copy, and the cell names the form. ArcadeDB runs the document lanes and is not measured in the table lanes ([Decisions](decisions.md#arcadedb-is-not-measured-in-the-table-lane-2026-12-26)).
 
 **Added since the first version: full text, time series and key-value.** All three were candidates on #118 and were parked, and all three now run, each as its own lane:
 
@@ -700,11 +700,11 @@ Our seeded subset of a CC0 dataset (OpenAlex) is archived with its checksum, as 
 
 ### 6.1 Roster per lane
 
-The list of the next timed pass was decided on 2026-12-18 ([#788](https://github.com/humemai/mmdbbench/issues/788), [Decisions](decisions.md#the-database-list-of-the-next-timed-pass-2026-12-18)); it replaces the earlier rule that no engine is dropped. It has 4 multi-model databases, each on all seven models, and 9 reference databases, each chosen because it is popular for its model: ArcadeDB, ArangoDB, SurrealDB, and HumemDB; PostgreSQL (with pgvector and TimescaleDB), DuckDB, SQLite, MongoDB, Neo4j, LadybugDB, Qdrant, Elasticsearch, and Redis. The maintainer of this benchmark works on ArcadeDB and maintains HumemDB, and both are on the list for that reason. Each list below is in alphabetical order.
+The list of the next timed pass was decided on 2026-12-18 ([#788](https://github.com/humemai/mmdbbench/issues/788), [Decisions](decisions.md#the-database-list-of-the-next-timed-pass-2026-12-18)); it replaces the earlier rule that no engine is dropped. It has 4 multi-model databases, each on all seven models, and 9 reference databases, each chosen because it is popular for its model: ArcadeDB, ArangoDB, SurrealDB, and HumemDB; PostgreSQL (with pgvector and TimescaleDB), DuckDB, SQLite, MongoDB, Neo4j, LadybugDB, Qdrant, Elasticsearch, and Redis. The maintainer of this benchmark works on ArcadeDB and maintains HumemDB, and both are on the list for that reason. There is one exception to all seven models: ArcadeDB is not measured on the table model ([Decisions](decisions.md#arcadedb-is-not-measured-in-the-table-lane-2026-12-26)). Each list below is in alphabetical order.
 
 | Model | Multi-model databases | Reference databases |
 |---|---|---|
-| Table | ArangoDB, ArcadeDB, HumemDB, SurrealDB | DuckDB, PostgreSQL, SQLite |
+| Table | ArangoDB, HumemDB, SurrealDB (ArcadeDB: not measured) | DuckDB, PostgreSQL, SQLite |
 | Document | ArangoDB, ArcadeDB, HumemDB, SurrealDB | MongoDB, PostgreSQL (JSON), SQLite (JSON) |
 | Graph | ArangoDB, ArcadeDB, HumemDB, SurrealDB | LadybugDB, Neo4j |
 | Vector | ArangoDB, ArcadeDB, HumemDB, SurrealDB | PostgreSQL with pgvector, Qdrant, SQLite (`vec1`, flat) |
@@ -762,7 +762,7 @@ ArcadeDB is the one engine of the roster whose SQL has no ad hoc `JOIN`. Table-s
 
 Each join form needs the data written differently (links, edges, or a copy), so the data model becomes part of the result. The cell therefore names the form and the layout, or says `cannot express` for an ad hoc `JOIN ... ON`. The probe also found statements that run and are wrong, which is why every answer is checked: `UNWIND a, b` over two parallel lists returns the cross product, and a count sub-select without an alias returns null.
 
-In the table lane (2026-12-20, [#851](https://github.com/humemai/mmdbbench/issues/851)) the standard SQL text alone answers 2 of the 22 TPC-H queries in ArcadeDB (Q1 and Q6). The other 20 run as a second form, `sql-links`: the load stores every foreign key also as a record link, and each query is hand-written ArcadeDB SQL over the links (dotted link paths, a sub-select in `FROM` for `HAVING`, `IN (SELECT ...)` for semi-joins, `LET` and correlated sub-selects on indexed columns). On the SF 0.01 stand-in all 22 queries answer equal to the oracle in the four versions. The row says that the load stores links, and its load time and size include them. The document lane's join-like lookup is a correlated sub-select on the unique `id` index. No timed run has used these forms yet.
+ArcadeDB is not measured in the table lanes (2026-12-26, [Decisions](decisions.md#arcadedb-is-not-measured-in-the-table-lane-2026-12-26)). ArcadeDB's SQL is used here for documents. It has no join between two tables that were not linked in advance, so 2 of the 22 TPC-H queries run as published and the other 20 would need links stored at load time and a rewrite by hand. The benchmark therefore shows no table result for ArcadeDB. The document lane's join-like lookup is a correlated sub-select on the unique `id` index. No timed run has used it yet.
 
 A separate PostgreSQL-style SQL language with `JOIN` exists as a prototype in a fork (`humemai/arcadedb`). It is not part of the ArcadeDB engine, it is a decision for the ArcadeDB maintainers, and it is not in the headline of this design. If it lands in a release, the join cells for ArcadeDB are repeated in a later run and the old rows stay.
 

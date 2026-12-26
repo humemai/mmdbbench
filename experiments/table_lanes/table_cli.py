@@ -17,7 +17,7 @@
   standin-data the same from DuckDB's own dbgen, where the official tool cannot be fetched (CI), with a check against DuckDB's expected answers (never a study input)
 
 Run with the engines' packages in one environment, for example
-  uv run --no-project --with duckdb==2.0.1 --with sqlean.py==3.55.0 --with arcadedb-jvm==26.12.1.post1 --with 'psycopg[binary]==3.3.11' python table_lanes/table_cli.py ...
+  uv run --no-project --with duckdb==2.0.1 --with sqlean.py==3.55.0 --with 'psycopg[binary]==3.3.11' python table_lanes/table_cli.py ...
 """
 
 import argparse
@@ -543,10 +543,6 @@ def cmd_readback(a):
     out, bad_any = {}, False
     classes = [engines.CLASS_BOUNDED] + ([engines.CLASS_STRICT] if engines.ENGINES[a.backend].has_check_cell() else [])
     fpath = p(a.work, f"capabilities_{a.backend}.json")
-    if a.only_class:
-        # an engine whose setting is a JVM argument of the process (ArcadeDB embedded) reads one class per process: the call merges its class into the file
-        classes = [c for c in classes if c == a.only_class]
-        out = json.load(open(fpath)) if os.path.exists(fpath) else {}
     for cls in classes:
         eng = make_engine(a.backend, a, cls)
         run_dir = p(a.work, "run", f"readback-{a.backend}-{cls}")
@@ -733,7 +729,6 @@ def parser():
     s = sub.add_parser("readback")
     common(s)
     s.add_argument("--backend", required=True, choices=BACKENDS)
-    s.add_argument("--only-class", default="", choices=["", "bounded", "strict"])
     s.set_defaults(f=cmd_readback)
     s = sub.add_parser("txncheck")
     common(s)

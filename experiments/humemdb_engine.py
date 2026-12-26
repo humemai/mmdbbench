@@ -5,7 +5,7 @@ the place of `eng.cx` right before the timed executions of a read cell, and `sto
 query of three statements adds three per execution.
 
 Counting costs about 0.3 microseconds per statement inside the clock, a tenth of a point read by key. So only the cells whose executions are whole queries are watched. On every
-other HumemDB row (point reads, writes, key-value, several clients) the field is null: not recorded, and not a statement about the engine.
+other HumemDB row (point reads, the short reads of SNB, writes, key-value, several clients) the field is null: not recorded, and not a statement about the engine.
 """
 
 FIELD = "read_engines"

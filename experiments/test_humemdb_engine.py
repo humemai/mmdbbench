@@ -75,7 +75,7 @@ def test_another_database_gets_no_field():
     [
         ("table_lanes/table_cells.py", 1),
         ("document_lanes/document_cells.py", 1),
-        ("graph_lanes/graph_cells.py", 1),
+        ("graph_lanes/graph_cells.py", 2),
         ("text_search_lane/text_search_cells.py", 1),
         ("time_series_lane/time_series_cells.py", 1),
         ("cross_model_lane/cross_model_cells.py", 1),

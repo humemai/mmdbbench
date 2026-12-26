@@ -166,7 +166,10 @@ def _measure_scoped(row, engine, spec, ds, cell, calibrate, calibrate_if_missing
     values = scoped.field_values(spec.scope, n)
     conds = scoped.conditions(spec.scope, n, len(queries))
     cal_idx, time_idx = split_queries(len(queries))
-    cal_idx, time_idx = cal_idx[: scoped.TUNING_QUERIES], time_idx[: scoped.MEASURED_QUERIES]
+    time_idx = time_idx[: scoped.MEASURED_QUERIES]
+    cal_idx = (
+        cal_idx[: scoped.TUNING_QUERIES] or time_idx
+    )  # too few queries to hold some back: chosen on the timed ones, as in an unfiltered cell
 
     def subset(idx):
         qs, cs = queries[idx], [conds[i] for i in idx]

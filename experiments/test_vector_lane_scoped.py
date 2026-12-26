@@ -124,7 +124,7 @@ class FakeScoped(engines.Engine):
         return {}
 
 
-def run(tmp_path, monkeypatch, scope, floor, **attrs):
+def run(tmp_path, monkeypatch, scope, floor, n_queries=50, **attrs):
     rng = np.random.default_rng(7)
     for name, rows in (("b.bin", rng.normal(size=(3000, 8))), ("q.bin", rng.normal(size=(50, 8)))):
         with open(tmp_path / name, "wb") as f:
@@ -144,7 +144,7 @@ def run(tmp_path, monkeypatch, scope, floor, **attrs):
         cpus=None,
         smoke_base=str(tmp_path / "b.bin"),
         n_base=3000,
-        n_queries=50,
+        n_queries=n_queries,
         calibrate=True,
         oppoints_path=str(tmp_path / "op.json"),
     )
@@ -181,6 +181,12 @@ def test_an_index_with_no_breadth_is_measured_once_and_falls_back_to_the_exact_s
     assert row["n_calibration_queries"] == 10 and len(row["calibration_tried"]) == 1
 
 
+def test_a_cell_with_too_few_queries_to_hold_some_back_chooses_on_the_timed_ones(tmp_path, monkeypatch):
+    row = run(tmp_path, monkeypatch, "filtered", floor=40, n_queries=3, ef=40, breadth_kind=None, one_point=True)
+    assert row["error"] is None, row["error"]
+    assert row["n_queries"] == row["n_calibration_queries"] == 3 and row["recall10"] == 1.0
+
+
 def test_humemdb_ranks_by_two_keys_only_in_the_exact_search():
     e = object.__new__(scoped.engine_class("humemdb", "tenant"))
     sent = []
@@ -199,6 +205,7 @@ def test_humemdb_ranks_by_two_keys_only_in_the_exact_search():
     e.search(np.zeros(4), 10)
     assert "'cosine') LIMIT 10" in sent[0] and "'cosine'), id LIMIT 10" in sent[1]
     assert e.one_point and e.breadth_kind is None
+    assert "exact over the rows" in e.index_facts()["index_search"]
 
 
 def test_a_wrong_row_gives_no_speed():

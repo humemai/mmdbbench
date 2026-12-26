@@ -317,6 +317,14 @@ class _HumemDB(Scoped):
         "more: the graph)"
     )
 
+    def index_facts(self):
+        facts = super().index_facts()
+        return (
+            {**facts, "index_search": "not used by these searches: exact over the rows that pass"}
+            if self.exact
+            else facts
+        )
+
     def load(self, base):
         values = self.values(len(base))
         self.cx.execute(f"CREATE TABLE vec (id INTEGER PRIMARY KEY, embedding BLOB, {self.field} INTEGER)")

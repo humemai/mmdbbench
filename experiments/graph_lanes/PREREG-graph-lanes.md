@@ -194,3 +194,17 @@ No LSQB result existed when this was written.
 - **Queries.** ArcadeDB and Neo4j run LSQB's published Cypher unchanged. LadybugDB runs LSQB's published LadybugDB model and texts. ArangoDB runs the AQL and SurrealDB the SurrealQL of the 26.12 code (SurrealDB's Q6, Q7 and Q9 respelled for SurrealDB 3). The SQLite reference runs LSQB's published SQL.
 - **Rewrites.** A form that is not a statement of the pattern is `rewrite` on the row: all SurrealQL forms (sums and products over records), ArangoDB Q7 (a product of counts where LSQB has two optional matches), and HumemDB where its schema cannot hold the published text (one relationship table per pair of labels and no `Message` label: the same count over the tables of each pair, added). HumemDB answers Q6 and Q9 with the published text.
 - **Labels of results.** These are not LDBC Benchmark Results.
+
+## Amendment of 2026-12-26: SNB BI parameters that return rows (added before any timed run of the next pass)
+
+The SNB BI cells took the first five published SF1 parameter sets of each query variant. On the SF1 initial snapshot, all five of BI16a and three of the five of BI17 return no rows. A cell like that says little about the query, and a database that wrongly returned nothing would pass the answer check. The rule is now: the first five published sets that return rows, in the order of LDBC's file. It holds for every query and every database, and it was applied from the answers of the SQLite reference alone.
+
+| variant | published sets | sets that return rows | positions taken (from 0) |
+|---|---|---|---|
+| BI10b | 400 | 75 | 0, 5, 6, 10, 13 |
+| BI14b | 50 | 36 | 0, 2, 3, 4, 5 |
+| BI16a | 400 | 31 | 30, 58, 74, 78, 84 |
+| BI17 | 400 | 68 | 3, 4, 12, 13, 16 |
+| BI16b, BI20a | 400 each | 0 | 0 to 4, as before: an empty answer is the right one |
+
+The other 22 variants do not change, because their first five sets all return rows. `experiments/tools/pick_snb_bi_parameters.py` finds the positions again.

@@ -162,3 +162,20 @@ def test_a_slow_olap_cell_stops_at_its_budgets(monkeypatch):
     monkeypatch.setattr(gc, "OLAP_COLD_BUDGET_S", 0.015)
     row = run()
     assert row["cold_bindings"] == 2 == row["bindings"] and row["bindings_available"] == 4 and ran[2:4] == [0, 1]
+
+
+def test_the_parameters_are_the_first_five_published_sets_that_return_rows():
+    rows = [(v, {"n": i}) for i in range(100) for v in ("16a", "16b")]
+    got = bi._sample(rows, 5, bi.PICKS["1"])
+    assert [(b["variant"], b["p"]["n"]) for b in got] == [
+        (v, n) for a, b in zip(bi.PICKS["1"]["16a"], range(5)) for v, n in (("16a", a), ("16b", b))
+    ]
+    assert [b["p"]["n"] for b in bi._sample(rows, 5)] == [0, 0, 1, 1, 2, 2, 3, 3, 4, 4]  # a size without picks
+    more = [b["p"]["n"] for b in bi._sample(rows, 7, bi.PICKS["1"]) if b["variant"] == "16a"]
+    assert more == [*bi.PICKS["1"]["16a"], 0, 1]  # topped up from the start of the file
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "tools"))
+    from pick_snb_bi_parameters import positions
+
+    assert positions(lambda n: [n] if n % 3 == 1 else [], range(100)) == [1, 4, 7, 10, 13]
+    assert positions(lambda n: [], range(100)) == [0, 1, 2, 3, 4]
+    assert positions(lambda n: [n] if n == 9 else [], range(100)) == [0, 1, 2, 3, 4]

@@ -52,6 +52,7 @@ import document_cells  # noqa: E402
 import graph_cells  # noqa: E402
 import key_value_cells  # noqa: E402
 import lifecycle_cells  # noqa: E402
+import memory_peak  # noqa: E402
 import model_types  # noqa: E402
 import page_build  # noqa: E402
 import small_pass  # noqa: E402
@@ -385,7 +386,9 @@ def table_of(table_id, title, dataset, source, rows, column_order, conditions=()
     directions.update(
         {c: "down" for c in columns if c.endswith((" p50 ms", " p99 ms")) and not c.startswith(("min ", "max "))}
     )
-    directions.update({c: "down" for c in (MEMORY_COLUMN, CPU_COLUMN, DISK_COLUMN) if c in columns})
+    directions.update(
+        {c: "down" for c in (LOAD_MEMORY["load"], MEMORY_COLUMN, CPU_COLUMN, DISK_COLUMN) if c in columns}
+    )
     for column, direction in directions.items():
         if column in up:  # a quality score between 0 and 1: the ratio rule would mark nearly every database
             continue
@@ -660,6 +663,17 @@ def size_entry(label, name, deployment, versions, row_label, cell, word, load, d
     return entry(label, name, deployment, row_label, versions, group or deployment, stats, row_label=row_label)
 
 
+# the memory of a load: name in a verdict -> column (memory_peak.py says what each stage holds)
+LOAD_MEMORY = {
+    "load": "whole load MiB",
+    "data": "rows going in MiB",
+    "index": "building indexes MiB",
+    "finish": "last steps MiB",
+}
+LOAD_MEMORY_NOTE = (
+    "Peak memory (owned) of the database while it loads the data, and of each part of the load: the rows going in, the indexes built after them, and "
+    "the last steps (statistics, a checkpoint, a merge). `in no part of its own`: the database does that work while the rows go in, or has none. A server's figure holds its client too, as everywhere."
+)
 SIZE_COLUMNS = [LOAD_COLUMN, MEMORY_COLUMN, CPU_COLUMN, DISK_COLUMN]
 
 
@@ -859,6 +873,9 @@ def kit_tables(kit, verdict, source):
         overview = overview_tables(slug, source, overview_rows(data["rows_of"], order))
         figures = (lane, slug, data["workloads"], registered, found, verdict.get("loads", {}), versions, source)
         size = [size_table(*figures)]
+        loaded = (lane, slug, registered, found, verdict, versions, source)
+        if lane != "lifecycle":  # its load is a part of the growth cell, with no record of its own
+            size.append(load_memory_table(*loaded))
         four = (f"{slug}-arcadedb-size", f"{_title(slug)}: ArcadeDB, all versions, size and cost")
         arcade = []
         if data["arcade"]:  # a lane where ArcadeDB is not measured has no table of its versions
@@ -873,6 +890,9 @@ def kit_tables(kit, verdict, source):
                 ),
                 size_table(*figures, keep=is_arcadedb, table=four),
             ]
+            if lane != "lifecycle":
+                four = (f"{slug}-arcadedb-load-memory", f"{_title(slug)}: ArcadeDB, all versions, memory of the load")
+                arcade.append(load_memory_table(*loaded, keep=is_arcadedb, table=four))
         durability = []
         if slug in flags:
             flag_row(overview, order, flags[slug])
@@ -902,6 +922,13 @@ def kit_tables(kit, verdict, source):
     return out, []
 
 
+def store_of(lane, cell):
+    """The store that the query cells of a lane open, as the verdict's `loads` name it."""
+    if lane == "text_search":
+        return f"{text_search_data.BY_SCALE[cell['scale']]}/{cell['backend']}.aligned"
+    return table_core.store_name(cell)
+
+
 def size_table(lane, slug, workloads, registered, found, loads, versions, source, keep=in_main_table, table=None):
     """ "Size and cost" of a lane: memory and CPU from each database's cell of one named workload, load time and disk from its load."""
     wanted = SOURCE_WORKLOAD.get(slug, workloads[0])
@@ -922,13 +949,7 @@ def size_table(lane, slug, workloads, registered, found, loads, versions, source
         cell = found[cid]
         outcome = cell.get("outcome", "answered")
         word = None if outcome in FIGURES else outcome
-        # the store the query cells of this lane open
-        store = (
-            f"{text_search_data.BY_SCALE[c['scale']]}/{name}.aligned"
-            if lane == "text_search"
-            else table_core.store_name(c)
-        )
-        record = loads.get(store) or {}
+        record = loads.get(store_of(lane, c)) or {}
         gone = outcome if outcome in ("over cap", "out of memory", "not run") else "not recorded"
         disk = recorded(record.get("store_bytes"), 1048576) or {"text": gone}
         load = recorded(record.get("build_s")) or {"text": gone}
@@ -963,6 +984,59 @@ def size_table(lane, slug, workloads, registered, found, loads, versions, source
     )
     table_id, title = table or (f"{slug}-size", f"{_title(slug)}: size and cost")
     return page_build.keep_under(table_of(table_id, title, "medians", source, rows, SIZE_COLUMNS, runs=False), note)
+
+
+def failed_bulk_load(lane, name, registered, found):
+    """The outcome of the timed bulk load of an engine, in the lanes that have one, when it gave no figure; else None."""
+    if lane not in LOAD_CELL:
+        return None
+    of = [
+        i
+        for i, c in registered.items()
+        if (c["backend"], c["workload"]) == (name, LOAD_CELL[lane][0]) and c["durability_class"] != "strict"
+    ]
+    outcome = found[of[0]].get("outcome", "answered") if of else "answered"
+    return None if outcome in FIGURES else outcome
+
+
+def load_memory_stats(figures, gone):
+    """The columns of a "Memory of the load" row from {name of LOAD_MEMORY: stat, or None for a stage that ran unread}; with no figure at all every column
+    says why (`gone`)."""
+    if not any(figures.values()):
+        return {column: {"text": gone} for column in LOAD_MEMORY.values()}
+    return {
+        column: figures.get(name) or {"text": "not recorded" if name in figures else "in no part of its own"}
+        for name, column in LOAD_MEMORY.items()
+    }
+
+
+def load_memory_of(record):
+    """{name of LOAD_MEMORY: stat or None} of one load record of a verdict (`table_core.load_records`)."""
+    figures = {"load": record.get("load_mem_owned_mib"), **memory_peak.stage_peaks(record)}
+    return {name: recorded(value) for name, value in figures.items()}
+
+
+def load_memory_table(lane, slug, registered, found, verdict, versions, source, keep=in_main_table, table=None):
+    """ "Memory of the load" of a lane: the highest memory of each database while it loads, for the whole load and for each stage of it."""
+    rows = []
+    for name, label, deployment in engines_of(lane):
+        cid = next((i for i, c in registered.items() if c["backend"] == name and slug_of(lane, c) == slug), None)
+        if cid is None or not keep(label):
+            continue
+        record = verdict.get("loads", {}).get(store_of(lane, registered[cid]))
+        failed = None if record else load_over_cap(lane, registered[cid], verdict.get("loads_over_cap", []))
+        gone = (
+            failed.get("outcome", "over cap") if failed else "not recorded"
+        )  # how the load ended, never how a query did
+        stats = load_memory_stats(load_memory_of(record or {}), gone)
+        e = entry(label, name, deployment, label, versions, deployment, stats, row_label=label)
+        failed = failed_bulk_load(
+            lane, name, registered, found
+        )  # the figures of the prepared store stay, and are not ranked
+        rows.append(({**e, "not_ranked": {LOAD_MEMORY["load"]: failed} if failed else {}}, None))
+    table_id, title = table or (f"{slug}-load-memory", f"{_title(slug)}: memory of the load")
+    out = table_of(table_id, title, "one load", source, rows, list(LOAD_MEMORY.values()), runs=False)
+    return page_build.keep_under(out, LOAD_MEMORY_NOTE)
 
 
 def _title(slug):
@@ -1009,6 +1083,7 @@ def vector_tables(verdict, versions, source):
     change_columns = [FLAG_COLUMN, *change_columns]
     details, arcade, size, rows_of = [], [], [], []
     arcade_size, arcade_changes = [], []
+    loading, arcade_loading = [], []
     for dataset in datasets:
         main, changed, engines = [], [], {}
         for name, label, deployment in order:
@@ -1055,6 +1130,18 @@ def vector_tables(verdict, versions, source):
                             group=f"{deployment} {dataset}",
                         )
                         rows.append((e, word))  # load and search are one cell here, so its outcome counts for both
+                for kept, rows in ((in_main_table(label), loading), (is_arcadedb(label), arcade_loading)):
+                    if kept:
+                        stats = load_memory_stats(
+                            {} if word else dict(cell.get("load_memory") or {}), word or "not recorded"
+                        )
+                        row_label, group = f"{label}, {dataset}", f"{deployment} {dataset}"
+                        rows.append(
+                            (
+                                entry(label, name, deployment, row_label, versions, group, stats, row_label=row_label),
+                                word,
+                            )
+                        )
             if in_main_table(label):
                 main.append(row(label, deployment))
             if is_arcadedb(label):
@@ -1081,9 +1168,16 @@ def vector_tables(verdict, versions, source):
         table = table_of(table_id, title, "medians", source, rows, SIZE_COLUMNS, runs=False)
         return page_build.keep_under(table, note)  # both size tables need it beside their figures
 
+    def load_memory(table_id, title, rows):
+        table = table_of(table_id, title, "medians", source, rows, list(LOAD_MEMORY.values()), runs=False)
+        return page_build.keep_under(table, LOAD_MEMORY_NOTE)
+
     sizes = [size_of("vector-size", "Vector: size and cost", size)]
+    sizes.append(load_memory("vector-load-memory", "Vector: memory of the load", loading))
     arcades = [table_of("vector-arcadedb", "Vector: ArcadeDB, all versions", "small", source, arcade, main_columns)]
     arcades.append(size_of("vector-arcadedb-size", "Vector: ArcadeDB, all versions, size and cost", arcade_size))
+    title = "Vector: ArcadeDB, all versions, memory of the load"
+    arcades.append(load_memory("vector-arcadedb-load-memory", title, arcade_loading))
     if changes:
         title = "Vector: ArcadeDB, all versions, changing top 10"
         arcades.append(table_of("vector-arcadedb-changes", title, "small", source, arcade_changes, change_columns))

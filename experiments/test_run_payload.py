@@ -35,6 +35,15 @@ SAMPLE_IDS = [f"q{i}" for i in range(200)]
 SAMPLE_SHA = text_search_data.sample_sha256(SAMPLE_IDS)
 
 
+def stages(**peaks):
+    """The memory fields of a load: `prepare` and `check` are the harness's own, so their peaks are in no figure."""
+    parts = {"prepare": 999.0, **peaks, "check": 999.0}
+    return {
+        "load_mem_owned_mib": max(peaks.values()),
+        "load_stages": [{"stage": k, "s": 1.0, "mem_owned_mib": v, "mem_file_mib": 1.0} for k, v in parts.items()],
+    }
+
+
 def write_fields(lane, engine, klass):
     """The durability fields of a write row, made by the functions the lanes call: key-value and lifecycle name them their own way."""
     back = {"journal_mode": f"{engine} as asked"}
@@ -89,7 +98,8 @@ def kit_verdict(lane, special=None):
     stores = {table_core.store_name(c) for c in rp.registered_cells(lane).values()}
     if lane == "text_search":
         stores = {f"nq/{b}.aligned" for b in stores}
-    verdict["loads"] = {s: {"build_s": 7.0, "index_s": 1.0, "store_bytes": 3 * 1048576} for s in stores}
+    memory = stages(data=60.0, index=90.0)
+    verdict["loads"] = {s: {"build_s": 7.0, "index_s": 1.0, "store_bytes": 3 * 1048576, **memory} for s in stores}
     return verdict
 
 
@@ -113,6 +123,7 @@ def vector_files(folder, outcomes=None):
                 mem_owned_mib=200.0,
                 cpu_window_s=3.0,
                 disk_bytes=5 * 1048576,
+                **stages(data=40.0 + n, index=80.0, finish=70.0),
                 outcome=outcomes.get(cid, row.get("outcome")),
                 durability_readback={"wal": arm},
                 loss_window="a window",
@@ -421,18 +432,20 @@ def test_overview_size_and_cost_then_collapsed_tables(built):
     blocks = payload["lane_blocks"]["table-olap"]
     assert [b.get("tableId") for b in payload["lane_blocks"]["key-value"][2:5]] == [
         "key-value-size",
+        "key-value-load-memory",
         "key-value-durability",
-        "key-value-strict-cost",
     ]
-    assert [b.get("tableId") for b in blocks[:3]] == [
+    assert [b.get("tableId") for b in blocks[:4]] == [
         "table-olap-overview-embedded",
         "table-olap-overview-server",
         "table-olap-size",
+        "table-olap-load-memory",
     ]
-    assert [b["type"] for b in blocks[3:]] == ["details"]  # no table of ArcadeDB's versions: it is not measured here
+    assert [b["type"] for b in blocks[4:]] == ["details"]  # no table of ArcadeDB's versions: it is not measured here
     assert payload["lane_blocks"]["document-olap"][-1]["body"] == [
         {"type": "benchmarkTable", "tableId": "document-olap-arcadedb"},
         {"type": "benchmarkTable", "tableId": "document-olap-arcadedb-size"},
+        {"type": "benchmarkTable", "tableId": "document-olap-arcadedb-load-memory"},
     ]
     table, rows = cells_of(payload, "table-olap-overview-embedded")
     assert "PostgreSQL" not in table["columns"] and "SQLite" in table["columns"]
@@ -452,6 +465,88 @@ def test_overview_size_and_cost_then_collapsed_tables(built):
     assert rows["Qdrant, sift1m"]["load s"]["median"] == 30.0
     assert rows["Qdrant, sift1m"]["disk MiB"] == {"median": 5.0, "min": 5.0, "max": 5.0, "n": 3, "best": True}
     assert rows["Qdrant, sift1m"]["CPU s"]["median"] == 3.0
+
+
+def test_the_memory_of_the_load_is_shown_per_stage(built):
+    _, payload = built
+    columns = ["whole load MiB", "rows going in MiB", "building indexes MiB", "last steps MiB"]
+    table, rows = cells_of(payload, "document-olap-load-memory")
+    assert table["columns"] == ["stored as", *columns]
+    mine = [rows["HumemDB embedded"][c] for c in columns]
+    assert mine == [
+        {"median": 90.0, "best": True},
+        {"median": 60.0},
+        {"median": 90.0},
+        {"text": "in no part of its own"},
+    ]
+    assert rp.LOAD_MEMORY_NOTE in table["conditions"]
+    _, rows = cells_of(payload, "vector-load-memory")
+    mine = [rows["Qdrant, sift1m"][c]["median"] for c in columns]
+    assert mine == [80.0, 41.0, 80.0, 70.0]  # medians over the runs: each run of a vector cell loads its own store
+    ids = {t["id"] for t in payload["tables"]}
+    assert {i.removesuffix("-size") for i in ids if i.endswith("-size")} - {"lifecycle", "lifecycle-arcadedb"} == {
+        i.removesuffix("-load-memory") for i in ids if i.endswith("-load-memory")
+    }
+
+
+def test_a_load_with_no_memory_record_says_why():
+    verdict = kit_verdict("key_value")
+    verdict["loads"]["sqlite"] = {"build_s": 7.0, "index_s": 1.0, "store_bytes": 1}
+    tables = rp.kit_tables("key_value", verdict, "x")[0]["key-value"][0]
+    table = next(t for t in tables if t["id"] == "key-value-load-memory")
+    row = next(e["metrics"] for e in table["entries"] if e["backend_key"] == "sqlite")
+    assert {row[c]["text"] for c in rp.LOAD_MEMORY.values()} == {"not recorded"}
+    # a query that ran out of memory says nothing about the load; a load that did leaves a record of its own
+    first = next(i for i, c in rp.registered_cells("key_value").items() if c["backend"] == "sqlite")
+    for change, word in (
+        ({}, "not recorded"),
+        ({"loads_over_cap": [{"name": "sqlite", "outcome": "out of memory"}]}, "out of memory"),
+    ):
+        verdict["cells"][first] = {"outcome": "out of memory", "n": 0}
+        verdict["loads"].pop("sqlite", None)
+        tables = rp.kit_tables("key_value", {**verdict, **change}, "x")[0]["key-value"][0]
+        table = next(t for t in tables if t["id"] == "key-value-load-memory")
+        row = next(e["metrics"] for e in table["entries"] if e["backend_key"] == "sqlite")
+        assert {row[c]["text"] for c in rp.LOAD_MEMORY.values()} == {word}
+    same = {
+        "load_stages": [
+            {"stage": n, "mem_owned_mib": m}
+            for n, m in (("data", 5.0), ("index", 9.0), ("data", 7.0), ("check", 50.0), ("finish", None))
+        ]
+    }
+    assert rp.memory_peak.stage_peaks(same) == {"data": 7.0, "index": 9.0, "finish": None}
+    stats = rp.load_memory_stats(
+        rp.load_memory_of(
+            {"load_mem_owned_mib": 9.0, "load_stages": [*same["load_stages"][:1], same["load_stages"][-1]]}
+        ),
+        "x",
+    )
+    assert [s.get("median", s.get("text")) for s in stats.values()] == [
+        9.0,
+        5.0,
+        "in no part of its own",
+        "not recorded",
+    ]
+
+
+def test_the_memory_of_a_failed_load_is_never_best_and_a_failed_vector_cell_says_so(tmp_path):
+    verdict = kit_verdict("time_series")
+    cid = next(
+        i
+        for i, c in rp.registered_cells("time_series").items()
+        if (c["backend"], c["workload"], c["durability_class"]) == ("sqlite", rp.LOAD_CELL["time_series"][0], "bounded")
+    )
+    verdict["cells"][cid] = {"outcome": "wrong", "n": 0}
+    verdict["loads"]["sqlite"]["load_mem_owned_mib"] = 1.0
+    tables = rp.kit_tables("time_series", verdict, "x")[0]["time-series"][0]
+    table = next(t for t in tables if t["id"] == "time-series-load-memory")
+    whole = {e["backend_key"]: e["metrics"]["whole load MiB"] for e in table["entries"]}
+    assert whole["sqlite"] == {"median": 1.0} and whole["humemdb"]["best"]
+    vector_files(tmp_path / "run", {"qdrant/sift1m": "out of memory"})
+    tables = rp.vector_tables(json.loads((tmp_path / "run/verdict.json").read_text()), {}, "x")[0][0]
+    table = next(t for t in tables if t["id"] == "vector-load-memory")
+    row = next(e["metrics"] for e in table["entries"] if e["backend"] == "Qdrant, sift1m")
+    assert {row[c]["text"] for c in rp.LOAD_MEMORY.values()} == {"out of memory"}
 
 
 def test_an_outcome_without_a_speed_is_shown_as_its_word(built):

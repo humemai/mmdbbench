@@ -6,6 +6,7 @@ import statistics
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # experiments/: shared_queue.py
+import memory_peak  # noqa: E402
 import shared_queue as sq  # noqa: E402
 
 METRICS = ("p50_ms", "qps", "load_s")
@@ -153,6 +154,14 @@ def resource_figures(rows):
     """{name: over_runs} of the resources the counted runs hold."""
     found = {name: over_runs(r.get(name) for r in rows) for name in RESOURCES}
     return {name: x for name, x in found.items() if x}
+
+
+def load_memory_figures(rows):
+    """{"load": over_runs of the peak of the whole load, stage: over_runs of its peak} of the counted runs: each run of a vector cell loads its own store.
+    None is a stage that ran and that no run could read."""
+    peaks = [{"load": r.get("load_mem_owned_mib"), **memory_peak.stage_peaks(r)} for r in rows]
+    names = dict.fromkeys(name for p in peaks for name in p)
+    return {name: over_runs(p.get(name) for p in peaks) for name in names}
 
 
 def spread_flag(figures, holder=None):

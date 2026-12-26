@@ -680,7 +680,7 @@ def run_cell(eng, cell, row, transactions=TRANSACTIONS, warm=WARM):
             **{s.replace(" ", "_"): sum(a[1] == s for a in mine) for s in ("committed", "rolled back", "failed")},
             "retries": sum(a[2] for a in mine),
             "median_ms": _pct(lat, 0.5),
-            "p95_ms": _pct(lat, 0.95),
+            **client_runner.tail_fields([x * 1000 for x in lat]),
         }
     lat = sorted(a[3] for a in answers if a[1] != "failed")
     # a transaction that never went through is not throughput
@@ -693,8 +693,7 @@ def run_cell(eng, cell, row, transactions=TRANSACTIONS, warm=WARM):
             "client_mode": mode,
             "total_s": got["wall_s"],
             **metrics,
-            "p95_ms": _pct(lat, 0.95),
-            "p99_ms": _pct(lat, 0.99),
+            **client_runner.tail_fields([x * 1000 for x in lat]),
             "retries": sum(a[2] for a in everything),
             "failed_transactions": failed,
             "transactions": by_type,

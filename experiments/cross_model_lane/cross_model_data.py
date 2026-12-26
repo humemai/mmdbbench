@@ -474,14 +474,14 @@ def draw_params(root, profile, seed=SEED):
     params["CM09"] = [{"id": pool.pop()} for _ in range(k)]
     new0 = max(ids) + 1
     params["CM08"] = []
+    rng08 = random.Random(f"{seed}/CM08")
     for j in range(k):
         refs = sorted(rng.sample(ids, min(5, len(ids))))
-        base = corpus.vec[rng.choice(ids)]
         params["CM08"].append(
             {
                 "id": new0 + j,
                 "record": [f"case {new0 + j}", YEAR0 + YEARS, COURTS[rng.randrange(len(COURTS))], 0, 0, 1],
-                "vector": _unit(base),
+                "vector": _query(rng08, corpus),  # new, not a copy of a loaded one (PREREG, amendment of 2026-12-26)
                 "refs": refs,
             }
         )

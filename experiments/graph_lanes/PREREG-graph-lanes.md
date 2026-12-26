@@ -217,4 +217,6 @@ The rule is unchanged: the published text first, a rewrite only where the engine
 - **SNB Interactive:** IC1, IC6, IC9, IC12, IC13, IS2, IS6, IS7, INS4, and INS6. A list property is read as a list, so the client parses no JSON text.
 - **SNB BI:** BI2, BI3, BI9, BI12, and BI17 run the official Cypher.
 
+The official IC13 returns no row for two people without a path, where the definition says -1. The client answers -1 then, for every engine that runs that text (Neo4j, ArcadeDB, and HumemDB), as it does for MongoDB.
+
 What stays a rewrite, each for what 0.7.0 refuses: IC10 (a pattern predicate on an element of a list; the birthday now comes from `datetime()`), IC14 (`allShortestPaths()`, returning a path), INS1 (`CALL { }`, and a value from a nested list; the list properties are now written in the `CREATE`), INS7 (a relationship end on two tables; the tags are now in the first statement), BI1 (a label predicate in a `WITH`), BI4 and BI16 (`CALL { }`), BI8 (pattern comprehension), BI10 (`apoc`), and BI13 (a collected list of nodes that is unwound and read later).

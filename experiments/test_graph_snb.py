@@ -109,7 +109,7 @@ def test_an_in_process_engine_replays_the_stand_in(root, tmp_path, name, module)
     eng.snb_update("INS1", {**added, "personId": alone})
     path = getattr(eng, eng.QUERY_FORM)("IC13", {"person1Id": added["personId"], "person2Id": alone})
     eng.close()
-    assert path == [(-1,)]
+    assert path == [[-1]]
     assert {f["outcome"] for f in forms.values()} <= {"answered", "rewrite"}, {
         q: f for q, f in forms.items() if f["outcome"] not in ("answered", "rewrite")
     }

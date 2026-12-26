@@ -113,6 +113,8 @@ def test_a_cell_runs_the_mix_and_the_conditions_hold(loaded, clients):
     assert row["answer_ok"], row["answer_note"]
     assert row["ops"] == 200 and row["failed_transactions"] == 0 and row["clients"] == clients
     assert all(row["transactions"][t]["count"] == n * 2 for t, n in tpcc.MIX.items())
+    tails = [row, *row["transactions"].values()]  # 200 transactions: a p95, and no p99 of so few
+    assert all(x["p95_ms"] > 0 and x["p99_ms"] is None for x in tails)
 
 
 def test_the_customer_of_a_last_name_is_the_middle_one_in_byte_order(loaded):

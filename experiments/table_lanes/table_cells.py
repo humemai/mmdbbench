@@ -503,6 +503,7 @@ def run_olap(eng, cell, form, queries, ref, row, cap_s=core.CAP_S, w=core.W_TIME
             "digest_stable": core.digest_rows(last) == digest,
             "metrics": {"median_ms": statistics.median(times)},
             "median_ms": statistics.median(times),
+            **client_runner.tail_fields(times),
             "min_ms": min(times),
             "max_ms": max(times),
         }
@@ -785,13 +786,12 @@ def run_oltp(eng, cell, ws, row):
         row.update({"warm_ops": len(warm), **client_runner.row_fields(many, mode, eng.klass == "in-process", ok, note)})
         return row
     lat.sort()
-    p95 = lat[min(len(lat) - 1, int(0.95 * len(lat)))] if lat else None
     row.update(
         {
             "ops": len(timed),
             "warm_ops": len(warm),
             "median_ms": statistics.median(lat),
-            "p95_ms": p95,
+            **client_runner.tail_fields(lat),
             "total_s": wall,
             "ops_per_s": len(timed) / wall if wall > 0 else None,
             "answer_ok": bool(ok),

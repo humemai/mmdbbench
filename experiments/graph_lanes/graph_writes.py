@@ -23,6 +23,7 @@ for p_ in (HERE, TL, os.path.dirname(HERE)):
         sys.path.insert(0, p_)
 
 import graph_data as data  # noqa: E402
+import client_runner  # noqa: E402
 import memory_peak  # noqa: E402
 import table_cells as tcells  # noqa: E402
 
@@ -267,7 +268,7 @@ def run_write(eng, cell, params, golden, row, cap_s, warm_budget_s, timed_budget
             "w_reduced": len(times) < available,
             "cold_ms": cold_s * 1000,
             "median_ms": median,
-            "p95_ms": ordered[min(len(ordered) - 1, int(0.95 * len(ordered)))],
+            **client_runner.tail_fields(ordered),
             "min_ms": ordered[0],
             "max_ms": ordered[-1],
             "total_s": spent,

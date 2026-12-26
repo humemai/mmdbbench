@@ -29,6 +29,7 @@ import graph_data as data  # noqa: E402
 import graph_writes as writes  # noqa: E402
 import table_cells as tcells  # noqa: E402
 import table_core as core  # noqa: E402
+import client_runner  # noqa: E402
 import hostjob  # noqa: E402
 import humemdb_engine  # noqa: E402
 import memory_peak  # noqa: E402
@@ -307,6 +308,7 @@ def run_point_query(eng, cell, form, params, golden, row, on_cap, cap_s=core.CAP
             "answer_rows": rows_n[:20],
             "metrics": {"median_ms": statistics.median(times)},
             "median_ms": statistics.median(times),
+            **client_runner.tail_fields(times),
             "min_ms": min(times),
             "max_ms": max(times),
         }
@@ -378,6 +380,7 @@ def run_query(eng, cell, form, params, golden, row, on_cap, cap_s=core.CAP_S, w=
             "answer_rows": [rows_n[i] for i in sorted(rows_n)],
             "metrics": {"median_ms": statistics.median(times)},
             "median_ms": statistics.median(times),
+            **client_runner.tail_fields(times),
             "min_ms": min(times),
             "max_ms": max(times),
         }

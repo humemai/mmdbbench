@@ -57,6 +57,15 @@ def percentile(xs, q):
     return xs[min(len(xs) - 1, int(q * len(xs)))] if xs else None
 
 
+P99_MIN_OPS = 1000  # a 99th percentile of fewer operations is the maximum or close to it
+
+
+def tail_fields(times_ms):
+    """`p95_ms` and `p99_ms` of a cell's timed operations; no p99 under `P99_MIN_OPS` operations."""
+    xs = sorted(times_ms)
+    return {"p95_ms": percentile(xs, 0.95), "p99_ms": percentile(xs, 0.99) if len(xs) >= P99_MIN_OPS else None}
+
+
 class WrongAnswer(Exception):
     """A session got an answer that cannot be right, such as no row for a key that must exist. It is the database's result, not a failure of the harness."""
 
@@ -507,7 +516,7 @@ def run(opener, warm, timed, mode="processes", cap=False, clients=CLIENTS, run_s
         "ops_per_s": ops / wall if wall > 0 else None,
         "median_ms": statistics.median(lat) if lat else None,
         "p95_ms": percentile(lat, 0.95),
-        "p99_ms": percentile(lat, 0.99) if ops >= 1000 else None,
+        "p99_ms": percentile(lat, 0.99) if ops >= P99_MIN_OPS else None,
         "retries": sum(r["retries"] for r in results.values()),
         "per_client": [len(results[t]["lat"]) for t in range(clients)],
         "answers": answers,

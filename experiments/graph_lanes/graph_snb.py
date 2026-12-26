@@ -44,6 +44,7 @@ import graph_engine_embedded as embedded  # noqa: E402
 import graph_engine_humemdb as humem  # noqa: E402
 import graph_engine_mongodb as mongo  # noqa: E402
 import graph_engine_surrealdb as surreal  # noqa: E402
+import client_runner  # noqa: E402
 import memory_peak  # noqa: E402
 import snb_data as sd  # noqa: E402
 import table_cells as tcells  # noqa: E402
@@ -1500,7 +1501,7 @@ def run_update(eng, cell, params, row, cap_s, budget_s, clock=time.perf_counter)
             "w_reduced": len(times) < available,
             "cold_ms": times[0],
             "median_ms": median,
-            "p95_ms": ordered[min(len(ordered) - 1, int(0.95 * len(ordered)))],
+            **client_runner.tail_fields(ordered),
             "min_ms": ordered[0],
             "max_ms": ordered[-1],
             "total_s": spent,

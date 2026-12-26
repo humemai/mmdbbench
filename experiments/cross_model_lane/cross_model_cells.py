@@ -36,6 +36,7 @@ import cross_model_data as data  # noqa: E402
 import table_cells as tcells  # noqa: E402
 import table_core as core  # noqa: E402
 import cross_model_effort as ceff  # noqa: E402
+import client_runner  # noqa: E402
 import hostjob  # noqa: E402
 import humemdb_engine  # noqa: E402
 import memory_peak  # noqa: E402
@@ -358,6 +359,7 @@ def run_reads(eng, cell, method, params, grader, row, on_cap, cap_s=core.CAP_S, 
             "recall10_passes": [round(math.fsum(p_) / len(p_), 6) for p_ in pass_recalls],
             "metrics": {"median_ms": statistics.median(times)},
             "median_ms": statistics.median(times),
+            **client_runner.tail_fields(times),
             "min_ms": min(times),
             "max_ms": max(times),
         }
@@ -423,6 +425,7 @@ def run_writes(eng, cell, method, params, grader, row, on_cap, cap_s=core.CAP_S)
             "recall10_min": recall10_min,
             "metrics": {"median_ms": statistics.median(times)} if times else {},
             "median_ms": statistics.median(times) if times else None,
+            **client_runner.tail_fields(times),
             "min_ms": min(times) if times else None,
             "max_ms": max(times) if times else None,
         }

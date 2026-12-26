@@ -29,6 +29,7 @@ import bounded_class as bc  # noqa: E402
 import time_series_data as data  # noqa: E402
 import table_cells as tcells  # noqa: E402
 import table_core as core  # noqa: E402
+import client_runner  # noqa: E402
 import hostjob  # noqa: E402
 import humemdb_engine  # noqa: E402
 import memory_peak  # noqa: E402
@@ -228,6 +229,7 @@ def run_query(eng, cell, form, params, golden, row, on_cap, cap_s=core.CAP_S, w=
             "answer_rows": rows_n,
             "metrics": {"median_ms": statistics.median(times)},
             "median_ms": statistics.median(times),
+            **client_runner.tail_fields(times),
             "min_ms": min(times),
             "max_ms": max(times),
         }
@@ -350,8 +352,7 @@ def run_append(eng, params, files, profile, row, on_cap, cap_s=core.CAP_S, budge
         row.update(
             {
                 "median_ms": med,
-                "p95_ms": ls[min(len(ls) - 1, int(0.95 * len(ls)))],
-                "p99_ms": ls[min(len(ls) - 1, int(0.99 * len(ls)))],
+                **client_runner.tail_fields(ls),
                 "total_s": wall,
                 "points_per_s": points / wall,
                 "metrics": {"median_ms": med},

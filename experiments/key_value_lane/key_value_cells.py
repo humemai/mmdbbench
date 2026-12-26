@@ -29,6 +29,7 @@ import bisect  # noqa: E402
 from client_runner import (  # noqa: E402
     LATENCY_NOTE,
     MODES as CLIENT_MODES,
+    P99_MIN_OPS,
     ClientError,
     PeerFailed,
     collect,
@@ -70,8 +71,6 @@ TIMED_LIMIT_S = 120.0
 WARM_LIMIT_S = 20.0
 TIMED_LIMIT_ENV = "KV_TIMED_LIMIT_S"
 WARM_LIMIT_ENV = "KV_WARM_LIMIT_S"
-# A row with fewer completed timed operations than this has no p99 (a 99th percentile of fewer samples is the maximum or close to it).
-P99_MIN_OPS = 1000
 
 
 def client_mode():

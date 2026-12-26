@@ -510,14 +510,12 @@ def run_oltp(eng, cell, form, params, golden, insert_files, profile, row, loaded
         ok, note = not bad, (f"{len(bad)} of {len(ops)} works differ from the loaded record" if bad else "")
     else:
         ok, note = check_state(eng, wl, params, golden, warm + timed, before, got_all)
-    lat_sorted = sorted(lat)
-    p95 = lat_sorted[min(len(lat) - 1, int(0.95 * len(lat)))] if lat else None
     row.update(
         {
             "ops": len(timed),
             "warm_ops": len(warm),
             "median_ms": statistics.median(lat),
-            "p95_ms": p95,
+            **client_runner.tail_fields(lat),
             "total_s": wall,
             "ops_per_s": len(timed) / wall if wall > 0 else None,
             "answer_ok": bool(ok),
@@ -595,6 +593,7 @@ def run_olap(eng, cell, form, params, row, on_cap, cap_s=core.CAP_S, w=core.W_TI
             "answer_cold_ok": bool(ok_cold),
             "metrics": {"median_ms": statistics.median(times)},
             "median_ms": statistics.median(times),
+            **client_runner.tail_fields(times),
             "min_ms": min(times),
             "max_ms": max(times),
         }

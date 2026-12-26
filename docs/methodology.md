@@ -34,6 +34,7 @@ In the table lanes each database stores a column in the type its own documentati
 - The 8-client cells run as a second part, one cell at a time, with 6 CPUs for the clients and 6 for the server.
 - Every database in a lane has the same full memory cap. A timed run gets 1.2 times its calibrated peak plus a fixed margin, never more than the full cap. If it ends for memory below the full cap, it runs again at the full cap. A served database has no swap, as an embedded one has none.
 - Inside that cap, Neo4j and Elasticsearch get the heap their makers recommend, by the same tables as in the 26.12 run ([Neo4j](#neo4j-heap-and-page-cache), [Elasticsearch](#elasticsearch-heap)). ArcadeDB gets a maximum heap of three quarters of the cap, with no pinned initial heap and its default page cache.
+- Every database runs the package or image that its makers publish, with the processor instructions that this build picks by itself. No build is changed to use more or fewer of them. The one exception is the SQLite extension `vec1`, which we compile from its source, with AVX2 and FMA. The benchmark host has AVX2 and no AVX-512, so a database with AVX-512 code runs its AVX2 code here, and could rank differently on a processor with AVX-512. The run's `env.txt` names the processor and its instruction sets.
 
 ## Time limits
 

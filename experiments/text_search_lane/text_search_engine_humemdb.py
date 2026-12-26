@@ -34,6 +34,7 @@ import os
 import time
 
 import text_search_engines as te  # noqa: E402
+import memory_peak  # noqa: E402
 import text_search_data as data  # noqa: E402
 import table_engines as tl  # noqa: E402
 import humemdb_pin  # noqa: E402  (table_engines puts experiments/ on sys.path)
@@ -162,12 +163,14 @@ class TextHumemDB(te.TextMixin, tl.Engine):
 
     def _create_index(self):
         if self.config == "aligned":
+            memory_peak.stage("index")
             self.cx.execute(
                 f"INSERT INTO {TABLE}({TABLE}) VALUES('optimize')"
             )  # the index step of the SQLite arm: merge the segments into one
             self.cx.execute(f"INSERT INTO {IDS} SELECT id, rowid FROM {TABLE}")  # and the id index
             return
         cols = ", ".join(f"d.{c}" for c in self._indexed())
+        memory_peak.stage("index")
         self.cx.cypher(
             f"CREATE FULLTEXT INDEX {FT} IF NOT EXISTS FOR (d:docs) ON EACH [{cols}] OPTIONS {{indexConfig: {{`fulltext.analyzer`: 'standard'}}}}"
         )
@@ -192,6 +195,7 @@ class TextHumemDB(te.TextMixin, tl.Engine):
         }
 
     def finish_store(self):
+        memory_peak.stage("finish")
         self.cx.execute("PRAGMA wal_checkpoint(TRUNCATE)")
 
     def apparent_bytes(self):
@@ -340,6 +344,7 @@ class TextHumemDB(te.TextMixin, tl.Engine):
                 "UPDATE docs SET embedding = vec1_from_json(?) WHERE id = ?",
                 [(json.dumps([float(x) for x in matrix[j]]), ids[j]) for j in range(i, min(i + 2000, len(ids)))],
             )
+        memory_peak.stage("index")
         self.cx.cypher(
             f"CREATE VECTOR INDEX {VEC} IF NOT EXISTS FOR (d:docs) ON d.embedding OPTIONS {{indexConfig: {{`vector.dimensions`: {dim}, `vector.similarity_function`: 'cosine'}}}}"
         )

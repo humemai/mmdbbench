@@ -319,10 +319,12 @@ class SnbSQLite(Snb):
         cx.execute("PRAGMA journal_mode=WAL")
         cx.execute("PRAGMA synchronous=OFF")
         t0 = time.time()
+        memory_peak.stage("data")
         cx.execute("BEGIN")
         for t, (cols, _, _) in SQL_SCHEMA.items():
             cx.execute(f"CREATE TABLE {t} ({cols})")
         _sql_fill(cx, data_dir)
+        memory_peak.stage("index")
         for t, (_, pk, indexed) in SQL_SCHEMA.items():
             if t not in (
                 "message",
@@ -333,9 +335,11 @@ class SnbSQLite(Snb):
             for c in indexed:
                 cx.execute(f"CREATE INDEX ix_{t}_{c} ON {t} ({c})")
         cx.execute("COMMIT")
+        memory_peak.stage("finish")
         cx.execute("ANALYZE")
         cx.execute("PRAGMA wal_checkpoint(TRUNCATE)")
         build_s = time.time() - t0
+        memory_peak.stage("check")
         self.cx = cx
         counts = self.snb_counts()
         cx.close()
@@ -440,24 +444,32 @@ def _sql_fill(cx, root):
 
     for label in ("City", "Country", "Continent"):
         put("place", "pl_placeid, pl_name, pl_type", ([i, n, label.lower()] for i, n in sd.rows(root, label)))
+    memory_peak.stage("index")
     cx.execute("CREATE UNIQUE INDEX pk_place_ ON place (pl_placeid)")
+    memory_peak.stage("data")
     for f in ("City_isPartOf_Country", "Country_isPartOf_Continent"):
         cx.executemany("UPDATE place SET pl_containerplaceid = ?2 WHERE pl_placeid = ?1", sd.rows(root, f))
     for label in ("University", "Company"):
         put(
             "organisation", "o_organisationid, o_name, o_type", ([i, n, label.lower()] for i, n in sd.rows(root, label))
         )
+    memory_peak.stage("index")
     cx.execute("CREATE INDEX tmp_org ON organisation (o_organisationid)")
+    memory_peak.stage("data")
     for loc in ("University_isLocatedIn_City", "Company_isLocatedIn_Country"):
         cx.executemany("UPDATE organisation SET o_placeid = ?2 WHERE o_organisationid = ?1", sd.rows(root, loc))
     put("tagclass", "tc_tagclassid, tc_name", sd.rows(root, "TagClass"))
+    memory_peak.stage("index")
     cx.execute("CREATE INDEX tmp_tc ON tagclass (tc_tagclassid)")
+    memory_peak.stage("data")
     cx.executemany(
         "UPDATE tagclass SET tc_subclassoftagclassid = ?2 WHERE tc_tagclassid = ?1",
         sd.rows(root, "TagClass_isSubclassOf_TagClass"),
     )
     put("tag", "t_tagid, t_name", sd.rows(root, "Tag"))
+    memory_peak.stage("index")
     cx.execute("CREATE INDEX tmp_tag ON tag (t_tagid)")
+    memory_peak.stage("data")
     cx.executemany("UPDATE tag SET t_tagclassid = ?2 WHERE t_tagid = ?1", sd.rows(root, "Tag_hasType_TagClass"))
 
     cx.execute("CREATE UNIQUE INDEX pk_person ON person (p_personid)")
@@ -678,6 +690,7 @@ class SnbLadybug(_Cypher):
                 put(e[0], self.file_rows(e[0], sd.rows(data_dir, e[0])))
             self._db(path)
             t0 = time.time()
+            memory_peak.stage("data")
             for label in sd.NODES:
                 cols = ", ".join(f"{c} {self.TEMPORAL.get(c) or self.TYPE[k]}" for c, k in sd.columns(label))
                 self.cx.execute(f"CREATE NODE TABLE {label}({cols}, PRIMARY KEY(id))")
@@ -696,6 +709,7 @@ class SnbLadybug(_Cypher):
                     self.cx.execute(f"COPY {t} FROM '{tmp}/{f}.csv' ({options}{pair})")
             self.after_load()
             build_s = time.time() - t0
+            memory_peak.stage("check")
         counts = self.snb_counts()
         self.close()
         check_counts("ladybugdb load", counts, manifest_counts(data_dir))
@@ -756,6 +770,7 @@ class SnbHumemDB(_Cypher):
         self._connect(path)
         cx = self.cx
         t0 = time.time()
+        memory_peak.stage("data")
         with cx.transaction():
             for n in sd.NODES:
                 cols = sd.columns(n)
@@ -772,13 +787,16 @@ class SnbHumemDB(_Cypher):
                 )
                 for chunk in sd.batched(sd.rows(data_dir, f)):
                     cx.executemany(f"INSERT INTO {f} VALUES ({', '.join('?' * (3 if prop else 2))})", chunk)
+        memory_peak.stage("index")
         cx.executescript(_humem_graph())
         for label, prop in INDEXED:
             for n in [label] if label in sd.NODES else [x for x, s in sd.SUPER.items() if s == label]:
                 cx.execute(f"CREATE INDEX ix_{n}_{prop} ON {n} ({prop})")
+        memory_peak.stage("finish")
         cx.execute("ANALYZE")
         cx.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchall()
         build_s = time.time() - t0
+        memory_peak.stage("check")
         counts = self.snb_counts()
         self.close()
         check_counts("humemdb load", counts, manifest_counts(data_dir))
@@ -905,9 +923,10 @@ class SnbArango(_Own):
                     for r in sd.rows(root, f)
                 ),
             )
+        memory_peak.stage("index")
         for c, field in self.AQL_INDEXES:
             db.collection(c).add_persistent_index(fields=[field], name=f"ix_{field}")
-        check_counts("arangodb load", self.stored_counts(db), manifest_counts(root))
+        check_counts("arangodb load", memory_peak.aside("check", lambda: self.stored_counts(db)), manifest_counts(root))
 
     def stored_counts(self, db):
         out = {}
@@ -1020,9 +1039,10 @@ class SnbSurreal(_Own):
             for chunk in sd.batched(sd.rows(root, f)):
                 edges = [{"in": rid(x, r[0]), "out": rid(y, r[1]), **({prop: r[2]} if prop else {})} for r in chunk]
                 self._retry(f"INSERT RELATION INTO {kind} $rows RETURN NONE", {"rows": edges})
+        memory_peak.stage("index")
         for table, field in self.SQL_INDEXES:
             self._define_index(f"ix_{table}_{field}", table, field)
-        counts = self.counts()
+        counts = memory_peak.aside("check", self.counts)
         check_counts(f"{self.name} load", counts, manifest_counts(root))
         return counts
 
@@ -1197,12 +1217,15 @@ class SnbMongo(_Own):
             self._up(vol)
             container_start_s = time.time() - t_start
             t0 = time.time()
+            memory_peak.stage("data")
             version = self.cl.server_info()["version"]
             mongo.mb.import_files(self.cname, mongo.DBNAME, files, self.cpus, False)
+            memory_peak.stage("index")
             for coll, keys, opts in self.indexes():
                 self.db[coll].create_index([(k, 1) for k in keys], **opts)
             self.after_indexes()
             build = time.time() - t0
+            memory_peak.stage("check")
             counts = self.snb_counts()
             check_counts("mongodb load", counts, manifest_counts(data_dir))
             self.cl.close()

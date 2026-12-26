@@ -40,6 +40,7 @@ for p_ in (HERE, TL):
 
 import time_series_data as data  # noqa: E402
 import table_engines as tl  # noqa: E402
+import memory_peak  # noqa: E402
 import hostjob  # noqa: E402
 import table_engine_surrealdb as tse  # noqa: E402
 import table_engine_arangodb as tar  # noqa: E402
@@ -341,6 +342,7 @@ class TsSQLite(TsKeyedLayout, TsBase, tl.SQLiteEngine):
                 self.many(self.insert_sql(m), rows)
         self.commit()
         t0 = time.perf_counter()
+        memory_peak.stage("index")
         self.create_indexes(schema)
         return {"path": self.BULK_PATH, "batches": 1, "index_build_s": time.perf_counter() - t0}
 
@@ -360,11 +362,14 @@ class TsSQLite(TsKeyedLayout, TsBase, tl.SQLiteEngine):
             f"PRAGMA synchronous={self.PRAGMA_SYNC[self.durability]}"
         )  # the class, set explicitly (the load commits once at its end)
         t0 = time.time()
+        memory_peak.stage("data")
         self.create_schema(prep[0], with_indexes=False)
         info = self.ingest(prep)
+        memory_peak.stage("finish")
         self.exec("ANALYZE")
         self.exec("PRAGMA wal_checkpoint(TRUNCATE)")
         build = time.time() - t0
+        memory_peak.stage("check")
         counts = self.counts()
         self.close()
         return {
@@ -429,6 +434,7 @@ class TsDuckDB(TsBase, tl.DuckDBEngine):
         for m in schema.m:
             self.exec(f"COPY {m} FROM '{os.path.join(self.csv_dir, m + '.csv')}' (FORMAT csv, HEADER false)")
         t0 = time.perf_counter()
+        memory_peak.stage("index")
         self.create_indexes(schema)
         return {"path": self.BULK_PATH, "batches": 1, "index_build_s": time.perf_counter() - t0}
 
@@ -444,13 +450,16 @@ class TsDuckDB(TsBase, tl.DuckDBEngine):
         self.duckdb = duckdb
         self.cx = duckdb.connect(path, config=self.duckdb_config())
         t0 = time.time()
+        memory_peak.stage("data")
         self.create_schema(prep[0], with_indexes=False)
         tmp = os.path.join(store, "csv")
         os.makedirs(tmp, exist_ok=True)
-        self.bulk_prepare(prep, tmp)
+        memory_peak.aside("prepare", lambda: self.bulk_prepare(prep, tmp))
         info = self.ingest(prep)
+        memory_peak.stage("finish")
         self.exec("CHECKPOINT")
         build = time.time() - t0
+        memory_peak.stage("check")
         counts = self.counts()
         self.close()
         shutil.rmtree(tmp, ignore_errors=True)
@@ -528,6 +537,7 @@ class TsPostgres(TsBase, tl.PostgresEngine):
     def ingest_bulk(self, schema, batches, run_dir):
         self._copy(batches)
         t0 = time.perf_counter()
+        memory_peak.stage("index")
         self.create_indexes(schema)
         return {"path": self.BULK_PATH, "batches": 1, "index_build_s": time.perf_counter() - t0}
 
@@ -540,13 +550,16 @@ class TsPostgres(TsBase, tl.PostgresEngine):
         vol = f"ts_pg_golden_{uuid.uuid4().hex[:8]}"
         tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, vol)
         t0 = time.time()
+        memory_peak.stage("data")
         self._create_db(self._start(vol, None, self._flags()))
         self.cx = self._connect()
         self.create_schema(prep[0], with_indexes=False)
         info = self.ingest(prep)
+        memory_peak.stage("finish")
         self.exec("ANALYZE")
         self.exec("CHECKPOINT")
         build = time.time() - t0
+        memory_peak.stage("check")
         counts = self.counts()
         self.cx.close()
         self.cx = None
@@ -838,6 +851,7 @@ class SurrealTsMixin:
                     self.q(f"INSERT INTO {m} $docs RETURN NONE", {"docs": docs})
         t0 = time.perf_counter()
         if not self.INDEX_BEFORE_LOAD:
+            memory_peak.stage("index")
             self.create_indexes(schema)
         return {"path": self.BULK_PATH, "batches": len(batches), "index_build_s": time.perf_counter() - t0}
 
@@ -964,11 +978,12 @@ class TsSurrealEmbedded(SurrealTsMixin, TsBase, tl.Engine):
         shutil.rmtree(path, ignore_errors=True)
         prep = data.prepare_batches(data.files_of(data_dir), 10_000)
         t0 = time.time()
+        memory_peak.stage("data")
         self._connect(path)
         try:
             self.create_schema(prep[0], with_indexes=False)
             info = self.ingest(prep)
-            counts = self.counts()
+            counts = memory_peak.aside("check", self.counts)
         finally:
             self.close()
         return {"build_s": time.time() - t0, "rows": counts, "bulk_path": info["path"], "indexes": self.index_plan()}
@@ -1065,6 +1080,7 @@ class TsSurrealServer(SurrealTsMixin, TsBase, tse.SurrealEngine):
         vol = f"ts_sdb_golden_{uuid.uuid4().hex[:8]}"
         self._prepare_volume(vol)
         t0 = time.time()
+        memory_peak.stage("data")
         ok = False
         try:
             self._start(vol)
@@ -1072,8 +1088,9 @@ class TsSurrealServer(SurrealTsMixin, TsBase, tse.SurrealEngine):
             version = str(self.cx.version()).replace("surrealdb-", "")
             self.create_schema(prep[0], with_indexes=False)
             info = self.ingest(prep)
-            counts = self.counts()
+            counts = memory_peak.aside("check", self.counts)
             build = time.time() - t0
+            memory_peak.stage("check")
             self.cx.close()
             self.cx = self.db = None
             tl._sh("docker", "stop", "-t", "120", self.cname)
@@ -1272,6 +1289,7 @@ class TsArangoDB(TsBase, tar.ArangoEngine):
                     docs = [dict(zip(cols, r)) for r in rows[i : i + self.BATCH]]
                     ac.imported(col.import_bulk(docs, halt_on_error=True, details=False, sync=self._sync()), len(docs))
         t0 = time.perf_counter()
+        memory_peak.stage("index")
         self.create_indexes(schema)
         return {"path": self.BULK_PATH, "batches": len(batches), "index_build_s": time.perf_counter() - t0}
 
@@ -1303,6 +1321,7 @@ class TsArangoDB(TsBase, tar.ArangoEngine):
         vol = f"ts_arango_golden_{uuid.uuid4().hex[:8]}"
         tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, vol)
         t0 = time.time()
+        memory_peak.stage("data")
         ok = False
         try:
             self._start(vol)
@@ -1311,8 +1330,9 @@ class TsArangoDB(TsBase, tar.ArangoEngine):
             version = self.db.version()
             self.create_schema(prep[0], with_indexes=False)
             info = self.ingest(prep)
-            counts = self.counts()
+            counts = memory_peak.aside("check", self.counts)
             build = time.time() - t0
+            memory_peak.stage("check")
             self.client.close()
             self.client = self.db = None
             self._stop()
@@ -1679,11 +1699,14 @@ class TsArcadeEmbedded(ArcadeTsSql, TsBase, tl.Engine):
         prep = data.prepare_batches(data.files_of(data_dir), 10_000)
         self.db = self.cx = arcadedb.create_database(path, **self._kw())
         t0 = time.time()
+        memory_peak.stage("data")
         self.create_schema(prep[0], with_indexes=False)
         info = self.ingest(prep)
-        counts = self.counts()
+        counts = memory_peak.aside("check", self.counts)
         build = time.time() - t0
+        memory_peak.stage("finish")
         settle = self.wait_compacted()
+        memory_peak.stage("check")
         back = self.settings()["txWalFlush"]
         self.close()
         size = sum(os.path.getsize(os.path.join(d, f)) for d, _, fs in os.walk(path) for f in fs)
@@ -1906,11 +1929,14 @@ class TsArcadeServer(ArcadeTsSql, TsBase, tl.Engine):
             self._start(vol)
             self.server_command(f"create database {ARCADE_DB}")
             t0 = time.time()
+            memory_peak.stage("data")
             self.create_schema(prep[0], with_indexes=False)
             info = self.ingest(prep)
-            counts = self.counts()
+            counts = memory_peak.aside("check", self.counts)
             build = time.time() - t0
+            memory_peak.stage("finish")
             settle = self.wait_compacted()
+            memory_peak.stage("check")
             back = self.settings()["txWalFlush"]
             self.http.close()
             self.http = None

@@ -28,6 +28,7 @@ import time
 import uuid
 
 import time_series_engines as te  # noqa: E402
+import memory_peak  # noqa: E402
 import table_engines as tl  # noqa: E402
 import table_engine_mongodb as tm  # noqa: E402
 import mongo_bulk as mb  # noqa: E402
@@ -206,6 +207,7 @@ class TsMongoDB(te.TsBase, tm.MongoEngine):
             self.durability == tl.CLASS_STRICT,
         )
         t0 = time.perf_counter()
+        memory_peak.stage("index")
         self.create_indexes(schema)
         return {"path": self.BULK_PATH, "batches": len(batches), "index_build_s": time.perf_counter() - t0}
 
@@ -230,15 +232,17 @@ class TsMongoDB(te.TsBase, tm.MongoEngine):
         tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, vol)
         tmp = os.path.join(store, "ndjson")
         t0 = time.time()
+        memory_peak.stage("data")
         ok = False
         try:
             self._up(vol)
             version = self.cl.server_info()["version"]
             self.create_schema(prep[0], with_indexes=False)
-            self.bulk_prepare(prep, tmp)
+            memory_peak.aside("prepare", lambda: self.bulk_prepare(prep, tmp))
             info = self.ingest(prep)
-            counts = self.counts()
+            counts = memory_peak.aside("check", self.counts)
             build = time.time() - t0
+            memory_peak.stage("check")
             self.cl.close()
             self.cl = self.db = None
             self._stop()

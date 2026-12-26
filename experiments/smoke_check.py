@@ -30,6 +30,24 @@ def _key(cell_id, row):
         return None
 
 
+def servers_not_measured(rows):
+    """The faults of the meter: an engine that runs in a container (its class, or on rows without one its image) and shows no CPU time of its server in any row. The memory and CPU on those rows are those of our
+    client alone, and nothing else on them says so (four vector engines, until 2026-12-26)."""
+    seen = {}
+    for r in rows:
+        cls = r.get("engine_class")  # the class decides: an embedded class can inherit the image of the served one
+        served = cls in ("served", "composed") if cls else r.get("image") or r.get("container_image")
+        if (
+            served and r.get("cpu_window_client_s") is not None
+        ):  # a timed part with CPU figures; no server figure beside it means that the server could not be read
+            seen.setdefault(r.get("backend"), []).append(r.get("cpu_window_server_s") or 0)
+    return [
+        f"{b}: no CPU time of its server in any of {len(v)} rows, so its container was not on the meter"
+        for b, v in sorted(seen.items())
+        if not any(x > 0 for x in v)
+    ]
+
+
 def problems(rows, expected, cell_id, stubs=(), errors=(), ok_outcomes=OK_OUTCOMES):
     """The faults of one smoke run. `rows` are the rows file, `expected` the cells the run had to cover (dicts `cell_id` can name), `stubs` the backends
     whose `not run` is declared, `errors` the lines of exceptions the run printed (load, qualify)."""
@@ -38,7 +56,7 @@ def problems(rows, expected, cell_id, stubs=(), errors=(), ok_outcomes=OK_OUTCOM
         k = _key(cell_id, r)
         if k is not None:
             by_cell.setdefault(k, []).append(r)
-    out = list(errors)
+    out = [*errors, *servers_not_measured(rows)]
     for c in expected:
         k = cell_id(c)
         got = by_cell.get(k)

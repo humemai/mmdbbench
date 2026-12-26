@@ -26,6 +26,7 @@ if TL not in sys.path:
 import document_data as data  # noqa: E402
 import document_indexes as idx  # noqa: E402
 import table_engines as tl  # noqa: E402
+import memory_peak  # noqa: E402
 import arcadedb_embedded as arc  # noqa: E402  (after `table_engines`, which puts experiments/ on the path)
 
 from document_base import IDS_CHUNK, DocBase  # noqa: E402,F401  (the base class is in its own module; the names stay here)
@@ -86,6 +87,7 @@ class DocSQLite(DocBase, tl.SQLiteEngine):
         # The same `synchronous`, batch size and transaction size as the HumemDB load, so the SQLite row shows what HumemDB adds and not a setting (humemai/mmdbbench#880).
         cx.execute(f"PRAGMA synchronous={self.CLASS_SETTINGS[self.durability]['synchronous']}")
         t0, n = time.time(), 0
+        memory_peak.stage("data")
         cx.execute("CREATE TABLE works (id TEXT PRIMARY KEY, doc TEXT NOT NULL)")
 
         def flush(rows):
@@ -102,7 +104,9 @@ class DocSQLite(DocBase, tl.SQLiteEngine):
                 batch = []
         if batch:
             flush(batch)
+        memory_peak.stage("index")
         self.create_indexes(cx)
+        memory_peak.stage("finish")
         cx.execute("ANALYZE")
         cx.execute("PRAGMA wal_checkpoint(TRUNCATE)")
         cx.close()
@@ -346,6 +350,7 @@ class DocPostgres(DocBase, tl.PostgresEngine):
         vol = f"tl_pg_golden_{tl.uuid.uuid4().hex[:8]}"
         tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, vol)
         t0 = time.time()
+        memory_peak.stage("data")
         cx = self._start(vol, None)
         cx.execute(f"CREATE DATABASE {self.DBNAME}")
         cx.close()
@@ -358,12 +363,15 @@ class DocPostgres(DocBase, tl.PostgresEngine):
             for i, _, raw in data.iter_docs(self.load_files(data_dir)):
                 cp.write_row((i, raw.decode("utf-8")))
                 n += 1
+        memory_peak.stage("index")
         for name, _, _ in idx.LIST:
             if name not in idx.ARRAYS:
                 cx.execute(f"CREATE INDEX {name} ON works ({', '.join(self.index_columns(name))})")
         cx.execute("CREATE INDEX ix_topics ON works USING gin ((doc->'topics') jsonb_path_ops)")
         cx.execute("CREATE INDEX ix_authors ON works USING gin ((doc->'authorships') jsonb_path_ops)")
+        memory_peak.stage("finish")
         self.finish_load(cx)  # VACUUM (ANALYZE) and a checkpoint, inside the load time (humemai/mmdbbench#880)
+        memory_peak.stage("check")
         cx.close()
         tl._sh("docker", "stop", "-t", "120", self.cname)
         tl.remove_container(self.cname, check=True)
@@ -598,6 +606,7 @@ class DocArcade(DocBase, arc.ArcadeEngine):
         shutil.rmtree(path, ignore_errors=True)
         db = arcadedb.create_database(path, **self._kw())
         t0, n = time.time(), 0
+        memory_peak.stage("data")
         db.command("sql", "CREATE DOCUMENT TYPE Work")
         for prop, kind in (
             ("id", "STRING"),
@@ -616,9 +625,12 @@ class DocArcade(DocBase, arc.ArcadeEngine):
                 batch = []
         if batch:
             db.insert_many("Work", batch, parallel=True)
-        stored = int(db.query("sql", "SELECT count(*) AS n FROM Work").to_list()[0]["n"])
+        stored = int(
+            memory_peak.aside("check", lambda: db.query("sql", "SELECT count(*) AS n FROM Work").to_list())[0]["n"]
+        )
         if stored != n:
             raise SystemExit(f"stored {stored} of {n} works, the load lost records")
+        memory_peak.stage("index")
         self.create_indexes(lambda sql: db.command("sql", sql))
         db.close()
         return {

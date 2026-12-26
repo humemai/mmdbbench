@@ -59,6 +59,7 @@ import document_data as data  # noqa: E402
 import document_base as de  # noqa: E402  (DocBase; the registry document_engines imports this file at its end)
 import document_indexes as idx  # noqa: E402
 import table_engines as tl  # noqa: E402
+import memory_peak  # noqa: E402
 import hostjob  # noqa: E402
 import arango_common  # noqa: E402
 
@@ -219,6 +220,7 @@ class DocArango(de.DocBase, tl.Engine):
         vol = f"tl_arango_golden_{uuid.uuid4().hex[:8]}"
         tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, vol)
         t0 = time.time()
+        memory_peak.stage("data")
         self._start(vol)
         try:
             self.sysdb.create_database(DBNAME)
@@ -235,16 +237,18 @@ class DocArango(de.DocBase, tl.Engine):
             if batch:
                 self._import(col, batch)
                 n += len(batch)
-            stored = col.count()
+            stored = memory_peak.aside("check", col.count)
             if stored != n:
                 raise SystemExit(f"stored {stored} of {n} works, the load lost records")
             t_load = time.time() - t0
             t1 = time.time()
+            memory_peak.stage("index")
             for name, fields, _ in idx.LIST:
                 if name == "ix_authors":  # one `[*]` per persistent index: D15 is a scan
                     continue
                 col.add_persistent_index(fields=list(fields), name=name)
             index_s = time.time() - t1
+            memory_peak.stage("check")
         finally:
             try:
                 self._stop()

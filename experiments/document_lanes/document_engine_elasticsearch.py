@@ -53,6 +53,7 @@ if HERE not in sys.path:
 
 import document_data as data  # noqa: E402
 import document_engines as de  # noqa: E402  (a partly loaded module here: `document_engines` imports this file after it defines DocBase)
+import memory_peak  # noqa: E402
 import table_engines as tl  # noqa: E402
 import hostjob  # noqa: E402  (after `table_engines`, which puts experiments/ on the path)
 import vendor_memory  # noqa: E402
@@ -319,6 +320,7 @@ class DocElasticsearch(de.DocBase, tl.Engine):
         vol = f"tl_es_golden_{uuid.uuid4().hex[:8]}"
         tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, vol)
         t0 = time.time()
+        memory_peak.stage("data")
         es = None
         try:
             es = self._start(vol)
@@ -352,10 +354,12 @@ class DocElasticsearch(de.DocBase, tl.Engine):
                 if getattr(e, "errors", None):  # the client's BulkIndexError: say what the server refused
                     raise RuntimeError(f"{e} first: " + json.dumps(e.errors[0], default=str)[:600])
                 raise
+            memory_peak.stage("index")  # the segment merge
             es.indices.put_settings(index=INDEX, settings={"refresh_interval": None})
             es.indices.refresh(index=INDEX)
             es.indices.forcemerge(index=INDEX, max_num_segments=1)
             es.indices.flush(index=INDEX)
+            memory_peak.stage("index")
             es.indices.create(
                 index=LOOKUP,
                 settings={"index.mode": "lookup", "number_of_replicas": 0},
@@ -364,12 +368,13 @@ class DocElasticsearch(de.DocBase, tl.Engine):
             copied = es.options(request_timeout=4 * 3600).reindex(
                 source={"index": INDEX, "_source": ["id", "type"]}, dest={"index": LOOKUP}, refresh=True
             )
-            if copied.get("failures") or int(es.count(index=LOOKUP)["count"]) != n:
+            if copied.get("failures") or int(memory_peak.aside("check", lambda: es.count(index=LOOKUP))["count"]) != n:
                 raise SystemExit(
                     f"the lookup index of D16 did not take all {n} works: {str(copied.get('failures'))[:300]}"
                 )
             es.indices.forcemerge(index=LOOKUP, max_num_segments=1)
             es.indices.flush(index=LOOKUP)
+            memory_peak.stage("check")
             stored = int(es.count(index=INDEX)["count"])
             if stored != n:
                 raise SystemExit(f"stored {stored} of {n} works, the load lost records")

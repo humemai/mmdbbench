@@ -38,6 +38,7 @@ for p_ in (HERE, TL, os.path.dirname(HERE)):
     if p_ not in sys.path:
         sys.path.insert(0, p_)
 
+import memory_peak  # noqa: E402
 import bounded_class as bc  # noqa: E402
 
 import graph_base  # noqa: E402
@@ -205,6 +206,7 @@ class GraphBolt(graph_base.GraphBase, tl.Engine):
         self._start(golden)
         container_start_s = time.time() - t_start  # the container start is apart from the clock of the load (#883)
         t0 = time.time()
+        memory_peak.stage("data")
         try:
             with self.driver.session() as s:
                 for label in LABELS:
@@ -231,6 +233,7 @@ class GraphBolt(graph_base.GraphBase, tl.Engine):
                     tables["has_tag"],
                 )
                 build_s = time.time() - t0
+                memory_peak.stage("check")
                 counts = self.counts_in(s)
             version = self.server_version()
         finally:
@@ -435,6 +438,7 @@ class GraphNeo4j(writes.CypherWrites, GraphBolt):
         try:
             self.write_import_files(tables, csv_dir)  # file writing is apart from the clock of the load (#883)
             t0 = time.time()
+            memory_peak.stage("data")
             heap, cache, _ = self.memory()
             self.cname = f"gl-neo4j-import-{uuid.uuid4().hex[:10]}"  # recorded so that a failed import is cleaned up
             r = subprocess.run(
@@ -468,15 +472,18 @@ class GraphNeo4j(writes.CypherWrites, GraphBolt):
             if r.returncode:
                 raise RuntimeError("neo4j-admin database import failed: " + (r.stdout + r.stderr).strip()[-600:])
             self.import_s = time.time() - t0
+            memory_peak.stage("prepare")  # the start of the server is no part of the import or the index build
             t_start = time.time()
             self._start(golden)
             container_start_s = time.time() - t_start  # the container start is apart from the clock of the load (#883)
             t1 = time.time()
             with self.driver.session() as s:
+                memory_peak.stage("index")
                 for label in self.LABELS:
                     s.run(self.index_ddl(label)).consume()
                 self.await_indexes(s)
                 build_s = self.import_s + (time.time() - t1)
+                memory_peak.stage("check")
                 counts = self.counts_in(s)
             self.check_counts(counts, tables)
             version = self.server_version()

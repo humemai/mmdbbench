@@ -314,7 +314,9 @@ def test_the_learned_peak_takes_the_higher_of_the_container_before_and_after_the
 
 def test_a_served_engines_changes_row_has_its_containers_peak(tmp_path, monkeypatch):
     monkeypatch.setattr(changes.memory_peak, "container_peak_by_name_mib", lambda name, *a: 321.0)
-    _, second = run(tmp_path, monkeypatch, name="c", docker_args=lambda self: [])
+    for m in (cell, changes):
+        monkeypatch.setattr(m, "container_of", lambda e: "c")
+    _, second = run(tmp_path, monkeypatch, name="c")
     assert second["container_peak_mib"] == 321.0
 
 
@@ -322,7 +324,9 @@ def test_a_served_engines_changes_row_has_the_swap_its_server_could_use(tmp_path
     stop = changes.memory_peak.Meter.stop
     monkeypatch.setattr(changes.memory_peak.Meter, "stop", lambda self: {**stop(self), "server_swap_max_bytes": 0})
     monkeypatch.setattr(changes.memory_peak, "container_peak_by_name_mib", lambda name, *a: 321.0)
-    _, second = run(tmp_path, monkeypatch, name="c", docker_args=lambda self: [])
+    for m in (cell, changes):
+        monkeypatch.setattr(m, "container_of", lambda e: "c")
+    _, second = run(tmp_path, monkeypatch, name="c")
     assert second["server_swap_max_bytes"] == 0
 
 

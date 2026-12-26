@@ -28,6 +28,7 @@ for p_ in (HERE, DOC, TL, os.path.dirname(HERE)):
     if p_ not in sys.path:
         sys.path.insert(0, p_)
 
+import memory_peak  # noqa: E402
 import bounded_class as bc  # noqa: E402
 
 import graph_base  # noqa: E402
@@ -210,6 +211,7 @@ class GraphArangoDB(graph_base.GraphBase, tl.Engine):
                 r = col.import_bulk(rows[i : i + BATCH], halt_on_error=True, details=False, sync=False)
                 if r.get("errors") or r.get("created") != len(rows[i : i + BATCH]):
                     raise RuntimeError(f"the import into {c} answered {r}")
+        memory_peak.stage("index")
         db.collection("knows").add_persistent_index(fields=["src", "dst"], name="ix_knows")
         db.collection("message").add_persistent_index(fields=["creator"], name="ix_creator")
         db.collection("has_tag").add_persistent_index(fields=["message"], name="ix_hastag")
@@ -226,6 +228,7 @@ class GraphArangoDB(graph_base.GraphBase, tl.Engine):
         self._start(vol)
         container_start_s = time.time() - t_start  # the container start is apart from the clock of the load (#883)
         t0 = time.time()
+        memory_peak.stage("data")
         try:
             self.sysdb.create_database(DBNAME)
             db = self.client.db(DBNAME, username="root", password=PASSWORD, verify=True)
@@ -233,6 +236,7 @@ class GraphArangoDB(graph_base.GraphBase, tl.Engine):
             build_s = (
                 time.time() - t0
             )  # the load clock ends when the queries are allowed (indexes built); the counts are a check
+            memory_peak.stage("check")
             counts = self.stored_counts(db)
         finally:
             self._stop()

@@ -42,6 +42,7 @@ for p_ in (HERE, TL, DL, GL, os.path.dirname(HERE)):
     if p_ not in sys.path:
         sys.path.insert(0, p_)
 
+import memory_peak  # noqa: E402
 import cross_model_data as data  # noqa: E402
 from cross_model_effort import EffortMixin, ef_ladder, nprobe_ladder  # noqa: E402
 import table_engines as tl  # noqa: E402
@@ -418,14 +419,18 @@ class CmSQLite(CmBase, tl.SQLiteEngine):
         self.cx.execute("PRAGMA journal_mode=WAL")
         self.cx.execute("PRAGMA synchronous=OFF")  # the bulk load only; every run sets its class explicitly
         t0 = time.time()
+        memory_peak.stage("data")
         for s in self.schema_ddl():
             self.exec(s)
         self.bulk_insert(data_dir)
+        memory_peak.stage("index")
         for s in self.index_ddl():
             self.exec(s)
+        memory_peak.stage("finish")
         self.exec("ANALYZE")
         self.exec("PRAGMA wal_checkpoint(TRUNCATE)")
         build = time.time() - t0
+        memory_peak.stage("check")
         self._register()
         info = self.load_info(build, path)
         self.close()
@@ -635,17 +640,21 @@ class CmPostgres(EffortMixin, CmBase, tl.PostgresEngine):
         cx0 = self._start(vol, None, self._flags())
         container_start_s = time.time() - t_start  # the container start is apart from the clock of the load (#883)
         t0 = time.time()
+        memory_peak.stage("data")
         cx0.execute(f"CREATE DATABASE {self.DBNAME}")
         cx0.close()
         self.cx = self._connect()
         for s in self.schema_ddl():
             self.exec(s)
         self.bulk_insert(data_dir)
+        memory_peak.stage("index")
         for s in self.index_ddl():
             self.exec(s)
+        memory_peak.stage("finish")
         self.exec("ANALYZE")
         self.exec("CHECKPOINT")
         build = time.time() - t0
+        memory_peak.stage("check")
         rows = self.counts()
         self.cx.close()
         self.cx = None
@@ -799,6 +808,7 @@ class CmArango(EffortMixin, DocArango):
         self._start(vol, ("--vector-index", "true"))
         container_start_s = time.time() - t_start  # the container start is apart from the clock of the load (#883)
         t0 = time.time()
+        memory_peak.stage("data")
         try:
             self.sysdb.create_database(self.DBNAME)
             self._connect()
@@ -814,10 +824,12 @@ class CmArango(EffortMixin, DocArango):
                 arango_common.imported(ecol.import_bulk(es, halt_on_error=True, details=False, sync=False), len(es))
             t_load = time.time() - t0
             t1 = time.time()
+            memory_peak.stage("index")
             col.add_persistent_index(fields=["year"], name="ix_year")
             nlists, nprobe = arango_common.vector_index(col, "embedding", self.dim, n_docs)
             index_s = time.time() - t1
             build_s = time.time() - t0
+            memory_peak.stage("check")
             rows = {"records": col.count(), "edges": ecol.count(), "vectors": col.count()}
         finally:
             try:
@@ -1241,6 +1253,7 @@ class CmSurreal(EffortMixin, DocSurreal):
             self._start(vol)
             container_start_s = time.time() - t_start  # the container start is apart from the clock of the load (#883)
             t0 = time.time()
+            memory_peak.stage("data")
             self._retry_conflict(
                 f"DEFINE INDEX ix_emb ON records FIELDS embedding HNSW DIMENSION {self.dim} DIST COSINE TYPE F32"
             )
@@ -1248,10 +1261,12 @@ class CmSurreal(EffortMixin, DocSurreal):
             self._stream_load(data_dir)
             t_load = time.time() - t0
             t1 = time.time()
+            memory_peak.stage("index")
             self._define_index("ix_year", "year")
             settle = surreal_common.await_hnsw_settled(self.cx, "records", "embedding", self.dim)
             index_s = time.time() - t1
             build_s = time.time() - t0
+            memory_peak.stage("check")
             rows = self.counts()
             tl._sh("docker", "stop", "-t", "120", self.cname)
             tl.remove_container(self.cname, check=True)
@@ -1651,6 +1666,7 @@ class CmArcadeMixin(EffortMixin):
         }
 
     def after_load(self, plan):
+        memory_peak.stage("index")
         self.command(
             "sql",
             f'CREATE INDEX ON Paper (embedding) LSM_VECTOR METADATA {{"dimensions": {self.dim}, "similarity": "COSINE", "quantization": "NONE"}}',
@@ -1943,6 +1959,7 @@ class CmSurrealEmbedded(CmSurreal):
         path = os.path.join(store, self.DIRNAME)
         shutil.rmtree(path, ignore_errors=True)
         t0 = time.time()
+        memory_peak.stage("data")
         self._open_store(path)
         self._retry_conflict(
             f"DEFINE INDEX ix_emb ON records FIELDS embedding HNSW DIMENSION {self.dim} DIST COSINE TYPE F32"
@@ -1951,9 +1968,11 @@ class CmSurrealEmbedded(CmSurreal):
         self._stream_load(data_dir)
         t_load = time.time() - t0
         t1 = time.time()
+        memory_peak.stage("index")
         self._define_index("ix_year", "year")
         settle = surreal_common.await_hnsw_settled(self.cx, "records", "embedding", self.dim)
         index_s = time.time() - t1
+        memory_peak.stage("check")
         rows = self.counts()
         self.close()
         size = sum(os.path.getsize(os.path.join(r, f)) for r, _, fs in os.walk(path) for f in fs)
@@ -2054,6 +2073,7 @@ class CmBoltMixin:
         self._start(golden)
         container_start_s = time.time() - t_start  # the container start is apart from the clock of the load (#883)
         t0 = time.time()
+        memory_peak.stage("data")
         try:
             with self.driver.session() as s:
                 for ddl in self.schema_ddl():
@@ -2071,9 +2091,11 @@ class CmBoltMixin:
                     ).consume()
                 t_load = time.time() - t0
                 t1 = time.time()
+                memory_peak.stage("index")
                 self.make_vector_index(s, src["records"])
                 index_s = time.time() - t1
                 build_s = time.time() - t0
+                memory_peak.stage("check")
             counts = self.counts()
             want = {k: src[k] for k in ("records", "edges", "vectors")}
             if counts != want:

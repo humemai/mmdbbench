@@ -17,6 +17,7 @@ import document_data as data
 import document_engines as de
 import table_engines as tl
 import arcadedb_server as tas  # after `table_engines`, which puts experiments/ on the path
+import memory_peak  # noqa: E402
 
 BATCH = 1000
 
@@ -130,6 +131,7 @@ class DocArcadeServer(tas.ArcadeServerEngine, de.DocArcade):
         vol = f"tl_adb_golden_{uuid.uuid4().hex[:8]}"
         tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, vol)
         t0, n, ok = time.time(), 0, False
+        memory_peak.stage("data")
         try:
             self._start(vol)
             self.server_command(f"create database {self.DB}")
@@ -155,10 +157,12 @@ class DocArcadeServer(tas.ArcadeServerEngine, de.DocArcade):
                     batch = []
             if batch:
                 flush(batch)
-            stored = int(self.run("SELECT count(*) AS n FROM Work")[0]["n"])
+            stored = int(memory_peak.aside("check", lambda: self.run("SELECT count(*) AS n FROM Work"))[0]["n"])
             if stored != n:
                 raise SystemExit(f"stored {stored} of {n} works, the load lost records")
+            memory_peak.stage("index")
             self.create_indexes(self.run)
+            memory_peak.stage("check")
             version = str(self._http("/api/v1/server?mode=basic", None, "GET").get("version", ""))
             self._stop_container()
             ok = True

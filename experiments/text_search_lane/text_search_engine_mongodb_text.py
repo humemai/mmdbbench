@@ -30,6 +30,7 @@ import time
 import uuid
 
 import text_search_engines as te  # noqa: E402
+import memory_peak  # noqa: E402
 import text_search_data as data  # noqa: E402
 import table_engines as tl  # noqa: E402
 import table_engine_mongodb as tm  # noqa: E402
@@ -198,12 +199,15 @@ class TextMongoText(te.TextMixin, tl.Engine):
     def ingest_rows(self, rows, run_dir):
         path = os.path.join(run_dir, "docs.ndjson")
         t0 = time.perf_counter()  # the clock covers the tokens and the file that `mongoimport` reads
+        memory_peak.stage("prepare")
         with open(path, "w") as fh:
             for i in range(0, len(rows), 5000):
                 for r in self.with_tokens(rows[i : i + 5000]):
                     fh.write(json.dumps(r, separators=(",", ":")) + "\n")
+        memory_peak.stage("data")
         mb.import_files(self.cname, DBNAME, {COLL: path}, self.cpus, False)
         t1 = time.perf_counter()
+        memory_peak.stage("index")
         self._create_index()
         t2 = time.perf_counter()
         os.remove(path)

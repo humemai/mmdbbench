@@ -742,7 +742,13 @@ run() {
     *) echo "unknown label '$OUT'" >&2; return 2 ;;
     esac
 }
-{ printf 'started %s\nhost %s\nlabel %s\nHARNESS_SHA %s PASS_ID %s\n' "$(date -Is)" "$(hostname)" "$OUT" "${HARNESS_SHA}" "$PASS_ID"; } >> "$R/env.txt"
+# the processor of the host and its instruction sets: every database runs its published package and picks its own code path (AVX2 or AVX-512), so the results hold for a host like this one
+cpu_note() {
+    printf 'cpu %s\n' "$(awk -F': ' '/^model name/ {print $2; exit}' /proc/cpuinfo)"
+    printf 'cpu_instructions %s\n' "$(awk '/^flags/ {for (i = 3; i <= NF; i++) if ($i ~ /^(sse4_2|fma|f16c|avx|avx2|avx_vnni|avx512.*|avx10.*|amx_.*)$/) printf "%s ", $i; exit}' /proc/cpuinfo)"
+    printf 'kernel %s\n' "$(uname -r)"
+}
+{ printf 'started %s\nhost %s\nlabel %s\nHARNESS_SHA %s PASS_ID %s\n' "$(date -Is)" "$(hostname)" "$OUT" "${HARNESS_SHA}" "$PASS_ID"; cpu_note; } >> "$R/env.txt"
 set +e
 run 2>&1 | tee -a "$R/run.log"
 rc=${PIPESTATUS[0]}

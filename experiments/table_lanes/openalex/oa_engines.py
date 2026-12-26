@@ -25,6 +25,7 @@ for p in (HERE, TL, EXPERIMENTS):
     if p not in sys.path:
         sys.path.insert(0, p)
 
+import memory_peak  # noqa: E402
 import oa_spec as spec  # noqa: E402
 
 DB = "oa"
@@ -171,6 +172,7 @@ class SQLiteOA(OAEngine):
         cx.execute("PRAGMA journal_mode=WAL")
         cx.execute("PRAGMA synchronous=OFF")
         t0, counts = time.time(), {}
+        memory_peak.stage("data")
         its = spec.read_tables(tables_dir)
         for t in dml_tables():
             cx.execute(self.create_sql(t))
@@ -181,8 +183,10 @@ class SQLiteOA(OAEngine):
                 n += len(b)
             cx.execute("COMMIT")
             counts[t] = n
+        memory_peak.stage("index")
         for s in self.index_sql():
             cx.execute(s)
+        memory_peak.stage("finish")
         cx.execute("ANALYZE")
         cx.close()
         self.cx = sqlite3.connect(path, isolation_level=None)
@@ -227,6 +231,7 @@ class DuckDBOA(OAEngine):
             path, config={"memory_limit": f"{int(self.mem_gb * 1024 * 0.8)}MiB", "threads": str(self._threads())}
         )
         t0, counts = time.time(), {}
+        memory_peak.stage("data")
         its = spec.read_tables(tables_dir)
         for t in dml_tables():
             self.cx.execute(self.create_sql(t))
@@ -235,8 +240,10 @@ class DuckDBOA(OAEngine):
                 self.cx.executemany(self.insert_sql(t), b)
                 n += len(b)
             counts[t] = n
+        memory_peak.stage("index")
         for s in self.index_sql():
             self.cx.execute(s)
+        memory_peak.stage("finish")
         self.cx.execute("CHECKPOINT")
         return {"build_s": time.time() - t0, "rows": counts}
 
@@ -287,6 +294,7 @@ class PostgresOA(OAEngine):
         table_engines._sh("docker", "volume", "create", "--label", table_engines.RUN_LABEL, vol)
         self._vol = vol
         t0, counts = time.time(), {}
+        memory_peak.stage("data")
         cx = self._pg._start(vol)
         cx.execute(f"CREATE DATABASE {DB}")
         cx.close()
@@ -306,8 +314,10 @@ class PostgresOA(OAEngine):
                         cp.write_row(r)
                         n += 1
             counts[t] = n
+        memory_peak.stage("index")
         for s in self.index_sql():
             self.cx.execute(s)
+        memory_peak.stage("finish")
         self.cx.execute("ANALYZE")
         return {"build_s": time.time() - t0, "rows": counts}
 
@@ -386,6 +396,7 @@ class ArcadeOA(OAEngine):
         db = self.db = arcadedb.create_database(path, **self._kw())
         self.cx = db
         t0, counts = time.time(), {}
+        memory_peak.stage("data")
         its = spec.read_tables(tables_dir)
         kw = "VERTEX" if self.form == "edges" else "DOCUMENT"
         rids = {}
@@ -408,14 +419,18 @@ class ArcadeOA(OAEngine):
                 db.insert_many(t, recs, parallel=False)
                 n += len(b)
             counts[t] = n
+            memory_peak.stage("index")
             db.command("sql", f"CREATE INDEX ON {t} ({', '.join('`' + c + '`' for c in pk_of(t))}) UNIQUE")
+            memory_peak.stage("data")
             if self.form == "links" and t in ("works", "work_authorships"):
                 keys = pk_of(t)
                 rows = db.query("sql", f"SELECT @rid AS rid, {', '.join(keys)} FROM {t}").to_list()
                 rids[t] = {tuple(d[k] for k in keys): d["rid"] for d in rows}
+        memory_peak.stage("index")
         for t, cs in spec.INDEXES:
             db.command("sql", f"CREATE INDEX ON {t} ({', '.join(cs)}) NOTUNIQUE")
         if self.form == "edges":
+            memory_peak.stage("data")
             self._edges()
         return {"build_s": time.time() - t0, "rows": counts}
 

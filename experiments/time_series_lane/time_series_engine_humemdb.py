@@ -15,6 +15,7 @@ import sys
 import time
 
 import time_series_engines as te  # noqa: E402
+import memory_peak  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TL = os.path.join(os.path.dirname(HERE), "table_lanes")
@@ -67,6 +68,7 @@ class TsHumemDB(te.TsKeyedLayout, te.TsBase, th.HumemDBEngine):
             raise
         self.commit()
         t0 = time.perf_counter()
+        memory_peak.stage("index")
         self.create_indexes(schema)
         return {"path": self.BULK_PATH, "batches": 1, "index_build_s": time.perf_counter() - t0}
 
@@ -79,11 +81,14 @@ class TsHumemDB(te.TsKeyedLayout, te.TsBase, th.HumemDBEngine):
         prep = data.prepare_batches(data.files_of(data_dir), 10_000)
         self._connect(path)
         t0 = time.time()
+        memory_peak.stage("data")
         self.create_schema(prep[0], with_indexes=False)
         info = self.ingest(prep)
+        memory_peak.stage("finish")
         self.exec("ANALYZE")
         self.cx.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchall()
         build = time.time() - t0
+        memory_peak.stage("check")
         counts = self.counts()
         self.close()
         return {

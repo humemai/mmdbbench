@@ -174,6 +174,7 @@ def _load_body(a):
     core.track_resources(eng)
     store = p(a.work, "store", a.backend)
     info = eng.load(a.data_root, store)
+    core.memory_peak.stage("check")  # what follows is the harness's own work
     man = read_json(p(a.data_root, "inputs.json"))
     want = {m: t["rows"] for m, t in man["tables"].items()}
     info.update(

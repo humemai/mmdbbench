@@ -23,6 +23,7 @@ for p_ in (HERE, os.path.join(os.path.dirname(HERE), "table_lanes")):
 
 import document_data as data  # noqa: E402
 import document_engines as de  # noqa: E402
+import memory_peak  # noqa: E402
 import table_engine_humemdb as th  # noqa: E402
 
 PINNED = th.PINNED
@@ -52,6 +53,7 @@ class DocHumemDB(de.DocSQLite, th.HumemDBEngine):
         self._connect(path)  # the class of the run is set explicitly on the connection of the load too
         cx = self.cx
         t0, n, batch = time.time(), 0, []
+        memory_peak.stage("data")
         cx.execute("CREATE TABLE works (id TEXT PRIMARY KEY, doc TEXT NOT NULL)")
         for i, _, raw in data.iter_docs(self.load_files(data_dir)):
             batch.append((i, raw.decode("utf-8")))
@@ -62,7 +64,9 @@ class DocHumemDB(de.DocSQLite, th.HumemDBEngine):
         if batch:
             cx.executemany("INSERT INTO works VALUES (?, ?)", batch)
 
+        memory_peak.stage("index")
         self.create_indexes(cx)  # the lane's one index list (document_indexes.py), the SQLite class's own method
+        memory_peak.stage("finish")
         cx.execute("ANALYZE")
         cx.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchall()
         version = self.version()

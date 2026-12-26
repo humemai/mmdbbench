@@ -129,7 +129,9 @@ class Engine:
         if path is None:
             raise NotInstalled(f"{self.arm} has no store path to drop")
         before = self.row_count()
+        memory_peak.stage("finish")  # the close: a checkpoint, a flush
         self.close()
+        memory_peak.stage("check")
         self.built_disk_bytes = memory_peak.store_disk_bytes(path)  # the built store, closed cleanly (#901)
         pagecache.DROPS.evict("store", path)
         self.cfg.path = path
@@ -707,7 +709,10 @@ class ServedEngine(Engine):
         until it answers with the same number of rows and in the same state. Anything that reads the whole store (an optimizer) runs BEFORE the drop,
         so the queries start from a cold cache like those of the other arms."""
         before = self.row_count()
+        if type(self).settle_before_restart is not ServedEngine.settle_before_restart:
+            memory_peak.stage("finish")  # only where the engine has work left
         self.settle_before_restart()
+        memory_peak.stage("check")
         image = self.image_id()
         self._stop_container()
         # the built store, after a clean stop (#901)
@@ -936,6 +941,11 @@ class PgVector(ServedEngine):
         cx = getattr(self, "cx", None)
         if cx is not None:
             cx.close()
+
+
+def container_of(engine):
+    """The name of the container of a served engine, or None: what a meter adds to the client's memory and CPU."""
+    return engine.name if isinstance(engine, ServedEngine) else None
 
 
 def start_container(cfg, image, ports, args=(), command=()):

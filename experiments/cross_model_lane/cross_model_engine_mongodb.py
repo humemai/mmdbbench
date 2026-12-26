@@ -31,6 +31,7 @@ for p_ in (HERE, os.path.join(os.path.dirname(HERE), "table_lanes"), os.path.dir
     if p_ not in sys.path:
         sys.path.insert(0, p_)
 
+import memory_peak  # noqa: E402
 import cross_model_data as data  # noqa: E402
 import cross_model_effort as ceff  # noqa: E402
 import cross_model_engines as ce  # noqa: E402
@@ -170,6 +171,7 @@ class CmMongo(ceff.EffortMixin, tl.Engine):
             self._up(golden)
             container_start_s = time.time() - t_start  # the container start is apart from the clock of the load (#883)
             t0 = time.time()
+            memory_peak.stage("data")
             version = f"mongodb {self.cl.server_info()['version']} + mongot {msc.mongot_version(self.cl)}"
             mb.import_files(
                 self.cname,
@@ -181,6 +183,7 @@ class CmMongo(ceff.EffortMixin, tl.Engine):
             )
             t_load = time.time() - t0
             t1 = time.time()
+            memory_peak.stage("index")
             self.db["records"].create_index([("year", 1)], name="ix_year")
             self.db["edges"].create_index([("src", 1), ("dst", 1)], name="ix_src_dst")
             self.db["edges"].create_index([("dst", 1)], name="ix_dst")
@@ -198,6 +201,7 @@ class CmMongo(ceff.EffortMixin, tl.Engine):
             )
             index_s = time.time() - t1
             build_s = time.time() - t0
+            memory_peak.stage("check")
             counts = {
                 "records": int(self.db["records"].count_documents({})),
                 "edges": int(self.db["edges"].count_documents({})),

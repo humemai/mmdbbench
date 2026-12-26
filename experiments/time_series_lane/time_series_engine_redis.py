@@ -36,6 +36,7 @@ import time
 import uuid
 
 import time_series_engines as te  # noqa: E402
+import memory_peak  # noqa: E402
 import table_engines as tl  # noqa: E402
 import hostjob  # noqa: E402
 
@@ -289,15 +290,18 @@ class TsRedis(te.TsBase, tl.Engine):
         vol = f"ts_redis_golden_{uuid.uuid4().hex[:8]}"
         tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, vol)
         t0 = time.time()
+        memory_peak.stage("data")
         ok = False
         try:
             self._start(vol)
             version = self.r.info("server")["redis_version"]
             self.create_schema(prep[0], with_indexes=False)
             info = self.ingest(prep)
-            counts = self.counts()
+            counts = memory_peak.aside("check", self.counts)
+            memory_peak.stage("finish")
             self._wait_rewrite()  # the store is rewritten as a snapshot base so that a copy opens without replaying every command
             build = time.time() - t0
+            memory_peak.stage("check")
             self.r.close()
             self.r = self.cx = None
             self._stop()

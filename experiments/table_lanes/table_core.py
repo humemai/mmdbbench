@@ -318,6 +318,11 @@ def track_resources(eng, every_s=2.0, begin_load=True):
     it must not remove the record and `load.json` of a load that finished in a parent process (a smoke)."""
     if begin_load:
         _begin_load()
+        # the containers of the engine, as the meter of a cell takes them (table_cells.py)
+        memory_peak.start_stages(
+            server_names=lambda: getattr(eng, "container_names", lambda: [getattr(eng, "cname", None)])(),
+            served=getattr(eng, "klass", "in-process") != "in-process",
+        )
         if step_limit_mb() is not None:
             _watch_server_peak(eng)
     path = os.environ.get(CAP_SLOT_ENV)
@@ -1029,6 +1034,7 @@ def without_over_cap_loads(work, rows):
 def write_load(store, info, eng):
     """The one writer of a store's `load.json`, for every lane: `store_bytes` is measured here (`memory_peak.store_disk_bytes`, #901) and nowhere else. The engine's `load` closed or
     stopped it; a length it reported itself stays under `store_apparent_bytes`."""
+    info.update(memory_peak.stage_fields())  # first: the measuring of the store below is not part of the load
     volumes = memory_peak.store_volumes(store, info)
     marker = os.path.join(store, "store.json")
     image = None
@@ -1051,7 +1057,8 @@ def write_load(store, info, eng):
 
 def load_records(work):
     """{store folder under `work/store`: the figures of its `load.json`} for the verdict: the load with its index build (`build_s`), the index part (`index_s`) and the
-    disk after it (`store_bytes`), as the lane's load recorded them, and `prepare_s` where a load had to prepare its files before the clock. One load per store, not a repeated run; a load that passed its limit has no record."""
+    disk after it (`store_bytes`), as the lane's load recorded them, `prepare_s` where a load had to prepare its files before the clock, and the memory of the load: its peak
+    (`load_mem_owned_mib`) and that of each stage (`load_stages`). One load per store, not a repeated run; a load that passed its limit has no record."""
     import glob
 
     out, root = {}, os.path.join(work, "store")
@@ -1060,7 +1067,7 @@ def load_records(work):
             rec = json.load(f)
         out[os.path.relpath(os.path.dirname(path), root)] = {
             k: rec.get(k) for k in ("build_s", "index_s", "store_bytes")
-        } | {k: rec[k] for k in ("prepare_s",) if k in rec}
+        } | {k: rec[k] for k in ("prepare_s", "load_mem_owned_mib", "load_stages") if k in rec}
     return out
 
 

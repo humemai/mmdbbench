@@ -29,6 +29,7 @@ for p_ in (HERE, TL, os.path.dirname(HERE)):
     if p_ not in sys.path:
         sys.path.insert(0, p_)
 
+import memory_peak  # noqa: E402
 import bounded_class as bc  # noqa: E402
 
 import graph_base  # noqa: E402
@@ -249,11 +250,14 @@ class GraphMongoDB(graph_base.GraphBase, tl.Engine):
             self._up(vol)
             container_start_s = time.time() - t_start  # the container start is apart from the clock of the load (#883)
             t0 = time.time()
+            memory_peak.stage("data")
             version = self.cl.server_info()["version"]
             mb.import_files(self.cname, DBNAME, files, self.cpus, False)
+            memory_peak.stage("index")
             for coll, keys, opts in self.INDEXES:
                 self.db[coll].create_index(keys, **opts)
             build = time.time() - t0
+            memory_peak.stage("check")
             counts = {t: int(self.db[t].count_documents({})) for t in data.TABLES}
             self.cl.close()
             self.cl = self.db = None

@@ -144,6 +144,7 @@ def _load_body(a):
         data = os.path.join(a.data_root, "data")
         inputs = a.manifest or os.path.join(HERE, "inputs_small.json")
     info = eng.load(data, store)
+    core.memory_peak.stage("check")  # what follows is the harness's own work
     info.update(
         {
             "backend": a.backend,

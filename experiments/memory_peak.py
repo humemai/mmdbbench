@@ -541,16 +541,21 @@ class Meter:
         return out
 
     def read_now(self):
-        """(owned MiB, file MiB) of everything now, or None."""
+        """(owned MiB, file MiB) of everything now, or None. None too when a server container cannot be read: the client's memory alone is not the memory of a served engine."""
         parts = []
         if self.client_dir:
             parts.append(_stat_owned_file(_read(self.client_dir + "/memory.stat")))
         else:
             parts.append(_proc_owned_mib(self.proc_root))
-        for d in self._dirs():
+        dirs = self._dirs()
+        with self.lock:
+            expected = len(self.cids) + len(self.names)
+        servers = [_stat_owned_file(_read(d + "/memory.stat")) for d in dirs]
+        if len(dirs) != expected or None in servers:
+            return None
+        for d in dirs:
             self.swap_max.add(cgroup_swap_max(d))
-            parts.append(_stat_owned_file(_read(d + "/memory.stat")))
-        parts = [p for p in parts if p]
+        parts = [p for p in (*parts, *servers) if p]
         return (sum(p[0] for p in parts), sum(p[1] for p in parts)) if parts else None
 
     def sample(self):
@@ -724,3 +729,168 @@ def call_mark(name):
     """`window_mark` for one timed call of a lane's `one()` helper, placed inside its watchdog and outside its clock; one operation per end mark. Nothing before `count_calls()`."""
     if _COUNTING:
         window_mark(name, 1 if name == "end" else 0)
+
+
+# ---------------------------------------------------------------- the stages of a load (humemai/mmdbbench#794)
+
+
+class StageMeter(Meter):
+    """The memory of a load, stage by stage: the peak of a load says nothing about when it came, and the index build often needs more than the data did.
+
+    The stages of the database's own work are `data`, `index`, and `finish`. `prepare` (from the start to the load's first mark) and `check` are the harness's work around it: reading and
+    writing input files, counting and reading back what was stored, stopping a server. They are recorded and are no part of `load_mem_owned_mib`. `stage(name)` ends one stage and starts the next. Every stage has its seconds, the peak of owned memory (anonymous plus shared), and the peak of file cache
+    by itself, of the client scope and of every server container added at one tick. `trace` is every reading, `[seconds from the start, owned MiB, file MiB]`: one per second, and
+    every second one is dropped when it reaches `TRACE_MAX`, so that a long load keeps a bounded trace."""
+
+    TRACE_MAX = 4096
+    HARNESS = ("prepare", "check")
+    EMPTY_S = 0.005
+
+    def __init__(self, server_names=None, served=False, **kw):
+        """`server_names()` gives the names of the servers' containers now (None for one that does not run): a load starts them after the meter has begun, and may start one after another.
+        `served`: the engine runs in a container, so a reading with none of them (before it starts, between two) is no reading of the engine."""
+        super().__init__(**kw)
+        self._server_names, self._served = server_names or (lambda: []), served
+        self.stages, self.trace, self._every, self._ticks = [], [], 1, 0
+        self._t0 = self._stage_t0 = time.perf_counter()
+        self._name = "prepare"
+        self._resumed = False
+        self._stage_lock = threading.RLock()  # a mark and the sampling thread do not mix the peaks of two stages
+
+    def _resolve(self):
+        """Look up the container ids that are not known. Only the sampling thread does it, outside the lock: `docker inspect` takes time, and a mark sits inside the clock of a load."""
+        for name in [n for n in self._server_names() if n]:
+            with self.lock:
+                cid = self.names.get(name)
+            if not cid or not self._container_dir(cid):
+                cid = self._inspect(name)
+                with self.lock:
+                    self.names[name] = cid
+
+    def _dirs(self):
+        now = [n for n in self._server_names() if n]
+        with self.lock:
+            self.names = {n: self.names.get(n, "") for n in now}  # a container of this load that is gone is forgotten
+            cids = list(self.names.values())
+        return [d for d in (self._container_dir(c) for c in cids if c) if d]
+
+    def _loop(self):
+        """As the meter of a cell, but ten times a second until the first reading: the container of a served engine starts after the meter, and a small load can end within a second."""
+        while not self._stop.wait(self.period_s if self.samples else min(self.period_s, 0.1)):
+            self.sample()
+
+    def read_now(self):
+        v = super().read_now()
+        return None if self._served and not self.names else v
+
+    def sample(self):
+        t0 = time.perf_counter()
+        self._resolve()
+        self.cost_s += time.perf_counter() - t0
+        self._read()
+
+    def _read(self):
+        with self._stage_lock:
+            t0 = time.perf_counter()
+            v = self.read_now()
+            if v:
+                self.owned = v[0] if self.owned is None else max(self.owned, v[0])
+                self.file = v[1] if self.file is None else max(self.file, v[1])
+                self.samples += 1
+                if self._ticks % self._every == 0:
+                    self.trace.append([round(t0 - self._t0, 1), round(v[0]), round(v[1])])
+                    if len(self.trace) >= self.TRACE_MAX:
+                        self.trace, self._every = self.trace[::2], self._every * 2
+                self._ticks += 1
+            self.cost_s += time.perf_counter() - t0
+
+    def _close_stage(self):
+        if self._resumed and self.owned is None and time.perf_counter() - self._stage_t0 < self.EMPTY_S:
+            return  # two marks in a row, with no work between: no stage, and no reading of what the step of the harness left
+        self._read()  # the level at the end of the stage
+        now = time.perf_counter()
+        self.stages.append(
+            {
+                "stage": self._name,
+                "s": round(now - self._stage_t0, 3),
+                "mem_owned_mib": None if self.owned is None else round(self.owned, 1),
+                "mem_file_mib": None if self.file is None else round(self.file, 1),
+            }
+        )
+        self._stage_t0 = now
+
+    def stage(self, name, resumed=False):
+        """`resumed`: back to a stage after a step of the harness; no reading is taken at once, which would be what that step left, and it is dropped when the next mark follows directly."""
+        with self._stage_lock:
+            if name == self._name:
+                return
+            self._close_stage()
+            self._name, self._resumed = name, resumed
+            self.owned = self.file = None
+            if not resumed:
+                self._read()
+
+    def stop_stages(self):
+        """End the last stage and the thread. The fields of the load's record."""
+        self._stop.set()
+        if self._t:
+            self._t.join(timeout=5)
+        with self._stage_lock:
+            self._close_stage()
+        if all(
+            s["stage"] in self.HARNESS for s in self.stages
+        ):  # a load with no mark: its peak is that of the whole load, never missing
+            self.stages[0]["stage"] = "data"
+        engine = [s for s in self.stages if s["stage"] not in self.HARNESS]
+        owned = [s["mem_owned_mib"] for s in engine if s["mem_owned_mib"] is not None]
+        return {
+            "load_mem_owned_mib": max(owned) if owned else None,
+            "load_stages": self.stages,
+            "load_mem_unread_s": round(sum(s["s"] for s in engine if s["mem_owned_mib"] is None), 3),
+            "load_mem_trace": self.trace,
+            "load_mem_source": "cgroup" if self.client_dir else "proc",
+            "load_mem_sampler_cost_s": round(self.cost_s, 4),
+        }
+
+
+STAGES = None  # the StageMeter of this load, set by the step that loads; None in every other process
+
+
+def start_stages(**kw):
+    global STAGES
+    if STAGES is not None:
+        STAGES.stop_stages()  # an earlier load of this process that wrote no record
+    STAGES = StageMeter(**kw).start()
+    return STAGES
+
+
+def stage_fields():
+    """The stages of the load that ends now, for its record; {} when no load was measured."""
+    global STAGES
+    meter, STAGES = STAGES, None
+    return meter.stop_stages() if meter is not None else {}
+
+
+def resume(name):
+    """Go back to a stage of the load after a step of the harness (`StageMeter.stage`, `resumed`)."""
+    if STAGES is not None:
+        STAGES.stage(name, resumed=True)
+
+
+def aside(name, fn):
+    """Run a step of the harness inside a load, a count of what is stored (`check`) or a file it writes (`prepare`), in a stage of its own, and go on in the stage before it."""
+    before = STAGES._name if STAGES is not None else None
+    stage(name)
+    try:
+        return fn()
+    finally:
+        if before is not None:
+            resume(before)
+
+
+def stage(name):
+    """A load marks the start of its next stage: `data` where its clock starts, `index` before it builds the indexes of loaded data (the segment merge of a text index too), `finish` before
+    the work after them (ANALYZE, VACUUM, a checkpoint), `check` before the harness reads back what was stored.
+    Nothing when no load is measured."""
+    if STAGES is not None:
+        STAGES.stage(name)

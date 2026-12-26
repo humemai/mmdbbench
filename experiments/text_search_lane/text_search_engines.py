@@ -43,6 +43,7 @@ for p_ in (
     if p_ not in sys.path:
         sys.path.insert(0, p_)
 
+import memory_peak  # noqa: E402
 import text_search_data as data  # noqa: E402
 import table_engines as tl  # noqa: E402
 import arcadedb_build as ab  # noqa: E402
@@ -365,7 +366,9 @@ class TextMixin:
             cap = core.load_cap_s(data.DATASETS[self.dataset]["scale"], "small")
             if cap:
                 core.arm_cap(cap)
+            memory_peak.stage("data")
             info = self.ingest_rows(rows, store)
+            memory_peak.stage("check")
             core.exit_if_late()
             core.disarm_cap()
             dig = self.digest()
@@ -381,9 +384,11 @@ class TextMixin:
                 self.passage_set = vectors.get("passage_set")
                 if cap:
                     core.arm_cap(cap)
+                memory_peak.stage("data")
                 tv = time.perf_counter()
                 self.attach_vectors(ids, matrix)
                 build_s = time.perf_counter() - tv
+                memory_peak.stage("check")
                 core.exit_if_late()
                 core.disarm_cap()
                 self.calibrate_vectors()
@@ -396,6 +401,7 @@ class TextMixin:
                     "vector_recall_depth": self.vector_recall_depth,
                 }
             self.finish_store()
+            memory_peak.stage("check")
             n = self.count()
             size = self.apparent_bytes()
         finally:
@@ -530,6 +536,7 @@ class TextSQLite(TextMixin, tl.SQLiteEngine):
             cx.executemany(sql, self.with_token_column(rows[i : i + BULK_BATCH]))
         cx.execute("COMMIT")
         t1 = time.perf_counter()
+        memory_peak.stage("index")
         cx.execute("INSERT INTO fts(fts) VALUES('optimize')")  # the index step: merge the segments into one
         cx.execute("INSERT INTO fts_ids SELECT id, rowid FROM fts")  # and the id index
         t2 = time.perf_counter()
@@ -545,6 +552,7 @@ class TextSQLite(TextMixin, tl.SQLiteEngine):
         }
 
     def finish_store(self):
+        memory_peak.stage("finish")
         self.cx.execute("PRAGMA wal_checkpoint(TRUNCATE)")
         self.cx.execute("PRAGMA journal_mode=DELETE")
 
@@ -628,6 +636,7 @@ class TextSQLite(TextMixin, tl.SQLiteEngine):
                 ],
             )
             self.cx.execute("COMMIT")
+        memory_peak.stage("index")
         self.cx.execute(f"INSERT INTO {k}(key) SELECT id FROM docs")
         self.cx.execute(f"INSERT INTO {v}(rowid, vector) SELECT rid, embedding FROM {k} JOIN docs ON docs.id = {k}.key")
         self.cx.execute(f"INSERT INTO {v}(cmd, arg) VALUES('rebuild', '{{index:\"flat\", distance:\"cos\"}}')")
@@ -828,8 +837,10 @@ class TextPostgres(TextMixin, tl.PostgresEngine):
             for r in rows:
                 cp.write_row(r)
         t1 = time.perf_counter()
+        memory_peak.stage("index")
         self.cx.execute(f"ALTER TABLE docs ADD COLUMN tsv tsvector GENERATED ALWAYS AS ({self._tsv_expr()}) STORED")
         self.cx.execute("CREATE INDEX docs_tsv ON docs USING gin (tsv)")
+        memory_peak.stage("finish")
         self.cx.execute("ANALYZE docs")
         t2 = time.perf_counter()
         return {
@@ -843,6 +854,7 @@ class TextPostgres(TextMixin, tl.PostgresEngine):
         }
 
     def finish_store(self):
+        memory_peak.stage("finish")
         self.cx.execute("CHECKPOINT")
         self._loaded = True
 
@@ -1244,6 +1256,7 @@ class TextElasticsearch(TextMixin, tl.Engine):
             if not ok:
                 raise RuntimeError(f"bulk item failed: {item}")
         t1 = time.perf_counter()
+        memory_peak.stage("index")  # the segment merge, as in `index_build_s`
         self.es.indices.put_settings(index=ES_INDEX, settings={"refresh_interval": "1s"})
         self.es.indices.refresh(index=ES_INDEX)
         self.es.indices.forcemerge(index=ES_INDEX, max_num_segments=1)
@@ -1581,6 +1594,7 @@ class TextSurreal(TextMixin, ts.SurrealEngine):
         for i in range(0, len(rows), ts.BATCH):
             self._q("INSERT INTO docs $docs RETURN NONE", {"docs": self.with_tokens(rows[i : i + ts.BATCH])})
         t1 = time.perf_counter()
+        memory_peak.stage("index")
         self._q(
             f"DEFINE INDEX ft ON docs FIELDS {self.text_field} FULLTEXT ANALYZER {self.config} BM25(1.2, 0.75) CONCURRENTLY"
         )
@@ -1757,6 +1771,7 @@ class TextSurreal(TextMixin, ts.SurrealEngine):
             self._q(
                 "FOR $r IN $rows { UPDATE type::record('docs', $r.id) SET vec = $r.v RETURN NONE; }", {"rows": rows}
             )
+        memory_peak.stage("index")
         self._q(f"DEFINE INDEX hv ON docs FIELDS vec HNSW DIMENSION {dim} DIST COSINE CONCURRENTLY")
         self._await_index("hv")
         self._vec_dim = dim
@@ -2123,6 +2138,7 @@ class TextArcadeDB(ArcadeTextSql, TextMixin, arc.ArcadeEngine):
         for i in range(0, len(rows), BULK_BATCH):
             self.db.insert_many("docs", self.with_tokens(rows[i : i + BULK_BATCH]), parallel=True)
         t1 = time.perf_counter()
+        memory_peak.stage("index")
         self._create_indexes()
         t2 = time.perf_counter()
         return {
@@ -2188,6 +2204,7 @@ class TextArcadeDB(ArcadeTextSql, TextMixin, arc.ArcadeEngine):
                 for j in range(i, min(i + 2000, len(ids))):
                     row = [float(x) for x in matrix[j]]
                     self.db.command("sql", "UPDATE docs SET vec = ? WHERE id = ?", conv(row) if conv else row, ids[j])
+        memory_peak.stage("index")
         self.db.command(
             "sql", f'CREATE INDEX ON docs (vec) LSM_VECTOR METADATA {{ "dimensions": {dim}, "similarity": "COSINE" }}'
         )
@@ -2393,6 +2410,7 @@ class TextNeo4j(TextMixin, tl.Engine):
         for i in range(0, len(rows), 1000):
             self._run(self._create(), rows=self.with_tokens(rows[i : i + 1000]))
         t1 = time.perf_counter()
+        memory_peak.stage("index")
         self._run(self._index_ddl())
         self._run("CALL db.awaitIndexes(3600)")
         t2 = time.perf_counter()
@@ -2510,11 +2528,14 @@ class TextNeo4j(TextMixin, tl.Engine):
         dim = len(matrix[0])
         if self._vec_dim == dim:
             return
+        memory_peak.stage("index")
         self._run("CREATE CONSTRAINT doc_id IF NOT EXISTS FOR (d:Doc) REQUIRE d.docid IS UNIQUE")
         self._run("CALL db.awaitIndexes(3600)")
+        memory_peak.stage("data")
         for i in range(0, len(ids), 500):
             rows = [{"id": d, "v": [float(x) for x in v]} for d, v in zip(ids[i : i + 500], matrix[i : i + 500])]
             self._run("UNWIND $rows AS r MATCH (d:Doc {docid: r.id}) SET d.vec = r.v", rows=rows)
+        memory_peak.stage("index")
         self._run(
             f"CREATE VECTOR INDEX hv IF NOT EXISTS FOR (d:Doc) ON (d.vec) OPTIONS {{indexConfig: {{`vector.dimensions`: {dim}, `vector.similarity_function`: 'cosine', "
             "`vector.quantization.type`: 'NONE', `vector.default_search_expansion_factor`: 1.0}}"
@@ -2774,6 +2795,7 @@ class TextArango(TextMixin, tar.ArangoEngine):
                 len(rows[i : i + self.BATCH]),
             )
         t1 = time.perf_counter()
+        memory_peak.stage("index")
         col.add_persistent_index(
             fields=["docid"], name="ix_docid"
         )  # the vector side finds a document by its id; the digest sorts by it
@@ -2924,6 +2946,7 @@ class TextArango(TextMixin, tar.ArangoEngine):
             rows = [{"id": d, "v": [float(x) for x in v]} for d, v in zip(ids[i : i + 500], matrix[i : i + 500])]
             self.aql("FOR r IN @rows FOR d IN docs FILTER d.docid == r.id UPDATE d WITH {vec: r.v} IN docs", rows=rows)
         self.nlists = max(1, min(len(ids), max(4, int(round(4 * math.sqrt(len(ids)))))))
+        memory_peak.stage("index")
         self.db.collection("docs").add_index(
             {
                 "type": "vector",

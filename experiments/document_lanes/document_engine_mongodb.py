@@ -73,6 +73,7 @@ if TL not in sys.path:
 
 import document_data as data  # noqa: E402
 import document_engines as de  # noqa: E402
+import memory_peak  # noqa: E402
 import document_indexes as idx  # noqa: E402
 import table_engines as tl  # noqa: E402
 import hostjob  # noqa: E402
@@ -274,6 +275,7 @@ class DocMongoDB(de.DocBase, tl.Engine):
         vol = f"dl_mongo_golden_{uuid.uuid4().hex[:8]}"
         tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, vol)
         t0 = time.time()
+        memory_peak.stage("data")
         self._start(vol)
         ok = False
         try:
@@ -298,13 +300,15 @@ class DocMongoDB(de.DocBase, tl.Engine):
             if rc:
                 raise SystemExit(f"mongoimport failed (exit {rc}), see {os.path.join(store, 'mongoimport.log')}")
             coll = cl[DBNAME][COLL]
-            stored = coll.count_documents({})
+            stored = memory_peak.aside("check", lambda: coll.count_documents({}))
             if stored != n:
                 raise SystemExit(f"stored {stored} of {n} works, the load lost records")
             import_s = time.time() - t_imp
             t_ix = time.time()
+            memory_peak.stage("index")
             coll.create_indexes([pymongo.IndexModel(keys, name=name, **opts) for name, keys, opts, _ in INDEXES])
             index_s = time.time() - t_ix
+            memory_peak.stage("check")
             st = cl[DBNAME].command("collStats", COLL)
             cl.close()
             self._stop()

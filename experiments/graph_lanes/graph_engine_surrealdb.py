@@ -40,6 +40,7 @@ for p_ in (HERE, DOC, TL, os.path.dirname(HERE)):
     if p_ not in sys.path:
         sys.path.insert(0, p_)
 
+import memory_peak  # noqa: E402
 import bounded_class as bc  # noqa: E402
 
 import graph_base  # noqa: E402
@@ -228,9 +229,10 @@ class SurrealGraphMixin:
         for t, rows in rels.items():
             for i in range(0, len(rows), BATCH):
                 self._retry(f"INSERT RELATION INTO {t} $rows RETURN NONE", {"rows": rows[i : i + BATCH]})
+        memory_peak.stage("index")
         for n, t, f in self.INDEXES:
             self._define_index(n, t, f)
-        return self.counts()
+        return memory_peak.aside("check", self.counts)
 
     def counts(self):
         out = {}
@@ -386,8 +388,10 @@ class GraphSurrealEmbedded(SurrealGraphMixin, graph_base.GraphBase, tl.Engine):
         shutil.rmtree(os.path.join(store, self.DIR), ignore_errors=True)
         self._connect(store)
         t0 = time.time()  # the store is open; the clock runs from the first statement to the last index
+        memory_peak.stage("data")
         counts = self._load_data(data_dir)
         build_s = time.time() - t0
+        memory_peak.stage("check")
         self.close()
         size = sum(
             os.path.getsize(os.path.join(d, f)) for d, _, fs in os.walk(os.path.join(store, self.DIR)) for f in fs
@@ -484,8 +488,10 @@ class GraphSurrealServer(SurrealGraphMixin, graph_base.GraphBase, tl.Engine):
             self._start(vol)
             container_start_s = time.time() - t_start  # the container start is apart from the clock of the load (#883)
             t0 = time.time()
+            memory_peak.stage("data")
             counts = self._load_data(data_dir)
             build_s = time.time() - t0
+            memory_peak.stage("check")
             tl._sh("docker", "stop", "-t", "120", self.cname)
             tl.remove_container(self.cname, check=True)
             self.cname = None

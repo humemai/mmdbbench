@@ -18,7 +18,7 @@ import numpy as np
 
 from . import changes, containers, covariates, datasets, index_readback, limits, scoped, scoring, store
 from .engines import bc
-from .engines import ENGINES, CannotExpress, Config, NotInstalled
+from .engines import ENGINES, ServedEngine, CannotExpress, Config, NotInstalled, container_of
 from .schedule import SEED
 import hostjob  # noqa: E402
 import humemdb_engine  # noqa: E402
@@ -288,19 +288,27 @@ def build_cell(
         path=path,
     )
     engine = eng_cls(cfg)
+    memory_peak.start_stages(server_names=lambda: [container_of(engine)], served=issubclass(eng_cls, ServedEngine))
     t0 = time.perf_counter()
     try:
         engine.open()
+        memory_peak.stage("data")
         engine.load(ds.base)
+        memory_peak.stage("index")
         engine.build_index()
+        memory_peak.stage("check")
         n_stored = engine.row_count()
         fields = {
             k: v
             for k, v in engine.row_fields().items()
             if k in ("engine_version", "engine_backend", "durability_class_engine", "durability_readback")
         }
+        memory_peak.stage("finish")  # the close: a checkpoint, a flush
     finally:
-        engine.close()
+        try:
+            engine.close()
+        finally:
+            stages = memory_peak.stage_fields()  # a failed load must not leave its sampler running
     build_s = time.perf_counter() - t0
     if n_stored != ds.n_base:
         raise RuntimeError(f"{arm}/{ds_id}: the engine reads back {n_stored} vectors, the data has {ds.n_base}")
@@ -323,6 +331,7 @@ def build_cell(
         "smoke": bool(smoke_base or n_base),
         "mem_gib": mem_gib,
         "heap": engine.cfg.heap,
+        **stages,
         **fields,
     }
     store.write_meta(sdir, meta)
@@ -331,8 +340,8 @@ def build_cell(
 
 def watch_engine(meter, engine):
     """Put the container of a served engine on the meter and start its peaks from now (the engine is open; what the harness did before it is out of the figures)."""
-    name = getattr(engine, "name", None)
-    if name and hasattr(engine, "docker_args"):  # a served engine: its container is a second cgroup on the meter
+    name = container_of(engine)
+    if name:  # a served engine: its container is a second cgroup on the meter
         meter.add_container_name(name)
     meter.reset()
 
@@ -442,23 +451,34 @@ def run_cell(
             load_cap = limits.load_cap_s(spec)
             if load_cap:
                 limits.core.arm_cap(load_cap)
-            engine.load(ds.base)
-            engine.build_index()
-            limits.core.exit_if_late()  # a load that came back after its limit but before the driver acted is over it as well
-            limits.core.disarm_cap()
-            row.update({"ingest_s": engine.ingest_s, "index_s": engine.index_s})
-            # T6: the build and the settle step are done; stop the engine, drop its own files from the page cache, start it again on the same store and
-            # wait until it answers with the same rows. The queries start from there. The restart and the drop are outside every timed window.
-            pagecache.DROPS.reset()
-            if eng_cls.RESTARTABLE:
-                engine.restart_cold()
-                row["disk_bytes"] = getattr(engine, "built_disk_bytes", memory_peak.NOT_RECORDED)
-                row.update(pagecache.DROPS.fields(restart_done=True))
-                if not pagecache.DROPS.ok():
-                    row["outcome"] = "cache drop failed"
-                    raise store.StoreError(f"cache drop failed: {row.get('cache_drop_error') or 'nothing was dropped'}")
-            else:
-                row.update({"cache_drop_outcome": "not wired", "cache_drop_restart_done": False})
+            memory_peak.start_stages(
+                server_names=lambda: [container_of(engine)], served=issubclass(eng_cls, ServedEngine)
+            )
+            try:
+                memory_peak.stage("data")
+                engine.load(ds.base)
+                memory_peak.stage("index")
+                engine.build_index()
+                memory_peak.stage("check")
+                limits.core.exit_if_late()  # a load that came back after its limit but before the driver acted is over it as well
+                limits.core.disarm_cap()
+                row.update({"ingest_s": engine.ingest_s, "index_s": engine.index_s})
+                # T6: the build and the settle step are done; stop the engine, drop its own files from the page cache, start it again on the same store and
+                # wait until it answers with the same rows. The queries start from there. The restart and the drop are outside every timed window.
+                pagecache.DROPS.reset()
+                if eng_cls.RESTARTABLE:
+                    engine.restart_cold()
+                    row["disk_bytes"] = getattr(engine, "built_disk_bytes", memory_peak.NOT_RECORDED)
+                    row.update(pagecache.DROPS.fields(restart_done=True))
+                    if not pagecache.DROPS.ok():
+                        row["outcome"] = "cache drop failed"
+                        raise store.StoreError(
+                            f"cache drop failed: {row.get('cache_drop_error') or 'nothing was dropped'}"
+                        )
+                else:
+                    row.update({"cache_drop_outcome": "not wired", "cache_drop_restart_done": False})
+            finally:
+                row.update(memory_peak.stage_fields())  # a failed load has its figures too, and no sampler left
         else:
             row["store_phase"] = (
                 "measure"  # the build was an earlier claim (store.py): its times are recorded, not measured here
@@ -500,6 +520,7 @@ def run_cell(
                     "store_copy_kind": meta["copy_kind"],
                     "store_built_at": meta["built_at"],
                     "store_engine_version": meta.get("engine_version"),
+                    **{k: v for k, v in meta.items() if k in ("load_mem_owned_mib", "load_stages")},
                 }
             )
         row["index_metric_readback"] = index_readback.check(
@@ -592,7 +613,7 @@ def run_cell(
         try:
             if engine is not None and after is not None and changes.wanted(spec, row):
                 written = True
-                if getattr(engine, "name", None) and hasattr(engine, "docker_args"):
+                if container_of(engine):
                     containers.PEAKS_MIB[engine.name] = memory_peak.container_peak_by_name_mib(
                         engine.name
                     )  # read while it runs: the row is written before the close

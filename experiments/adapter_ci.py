@@ -33,6 +33,7 @@ if HERE not in sys.path:
     sys.path.insert(0, HERE)
 import humemdb_pin  # noqa: E402
 import arcadedb_build  # noqa: E402  (the pins of the four ArcadeDB versions)
+import smoke_check  # noqa: E402
 import sqlite_pin  # noqa: E402
 
 REDIS_IMAGE = (
@@ -615,6 +616,7 @@ def judge_vector(rows, durability):
     problems, declared = [], []
     if not rows:
         problems.append("no cell was run (no smoke rows)")
+    problems += smoke_check.servers_not_measured(rows)
     for r in rows:
         cell = f"{r.get('backend')}/{r.get('dataset')}@{durability}"
         if r.get("outcome") == DECLARED:

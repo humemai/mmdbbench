@@ -62,7 +62,7 @@ def harness_commit():
 def stamp(row, image=None):
     """Put the provenance on a row (never over a value the row already has). Returns the row."""
     row.setdefault("harness_commit", harness_commit())
-    row.setdefault("host", platform.node())  # the run is split over hosts: rows of different hosts are never compared
+    row.setdefault("host", platform.node())  # every row names the host it was measured on
     if image and not row.get("image"):
         row["image"] = image
     return row

@@ -1,0 +1,41 @@
+order	lane	issue	study	out	cpu	core_type	memory_gb	expect_gb	est_hours	timed	after	note
+1	all	humemai/mmdbbench#794	small-pass-20261227	setup	2	efficiency	4	1	0.2	no		clone the harness at the pin; check disk, docker, and the pinned images
+2	all	humemai/mmdbbench#794	small-pass-20261227	pull	2	efficiency	4	1	0.4	no	setup	only when setup says an image is missing
+3	all	humemai/mmdbbench#794	small-pass-20261227	envs	3	efficiency	8	3	0.4	no	setup	the two ArcadeDB environments
+4	all	humemai/mmdbbench#794	small-pass-20261227	smoke	3	performance	26	12	5.5	no	envs	every engine of every lane, TPC-C on one warehouse; never a result
+5	graph	humemai/mmdbbench#794	small-pass-20261227	graph-inputs	3	efficiency	16	10	1	no	smoke	check and unpack the archives, make the four graph data roots (rough guess)
+6	graph	humemai/mmdbbench#794	small-pass-20261227	graph-data	3	performance	26	12	1.5	no	graph-inputs	own queries: load and check (logs of 23 Dec)
+7	graph_lsqb	humemai/mmdbbench#794	small-pass-20261227	graph_lsqb-data	3	performance	26	20	2.5	no	graph-inputs	load and check (no log, rough guess)
+8	graph_snb	humemai/mmdbbench#794	small-pass-20261227	graph_snb-data	3	performance	26	24	4.0	no	graph-inputs	load and check (no log, rough guess)
+9	graph_snb_bi	humemai/mmdbbench#794	small-pass-20261227	graph_snb_bi-data	3	performance	26	26	5.0	no	graph-inputs	load and check (no log, rough guess)
+10	table	humemai/mmdbbench#794	small-pass-20261227	table-prep	3	performance	26	12	0.5	no	smoke	inputs, DuckDB as the reference, TPC-C data (rough guess)
+11	document	humemai/mmdbbench#794	small-pass-20261227	document-prep	3	efficiency	26	8	0.4	no	smoke	inputs and check
+12	text	humemai/mmdbbench#794	small-pass-20261227	text-prep	3	efficiency	26	8	0.4	no	smoke	inputs and check
+13	cross_model	humemai/mmdbbench#794	small-pass-20261227	cross_model-prep	3	performance	26	12	0.5	no	smoke	check; needs the data root of cross-model-small-data-20261222
+14	table	humemai/mmdbbench#794	small-pass-20261227	table-data-arcadedb	3	performance	26	15	1.2	no	table-prep	load and check, TPC-H and TPC-C (TPC-H part from the logs of 23 and 24 Dec; TPC-C part a guess)
+15	table	humemai/mmdbbench#794	small-pass-20261227	table-data-surrealdb	3	performance	26	26	1.6	no	table-prep	load and check, TPC-H and TPC-C (TPC-H part from the logs of 23 and 24 Dec; TPC-C part a guess)
+16	table	humemai/mmdbbench#794	small-pass-20261227	table-data-rest	3	performance	26	12	0.7	no	table-prep	load and check, TPC-H and TPC-C (TPC-H part from the logs of 23 and 24 Dec; TPC-C part a guess)
+17	document	humemai/mmdbbench#794	small-pass-20261227	document-data-arcadedb	3	performance	26	25	2.4	no	document-prep	load and check (logs of 23 and 24 Dec)
+18	document	humemai/mmdbbench#794	small-pass-20261227	document-data-surrealdb	3	performance	26	26	0.9	no	document-prep	load and check (logs of 23 and 24 Dec)
+19	document	humemai/mmdbbench#794	small-pass-20261227	document-data-rest	3	performance	26	26	2.6	no	document-prep	load and check (logs of 23 and 24 Dec)
+20	text	humemai/mmdbbench#794	small-pass-20261227	text-data-arcadedb-embedded	3	performance	26	25	3.3	no	text-prep	load and check (logs of 23 and 24 Dec)
+21	text	humemai/mmdbbench#794	small-pass-20261227	text-data-arcadedb-server	3	performance	26	25	3.7	no	text-prep	load and check (logs of 23 and 24 Dec)
+22	text	humemai/mmdbbench#794	small-pass-20261227	text-data-surrealdb	3	performance	26	26	2.2	no	text-prep	load and check (logs of 23 and 24 Dec)
+23	text	humemai/mmdbbench#794	small-pass-20261227	text-data-rest	3	performance	26	20	2.0	no	text-prep	load and check (logs of 23 and 24 Dec)
+24	cross_model	humemai/mmdbbench#794	small-pass-20261227	cross_model-data-arcadedb	3	performance	26	26	2.4	no	cross_model-prep	load and check (logs of 24 Dec)
+25	cross_model	humemai/mmdbbench#794	small-pass-20261227	cross_model-data-surrealdb	3	performance	26	26	2.0	no	cross_model-prep	load and check (logs of 24 Dec)
+26	cross_model	humemai/mmdbbench#794	small-pass-20261227	cross_model-data-rest	3	performance	26	26	2.4	no	cross_model-prep	load and check (logs of 24 Dec)
+27	kv	humemai/mmdbbench#794	small-pass-20261227	kv-data	3	performance	26	11	1.9	no	smoke	inputs, check, load, check answers (logs of 24 Dec)
+28	ts	humemai/mmdbbench#794	small-pass-20261227	ts-data	3	performance	26	16	4.0	no	smoke	inputs, check, load, check answers (logs of 24 Dec)
+29	lifecycle	humemai/mmdbbench#794	small-pass-20261227	lifecycle-data	3	efficiency	26	4	0.2	no	smoke	inputs and check (log of 23 Dec)
+30	text	humemai/mmdbbench#794	small-pass-20261227	sample-check	3	performance	26	8	5	no	text-data-rest	T02 sample beside every judged question, on SQLite (logs of 21 and 24 Dec: 3.6 to 5.4 h)
+31	vector	humemai/mmdbbench#794	small-pass-20261227	vector-plan	2	efficiency	8	2	0.1	no	envs	the vector schedule
+32	all	humemai/mmdbbench#794	small-pass-20261227	answers	2	efficiency	4	1	0.2	no	graph-data,graph_lsqb-data,graph_snb-data,graph_snb_bi-data,table-data-arcadedb,table-data-surrealdb,table-data-rest,document-data-arcadedb,document-data-surrealdb,document-data-rest,text-data-arcadedb-embedded,text-data-arcadedb-server,text-data-surrealdb,text-data-rest,cross_model-data-arcadedb,cross_model-data-surrealdb,cross_model-data-rest,kv-data,ts-data,lifecycle-data	checksums of the expected answers; commit ANSWERS.sha256 before the first timed run
+33	all	humemai/mmdbbench#794	small-pass-20261227	audit	8	performance	32	20	1.4	no	graph-data,graph_lsqb-data,graph_snb-data,graph_snb_bi-data,table-data-arcadedb,table-data-surrealdb,table-data-rest,document-data-arcadedb,document-data-surrealdb,document-data-rest,text-data-arcadedb-embedded,text-data-arcadedb-server,text-data-surrealdb,text-data-rest,cross_model-data-arcadedb,cross_model-data-surrealdb,cross_model-data-rest,kv-data,ts-data,lifecycle-data	thread audit, all fast cores
+34	all	humemai/mmdbbench#794	small-pass-20261227	confirm-capped	8	performance	32	26	6	no	graph-data,graph_lsqb-data,graph_snb-data,graph_snb_bi-data,table-data-arcadedb,table-data-surrealdb,table-data-rest,document-data-arcadedb,document-data-surrealdb,document-data-rest,text-data-arcadedb-embedded,text-data-arcadedb-server,text-data-surrealdb,text-data-rest,cross_model-data-arcadedb,cross_model-data-surrealdb,cross_model-data-rest,kv-data,ts-data,lifecycle-data	loads and checks over their limit once more, all fast cores (depends on how many there are)
+35	all	humemai/mmdbbench#794	small-pass-20261227	dry-run	3	efficiency	26	8	0.8	no	graph-data,graph_lsqb-data,graph_snb-data,graph_snb_bi-data,table-data-arcadedb,table-data-surrealdb,table-data-rest,document-data-arcadedb,document-data-surrealdb,document-data-rest,text-data-arcadedb-embedded,text-data-arcadedb-server,text-data-surrealdb,text-data-rest,cross_model-data-arcadedb,cross_model-data-surrealdb,cross_model-data-rest,kv-data,ts-data,lifecycle-data,vector-plan	every cell with estimated hours and memory; nothing timed
+36	all	humemai/mmdbbench#794	small-pass-20261227	mixed-calibrate	all		56	52	16	no	dry-run,answers,audit,confirm-capped	one run of every cell, never data; whole host (rough)
+37	all	humemai/mmdbbench#794	small-pass-20261227	mixed-plan	3	efficiency	26	8	0.4	no	mixed-calibrate	the merged queue, nothing timed
+38	all	humemai/mmdbbench#794	small-pass-20261227	mixed-balance	2	efficiency	8	2	0.2	no	mixed-plan	balance of the queue; read the output before mixed-par
+39	all	humemai/mmdbbench#794	small-pass-20261227	mixed-par	all		56	52	37	yes	mixed-balance	every one-client cell; whole host (rough, scaled from earlier dry runs)
+40	all	humemai/mmdbbench#794	small-pass-20261227	mixed-par-clients	all		56	52	8	yes	mixed-par	the several-client cells; whole host (rough, scaled from an earlier dry run)

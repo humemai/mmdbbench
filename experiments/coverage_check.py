@@ -19,7 +19,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 PAGE = HERE.parent / "docs" / "coverage.md"
-KIT = HERE.parent / "research" / "studies" / "small-pass-20261225" / "config.env"
+KIT = HERE.parent / "research" / "studies" / "small-pass-20261227" / "config.env"
 PARTS = {  # part of the benchmark -> the lane name of the kit
     "table OLTP": "table",
     "table OLAP": "table",

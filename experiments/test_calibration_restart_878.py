@@ -433,7 +433,7 @@ def test_a_timed_data_run_with_no_known_commit_is_refused_and_a_smoke_or_a_known
 
 
 def test_the_kit_sets_the_harness_commit_in_every_phase():
-    kit = os.path.join(os.path.dirname(HERE), "research", "studies", "small-pass-20261225", "run_ab.sh")
+    kit = os.path.join(os.path.dirname(HERE), "research", "studies", "small-pass-20261227", "run_ab.sh")
     src = open(kit, encoding="utf-8").read()
     assert 'MMDB_HARNESS_COMMIT="$HARNESS_SHA"' in src and "export MMDB_HARNESS_COMMIT" in src
     # set before the phases are dispatched, so setup, calibrate and the pass all carry it

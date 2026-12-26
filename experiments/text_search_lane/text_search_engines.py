@@ -45,6 +45,7 @@ for p_ in (
 
 import text_search_data as data  # noqa: E402
 import table_engines as tl  # noqa: E402
+import arcadedb_build as ab  # noqa: E402
 import arcadedb_embedded as arc  # noqa: E402  (after `table_engines`, which puts experiments/ on the path)
 import hostjob  # noqa: E402
 import client_runner  # noqa: E402
@@ -2059,7 +2060,7 @@ class TextArcadeDB(ArcadeTextSql, TextMixin, arc.ArcadeEngine):
     def unavailable_reason(cls):
         import importlib.metadata as md
 
-        wheel = tl.ab.WHEELS[
+        wheel = ab.WHEELS[
             cls.ARCADEDB_BUILD
         ]  # the wheel of the build of this class: `arcadedb-jvm`, or `arcadedb` for `arcadedb_embedded_native`
         try:

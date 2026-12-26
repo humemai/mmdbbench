@@ -116,3 +116,14 @@ def test_every_request_names_the_class_s_own_database(monkeypatch):
     e.begin()
     e.commit()
     assert asked == ["/api/v1/begin/text", "/api/v1/commit/text"]
+
+
+def test_an_embedded_arcadedb_class_says_whether_its_package_is_installed():
+    """The preflight and every command of the text-search lane ask this before anything else."""
+    import text_search_engines as te
+
+    names = [n for n in te.ENGINES if n.startswith("arcadedb_embedded")]
+    assert names
+    for name in names:
+        reason = te.ENGINES[name].unavailable_reason()
+        assert reason is None or "is not installed" in reason, (name, reason)

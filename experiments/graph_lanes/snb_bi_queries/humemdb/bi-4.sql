@@ -1,4 +1,4 @@
--- rewrite: HumemDB's Cypher has no `CALL { }` subquery, `UNION ALL` (0.5.1, 0.6.0), or unbounded `REPLY_OF*0..`, so in SQL with a recursive thread
+-- rewrite: no `CALL { }` subquery (`ext.call_subquery`), so in SQL with a recursive thread
 WITH RECURSIVE perCountry AS (
     SELECT fm.src AS forumId, cc.dst AS countryId, count(*) AS members
       FROM Forum_hasMember_Person fm

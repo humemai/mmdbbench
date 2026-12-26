@@ -1,4 +1,4 @@
-// rewrite: no pattern comprehension, `COUNT { }` (0.5.1, 0.6.0), or concatenation of lists of nodes: each score is counted with `OPTIONAL MATCH`, and the persons are those with a score above 0 (the same set as the official union)
+// rewrite: no pattern comprehension (`read.pattern_comprehension`): each score is counted with `OPTIONAL MATCH`, and the persons are those with a score above 0 (the same set as the official union)
 MATCH (tag:Tag {name: $tag})
 MATCH (person:Person)
 OPTIONAL MATCH (tag)<-[interest:HAS_INTEREST]-(person)

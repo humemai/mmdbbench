@@ -1,4 +1,4 @@
--- rewrite: HumemDB's Cypher reads no part of a date (`.year`), so the official statement in SQL: the year is the first four characters of the stored ISO-8601 instant
+-- rewrite: no label predicate in a `WITH` (`message:Comment`, `ext.label_predicate`), so the official statement in SQL: the year is the first four characters of the stored ISO-8601 instant
 WITH message AS (
     SELECT creationDate, content, length, 0 AS isComment FROM Post WHERE creationDate < :datetime
     UNION ALL

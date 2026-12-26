@@ -1,4 +1,4 @@
--- rewrite: HumemDB's Cypher reads no part of a date (`.year`, `.month`), so in SQL: they are characters of the stored ISO-8601 instant
+-- rewrite: a collected list of nodes cannot be unwound and also read later (`likerZombie IN zombies`, `read.with`), so in SQL: the year and month are characters of the stored ISO-8601 instant
 WITH message AS (
     SELECT c.src AS messageId, c.dst AS creator, m.creationDate FROM Post_hasCreator_Person c JOIN Post m ON m.id = c.src
     UNION ALL

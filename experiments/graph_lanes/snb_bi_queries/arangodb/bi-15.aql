@@ -1,4 +1,4 @@
-// rewrite: ArangoDB runs no Cypher and no GDS projection; a weighted path reads a stored attribute, so the first statement writes the weights of these dates on a copy of KNOWS and the second runs the engine's SHORTEST_PATH
+// rewrite: ArangoDB runs no Cypher and no GDS projection; a weighted path reads a stored attribute, so the first statement writes the weights of these dates on a copy of KNOWS and the second runs the engine's SHORTEST_PATH; the time includes writing the weights and their commit
 LET counted = (
   FOR f IN forum
     FILTER f.creationDate >= @startDate AND f.creationDate <= @endDate

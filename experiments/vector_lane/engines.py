@@ -315,7 +315,7 @@ class ArcadeDB(Engine):
             "approximate (a graph index at the engine's default links and beam, set by no argument of the lane)",
             "none",
             "the `CREATE INDEX ... LSM_VECTOR` build after the load; the load is `ingest_s`",
-            build_vector_distance="scalar (the native build has no Vector API)"
+            build_vector_distance="SIMD (the wheel's libjvector library)"
             if self.engine_backend == "native"
             else "the JIT's SIMD",
         )
@@ -1006,45 +1006,45 @@ class ArcadeServer(ServedEngine):
     def java_opts(self):
         return f"-Xmx{self.cfg.heap} -Darcadedb.server.rootPassword={self.PASSWORD} -Darcadedb.txWalFlush={self.TX_WAL_FLUSH[self.durability]} {arcadedb_build.HTTP_BODY_MAX_OPT}"
 
+    sess = None  # one kept-alive `lean_http` session, as Qdrant's and pgvector's clients keep their connections open
+
+    def _request(self, method, path, timeout, **kw):
+        import lean_http
+
+        if self.sess is None:
+            self.sess = lean_http.LeanSession()
+            self.sess.auth = (self.USER, self.PASSWORD)
+        r = self.sess.request(method, self.url + path, timeout=timeout, **kw)
+        if r.status_code >= 400:
+            raise RuntimeError(f"HTTP {r.status_code}: {r.content.decode(errors='replace')[:400]}")
+        return r.content
+
+    def close_client(self):
+        if self.sess is not None:
+            self.sess.close()
+            self.sess = None
+
     def _http(self, path, body, method="POST", timeout=None):
-        import base64
         import json
-        import urllib.request
 
         timeout = (
             limits.client_wait_s() if timeout is None else timeout
         )  # longer than every limit that the driver enforces from outside: an over-long build is `over cap`, never `error: TimeoutError`
-
-        req = urllib.request.Request(
-            self.url + path,
-            data=json.dumps(body).encode() if body is not None else None,
-            method=method,
-            headers={
-                "Content-Type": "application/json",
-                "Authorization": "Basic " + base64.b64encode(f"{self.USER}:{self.PASSWORD}".encode()).decode(),
-            },
-        )
-        with urllib.request.urlopen(req, timeout=timeout) as r:
-            raw = r.read()
+        raw = self._request(method, path, timeout, json=body)
         return json.loads(raw) if raw.strip() else {}
 
     def _batch(self, jsonl):
         """One request of the batch endpoint: JSONL vertices, `wal=true`; the reply names the count created, which must be the count sent."""
-        import base64
         import json
-        import urllib.request
 
-        req = urllib.request.Request(
-            f"{self.url}/api/v1/batch/{self.DB}?wal=true",
+        raw = self._request(
+            "POST",
+            f"/api/v1/batch/{self.DB}?wal=true",
+            limits.client_wait_s(),
             data=jsonl.encode(),
-            method="POST",
-            headers={
-                "Content-Type": "application/x-ndjson",
-                "Authorization": "Basic " + base64.b64encode(f"{self.USER}:{self.PASSWORD}".encode()).decode(),
-            },
+            headers={"Content-Type": "application/x-ndjson"},
         )
-        with urllib.request.urlopen(req, timeout=limits.client_wait_s()) as r:
-            res = json.loads(r.read() or b"{}")
+        res = json.loads(raw or b"{}")
         sent = jsonl.count("\n")
         if res.get("verticesCreated") != sent:
             raise RuntimeError(

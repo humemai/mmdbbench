@@ -717,7 +717,7 @@ class BiNeo4j(Bi, snb.SnbNeo4j):
 
 class BiArcade(Bi, snb.SnbArcade):
     PORT = "arcadedb"
-    ARM = "on"  # nothing is written, so the Graph Analytical View is built as in the lane's other read cells
+    ARM = "on"  # only BI15 writes, to an edge type outside the Graph Analytical View, so the view is built as in the lane's other read cells
     VERTEX_TYPES = list(dict.fromkeys([*snb.SnbArcade.SUPERS, *sd.NODES]))
     # every type, the super types too: the planner uses a view only when it covers them all
     WEIGHTS = ["BI19_WEIGHT", "BI20_WEIGHT"]  # the weights of BI19 and BI20, built in the load from the loaded graph
@@ -725,7 +725,7 @@ class BiArcade(Bi, snb.SnbArcade):
     GAV_VERTEX_TYPES, GAV_EDGE_TYPES = set(VERTEX_TYPES), set(EDGE_TYPES)
     GAV_DDL = (
         f"CREATE GRAPH ANALYTICAL VIEW {arcadedb.GAV_NAME} VERTEX TYPES ({', '.join(VERTEX_TYPES)}) EDGE TYPES ({', '.join(EDGE_TYPES)}) "
-        "PROPERTIES (id, name, creationDate, length, language) UPDATE MODE OFF"
+        "PROPERTIES (id, name, creationDate, length, language) EDGE PROPERTIES (weight) UPDATE MODE OFF"
     )
     SCHEMA = [
         s
@@ -742,37 +742,41 @@ class BiArcade(Bi, snb.SnbArcade):
         "CREATE INDEX ON KNOWS (creationDate) NOTUNIQUE",
         "CREATE EDGE TYPE BI19_WEIGHT",
         "CREATE EDGE TYPE BI20_WEIGHT",
+        # declared, so that the view can hold them: BI19 and BI20 then do not read each edge record
+        "CREATE PROPERTY BI19_WEIGHT.weight DOUBLE",
+        "CREATE PROPERTY BI20_WEIGHT.weight DOUBLE",
+        # written and deleted by BI15 itself; not in the view, which a write to one of its types would make stale
+        "CREATE EDGE TYPE BI15_WEIGHT",
     ]
 
     def after_load(self, plan):
         for q in ("19", "20"):
             self.cy_write(cypher_file(f"bi-{q}-create-graph", self.PORT)[0], {})
 
-    SERVER_WHY = "the HTTP API takes JSON, which has no datetime: each instant parameter is sent in epoch milliseconds and read with `datetime({epochMillis: $name})`"
-
-    def _text(self, q):
-        """(text, why it was changed or None). A served class wraps each instant parameter, the embedded one passes a datetime."""
-        text, why = cypher_text(q, self.PORT)
-        if not hasattr(self, "_post"):
-            return text, why
-        wrapped = re.sub(rf"\$({'|'.join(TEMPORAL_PARAMS)})\b", r"datetime({epochMillis: $\1})", text)
-        return wrapped, why if wrapped == text else "; ".join(filter(None, [why, self.SERVER_WHY]))
+    WRITING = ("BI15",)  # its text writes the weights of its dates, reads them and deletes them, in one transaction
 
     def rewrite_of(self, q):
-        return self._text(q)[1]
+        return cypher_text(q, self.PORT)[1]
 
     def native(self, params):
         if hasattr(self, "_post"):
-            return params  # epoch milliseconds, as in the data root
+            # the HTTP API's typed parameter: it arrives in the engine as a datetime, so an index on the property serves it
+            return {k: {"$datetime": v} if k in TEMPORAL_PARAMS else v for k, v in params.items()}
         return {k: instant(v) if k in TEMPORAL_PARAMS else v for k, v in params.items()}
 
+    def writing_rows(self, text, params):
+        """The rows of a statement that writes: its own transaction, in the server a command."""
+        if hasattr(self, "_post"):
+            body = {"language": "opencypher", "command": text, "params": params}
+            out = self._post(f"/api/v1/command/{arcadedb.DB}", body)["result"]
+        else:
+            with self.db.transaction():
+                out = [r.to_dict() for r in self.db.command("opencypher", text, params)]
+        return [tuple(r.get(c) for c in snb.return_columns(text)) for r in out]
+
     def bi_rows(self, q, params):
-        try:
-            return self.cypher_rows(self._text(q)[0], self.native(params))
-        except Exception as e:
-            if "UnknownProcedureException" in str(e):  # a Neo4j plugin procedure ArcadeDB does not have (BI15)
-                raise NotImplementedError(str(e)) from e
-            raise
+        run = self.writing_rows if q in self.WRITING else self.cypher_rows
+        return run(cypher_text(q, self.PORT)[0], self.native(params))
 
     def cypher(self, q, params):
         return self.answer(q, params)

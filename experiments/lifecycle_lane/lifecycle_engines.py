@@ -2404,6 +2404,7 @@ class _ArcadeOps:
     }
     vector_note = "does not apply: not built in this class (the LSM_VECTOR index is approximate, so a top-10 filtered on the court type needs an over-fetch that is checked against the 0.90 floor of INV6; it has not been built)"
     COLS = "id, ver, court_full_name, court_jurisdiction, court_type, date_filed"
+    INSERT_ROWS = "INSERT INTO cases CONTENT :rows"
     LEDGER_SEED = ("INSERT INTO ledger SET k = 'a', v = :a", "INSERT INTO ledger SET k = 'b', v = :b")
     LEDGER_MOVE = ("UPDATE ledger SET v = v + 1 WHERE k = 'a'", "UPDATE ledger SET v = v - 1 WHERE k = 'b'")
 
@@ -2471,10 +2472,8 @@ class _ArcadeOps:
     def _statement(self, op, payload):
         k = op["k"]
         if k == "insert":
-            import json
-
             names = ("id", "ver", "court_full_name", "court_jurisdiction", "court_type", "date_filed")
-            return "INSERT INTO cases CONTENT " + json.dumps([dict(zip(names, r[:6])) for r in payload]), {}
+            return self.INSERT_ROWS, {"rows": [dict(zip(names, r[:6])) for r in payload]}
         if k == "update":
             return (
                 "UPDATE cases SET ver = :ver, court_full_name = :n, court_jurisdiction = :j, court_type = :t, date_filed = :d WHERE id = :id",
@@ -2570,8 +2569,8 @@ class _ArcadeOps:
 
 
 class ArcadeLife(_ArcadeOps, ServedLife):
-    """ArcadeDB 26.12.1 in a container (the JVM image; `arcadedb_server_native` is this class on the native image, `arcadedb_build.variant`) (the stock image of the other served lanes, by digest) on the bind-mounted database folder; the client is the engine's HTTP API (`/api/v1`), with
-    the standard library only. The class is `arcadedb.txWalFlush`, a JVM property that the server reads when it starts: `0` at `bounded` (no flush of the transaction log at commit, the
+    """ArcadeDB 26.12.1 in a container (the JVM image; `arcadedb_server_native` is this class on the native image, `arcadedb_build.variant`) (the stock image of the other served lanes, by digest) on the bind-mounted database folder; the client is the engine's HTTP API (`/api/v1`) through
+    `lean_http`, one kept-alive connection for each worker (a new worker after a kill opens its own). The class is `arcadedb.txWalFlush`, a JVM property that the server reads when it starts: `0` at `bounded` (no flush of the transaction log at commit, the
     window of 6.6 is OS writeback with no time bound) and `1` at `strict` (data-only sync at every commit), given in `JAVA_OPTS` of the container (the engine sets 1 itself in production
     server mode when the property is absent, so it is always explicit) and read back after every start with `SELECT FROM schema:database` (the `settings` entry `arcadedb.txWalFlush`). One
     write transaction is one HTTP session (`/begin`, the statements, `/commit`): the statement of the operation and the two ledger moves, so the engine has multi-statement transactions
@@ -2600,53 +2599,51 @@ class ArcadeLife(_ArcadeOps, ServedLife):
             "world_writable": True,
         }  # the image runs as its own user
 
+    sess = None  # this worker's kept-alive `lean_http` session
+
+    def _session(self):
+        if self.sess is None:
+            import lean_http
+
+            self.sess = lean_http.LeanSession()
+            self.sess.auth = (ARCADE_USER, ARCADE_PASSWORD)
+        return self.sess
+
     def _http(self, path, body=None, method=None, session=None, timeout=CLIENT_WAIT_S):
-        import base64
         import json
-        import urllib.error
-        import urllib.request
 
         host, port = self.endpoint()
-        h = {
-            "Authorization": "Basic " + base64.b64encode(f"{ARCADE_USER}:{ARCADE_PASSWORD}".encode()).decode(),
-            "Content-Type": "application/json",
-        }
-        if session:
-            h["arcadedb-session-id"] = session
-        req = urllib.request.Request(
+        r = self._session().request(
+            method or ("POST" if body is not None else "GET"),
             f"http://{host}:{port}{path}",
-            data=None if body is None else json.dumps(body).encode(),
-            headers=h,
-            method=method or ("POST" if body is not None else "GET"),
+            json=body,
+            headers={"arcadedb-session-id": session} if session else None,
+            timeout=timeout,
         )
-        try:
-            with urllib.request.urlopen(req, timeout=timeout) as r:
-                raw = r.read()
-                return (json.loads(raw) if raw else None), r.headers
-        except urllib.error.HTTPError as e:
-            detail = e.read().decode(errors="replace")
+        if r.status_code >= 400:
+            detail = r.content.decode(errors="replace")
             try:
                 d = json.loads(detail)
                 detail = f"{d.get('exception', '')}: {d.get('detail') or d.get('error')}"
             except ValueError:
                 pass
-            raise RuntimeError(f"HTTP {e.code}: {' '.join(detail.split())[:400]}") from None
+            raise RuntimeError(f"HTTP {r.status_code}: {' '.join(detail.split())[:400]}")
+        return (json.loads(r.content) if r.content else None), r.headers
 
     def sql(self, text, session=None, lang="sql", **params):
-        body, _ = self._http(
-            f"/api/v1/command/{self.DB}", {"language": lang, "command": text, "params": params}, session=session
-        )
+        # a read goes to the endpoint for statements that only read, which opens no transaction
+        endpoint = "query" if lang == "sql" and text.lstrip().upper().startswith("SELECT") else "command"
+        request = {"language": lang, "command": text, "params": params}
+        if text == self.INSERT_ROWS:
+            request["limit"] = 1  # rows of the answer; without it the server returns every inserted record
+        body, _ = self._http(f"/api/v1/{endpoint}/{self.DB}", request, session=session)
         return body["result"]
 
     def _server(self, command):
         self._http("/api/v1/server", {"command": command})
 
     def _connect(self):
-        import urllib.request
-
-        host, port = self.endpoint()
-        with urllib.request.urlopen(f"http://{host}:{port}/api/v1/ready", timeout=5):
-            pass
+        self._http("/api/v1/ready", timeout=5)
         return self._http("/api/v1/server?mode=basic")[0]
 
     def open(self, create=False):
@@ -2691,7 +2688,9 @@ class ArcadeLife(_ArcadeOps, ServedLife):
             raise
 
     def close(self):
-        pass
+        if self.sess is not None:
+            self.sess.close()
+            self.sess = None
 
 
 class ArcadeEmbeddedLife(_ArcadeOps, LifeEngine):
@@ -2738,7 +2737,8 @@ class ArcadeEmbeddedLife(_ArcadeOps, LifeEngine):
     def sql(self, text, session=None, lang="sql", **params):
         run = self.db.query if lang == "sql" and text.lstrip().upper().startswith("SELECT") else self.db.command
         rs = run(lang, text, params) if params else run(lang, text)
-        return [] if rs is None else rs.to_list()
+        # the inserted records are not turned into Python objects: the served class asks for one row of them too
+        return [] if rs is None or text == self.INSERT_ROWS else rs.to_list()
 
     def open(self, create=False):
         self.FORMS, self.formok = dict(type(self).FORMS), {}

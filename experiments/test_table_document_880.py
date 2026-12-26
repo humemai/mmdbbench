@@ -297,12 +297,10 @@ def test_an_arcadedb_server_write_is_one_request_and_the_batch_one_script():
     e.db.calls.clear()
     e.d03(*e.prepare("D03", ([{"id": "W1"}, {"id": "W2"}],)))
     ((name, args),) = e.db.calls
-    assert (
-        name == "command"
-        and args[0] == "sqlscript"
-        and args[1].startswith("BEGIN;")
-        and args[1].count("INSERT INTO Work CONTENT") == 2
-        and args[1].endswith("COMMIT;")
+    assert name == "command" and args == (
+        "sqlscript",
+        "BEGIN;\nINSERT INTO Work CONTENT :rows;\nCOMMIT;",
+        {"rows": [{"id": "W1"}, {"id": "W2"}]},
     )
 
 

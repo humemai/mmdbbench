@@ -1962,7 +1962,6 @@ def test_arcadedb_builds_and_the_deprecated_name(monkeypatch):
 
 
 def test_arcadedb_server_session_retries_a_conflict_and_names_an_error(monkeypatch):
-    import types
 
     answers = [
         (500, "ConcurrentModificationException: Please retry the operation"),
@@ -1987,13 +1986,9 @@ def test_arcadedb_server_session_retries_a_conflict_and_names_an_error(monkeypat
         def close(self):
             pass
 
-    import importlib.machinery
+    import lean_http
 
-    monkeypatch.setitem(
-        sys.modules,
-        "requests",
-        types.SimpleNamespace(Session=Http, __spec__=importlib.machinery.ModuleSpec("requests", None)),
-    )
+    monkeypatch.setattr(lean_http, "LeanSession", Http)
     s = ke.ArcadeServerSession("http://x", "db", ("u", "p"))
     assert s.count() == 3 and not answers and s.http.sent["params"] == {}
     answers.append((500, "SyntaxError near x"))

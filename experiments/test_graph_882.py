@@ -217,11 +217,11 @@ def test_the_off_arm_reports_no_view():
 
 
 def test_the_arcadedb_server_keeps_one_http_session(monkeypatch):
-    import requests
+    import lean_http
 
     made = []
 
-    class Sess(requests.Session):
+    class Sess(lean_http.LeanSession):
         def __init__(self):
             super().__init__()
             made.append(self)
@@ -235,7 +235,7 @@ def test_the_arcadedb_server_keeps_one_http_session(monkeypatch):
 
             return R()
 
-    monkeypatch.setattr(requests, "Session", Sess)
+    monkeypatch.setattr(lean_http, "LeanSession", Sess)
     eng = object.__new__(ge.ENGINES["arcadedb_server"])
     eng.url = "http://x"
     for _ in range(3):

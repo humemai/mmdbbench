@@ -3,9 +3,9 @@ Registered by `text_search_engines.py`, which imports this file at its end. hume
 
 What runs
   the pinned image of the table lanes (`table_engine_arcadedb_server.IMAGE`, `arcadedata/arcadedb:26.12.1` by digest), one container per run on a copy of the loaded volume, `--cpuset-cpus` and
-  `--memory` of the cell, SQL over HTTP (`POST /api/v1/command/<db>`, `docs/ ... /http-api`). The statements, the two indexes and the Lucene query strings are the embedded class's own
+  `--memory` of the cell, SQL over HTTP (`POST /api/v1/command/<db>`, a read `POST /api/v1/query/<db>`, `docs/ ... /http-api`). The statements, the two indexes and the Lucene query strings are the embedded class's own
   (`ArcadeTextSql`): a `FULL_TEXT` index with BM25 (`bm25_k1` 1.2 and `bm25_b` 0.75 set in the index metadata), `SEARCH_INDEX` and `SEARCH_FIELDS`, ranked by `$score`.
-  The bulk path is a `sqlscript` of `BEGIN; INSERT INTO docs SET ...; ... COMMIT;` with named parameters, 1,000 documents per request (the table lanes' path), then `CREATE INDEX ... FULL_TEXT`
+  The bulk path is `BEGIN; INSERT INTO docs CONTENT :rows; COMMIT;`, 1,000 documents bound as data per request (one transaction; the answer is one row, not the documents), then `CREATE INDEX ... FULL_TEXT`
   on the loaded type. A committed document is searchable at commit (no refresh step), so `settle` has nothing to do.
 
 Configurations (design 3.7), as the embedded class
@@ -39,6 +39,9 @@ SET_PART = 500_000  # rows of a match set asked for in one response: the server 
 PAGE = 20000
 
 
+INSERT_ROWS = "BEGIN;\nINSERT INTO docs CONTENT :rows;\nCOMMIT;"  # a script answers with its commit; the bare command returns every document
+
+
 class TextArcadeServer(te.ArcadeTextSql, te.TextMixin, tas.ArcadeServerEngine):
     name = "arcadedb_server"
     klass = "served"
@@ -67,7 +70,9 @@ class TextArcadeServer(te.ArcadeTextSql, te.TextMixin, tas.ArcadeServerEngine):
         body = {"language": language, "command": sql, "params": params or {}}
         if language == "sql":
             body["limit"] = LIMIT
-        return self._http(f"/api/v1/command/{TEXT_DB}", body).get("result", [])
+        # a read goes to the endpoint for statements that only read, which opens no transaction
+        read = language == "sql" and sql.lstrip().upper().startswith("SELECT")
+        return self._http(f"/api/v1/{'query' if read else 'command'}/{TEXT_DB}", body).get("result", [])
 
     def _rows(self, sql, *params):
         if params:
@@ -129,13 +134,12 @@ class TextArcadeServer(te.ArcadeTextSql, te.TextMixin, tas.ArcadeServerEngine):
     def ingest_rows(self, rows, run_dir):
         t0 = time.perf_counter()
         for i in range(0, len(rows), BATCH):
-            script, params = self._script(self.with_tokens(rows[i : i + BATCH]))
-            self.run(script, params, language="sqlscript")
+            self._insert_rows(self.with_tokens(rows[i : i + BATCH]))
         t1 = time.perf_counter()
         self._create_indexes()
         t2 = time.perf_counter()
         return {
-            "path": f"`sqlscript` over HTTP, `BEGIN; INSERT INTO docs SET ...; ... COMMIT;` with named parameters, {BATCH} documents per request, then `CREATE INDEX ... FULL_TEXT` on the loaded type",
+            "path": f"`{' '.join(INSERT_ROWS.split())}` over HTTP, {BATCH} documents bound as data per request, one transaction each, then `CREATE INDEX ... FULL_TEXT` on the loaded type",
             "load_s": t1 - t0,
             "index_build_s": t2 - t1,
             "load_durability": {
@@ -223,9 +227,12 @@ class TextArcadeServer(te.ArcadeTextSql, te.TextMixin, tas.ArcadeServerEngine):
             return {"id": d["id"], "share": d["share"], "contents": flat, "tokens": data.token_text(flat)}
         return {"id": d["id"], "share": d["share"], "title": d["title"], "text": d["text"]}
 
+    def _insert_rows(self, rows):
+        """One request with the documents bound as data, one transaction."""
+        self.run(INSERT_ROWS, {"rows": rows}, language="sqlscript")
+
     def insert_batch(self, docs):
-        script, params = self._script([self._doc(d) for d in docs])
-        self.run(script, params, language="sqlscript")
+        self._insert_rows([self._doc(d) for d in docs])
 
     def insert_one(self, doc):
         script, params = self._script([self._doc(doc)])

@@ -267,3 +267,7 @@ What changed: the default schedule of the lane is the workloads A to F, in the o
 Why: the benchmark runs each model's standard suite whole, and three of six workloads are not YCSB.
 
 What stays: the trace, the mixes and distributions of the 0.17.0 workload files, the client counts 1 and 8, the durability classes, the strict check cell, the integrity checks, the time limit, and the fresh copy of the stored load for every cell, so that the inserts of D and E change no other cell's data.
+
+## Amendment of 2026-12-26: how the ArcadeDB server receives rows (Refs #1026; added before any timed run of the next pass)
+
+The load of the server sends `BEGIN; INSERT ... CONTENT :rows; COMMIT;` as one `sqlscript`, 1,000 records bound as data per request. One request is one transaction. Before, each was a `sqlscript` of one `INSERT` per record. The answer is one small row, as before, not the inserted records. No query answer, limit, or data changes.

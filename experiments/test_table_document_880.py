@@ -332,7 +332,7 @@ class _Keepalive(http.server.BaseHTTPRequestHandler):
 
 
 def test_the_arcadedb_server_class_keeps_one_connection_for_all_its_requests():
-    import table_engine_arcadedb_server as tas
+    import arcadedb_server as tas
 
     srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _Keepalive)
     accepted = []
@@ -360,7 +360,7 @@ def test_the_arcadedb_server_class_keeps_one_connection_for_all_its_requests():
 
 
 def test_a_truncated_answer_of_the_arcadedb_server_is_an_error_not_an_answer():
-    import table_engine_arcadedb_server as tas
+    import arcadedb_server as tas
 
     e = tas.ArcadeServerEngine(cpus="0", mem_gb=1)
     e._http = lambda *a, **k: {"result": [{}] * 3, "truncated": True, "limit": 3}
@@ -614,7 +614,9 @@ def test_no_comparison_runs_while_the_point_read_clock_runs(monkeypatch):
 
 def test_a_row_with_extra_trailing_columns_passes_the_point_read():
     ws = {"point_read": ([], [1]), "point_read_rows": {"1": list(ORDER_1)}}
-    eng = _Orders({1: (1, 7, "O", 100.5, "1995-01-01", "p", "c", 0, "x", "<link>", "orders")})  # ArcadeDB's `*`
+    eng = _Orders(
+        {1: (1, 7, "O", 100.5, "1995-01-01", "p", "c", 0, "x", "<link>", "orders")}
+    )  # a database whose `*` adds columns after the table's
     assert cells.run_oltp(eng, {"workload": "point_read"}, ws, {})["answer_ok"] is True
     short = _Orders({1: (1, 7, "O")})
     assert cells.run_oltp(short, {"workload": "point_read"}, ws, {})["answer_ok"] is False

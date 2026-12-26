@@ -265,8 +265,7 @@ class Dialect:
     """SQLite and HumemDB: one writer at a time, so serializable; writers queue for the lock."""
 
     isolation = "serializable (one writer)"
-    dump_tail = ""
-    first_name_order = "c_first"  # byte order, so position n/2 is the same customer on every database (SQLite, DuckDB and ArcadeDB compare that way)
+    first_name_order = "c_first"  # byte order, so position n/2 is the same customer on every database (SQLite and DuckDB compare that way)
 
     def money(self, amount):
         """An amount of the stream or of the session (two decimals) as this database binds money."""
@@ -313,31 +312,6 @@ class PostgreSQL(Dialect):
         eng.exec("BEGIN ISOLATION LEVEL SERIALIZABLE")
 
 
-class ArcadeDB(Dialect):
-    isolation = "repeatable read"  # the highest level ArcadeDB has
-    dump_tail = " LIMIT 100000000"  # the server cuts an answer without a LIMIT at 20,000 rows
-
-    money = exact_money
-
-    def open(self, eng):
-        eng.isolation = "REPEATABLE_READ"  # `begin` asks for it
-
-    def is_conflict(self, eng, exc):
-        # two New-Orders that read the same next order id: the commit of the second is refused on the unique index of ORDER, before the district record is compared
-        return eng.is_conflict(exc) or "DuplicatedKey" in str(exc)
-
-    def stock_level(self, run, w, d, low, high, threshold):
-        """ArcadeDB SQL has no JOIN: the items of the last 20 orders, then the stock of those items."""
-        rows = run(
-            "SELECT ol_i_id FROM order_line WHERE ol_w_id = ? AND ol_d_id = ? AND ol_o_id >= ? AND ol_o_id < ?",
-            (w, d, low, high),
-        )
-        items = ", ".join(str(int(i)) for i in sorted({r[0] for r in rows}))
-        return run(
-            f"SELECT count(*) FROM stock WHERE s_w_id = ? AND s_i_id IN [{items}] AND s_quantity < ?", (w, threshold)
-        )[0][0]
-
-
 def document_engines():
     """{engine: (dialect, session)} of the engines that take no SQL (table_tpcc_docs.py, which builds on this module)."""
     import table_tpcc_docs
@@ -348,8 +322,6 @@ def document_engines():
 def dialect(name):
     if name in document_engines():
         return document_engines()[name][0]()
-    if name.startswith("arcadedb"):
-        return ArcadeDB()
     return {"duckdb": DuckDB, "humemdb": HumemDB, "postgresql": PostgreSQL}.get(name, Dialect)()
 
 
@@ -426,7 +398,7 @@ class TpccSession:
     def rows(self, table, cols, eq):
         """For the check: the rows of the table with `eq`, as tuples in the order of `cols`."""
         where = " WHERE " + " AND ".join(f"{c} = ?" for c in eq) if eq else ""
-        return self.q(f"SELECT {', '.join(cols)} FROM {table}{where}{self.dialect.dump_tail}", tuple(eq.values()))
+        return self.q(f"SELECT {', '.join(cols)} FROM {table}{where}", tuple(eq.values()))
 
     def _customer(self, w, d, p):
         if "c_id" in p:

@@ -54,9 +54,20 @@ _VEC_ARCADE = [
     ("arcadedb_server", f"{ARCADE} server JVM"),
     ("arcadedb_server_native", f"{ARCADE} server native"),
 ]
+# the one exception to "every multi-model database on every model" (docs/decisions.md, 2026-12-26): {lane: (database, versions, reason)}. The page shows the lane's cells of the two
+# versions of its main tables as `not measured`, with the reason under each table.
+NOT_MEASURED_WORD = "not measured"
+NOT_MEASURED = {
+    "table": (
+        ARCADE,
+        _STD,
+        "ArcadeDB is not measured on the table tests. Its SQL is used here for documents. It has no join between two tables that were not linked in "
+        "advance, so 2 of the 22 TPC-H queries run as published and the other 20 would need links stored at load time and a rewrite by hand. The "
+        "benchmark therefore shows no table result for ArcadeDB.",
+    )
+}
 ROSTER = {
-    "table": _STD
-    + [
+    "table": [
         ("arangodb", "ArangoDB server"),
         ("surrealdb_embedded", "SurrealDB embedded"),
         ("surrealdb", "SurrealDB server"),

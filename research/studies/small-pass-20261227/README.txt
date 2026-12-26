@@ -20,13 +20,14 @@ Every suite is run whole. Figures from TPC, LDBC, and YCSB derived workloads are
 DATABASES
 The engines are passed explicitly per lane in config.env; experiments/small_pass.py is the roster as data and experiments/test_small_pass_kit.py checks config.env against it.
   multi-model, on every model: ArcadeDB (four versions), ArangoDB, SurrealDB (embedded and server), HumemDB
+  one exception: the table lane does not measure ArcadeDB (docs/decisions.md, 2026-12-26). Its SQL is used here for documents. It has no join between two tables that were not linked in advance, so 2 of the 22 TPC-H queries run as published and the other 20 would need links stored at load time and a rewrite by hand. The benchmark therefore shows no table result for ArcadeDB.
   references: table PostgreSQL, DuckDB, SQLite | document MongoDB, PostgreSQL, SQLite | graph Neo4j, LadybugDB | vector SQLite vec1, Qdrant, PostgreSQL pgvector | text search SQLite FTS5, Elasticsearch | time series SQLite, TimescaleDB | key-value SQLite, Redis | lifecycle PostgreSQL, SQLite | cross-model PostgreSQL with pgvector, and Qdrant + Neo4j + SQLite as one stack
 The graph lane also runs ArcadeDB embedded JVM without the Graph Analytical View. The two SNB suites have no such arm.
 A roster engine that a lane has no class for is listed in the dry run, never skipped silently; what a database cannot express is a `cannot express` row, shown on the page.
 
 TPC-C: WHAT A READER MUST KNOW
 Text columns that TPC-C declares as char(n) are VARCHAR, or the engine's own text type without a length, in every database.
-ArcadeDB 26.12.1 can return the wrong record from an index lookup under REPEATABLE_READ, after a deleted record's slot was reused (https://github.com/ArcadeData/arcadedb/issues/15998). In TPC-C with 4 clients this was seen in Delivery: wrong reads, and runs that ended with an IndexError. No wrong delivery was committed. A read of a row that must exist and comes back empty, and a failed consistency check, are the database's own fault: that one run ends the cell as `wrong` (rule 1).
+A read of a row that must exist and comes back empty, and a failed consistency check, are the database's own fault: that one run ends the cell as `wrong` (rule 1).
 
 ONE HOST
 The whole pass runs on one host, so every published figure comes from one machine: every lane and suite shares one WORK_ROOT, one pair of environments, one set of peaks, and one queue, and every row names the host. The host of this run has an Intel Core Ultra 7 265 (8 fast and 12 slow cores, no hyper-threading) and 62 GB of memory.

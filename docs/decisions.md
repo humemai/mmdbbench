@@ -116,6 +116,8 @@ The design questions left in section 8.2 of [The next design](next-design.md) ar
 
 ## ArcadeDB in the table lane: SQL as documented, and what it cannot say (2026-12-08)
 
+**Replaced on 2026-12-26** by [ArcadeDB is not measured in the table lane](#arcadedb-is-not-measured-in-the-table-lane-2026-12-26).
+
 The table lane runs ArcadeDB in two classes, `arcadedb_embedded` (the `arcadedb-jvm` wheel in the process) and `arcadedb_server` (the pinned container, SQL over HTTP). Both send the lane's SQL text through the same rewrite rules as every SQL engine (`interval-precision`, `fold-date-arith`, `fold-literal-arith`) and use the engine's documented SQL only, with no workaround setting. The 22 TPC-H queries are checked against the oracle on the SF 0.01 stand-in: Q1 and Q6 (one table, no join) answer as `rewrite`; the other 20 need an ad hoc `JOIN`, `HAVING`, a comma-separated `FROM` or `EXISTS`, which the SQL grammar of the pinned version rejects with a syntax error (design 6.2; vendor documentation at https://docs.arcadedb.com/). They are `cannot express` and the row keeps the engine's own error text. A query that can be written with record links, edges or a semi-join `IN (SELECT ...)` needs the data stored differently, so it is a separate layout and a separate row, not a rewrite of this one. Class `bounded` is `txWalFlush=0` and the check cell is `txWalFlush=1`, read back from `schema:database` after the start (a JVM argument for the embedded class, `JAVA_OPTS` for the server), one process per class.
 
 ## MongoDB runs as a single-node replica set in the table, graph, text-search and time-series lanes (2026-12-08)
@@ -300,6 +302,8 @@ In the untimed table check the SurrealDB server (4.1.0) refused Q3 and Q5 with "
 
 ## Every listed database answers every query of its models, and a flaw is reported to its project (2026-12-20)
 
+**One exception since 2026-12-26:** [ArcadeDB is not measured in the table lane](#arcadedb-is-not-measured-in-the-table-lane-2026-12-26).
+
 The benchmark compares how fast databases give the same answer, so a missing query has to mean that the database cannot do it, not that the benchmark did not write it ([#851](https://github.com/humemai/mmdbbench/issues/851)).
 
 - Every database of the list ([#788](https://github.com/humemai/mmdbbench/issues/788)), multi-model or reference, answers every query of the models it is listed for, in the language its vendor recommends for that model. The query text may differ between databases. The answer may not: it is checked against the same reference answer, and a rewrite is named in its cell.
@@ -338,6 +342,8 @@ Two of the five cells that could be judged got slower by more than the allowed c
 Loads, builds, data generation, and correctness suites therefore run before or after a timed pass, not beside it. A pass still has no cells on the efficiency cores. A timed comparison whose arms all run on efficiency cores is allowed when no pass is timed on that host. The result is from one host with two core types and says nothing about a host whose cores are all of one kind.
 
 ## ArcadeDB answers the 22 table queries in its own SQL over record links (2026-12-20)
+
+**Replaced on 2026-12-26** by [ArcadeDB is not measured in the table lane](#arcadedb-is-not-measured-in-the-table-lane-2026-12-26).
 
 This stands next to the decision of 2026-12-08 on the table lane's ArcadeDB classes, which left 20 of the 22 queries `cannot express`. That entry stays as written: it describes the standard SQL text, which answers 2 of the 22 (Q1 and Q6) in ArcadeDB, and it is still true of that text. [#851](https://github.com/humemai/mmdbbench/issues/851) adds a second form for the other 20, in the way ArcadeDB recommends for references between records.
 
@@ -539,3 +545,12 @@ The graph lanes and their suites run on one host and every other lane on another
 ## The run is on one host (2026-12-26)
 
 Every published figure of the small-size run comes from one machine: an Intel Core Ultra 7 265 (8 fast and 12 slow cores, no hyper-threading) with 62 GB of memory. All lanes and suites run there in one queue, so a reader needs one description of the hardware and no rule about which lanes may be compared. This replaces the split over two hosts of 2026-12-25. The run takes longer: the timed part is estimated at about 45 hours, under the limit of 48.
+
+## ArcadeDB is not measured in the table lane (2026-12-26)
+
+ArcadeDB's SQL is used here for documents. It has no join between two tables that were not linked in advance, so 2 of the 22 TPC-H queries run as published and the other 20 would need links stored at load time and a rewrite by hand. The benchmark therefore shows no table result for ArcadeDB.
+
+- TPC-H and TPC-C are not measured for ArcadeDB, in any of its four versions. A results page shows its cells of the table lanes as `not measured`, with this reason under each table.
+- This replaces the entries of 2026-12-08 and 2026-12-20 about ArcadeDB in the table lane, and it is the one exception to the rule of 2026-12-20 that every listed database answers every query of its models.
+- ArcadeDB stays in every other lane: documents, graphs, vectors, text search, time series, key-value, cross-model, and lifecycle.
+- The ArcadeDB classes of the table lanes, the links that their load stored, and the queries over those links are removed from the code. No timed run had used them, and no published figure changes.

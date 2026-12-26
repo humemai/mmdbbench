@@ -44,7 +44,7 @@ def test_selection_main_is_embedded_native_and_server_jvm_and_four_is_all():
         assert sorted(ab.names(lane, "four")) == sorted(table.values())
         assert ab.names(lane, "server-native") == [table[("server", "native")]]
     with pytest.raises(ValueError):
-        ab.names("table", "embedded-gpu")
+        ab.names("document", "embedded-gpu")
 
 
 def test_every_lane_registry_holds_the_four_names_and_each_class_says_its_version():
@@ -69,11 +69,11 @@ def test_every_lane_registry_holds_the_four_names_and_each_class_says_its_versio
 def test_the_matrix_selects_the_four_versions_on_their_own():
     jobs = [j for j in ci.build_matrix()[0] if j["lane"] in ab.VERSIONS]
     four = {(j["lane"], j["name"]) for j in jobs if j["name"] in ab.names(j["lane"], "four")}
-    assert len(four) == 32  # eight lanes (the lifecycle lane too), four versions
+    assert len(four) == 28  # seven lanes (the lifecycle lane too; the table lane has no ArcadeDB class), four versions
     server_native = [j for j in jobs if j["name"] == ab.VERSIONS[j["lane"]][("server", "native")]]
     # the native server job pulls the JVM image too (the volume copy and the size check run in it), except the vector lane, which copies no volume
     both = f"{ab.image('native')} {ab.image('jvm')}"
-    assert len(server_native) == 8
+    assert len(server_native) == 7
     assert all(j["pull_image"] == (ab.image("native") if j["lane"] == "vector" else both) for j in server_native)
 
 

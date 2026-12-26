@@ -15,9 +15,9 @@ TL_DATA=${TL_DATA:?TL_DATA is the dbgen output folder}
 TL_WORK=${TL_WORK:?TL_WORK is the study folder}
 TL_RUN=${TL_RUN:?TL_RUN is the run name, YY.MM}
 CPUS=${HUMEM_HOST_CPUS:-0-11}
-BACKENDS=${TL_BACKENDS:-arcadedb_embedded,arcadedb_server,arcadedb_server_native,arangodb,surrealdb_embedded,surrealdb,humemdb,sqlite,postgresql,duckdb}
+BACKENDS=${TL_BACKENDS:-arangodb,surrealdb_embedded,surrealdb,humemdb,sqlite,postgresql,duckdb}
 . "$HERE/../humemdb.env"  # HUMEMDB_VERSION
-cli() { uv run --no-project --python 3.12 --with python-arango==8.3.8 --with 'surrealdb[embedded]==3.0.0' --with "humemdb==$HUMEMDB_VERSION" --with duckdb==2.0.1 --with sqlean.py==3.55.0 --with arcadedb-jvm==26.12.1.post1 --with 'psycopg[binary]==3.3.11' python -I "$CLI" "$@"; }
+cli() { uv run --no-project --python 3.12 --with python-arango==8.3.8 --with 'surrealdb[embedded]==3.0.0' --with "humemdb==$HUMEMDB_VERSION" --with duckdb==2.0.1 --with sqlean.py==3.55.0 --with 'psycopg[binary]==3.3.11' python -I "$CLI" "$@"; }
 COMMON=(--data-root "$TL_DATA" --work "$TL_WORK" --mem-gb "${TL_MEM_GB:-24}" --cpus "$CPUS")
 STUDY=(--backends "$BACKENDS" --solo-cpus "$CPUS" ${QUEUE_BUDGET_GB:+--budget-gb "$QUEUE_BUDGET_GB"} ${QUEUE_MARGIN_MB:+--margin-mb "$QUEUE_MARGIN_MB"} --run-name "$TL_RUN")
 mkdir -p "$TL_WORK"

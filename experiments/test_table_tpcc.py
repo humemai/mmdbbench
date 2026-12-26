@@ -1,6 +1,6 @@
 """The TPC-C transactions of the table lane (humemai/mmdbbench#993) at 1 warehouse with few transactions: SQLite, HumemDB, DuckDB and embedded SurrealDB, and no network.
 
-A database whose package is not installed is skipped. PostgreSQL, ArcadeDB, MongoDB, ArangoDB and served SurrealDB need their server or their JVM and are not run here.
+A database whose package is not installed is skipped. PostgreSQL, MongoDB, ArangoDB and served SurrealDB need their server or their JVM and are not run here.
 """
 
 import argparse

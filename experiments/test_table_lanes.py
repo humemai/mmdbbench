@@ -72,7 +72,6 @@ def test_every_rule_named_in_the_registration_exists_and_no_other():
     assert named == set(tpch.RULES)
     for engine, rules in engines.RULES.items():
         assert set(rules) <= set(tpch.RULES), engine
-    assert engines.RULES["arcadedb_embedded"] == ["interval-precision", "fold-date-arith", "fold-literal-arith"]
 
 
 def test_the_registered_cells_are_the_cells_of_the_code():
@@ -906,40 +905,6 @@ def test_every_command_of_the_guide_section_parses_with_the_real_parser():
     assert {"check-data", "prepare", "load", "qualify", "solo", "plan", "parallel", "analyze"} <= seen
 
 
-def test_arcadedb_runs_a_bare_statement_in_its_own_transaction():
-    class Db:
-        def __init__(self):
-            self.calls = []
-
-        def begin(self):
-            self.calls.append("begin")
-
-        def commit(self):
-            self.calls.append("commit")
-
-        def rollback(self):
-            self.calls.append("rollback")
-
-        def command(self, lang, sql, *p):
-            self.calls.append(sql)
-            if sql == "BOOM":
-                raise RuntimeError("x")
-
-    e = engines.ArcadeEngine()
-    e.db = Db()
-    e.exec("UPDATE t SET a = 1")
-    assert e.db.calls == ["begin", "UPDATE t SET a = 1", "commit"]
-    e.db.calls.clear()
-    e.exec("BEGIN")
-    e.exec("UPDATE t SET a = 2")
-    e.exec("COMMIT")
-    assert e.db.calls == ["begin", "UPDATE t SET a = 2", "commit"]
-    e.db.calls.clear()
-    with pytest.raises(RuntimeError):
-        e.exec("BOOM")
-    assert e.db.calls == ["begin", "BOOM", "rollback"]
-
-
 def test_the_claim_script_has_the_phases_the_guide_and_the_queue_use():
     import subprocess
 
@@ -1677,15 +1642,11 @@ DESIGN_NAME = {
     "sqlite": "SQLite (also under sqlite-vec)",
     "duckdb": "DuckDB",
     "postgresql": "PostgreSQL (all variants)",
-    "arcadedb_embedded": "ArcadeDB (embedded and served)",
-    "arcadedb_embedded_native": "ArcadeDB (embedded and served)",
-    "arcadedb_server_native": "ArcadeDB (embedded and served)",
     "cratedb": "CrateDB",
     "mongodb": "MongoDB",
     "arangodb": "ArangoDB",
     "surrealdb": "SurrealDB served",
     "surrealdb_embedded": "SurrealDB embedded",
-    "arcadedb_server": "ArcadeDB (embedded and served)",
 }
 
 
@@ -1739,9 +1700,6 @@ def test_the_default_class_is_bounded_and_strict_is_the_check_class():
         "wal_writer_delay": "200ms",
     }
     assert (pg_strict.expected_settings()["synchronous_commit"], pg_strict.expected_settings()["fsync"]) == ("on", "on")
-    assert engines.ArcadeEngine().expected_settings() == {"txWalFlush": 0} and engines.ArcadeEngine(
-        durability="strict"
-    ).expected_settings() == {"txWalFlush": 1}
 
 
 def test_every_engine_class_takes_its_words_from_its_row_of_6_6_and_the_shared_module_matches_the_page():
@@ -1761,14 +1719,10 @@ def test_every_engine_class_takes_its_words_from_its_row_of_6_6_and_the_shared_m
         "sqlite": True,
         "duckdb": False,
         "postgresql": True,
-        "arcadedb_embedded": True,
         "mongodb": True,
         "arangodb": True,
         "surrealdb": True,
         "surrealdb_embedded": True,
-        "arcadedb_server": True,
-        "arcadedb_embedded_native": True,
-        "arcadedb_server_native": True,
         "humemdb": True,
     }
 
@@ -1926,7 +1880,7 @@ def test_the_durability_command_exists_in_both_kits():
 
 
 def test_the_check_cell_is_read_modify_write_at_strict_for_engines_with_a_relaxed_setting_at_the_small_size_only():
-    for b in ("sqlite", "postgresql", "arcadedb_embedded"):
+    for b in ("sqlite", "postgresql"):
         cs = cells.cell_list([b], "tpch_small")
         assert [c["durability_class"] for c in cs if c["workload"] == "read_modify_write"] == ["bounded", "strict"], b
         assert [c["workload"] for c in cs if c["durability_class"] == "strict"] == ["read_modify_write"], b
@@ -2059,38 +2013,6 @@ def test_a_store_image_is_compared_by_digest_not_by_registry_spelling(tmp_path):
     (tmp_path / "store.json").write_text(json.dumps({"volume": "v"}))
     with pytest.raises(RuntimeError, match="reload the store"):
         engines.check_store_image(str(tmp_path), f"postgres@sha256:{d}")
-
-
-def test_the_arcadedb_flag_follows_the_class_and_the_setting_is_read_from_the_opened_database():
-    import bench_common
-
-    for klass, flush in (("bounded", 0), ("strict", 1)):
-        e = engines.ArcadeEngine(durability=klass)
-        e.bc = bench_common
-        assert f"-Darcadedb.txWalFlush={flush}" in e._kw()["jvm_kwargs"]["jvm_args"], klass
-
-        class Row:
-            def get(self, k):
-                return [{"key": "arcadedb.txWalFlush", "value": str(flush)}]
-
-        class Res:
-            def first(self):
-                return Row()
-
-        class Db:
-            def query(self, lang, sql):
-                assert "schema:database" in sql
-                return Res()
-
-        e.db = Db()
-        assert e.tx_wal_flush() == flush and e.settings_ok()[0], klass
-    wrong = engines.ArcadeEngine(durability="bounded")
-    wrong.bc = bench_common
-    wrong.db = Db()  # answers 1 (the strict setting) at the class bounded
-    assert wrong.settings_ok() == (False, {"txWalFlush": (1, 0)})
-    assert (
-        "ALTER DATABASE arcadedb" not in open(os.path.join(TL, "table_engines.py")).read()
-    )  # a read-back right after ALTER is not proof (design 6.6)
 
 
 def test_the_durability_rows_of_the_prereg_are_the_generated_block_of_design_6_6():
@@ -2465,122 +2387,6 @@ def test_a_calibration_peak_is_the_cgroup_peak_plus_the_server_peak_not_maxrss()
     assert driver.run_peak_mib({"cgroup_peak_mib": 900.0, "server_mem_peak_mib": 300.0, "maxrss_mib": 50.0}) == 1200.0
     assert driver.run_peak_mib({"cgroup_peak_mib": 900.0, "maxrss_mib": 50.0}) == 900.0
     assert driver.run_peak_mib({"maxrss_mib": 50.0}) is None  # no scope of its own: no figure, the cell keeps the cap
-
-
-def test_arcadedb_classes_have_their_own_jobs_and_the_server_class_runs_plain_sql_over_http():
-    import table_engine_arcadedb_server as ta
-
-    emb, srv = engines.ENGINES["arcadedb_embedded"], engines.ENGINES["arcadedb_server"]
-    assert emb.OWN_JOB and emb.JAVA == "21" and emb.EXTRA_DEPS == ["arcadedb-jvm==26.12.1.post1"]
-    assert (
-        srv.klass == "served"
-        and srv.has_txn
-        and srv.TXN_CHECK
-        and srv.has_check_cell()
-        and srv.IMAGE == ta.IMAGE
-        and "@sha256:" in ta.IMAGE
-    )
-    assert srv.CLASS_SETTINGS == {engines.CLASS_BOUNDED: {"txWalFlush": 0}, engines.CLASS_STRICT: {"txWalFlush": 1}}
-    assert srv(cpus="0-3", mem_gb=3).forms() == emb(cpus="0-3", mem_gb=3).forms()
-    sql, params = ta.positional_to_named("UPDATE t SET a = ? WHERE b = ?", (1, 2))
-    assert sql == "UPDATE t SET a = :p0 WHERE b = :p1" and params == {"p0": 1, "p1": 2}
-    assert ta.flush_value([{"key": "x", "value": "1"}, {"key": "arcadedb.txWalFlush", "value": "0"}]) == 0
-    e = srv(cpus="0-3", mem_gb=3)
-    assert e.is_syntax_error(RuntimeError("HTTP 500: Syntax error: encountered JOIN")) and not e.is_syntax_error(
-        RuntimeError("HTTP 401: unauthorized")
-    )
-    assert srv._row({"@rid": "#1:0", "a": 1, "b": 2}) == (1, 2)
-
-
-def test_arcadedb_classes_store_the_foreign_keys_as_links_and_have_sql_over_links_for_the_20_queries_the_standard_text_cannot_say():
-    import table_arcadedb_links as al
-    import table_arcadedb_queries as aq
-    import table_mongo_queries as mq
-    import table_native as nat
-
-    # the standard SQL text answers Q1 and Q6 (no join); the other 20 are written over links
-    assert sorted(aq.QUERIES) == [n for n in range(1, 23) if n not in (1, 6)]
-    for n, (language, text) in aq.QUERIES.items():
-        assert language == "sql" and text.lstrip().startswith("SELECT"), n
-        assert not re.search(r"\bJOIN\b|\bHAVING\b|\bEXISTS\b|\bUNWIND\b", text, re.I), n
-        assert text.count("(") == text.count(")") and text.count("[") == text.count("]"), n
-        assert "if(" not in text.lower().replace("ifnull(", ""), n  # `if(...)` is a syntax error: CASE WHEN
-        # a count sub-select has an alias and is read by it (an unaliased one answers null)
-        assert not re.search(r"count\(\*\)\)", text), n
-        # every column the select list of the lane names is an alias or a column of the query
-        for col in mq.QUERIES[n][2]:
-            assert re.search(rf"\b{col}\b", text), (n, col)
-    # the links: both ends exist, the parent is loaded first, and every dotted path of a query starts at a link property
-    props = {prop for _, prop, _, _ in aq.LINKS}
-    order = tpch.LOAD_ORDER
-    for child, prop, parent, pairs in aq.LINKS:
-        assert order.index(parent) < order.index(child), (child, parent)
-        assert parent in aq.PARENT_KEYS and tuple(pc for _, pc in pairs) == aq.PARENT_KEYS[parent]
-        assert {c for c, _ in tpch.TABLES[child]}.issuperset(c for c, _ in pairs) and prop not in dict(
-            tpch.TABLES[child]
-        )
-    for n, (_, text) in aq.QUERIES.items():
-        for path in re.findall(r"\b([a-z]+_[a-z]+)\.[a-z_]+", text):
-            assert path in props or path.startswith(("c_phone", "l_shipdate", "o_orderdate")), (n, path)
-    # a correlated sub-select reads an indexed column of the lane's index list (every `EXPLAIN` of one shows FETCH FROM INDEX)
-    indexed = {c[0] for _, c, _ in tpch.INDEXES}
-    for n, (_, text) in aq.QUERIES.items():
-        for col in re.findall(r"WHERE (\w+) = \$parent\.\$current\.", text):
-            assert col in indexed, (n, col)
-    assert (
-        aq.link_ddl("lineitem")
-        == [
-            "CREATE PROPERTY lineitem.l_order LINK OF orders",
-            "CREATE PROPERTY lineitem.l_part LINK OF part",
-            "CREATE PROPERTY lineitem.l_supp LINK OF supplier",
-            "CREATE PROPERTY lineitem.l_ps LINK OF partsupp",
-        ]
-        and aq.link_ddl("region") == []
-    )
-    # a row gets the record id of each parent by its foreign keys
-    maps = {"orders": {7: "#7:0"}, "part": {3: "#5:1"}, "supplier": {9: "#4:2"}, "partsupp": {(3, 9): "#6:3"}}
-    row = {"l_orderkey": 7, "l_partkey": 3, "l_suppkey": 9}
-    assert aq.with_links("lineitem", dict(row), maps) == {
-        **row,
-        "l_order": "#7:0",
-        "l_part": "#5:1",
-        "l_supp": "#4:2",
-        "l_ps": "#6:3",
-    }
-    # an inserted row stores its links too, each parent found by its unique key; the parameters are the columns in order
-    cols = [c for c, _ in tpch.TABLES["lineitem"]]
-    ins = aq.insert_sql("lineitem", cols)
-    assert all(f"{c} = :p{i}" in ins for i, c in enumerate(cols)) and "?" not in ins
-    k, s = cols.index("l_partkey"), cols.index("l_suppkey")
-    assert f"l_ps = (SELECT @rid AS r FROM partsupp WHERE ps_partkey = :p{k} AND ps_suppkey = :p{s})[0].r" in ins
-    assert ins.count("SELECT @rid") == 4 and "SELECT" not in aq.insert_sql("region", ["r_regionkey", "r_name"])
-    # the record ids of a parent are read in pages by record id
-    asked = []
-    pages = [[{"p_partkey": 1, "rid": "#5:0"}, {"p_partkey": 2, "rid": "#5:1"}], [{"p_partkey": 3, "rid": "#5:2"}]]
-
-    def select(q):
-        asked.append(q)
-        return pages[len(asked) - 1]
-
-    assert aq.read_rid_map(select, "part", page=2) == {1: "#5:0", 2: "#5:1", 3: "#5:2"}
-    assert "@rid >" not in asked[0] and "WHERE @rid > #5:1 ORDER BY @rid LIMIT 2" in asked[1]
-    # all four classes carry the form: the standard forms of the lane first, then `sql-links`; the form gives the marker line and the lane's text
-    for name in ("arcadedb_embedded", "arcadedb_embedded_native", "arcadedb_server", "arcadedb_server_native"):
-        c = engines.ENGINES[name]
-        assert issubclass(c, al.ArcadeLinks), name
-        assert c(cpus="0-3", mem_gb=3).forms() == tpch.chain(engines.RULES[name]) + ["sql-links"], name
-    assert tpch.apply_form(["select 1"], "sql-links") == [tpch.LINK_MARK, "select 1"]
-    assert tpch.apply_form(["select 1"], "suite") == ["select 1"]
-    # the form runs the text of the query and has no text for Q1 and Q6: `cannot express`, never a wrong answer
-    e = engines.ENGINES["arcadedb_server"](cpus="0-3", mem_gb=3)
-    e.link_docs = lambda language, text: [{"revenue": 5}]
-    e.query_no = 19
-    stmts = [tpch.LINK_MARK, "select 1 where l_discount between 0.05 and 0.07"]
-    with pytest.raises(ValueError):  # the parameters of the query text are checked first
-        e.script(stmts)
-    e.query_no = 1
-    assert e.is_syntax_error(nat.CannotExpress("x")) and not e.is_syntax_error(RuntimeError("HTTP 401: unauthorized"))
-    assert "record links" in e.link_fields()["layout"] and len(e.link_fields()["links"]) == len(aq.LINKS)
 
 
 def test_surrealdb_embedded_class_reads_the_environment_back_and_runs_the_served_queries_unchanged():
@@ -2967,23 +2773,3 @@ def test_child_python_per_backend(tmp_path):
         raise AssertionError("a missing interpreter must refuse")
     except RuntimeError:
         pass
-
-
-@pytest.mark.parametrize(
-    "name", ["arcadedb_server", "arcadedb_server_native", "arcadedb_embedded", "arcadedb_embedded_native"]
-)
-def test_a_select_star_row_of_arcadedb_is_in_column_order_whatever_order_the_record_has(monkeypatch, name):
-    """The server's JSON answer and the native embedded build's record do not keep the column order, and the lane compares a row by position: `point_read` was `wrong`."""
-
-    doc = {"o_orderstatus": "O", "o_clerk": "c", "o_cust": "#4:2", "o_orderdate": "1996-01-02", "o_shippriority": 0, "o_custkey": 370,
-           "o_totalprice": 172799.49, "o_orderkey": 1, "o_comment": "x", "o_orderpriority": "5-LOW", "@rid": "#7:0", "@type": "orders"}  # fmt: skip
-    want = (1, 370, "O", 172799.49, "1996-01-02", "5-LOW", "c", 0, "x")
-    eng = engines.ENGINES[name](cpus="0-3", mem_gb=3)
-    if "server" in name:
-        monkeypatch.setattr(eng, "run", lambda sql, params=None, language="sql": [doc])
-    else:
-        eng.db = SimpleNamespace(query=lambda language, sql, *params: SimpleNamespace(to_list=lambda: [doc]))
-    (got,) = eng.fetch("SELECT * FROM orders WHERE o_orderkey = ?", (1,))
-    assert got == want + ("#4:2",)  # the link property after the columns
-    assert cells._same_row(got, want)
-    assert eng.fetch("SELECT o_clerk FROM orders")[0][:2] == ("O", "c")  # any other statement is left as it comes

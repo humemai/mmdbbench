@@ -8,7 +8,7 @@ import pathlib
 
 HERE = pathlib.Path(__file__).parent
 FILES = [
-    "table_lanes/table_engine_arcadedb_server.py",
+    "arcadedb_server.py",
     "graph_lanes/graph_engine_arcadedb.py",
     "time_series_lane/time_series_engines.py",
     "key_value_lane/key_value_engines.py",

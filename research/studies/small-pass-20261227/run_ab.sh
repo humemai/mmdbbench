@@ -616,16 +616,15 @@ smoke() {
     done
     # TPC-C has no `smoke` of its own: one warehouse, the one-client cell once, for every engine
     if want tpcc; then
-        rm -rf "$S/tpcc" "$S/tpcc-native"
+        rm -rf "$S/tpcc"
         for b in ${TL_BACKENDS//,/ }; do
-            py="$JVM_PY"; local w="$S/tpcc"; [ "$b" != arcadedb_embedded_native ] || { py="$NATIVE_PY"; w="$S/tpcc-native"; }
+            py="$JVM_PY"; local w="$S/tpcc"
             echo "== smoke tpcc $b"
             timeout "$SMOKE_TIMEOUT_S" "$py" -I "$E/table_lanes/table_cli.py" load --data-root "$TL_DATA" --work "$w" --cpus "${SMOKE_CPUS:-0-1}" --mem-gb 8 --backend "$b" --tpcc 1 || { echo "SMOKE tpcc $b load FAILED"; return 1; }
             timeout "$SMOKE_TIMEOUT_S" "$py" -I "$E/table_lanes/table_cli.py" solo --data-root "$TL_DATA" --work "$w" --cpus "${SMOKE_CPUS:-0-1}" --solo-cpus "${SMOKE_CPUS:-0-1}" --mem-gb 8 --backends "$b" --tpcc 1 --only tpcc --reps 1 --run-name smoke --nice 19 --allow-foreign --gate-wait-s 1 || { echo "SMOKE tpcc $b FAILED"; return 1; }
         done
     fi
-    specs+=("tpcc:$(non_native "$TL_BACKENDS" table)")
-    case ",$TL_BACKENDS," in *,arcadedb_embedded_native,*) specs+=("tpcc-native:arcadedb_embedded_native") ;; esac
+    specs+=("tpcc:$TL_BACKENDS")
     for l in table lifecycle vector; do # these lanes have no `smoke` command of their own: the adapter CI job of the engine judges (every cell answered or declared, the vector recall floor)
         case "$l" in table) bl="$TL_BACKENDS" ;; lifecycle) bl="$LL_BACKENDS" ;; vector) bl="$VEC_ARMS" ;; esac
         for b in ${bl//,/ }; do

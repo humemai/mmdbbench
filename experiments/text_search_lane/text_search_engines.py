@@ -45,6 +45,8 @@ for p_ in (
 
 import text_search_data as data  # noqa: E402
 import table_engines as tl  # noqa: E402
+import arcadedb_build as ab  # noqa: E402
+import arcadedb_embedded as arc  # noqa: E402  (after `table_engines`, which puts experiments/ on the path)
 import hostjob  # noqa: E402
 import client_runner  # noqa: E402
 import table_engine_surrealdb as ts  # noqa: E402
@@ -2000,7 +2002,7 @@ class ArcadeTextSql:
         return 'CREATE INDEX ON docs (col) FULL_TEXT METADATA {"analyzer": "org.apache.lucene.analysis.en.EnglishAnalyzer"} (any Lucene analyzer class with a no-argument constructor)'
 
 
-class TextArcadeDB(ArcadeTextSql, TextMixin, tl.ArcadeEngine):
+class TextArcadeDB(ArcadeTextSql, TextMixin, arc.ArcadeEngine):
     """ArcadeDB in the process (`arcadedb-jvm`, the pinned release of the lane): a document type `docs`, a `FULL_TEXT` index (Lucene analyzers over the engine's own LSM postings,
     BM25 as the similarity with `bm25_k1` and `bm25_b` in the index `METADATA`), searched with `SEARCH_INDEX` and `SEARCH_FIELDS` in SQL and ranked by `$score`
     (ArcadeDB documentation, "Full-text index": https://docs.arcadedb.com/arcadedb/how-to/data-modeling/full-text-index).
@@ -2058,7 +2060,7 @@ class TextArcadeDB(ArcadeTextSql, TextMixin, tl.ArcadeEngine):
     def unavailable_reason(cls):
         import importlib.metadata as md
 
-        wheel = tl.ab.WHEELS[
+        wheel = ab.WHEELS[
             cls.ARCADEDB_BUILD
         ]  # the wheel of the build of this class: `arcadedb-jvm`, or `arcadedb` for `arcadedb_embedded_native`
         try:
@@ -2073,7 +2075,7 @@ class TextArcadeDB(ArcadeTextSql, TextMixin, tl.ArcadeEngine):
         if TextArcadeDB._jvm_started:
             return {}  # a second open in the process (the read-back opens both classes): the class is then applied by `ALTER DATABASE` and a reopen, and read back after it
         TextArcadeDB._jvm_started = True
-        return tl.ArcadeEngine._kw(self)
+        return arc.ArcadeEngine._kw(self)
 
     def _rows(self, sql, *params):
         return self.db.query("sql", sql, *params).to_list()

@@ -2,7 +2,7 @@
 
 It is the embedded class `DocArcade` with one difference, the client path: the cells (`d01` to `d13`, the document type `Work`, its three indexes, the statements and their parameters) are
 the embedded class's own code, and `self.db` is `HttpDb`, a thin object with the embedded package's `query`, `command`, `begin`, `commit` and `rollback` that sends each call over HTTP
-(`POST /api/v1/command/<db>`, a transaction as `begin`, `commit` and `rollback` with the session id header) to the server of the table lanes (`table_engine_arcadedb_server.ArcadeServerEngine`:
+(`POST /api/v1/command/<db>`, a transaction as `begin`, `commit` and `rollback` with the session id header) to the server of the shared class (`arcadedb_server.ArcadeServerEngine`:
 the container of the pinned image, one container per run on a copy of the loaded volume, `txWalFlush` in `JAVA_OPTS`, or a `-D` argument of the native executable, read back from `schema:database`).
 The load is `BEGIN; INSERT INTO Work CONTENT :rows; COMMIT;` over HTTP, 1,000 documents bound as data per request (one transaction; the answer is one row, not the documents), the three indexes after the load.
 """
@@ -15,8 +15,8 @@ import uuid
 import arcadedb_build as ab
 import document_data as data
 import document_engines as de
-import table_engine_arcadedb_server as tas
 import table_engines as tl
+import arcadedb_server as tas  # after `table_engines`, which puts experiments/ on the path
 
 BATCH = 1000
 
@@ -81,24 +81,20 @@ class DocArcadeServer(tas.ArcadeServerEngine, de.DocArcade):
     name = "arcadedb_server"
     klass = "served"
     OWN_JOB = False
-    PARSE_FLOAT = float  # the documents hold doubles (the table class reads its `DECIMAL` money as `Decimal`)
     EXTRA_DEPS = []
     JAVA = ""
     ARCADEDB_BUILD = "jvm"
     FORM = "server"
-    DOC_DB = (
-        "tpch"  # the database name of the table lanes' server class (`tas.ARCADE_DB`), which its `run` and `begin` use
-    )
 
     def index_plan(self):
         return de.DocArcade.index_plan(self)
 
     def run(self, sql, params=None, language="sql"):
-        """A read goes to the endpoint for statements that only read, which opens no transaction of its own (inside `begin` it reads in that session); a write as the table class sends it."""
+        """A read goes to the endpoint for statements that only read, which opens no transaction of its own (inside `begin` it reads in that session); a write as the shared class sends it."""
         if language != "sql" or not sql.lstrip().upper().startswith(("SELECT", "MATCH")):
             return super().run(sql, params, language)
         out = self._http(
-            f"/api/v1/query/{tas.ARCADE_DB}",
+            f"/api/v1/query/{self.DB}",
             {"language": language, "command": sql, "params": params or {}},
             session=True,
         )
@@ -109,7 +105,7 @@ class DocArcadeServer(tas.ArcadeServerEngine, de.DocArcade):
         return out.get("result", [])
 
     def _cmd(self, sql, *p):
-        """One request for one auto-committed statement, as every other server of the lane and the table lane's `exec` (an HTTP command outside `begin` and `commit` is its own
+        """One request for one auto-committed statement, as every other server of the lane and the shared class's `exec` (an HTTP command outside `begin` and `commit` is its own
         transaction); the embedded class's `begin`, `command`, `commit` would be three requests (humemai/mmdbbench#880)."""
         return self.db.command("sql", sql, *p).to_list()
 
@@ -136,7 +132,7 @@ class DocArcadeServer(tas.ArcadeServerEngine, de.DocArcade):
         t0, n, ok = time.time(), 0, False
         try:
             self._start(vol)
-            self.server_command(f"create database {tas.ARCADE_DB}")
+            self.server_command(f"create database {self.DB}")
             self.run("CREATE DOCUMENT TYPE Work")
             for prop, kind in (
                 ("id", "STRING"),

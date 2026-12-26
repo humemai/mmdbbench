@@ -1,7 +1,6 @@
 """Money and dates in each database's own type in the table lanes (humemai/mmdbbench#1001)."""
 
 import datetime
-import json
 import os
 import re
 import sys
@@ -12,7 +11,6 @@ import pytest
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "table_lanes"))
 
 import surreal_common  # noqa: E402
-import table_arcadedb_links as al  # noqa: E402
 import table_cells as cells  # noqa: E402
 import table_engines as tl  # noqa: E402
 import table_mongo_queries as mq  # noqa: E402
@@ -24,7 +22,7 @@ import table_tpch as tpch  # noqa: E402
 
 DAY = datetime.datetime(1996, 1, 2, tzinfo=datetime.timezone.utc)
 ORDER = ("1", "2", "O", "173665.47", "1996-01-02", "5-LOW", "Clerk#1", "0", "c")  # a line of orders.tbl
-EXACT = ["duckdb", "postgresql", "mongodb", "surrealdb", "surrealdb_embedded", "arcadedb_server", "arcadedb_embedded"]
+EXACT = ["duckdb", "postgresql", "mongodb", "surrealdb", "surrealdb_embedded"]
 
 
 def engine(name):
@@ -35,7 +33,7 @@ def engine(name):
 def test_exact_classes_bind_a_decimal_and_their_date_type(name):
     row = engine(name).adapt_row("orders", ORDER)
     assert row[3] == Decimal("173665.47") and isinstance(row[3], Decimal)
-    assert row[4] == ("1996-01-02" if name.startswith("arcadedb") or name in ("duckdb", "postgresql") else DAY)
+    assert row[4] == ("1996-01-02" if name in ("duckdb", "postgresql") else DAY)
 
 
 @pytest.mark.parametrize("name", ["sqlite", "arangodb"])
@@ -47,26 +45,6 @@ def test_classes_without_the_types_keep_float_and_text_and_say_so(name):
 
 def test_every_class_names_its_types():
     assert all("money" in c.STORED_TYPES and "dates" in c.STORED_TYPES for c in tl.ENGINES.values())
-
-
-def test_arcadedb_declares_decimal_and_date_columns():
-    for name in ("arcadedb_server", "arcadedb_embedded"):
-        assert tl.ENGINES[name].TYPES["dec"] == "DECIMAL" and tl.ENGINES[name].TYPES["date"] == "DATE"
-    doc = al.bind([("p", "dec"), ("d", "date"), ("s", "stamp")], (Decimal("0.10"), DAY, None))
-    assert json.dumps(doc, default=str) == '{"p": "0.10", "d": "1996-01-02", "s": null}'
-
-
-def test_arcadedb_server_reads_a_decimal_without_a_float():
-    class Answer:
-        status_code, content = 200, b'{"result": [{"s": 12345678901234.567891}]}'
-
-    class Session:
-        def request(self, *a, **kw):
-            return Answer()
-
-    e = engine("arcadedb_server")
-    e.sess, e.url_, e.sid = Session(), "", None
-    assert e.query("SELECT sum(p) AS s FROM t") == [(Decimal("12345678901234.567891"),)]
 
 
 def test_a_stored_date_reads_back_as_iso_text_and_a_time_stamp_keeps_its_time():
@@ -179,7 +157,7 @@ def test_surrealdb_stores_a_date_column_as_its_date_type():
     assert doc["o_orderdate"] == surrealdb.PlainDate(1996, 1, 2)
 
 
-@pytest.mark.parametrize("name", ["arcadedb_server", "duckdb", "postgresql"])
+@pytest.mark.parametrize("name", ["duckdb", "postgresql"])
 def test_tpcc_binds_exact_money(name):
     money = tpcc.dialect(name).money(0.1 + 0.2)
     assert isinstance(money, Decimal) and money == Decimal("0.30")

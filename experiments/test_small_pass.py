@@ -17,10 +17,20 @@ def test_every_lane_of_the_roster_has_a_registry_and_the_four_multi_model_databa
         names = [n for n, _ in engines]
         assert len(names) == len(set(names)), lane
         for fam in MULTI:
+            if lane in sp.NOT_MEASURED and sp.NOT_MEASURED[lane][0].lower() == fam:
+                assert not any(fam in n for n in names), (lane, fam)
+                continue
             assert any(fam in n or fam in w.lower() for n, w in engines), (lane, fam)
 
 
-def test_arcadedb_is_in_four_versions_on_every_lane():
+def test_the_one_exception_to_every_database_on_every_model_is_stated():
+    assert list(sp.NOT_MEASURED) == ["table"]
+    database, versions, reason = sp.NOT_MEASURED["table"]
+    assert database == "ArcadeDB" and len(versions) == 4
+    assert "2 of the 22 TPC-H queries" in reason and "cannot" not in reason and "fail" not in reason
+
+
+def test_arcadedb_is_in_four_versions_on_every_other_lane():
     for lane, engines in sp.ROSTER.items():
         arcade = [w for _, w in engines if w.startswith("ArcadeDB")]
         if (
@@ -30,6 +40,8 @@ def test_arcadedb_is_in_four_versions_on_every_lane():
             assert [w for w in arcade if w.endswith(", no analytical view")] == [
                 "ArcadeDB embedded JVM, no analytical view"
             ], lane
+        elif lane in sp.NOT_MEASURED:
+            assert not arcade, lane
         else:
             assert len(arcade) == 4, lane
 

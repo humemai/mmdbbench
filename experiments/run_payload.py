@@ -138,7 +138,7 @@ LATENCY = (
 WHO = (
     "MMDBBench is run by HumemAI, which also publishes an ArcadeDB Python package. MMDBBench's author, Taewoon Kim, works on ArcadeDB and "
     "maintains HumemDB, and both are on the list for that reason. They are measured by the same rules as every other database: the "
-    "same tasks, the same machine, published settings, and a result for every failure. The code and settings are public. A wrong "
+    "same tasks, the same machine, published settings, and a result for every failure, except that ArcadeDB is not measured on the table tests. The code and settings are public. A wrong "
     "result is fixed by a new row, not an edit."
 )
 
@@ -393,6 +393,39 @@ def stored_as(lane, tables):
             first.update({"version_name": None, "is_arcadedb": False, "deployment": table["entries"][0]["deployment"]})
             table["entries"] = [first, *table["entries"]]
     return tables
+
+
+def not_measured(lane, overview, tables):
+    """Put the database that the lane does not measure (`small_pass.NOT_MEASURED`) on the lane's tables, every cell as `not measured` and the reason under each table: a
+    column on an `overview` table, a row (first, as in the roster's order) on each of `tables`. After the best cells are marked: a word is never ranked."""
+    if lane not in small_pass.NOT_MEASURED:
+        return
+    _, versions, reason = small_pass.NOT_MEASURED[lane]
+    shown = [
+        (name, label, "embedded" if " embedded" in label else "server")
+        for name, label in versions
+        if in_main_table(label)
+    ]
+
+    def word():
+        return {"text": small_pass.NOT_MEASURED_WORD}
+
+    for table in overview:
+        deployment = table["entries"][0]["deployment"]
+        columns = [label for _, label, d in shown if d == deployment]
+        table["columns"] = [*columns, *table["columns"]]
+        for e in table["entries"]:
+            e["metrics"] = {**{c: word() for c in columns}, **e["metrics"]}
+        page_build.keep_under(table, reason)
+    for table in tables:
+        rows = []
+        for name, label, deployment in shown:
+            stats = {c: word() for c in table["columns"]}
+            e = entry(label, name, deployment, label, {}, deployment, stats)
+            e.update({"version_name": None, "workload": table["id"]})
+            rows.append(e)
+        table["entries"] = [*rows, *table["entries"]]
+        page_build.keep_under(table, reason)
 
 
 FLAG_COLUMN = "durability flag"  # the mark on the write rows of design 3.0: a column, because the database labels are keys elsewhere
@@ -757,23 +790,26 @@ def kit_tables(lane, verdict, source):
         figures = (lane, slug, data["workloads"], registered, found, verdict.get("loads", {}), versions, source)
         size = [size_table(*figures)]
         four = (f"{slug}-arcadedb-size", f"{_title(slug)}: ArcadeDB, all versions, size and cost")
-        arcade = [
-            table_of(
-                f"{slug}-arcadedb",
-                f"{_title(slug)}: ArcadeDB, all versions",
-                scale,
-                source,
-                data["arcade"],
-                [FLAG_COLUMN, *columns],
-            ),
-            size_table(*figures, keep=is_arcadedb, table=four),
-        ]
+        arcade = []
+        if data["arcade"]:  # a lane where ArcadeDB is not measured has no table of its versions
+            arcade = [
+                table_of(
+                    f"{slug}-arcadedb",
+                    f"{_title(slug)}: ArcadeDB, all versions",
+                    scale,
+                    source,
+                    data["arcade"],
+                    [FLAG_COLUMN, *columns],
+                ),
+                size_table(*figures, keep=is_arcadedb, table=four),
+            ]
         durability = []
         if slug in flags:
             flag_row(overview, order, flags[slug])
             durability = [durability_table(slug, scale, source, order, flags[slug], versions)]
             durability += strict_cost_tables(lane, slug, registered, found, flags[slug], scale, source, versions)
         stored_as(lane, [*overview, *size, *data["details"], *arcade])  # after the flag: "stored as" stays first
+        not_measured(lane, overview, [*size, *durability, *data["details"]])
         out[slug] = (
             [*overview, *size, *durability, *data["details"], *arcade],
             lane_blocks(overview, [*size, *durability], data["details"], arcade),

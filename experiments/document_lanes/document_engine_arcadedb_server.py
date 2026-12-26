@@ -90,11 +90,11 @@ class DocArcadeServer(tas.ArcadeServerEngine, de.DocArcade):
         return de.DocArcade.index_plan(self)
 
     def run(self, sql, params=None, language="sql"):
-        """A read goes to the endpoint for statements that only read, which opens no transaction of its own (inside `begin` it reads in that session); a write as the table class sends it."""
+        """A read goes to the endpoint for statements that only read, which opens no transaction of its own (inside `begin` it reads in that session); a write as the shared class sends it."""
         if language != "sql" or not sql.lstrip().upper().startswith(("SELECT", "MATCH")):
             return super().run(sql, params, language)
         out = self._http(
-            f"/api/v1/query/{tas.ARCADE_DB}",
+            f"/api/v1/query/{self.DB}",
             {"language": language, "command": sql, "params": params or {}},
             session=True,
         )
@@ -132,7 +132,7 @@ class DocArcadeServer(tas.ArcadeServerEngine, de.DocArcade):
         t0, n, ok = time.time(), 0, False
         try:
             self._start(vol)
-            self.server_command(f"create database {tas.ARCADE_DB}")
+            self.server_command(f"create database {self.DB}")
             self.run("CREATE DOCUMENT TYPE Work")
             for prop, kind in (
                 ("id", "STRING"),

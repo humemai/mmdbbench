@@ -554,4 +554,3 @@ ArcadeDB's SQL is used here for documents. It has no join between two tables tha
 - This replaces the entries of 2026-12-08 and 2026-12-20 about ArcadeDB in the table lane, and it is the one exception to the rule of 2026-12-20 that every listed database answers every query of its models.
 - ArcadeDB stays in every other lane: documents, graphs, vectors, text search, time series, key-value, cross-model, and lifecycle.
 - The ArcadeDB classes of the table lanes, the links that their load stored, and the queries over those links are removed from the code. No timed run had used them, and no published figure changes.
-

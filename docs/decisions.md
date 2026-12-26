@@ -567,3 +567,7 @@ The design had grown to several vector sets. It now has two, and the same two at
 - The Cohere Wikipedia vectors (768 dimensions) leave the design at every size. Their published answers use the inner product, which SurrealDB, SQLite `vec1`, and HumemDB do not offer, and the licence of the embeddings could not be confirmed. The Cohere text of the text search lane is not affected.
 - The 3,000,000 Caselaw vectors of the vector lane and the ann-benchmarks Deep file leave it too.
 - Nothing changes for the small-size run: it already had these two small sets.
+
+## The small-size run measures HumemDB 0.8.0 (2026-12-26)
+
+HumemDB 0.8.0 was released before the first timed run, and every database runs its latest release. It replaces 0.7.0. What changes for the benchmark is the vector search: a graph index (DiskANN) in place of an exact scan. The vector, cross-model, and text search lanes say so in an amendment of the same day.

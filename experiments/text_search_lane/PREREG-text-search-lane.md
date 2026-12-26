@@ -388,7 +388,7 @@ Every container of a served engine, in a timed cell and in an untimed step, has 
 
 Where an earlier section says otherwise, it describes an earlier pass.
 
-- **Databases.** ArcadeDB 26.12.1 (Python wheels 26.12.1.post1) in four versions, ArangoDB 3.12.15, SurrealDB server 4.1.4 and embedded (Python SDK 3.0.0), and HumemDB 0.7.0. References: SQLite 3.55.0 and Elasticsearch 9.6.0. No other class named above runs.
+- **Databases.** ArcadeDB 26.12.1 (Python wheels 26.12.1.post1) in four versions, ArangoDB 3.12.15, SurrealDB server 4.1.4 and embedded (Python SDK 3.0.0), and HumemDB 0.8.0. References: SQLite 3.55.0 and Elasticsearch 9.6.0. No other class named above runs.
 - **Cores.** No run is pinned to cores of its own. Every run is placed on all performance cores, with a CPU quota (with a period of 10 milliseconds): 2 CPUs for a one-client cell (six side by side on the benchmark host). The 8-client cells run one at a time, with 6 CPUs for the clients and 6 for the server. This replaces the pinned workers and cpusets named above.
 - **Runs.** One mixed pass over all lanes, permuted, with no solo pass. A cell gets 3 valid runs, or 5 when the first 3 differ by more than 5 percent. The figure of a cell is the median of those runs, printed with the smallest and the largest one. The run counts per side named above (5 or 20) are not used.
 - **Comparing two figures.** Rule B1 of `docs/preregistration-draft.md`: the ranges do not overlap and the ratio is at least 1.3. The shared rules are in `docs/methodology.md`.
@@ -396,3 +396,7 @@ Where an earlier section says otherwise, it describes an earlier pass.
 ## Amendment of 2026-12-26: how the ArcadeDB server receives rows (Refs #1026; added before any timed run of the next pass)
 
 The load and the insert batch of the server send `BEGIN; INSERT INTO docs CONTENT :rows; COMMIT;` as one `sqlscript`, 1,000 documents bound as data per request, and reads go to `/query`. One request is one transaction. Before, each was a `sqlscript` of one `INSERT` per record. The answer is one small row, as before, not the inserted records. No query answer, limit, or data changes.
+
+## Amendment of 2026-12-26: HumemDB 0.8.0 searches a vector index (Refs #794; added before any timed run of the next pass)
+
+The pin moves from HumemDB 0.7.0 to 0.8.0. The vector index of T08 is made by the same statement and is now a graph index (DiskANN), so its answers are approximate. It takes no search effort, so none is chosen: its recall on the calibration queries is measured once, at the load, and shown on the row, and the check of the answers asks for the recall floor of the other approximate indexes instead of the exact answer. The vectors are stored as packed 32-bit floats, because 0.8.0 has no `vec1_from_json`. SQLite keeps its flat `vec1` index, so for T08 the two no longer share a vector method, and the SQLite row is no measure of HumemDB's overhead there.

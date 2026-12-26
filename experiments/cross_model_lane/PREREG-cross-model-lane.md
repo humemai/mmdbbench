@@ -191,7 +191,7 @@ Every container of a served engine, in a timed cell and in an untimed step, has 
 
 Where an earlier section says otherwise, it describes an earlier pass.
 
-- **Databases.** ArcadeDB 26.12.1 (Python wheels 26.12.1.post1) in four versions, ArangoDB 3.12.15, SurrealDB server 4.1.4 and embedded (Python SDK 3.0.0), and HumemDB 0.7.0. References: PostgreSQL 19.0 with pgvector 1.0.0 and one stack of Qdrant 1.21.0, Neo4j 2026.11.0, and SQLite 3.55.0. No other class named above runs.
+- **Databases.** ArcadeDB 26.12.1 (Python wheels 26.12.1.post1) in four versions, ArangoDB 3.12.15, SurrealDB server 4.1.4 and embedded (Python SDK 3.0.0), and HumemDB 0.8.0. References: PostgreSQL 19.0 with pgvector 1.0.0 and one stack of Qdrant 1.21.0, Neo4j 2026.11.0, and SQLite 3.55.0. No other class named above runs.
 - **Cores.** No run is pinned to cores of its own. Every run is placed on all performance cores, with a CPU quota (with a period of 10 milliseconds): 2 CPUs for a one-client cell (six side by side on the benchmark host). This replaces the pinned workers and cpusets named above.
 - **Runs.** One mixed pass over all lanes, permuted, with no solo pass. A cell gets 3 valid runs, or 5 when the first 3 differ by more than 5 percent. The figure of a cell is the median of those runs, printed with the smallest and the largest one. The run counts per side named above (5 or 20) are not used.
 - **Comparing two figures.** Rule B1 of `docs/preregistration-draft.md`: the ranges do not overlap and the ratio is at least 1.3. The shared rules are in `docs/methodology.md`.
@@ -201,3 +201,9 @@ Where an earlier section says otherwise, it describes an earlier pass.
 This replaces the vector of section 11, item 8. For every database, CM08 now inserts a published query vector that no other operation uses (on the stand-in set: a drawn vector near a loaded one), so the insert is of a vector that the loaded set does not have. The check is the same: CM01 with that vector returns the new id right after the commit. The queries are now drawn in seven groups without repeat: the five of section 2, CM12, and CM08 (a query file needs at least seven). The other operations draw what they drew before.
 
 Why: a program mostly adds new content, and the exact copy was only a short way to get a vector. The change came up when a check run failed once: ArcadeDB 26.12.1 sometimes does not return a row right after its insert when its vector is an exact copy of a loaded one (24 of 18,000 searches on 240 vectors of 16 dimensions), and it missed none of the new vectors (0 of 18,000). Its development version missed none of either. The benchmark no longer tests inserts of exact copies, for any database.
+
+## Amendment of 2026-12-26: HumemDB 0.8.0 searches a vector index (Refs #794; added before any timed run of the next pass)
+
+The pin moves from HumemDB 0.7.0 to 0.8.0, which has a graph index for vectors (DiskANN). The load now creates it on the case vectors (`CREATE VECTOR INDEX`, cosine, the defaults), inside the load clock and in the `index` stage. The steps that rank all vectors (CM01, CM03, CM04, CM12) use its documented SQL form, `ORDER BY vector_distance(v, ?, 'cosine') LIMIT k`, so they are approximate, and their recall is checked against the exact answer like that of the other approximate indexes. The index takes no search effort, so none is calibrated. The load ends with an error if the engine's plan does not use the index. The steps that rank a filtered set (CM02, CM11) use the same function without the index and stay exact.
+
+This replaces the exact scan by `vec1_cos_distance`, a function that 0.8.0 does not have.

@@ -3026,7 +3026,7 @@ class TextArango(TextMixin, tar.ArangoEngine):
 
 
 # The engines that search an approximate vector index are set, at the load, to the smallest breadth of the vector lane's ladder that reaches a recall of 0.95 at the depth T08 asks (ArangoDB's rule, #239, #928);
-# the engines that scan (SQLite `vec1`, HumemDB) answer exactly and keep no target.
+# the engine that scans (SQLite `vec1`) answers exactly and keeps no target.
 for _cls in (TextElasticsearch, TextSurreal, TextArcadeDB, TextNeo4j):
     _cls.VECTOR_TARGET = 0.95
 

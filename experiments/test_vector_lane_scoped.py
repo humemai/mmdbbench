@@ -124,7 +124,7 @@ class FakeScoped(engines.Engine):
         return {}
 
 
-def run(tmp_path, monkeypatch, scope, floor):
+def run(tmp_path, monkeypatch, scope, floor, **attrs):
     rng = np.random.default_rng(7)
     for name, rows in (("b.bin", rng.normal(size=(3000, 8))), ("q.bin", rng.normal(size=(50, 8)))):
         with open(tmp_path / name, "wb") as f:
@@ -132,7 +132,7 @@ def run(tmp_path, monkeypatch, scope, floor):
             f.write(rows.astype("f4").tobytes())
     spec = dataclasses.replace(datasets.SPECS[f"caselaw1536-{scope}"], id="toy_s", dim=8, queries="q.bin")
     monkeypatch.setitem(datasets.SPECS, "toy_s", spec)
-    cls = type("F", (FakeScoped,), {"scope": scope, "floor": floor})
+    cls = type("F", (FakeScoped,), {"scope": scope, "floor": floor, **attrs})
     monkeypatch.setattr(scoped, "engine_class", lambda arm, s: cls)
     return cell.run_cell(
         "fake_scoped",
@@ -169,6 +169,36 @@ def test_the_cpu_window_is_marked_around_the_one_timed_pass(tmp_path, monkeypatc
 def test_a_cell_falls_back_to_the_exact_search(tmp_path, monkeypatch):
     row = run(tmp_path, monkeypatch, "tenant", floor=10**6)
     assert row["search_effort"] == "exact" and row["operating_breadth"] is None and row["recall10"] == 1.0
+
+
+@pytest.mark.parametrize("ef,effort", [(40, "none"), (10, "exact")])
+def test_an_index_with_no_breadth_is_measured_once_and_falls_back_to_the_exact_search(
+    tmp_path, monkeypatch, ef, effort
+):
+    row = run(tmp_path, monkeypatch, "filtered", floor=40, ef=ef, breadth_kind=None, one_point=True)
+    assert row["error"] is None, row["error"]
+    assert row["search_effort"] == effort and row["operating_breadth"] is None and row["recall10"] == 1.0
+    assert row["n_calibration_queries"] == 10 and len(row["calibration_tried"]) == 1
+
+
+def test_humemdb_ranks_by_two_keys_only_in_the_exact_search():
+    e = object.__new__(scoped.engine_class("humemdb", "tenant"))
+    sent = []
+
+    class Connection:
+        def execute(self, sql, params):
+            sent.append(sql)
+            return self
+
+        def fetchall(self):
+            return []
+
+    e.cx, e.cond = Connection(), 3
+    e.search(np.zeros(4), 10)
+    e.set_exact()
+    e.search(np.zeros(4), 10)
+    assert "'cosine') LIMIT 10" in sent[0] and "'cosine'), id LIMIT 10" in sent[1]
+    assert e.one_point and e.breadth_kind is None
 
 
 def test_a_wrong_row_gives_no_speed():

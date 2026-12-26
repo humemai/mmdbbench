@@ -121,9 +121,10 @@ class Answers:
         return hits / len(returned), short, outside
 
 
-def choose(measure, set_exact):
-    """The rule of CM02: the smallest breadth of the lane's ladder that reaches the choice target, else the exact search within the scope."""
-    point = scoring.select_operating_point(measure, target=scoring.CHOICE_TARGET)
+def choose(measure, set_exact, ladder=scoring.LADDER):
+    """The rule of CM02: the smallest breadth of the lane's ladder that reaches the choice target, else the exact search within the scope. An index that takes no breadth
+    has a ladder of one rung, `None`: it is measured once."""
+    point = scoring.select_operating_point(measure, ladder, target=scoring.CHOICE_TARGET)
     if point["outcome"] == "reached":
         return point
     set_exact()
@@ -136,6 +137,7 @@ def choose(measure, set_exact):
 
 
 class Scoped:
+    one_point = False  # the search within the scope is approximate and takes no breadth: its recall on the tuning queries decides between it and the exact search
     scope = None  # "tenant" or "filtered", set on the class that `engine_class` makes
     cond = None
     exact = False
@@ -298,18 +300,22 @@ class _SqliteVec1(Scoped):
 
 class _HumemDB(Scoped):
     DOC = {
-        s: "https://github.com/humemai/humemdb/blob/main/docs/cypher.md#vector-search-in-sql (a `WHERE` with `vector_distance`)"
+        s: "https://github.com/humemai/humemdb/blob/main/docs/cypher.md#vector-search-in-sql (a `WHERE` with `vector_distance`, and an index on the filtered column)"
         for s in WORKLOADS
     }
     FORM = {
-        s: "SQL `WHERE` on an indexed column, `ORDER BY vector_distance(..., 'cosine')`: exact over the rows that pass"
+        s: "SQL `WHERE` on an indexed column, `ORDER BY vector_distance(..., 'cosine') LIMIT k`, answered from the vector index"
         for s in WORKLOADS
     }
-    EXACT_FORM = FORM
-    breadth_note = "exact over the rows that pass: SQL with a `WHERE` does not ask the vector index"
-
-    def index_facts(self):
-        return {**super().index_facts(), "index_search": "not used by these searches: exact over the rows that pass"}
+    EXACT_FORM = {
+        s: "SQL `WHERE` on an indexed column, `ORDER BY vector_distance(..., 'cosine'), id`: two sort keys, which no index answers, so exact over the rows that pass"
+        for s in WORKLOADS
+    }
+    one_point = True
+    breadth_note = (
+        "approximate, and the index takes no search breadth: one point (up to 200 rows that pass: exact; up to 40,000: their 8-bit codes, then the vectors of the best; "
+        "more: the graph)"
+    )
 
     def load(self, base):
         values = self.values(len(base))
@@ -332,7 +338,7 @@ class _HumemDB(Scoped):
         where = "tenant = ?" if self.scope == "tenant" else "share_key >= ? AND share_key < ?"
         cond = (self.cond,) if self.scope == "tenant" else self.cond
         rows = self.cx.execute(
-            f"SELECT id FROM vec WHERE {where} ORDER BY vector_distance(embedding, ?, 'cosine') LIMIT {int(k)}",
+            f"SELECT id FROM vec WHERE {where} ORDER BY vector_distance(embedding, ?, 'cosine'){', id' if self.exact else ''} LIMIT {int(k)}",
             (*cond, np.ascontiguousarray(q, dtype=np.float32).tobytes()),
         ).fetchall()
         return [int(r[0]) for r in rows]

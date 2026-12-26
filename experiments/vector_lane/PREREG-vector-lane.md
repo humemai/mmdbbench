@@ -341,3 +341,9 @@ Where an earlier section says otherwise, it describes an earlier pass.
 The pin moves from HumemDB 0.7.0 to 0.8.0. Its `CREATE VECTOR INDEX` now builds a graph index (DiskANN) and no longer an exact scan with `vec1`. The statements of the lane are the same. The index takes no search effort, in the build or in the search, so HumemDB has one point: its recall is read as measured and must reach the target of 0.95, or the cell is `not reached`. It times the same queries as the other approximate indexes, with the same whole warm pass, and no longer the 200 queries of an exact scan. The tenant and the filtered searches rank the rows that pass by `vector_distance`, with no vector index, so they stay exact. SQLite with `vec1` stays the exact reference.
 
 This replaces what earlier sections say about an exact scan by HumemDB.
+
+## Amendment of 2026-12-26: HumemDB 0.8.1 answers a filtered search from its index (Refs #794; added before any timed run of the next pass)
+
+The pin moves from HumemDB 0.8.0 to 0.8.1. A nearest-rows `SELECT` with a `WHERE` is now answered from the vector index: up to 200 rows that pass are compared exactly, up to 40,000 by their 8-bit codes and then by the vectors of the best, and more by a walk of the graph. The statements of the tenant and the filtered searches are the same, but their answers are approximate. The index takes no search effort, so there is nothing to choose: the recall is measured once on the tuning queries of the other engines, against the same 0.955. When it is reached, the index form is timed on the same 1,000 queries as the other approximate indexes; else the exact form runs (`ORDER BY` with a second sort key, which no index answers), as for every other engine. The row says which (`search_effort` is `none` or `exact`).
+
+This replaces "exact" for HumemDB in the table of the two searches and in the amendment above. The unfiltered search is as in that amendment.

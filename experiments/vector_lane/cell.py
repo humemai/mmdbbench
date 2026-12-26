@@ -176,7 +176,9 @@ def _measure_scoped(row, engine, spec, ds, cell, calibrate, calibrate_if_missing
         return run_search_pass(engine, qs, conds=cs)[0]
 
     point = {"outcome": "exact", "breadth": None, "recall": None, "tried": []}
-    if engine.breadth_kind is not None:
+    one_point = getattr(engine, "one_point", False)
+    choice = engine.breadth_kind is not None or one_point
+    if choice:
         stored = load_oppoints(oppoints_path).get(cell)
         if calibrate or (calibrate_if_missing and not stored):
             qs, cs, answers = subset(cal_idx)
@@ -186,7 +188,7 @@ def _measure_scoped(row, engine, spec, ds, cell, calibrate, calibrate_if_missing
                     engine.set_breadth(b)
                 return answers.recall(ds.base, qs, run(qs, cs), spec.tol)[0]
 
-            point = scoped.choose(measure, engine.set_exact)
+            point = scoped.choose(measure, engine.set_exact, (None,) if one_point else scoring.LADDER)
             if oppoints_path:
                 save_oppoint(oppoints_path, cell, point)
             row["calibrated"] = True
@@ -198,7 +200,7 @@ def _measure_scoped(row, engine, spec, ds, cell, calibrate, calibrate_if_missing
             point = stored
         if point["outcome"] == "exact":
             engine.set_exact()
-        else:
+        elif not one_point:
             engine.set_breadth(point["breadth"])
     exact_scan = point["outcome"] == "exact"
     if exact_scan:
@@ -211,10 +213,10 @@ def _measure_scoped(row, engine, spec, ds, cell, calibrate, calibrate_if_missing
             "scope_rows_min": min(answers.sizes),
             "scope_rows_max": max(answers.sizes),
             "n_queries": len(qs),
-            "n_calibration_queries": len(cal_idx) if engine.breadth_kind is not None else 0,
-            "search_effort": "ladder" if not exact_scan else "exact",
+            "n_calibration_queries": len(cal_idx) if choice else 0,
+            "search_effort": "exact" if exact_scan else "none" if one_point else "ladder",
             "operating_breadth": point["breadth"],
-            "calibration_target": scoring.CHOICE_TARGET if engine.breadth_kind is not None else None,
+            "calibration_target": scoring.CHOICE_TARGET if choice else None,
             "calibration_recall10": point["recall"],
             "calibration_tried": point["tried"] or None,
         }

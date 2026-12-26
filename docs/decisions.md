@@ -572,6 +572,10 @@ The design had grown to several vector sets. It now has two, and the same two at
 
 HumemDB 0.8.0 was released before the first timed run, and every database runs its latest release. It replaces 0.7.0. What changes for the benchmark is the vector search: a graph index (DiskANN) in place of an exact scan. The vector, cross-model, and text search lanes say so in an amendment of the same day.
 
+## The small-size run measures HumemDB 0.8.1 (2026-12-26)
+
+HumemDB 0.8.1 was released before the first timed run, so it replaces 0.8.0 under the same rule: every database runs its latest release. What changes for the benchmark is the filtered vector search, which 0.8.1 answers from its index, also over a join. Its recall is measured like that of the other indexes, and the exact form runs when the recall is too low. Its statements are the forms that its documentation shows. HumemDB is made by the authors of this benchmark, and its release followed trial runs of these lanes; no timed run had been made.
+
 ## DuckDB is a timed reference in the time series lane (2026-12-26)
 
 HumemDB keeps its data in SQLite and answers some heavy reads from a DuckDB copy. A reader who wants to know what that gains, and what it costs, needs plain SQLite and plain DuckDB beside it, at the versions that HumemDB contains (SQLite 3.55.0 and DuckDB 2.0.1). The table lanes had both. The time series lane had SQLite, and DuckDB only checked its answers.

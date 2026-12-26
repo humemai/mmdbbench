@@ -328,7 +328,7 @@ def test_the_reference_engine_answers_every_operation(tmp_path, root, prepared):
 
 
 def test_humemdb_explains_the_statements_that_the_cells_run(monkeypatch):
-    """Each operation with an unfiltered vector step is explained as a whole, and one that reads every vector ends the load."""
+    """Each operation whose vector step asks the index is explained as a whole, and one that reads every vector ends the load."""
     cls = ce.ENGINES["humemdb"]
     e = object.__new__(cls)
     e.dim, asked = 3, []
@@ -344,7 +344,7 @@ def test_humemdb_explains_the_statements_that_the_cells_run(monkeypatch):
 
     e.cx = Connection(["SCAN humemdb_vector_search VIRTUAL TABLE INDEX 7:"])
     e.check_plan()
-    assert [sql.startswith("EXPLAIN QUERY PLAN WITH top AS") for sql in asked] == [True] * 4 + [False]
+    assert [sql.startswith("EXPLAIN QUERY PLAN WITH top AS") for sql in asked] == [True] * 5 + [False]
     assert asked[-1] == f"EXPLAIN QUERY PLAN {e.top_sql(False)}"  # CM07
     assert sum(f"LIMIT {ce.data.CM12_K})" in sql for sql in asked) == 1
     assert "fetch" not in vars(e)
@@ -968,8 +968,11 @@ def test_the_effort_of_cm07_follows_cm01_and_an_exact_engine_skips_the_ladder(pr
         cls = ce.ENGINES[name]
         r = eff.qualify_effort(object.__new__(cls), "CM01", {}, params, golden)
         assert r["mode"] == mode and word in r["note"] and eff.apply(object.__new__(cls), r) is None
-    r = eff.qualify_effort(object.__new__(ce.ENGINES["humemdb"]), "CM02", {}, params, golden)
-    assert r["mode"] == "exact_form" and "exact" in r["note"]  # the filtered step
+    hdb = object.__new__(ce.ENGINES["humemdb"])
+    assert "ORDER BY distance LIMIT" in hdb.top_sql(True) and "r.year BETWEEN" in hdb.top_sql(True)
+    hdb.cm01 = lambda b, filt: {"seeds": [hdb.top_sql(filt)]}
+    assert "ORDER BY s DESC, v.id ASC" in hdb.cm02_exact({})["seeds"][0]  # two sort keys: no index answers it
+    assert not hdb._exact and hdb.CM02_EXACT == "cm02_exact"
 
 
 def test_the_ladder_rungs_are_the_dense_lanes_beam_values_continued_upward():

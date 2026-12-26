@@ -63,7 +63,9 @@ def select_operating_point(measure, ladder=LADDER, target=TARGET):
         tried.append((b, r))
         if r >= target:
             return {"outcome": "reached", "breadth": b, "recall": r, "tried": tried}
-    best_b, best_r = max(tried, key=lambda t: (t[1], -t[0]))
+    best_b, best_r = max(
+        tried, key=lambda t: (t[1], -(t[0] or 0))
+    )  # an index that takes no breadth has the one rung None
     return {"outcome": "not reached", "breadth": best_b, "recall": best_r, "tried": tried}
 
 

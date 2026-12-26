@@ -6,7 +6,8 @@ import sys
 
 import pytest
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "table_lanes"))
+for _d in ("table_lanes", "text_search_lane"):
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), _d))
 
 import table_engines as tl  # noqa: E402  (first: it puts experiments/ on the path)
 import arcadedb_embedded as arc  # noqa: E402
@@ -102,3 +103,16 @@ def test_the_server_class_runs_plain_sql_over_http():
         RuntimeError("HTTP 401: unauthorized")
     )
     assert srv._row({"@rid": "#1:0", "a": 1, "b": 2}) == (1, 2)
+
+
+def test_every_request_names_the_class_s_own_database(monkeypatch):
+    """The text lane keeps its data in a database of its own: `begin`, the statements, and the close and open after a class change must name that one."""
+    import text_search_engine_arcadedb_server as text
+
+    asked = []
+    e = text.TextArcadeServer.__new__(text.TextArcadeServer)
+    e.sid = "s"
+    monkeypatch.setattr(e, "_http", lambda path, *a, **kw: (asked.append(path), ({}, {"arcadedb-session-id": "s"}))[1])
+    e.begin()
+    e.commit()
+    assert asked == ["/api/v1/begin/text", "/api/v1/commit/text"]

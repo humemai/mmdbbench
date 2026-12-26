@@ -138,7 +138,7 @@ LATENCY = (
 WHO = (
     "MMDBBench is run by HumemAI, which also publishes an ArcadeDB Python package. MMDBBench's author, Taewoon Kim, works on ArcadeDB and "
     "maintains HumemDB, and both are on the list for that reason. They are measured by the same rules as every other database: the "
-    "same tasks, the same machine, published settings, and a result for every failure. The code and settings are public. A wrong "
+    "same tasks, the same machine, published settings, and a result for every failure, except that ArcadeDB is not measured on the table tests. The code and settings are public. A wrong "
     "result is fixed by a new row, not an edit."
 )
 
@@ -809,7 +809,7 @@ def kit_tables(lane, verdict, source):
             durability = [durability_table(slug, scale, source, order, flags[slug], versions)]
             durability += strict_cost_tables(lane, slug, registered, found, flags[slug], scale, source, versions)
         stored_as(lane, [*overview, *size, *data["details"], *arcade])  # after the flag: "stored as" stays first
-        not_measured(lane, overview, [*size, *data["details"]])
+        not_measured(lane, overview, [*size, *durability, *data["details"]])
         out[slug] = (
             [*overview, *size, *durability, *data["details"], *arcade],
             lane_blocks(overview, [*size, *durability], data["details"], arcade),

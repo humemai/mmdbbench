@@ -72,6 +72,7 @@ def flush_value(settings):
 
 class ArcadeServerEngine(tl.Engine):
     name = "arcadedb_server"
+    DB = ARCADE_DB  # the database every request names; a lane that keeps its data in another sets it
     klass = "served"
     ph = "?"
     has_txn = True
@@ -108,7 +109,7 @@ class ArcadeServerEngine(tl.Engine):
 
     def run(self, sql, params=None, language="sql"):
         out = self._http(
-            f"/api/v1/command/{ARCADE_DB}", {"language": language, "command": sql, "params": params or {}}, session=True
+            f"/api/v1/command/{self.DB}", {"language": language, "command": sql, "params": params or {}}, session=True
         )
         if out.get("truncated"):
             # the server cuts an answer at its `limit` (20,000 rows) unless the statement has a LIMIT of its own; a cut answer is never taken for the answer (humemai/mmdbbench#880)
@@ -200,7 +201,7 @@ class ArcadeServerEngine(tl.Engine):
         if self.settings()["txWalFlush"] != want:
             # a database keeps the `txWalFlush` it was loaded under: ask for the class, close and open the database through the server, read back again
             self.run(f"ALTER DATABASE `arcadedb.txWalFlush` {want}")
-            for cmd in (f"close database {ARCADE_DB}", f"open database {ARCADE_DB}"):
+            for cmd in (f"close database {self.DB}", f"open database {self.DB}"):
                 self.server_command(cmd)
             self.applied_by = "ALTER DATABASE, then close and open database"
 
@@ -249,13 +250,13 @@ class ArcadeServerEngine(tl.Engine):
         return [self._row(d) for d in self.run(sql, params or None)]
 
     def begin(self):
-        _, got = self._http(f"/api/v1/begin/{ARCADE_DB}", None, want_headers=True)
+        _, got = self._http(f"/api/v1/begin/{self.DB}", None, want_headers=True)
         self.sid = got.get("arcadedb-session-id")
         if not self.sid:
             raise HttpError("the server answered no session id to begin")
 
     def _end(self, verb):
-        self._http(f"/api/v1/{verb}/{ARCADE_DB}", None, session=True)
+        self._http(f"/api/v1/{verb}/{self.DB}", None, session=True)
 
     def commit(self):
         try:

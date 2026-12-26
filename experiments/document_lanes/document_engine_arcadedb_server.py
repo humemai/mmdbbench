@@ -85,7 +85,6 @@ class DocArcadeServer(tas.ArcadeServerEngine, de.DocArcade):
     JAVA = ""
     ARCADEDB_BUILD = "jvm"
     FORM = "server"
-    DOC_DB = tas.ARCADE_DB  # the database name of the shared server class, which its `run` and `begin` use
 
     def index_plan(self):
         return de.DocArcade.index_plan(self)

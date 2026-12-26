@@ -45,6 +45,7 @@ INSERT_ROWS = "BEGIN;\nINSERT INTO docs CONTENT :rows;\nCOMMIT;"  # a script ans
 class TextArcadeServer(te.ArcadeTextSql, te.TextMixin, tas.ArcadeServerEngine):
     name = "arcadedb_server"
     klass = "served"
+    DB = TEXT_DB
     DESIGN_ROW = "arcadedb"
     DOC_URL = "https://docs.arcadedb.com/arcadedb/how-to/data-modeling/full-text-index"
 

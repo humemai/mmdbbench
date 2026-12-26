@@ -557,7 +557,7 @@ def test_arcadedb_is_not_measured_on_the_table_tables_and_the_reason_is_under_ea
     seen = 0
     for table in payload["tables"]:
         tid = table["id"]
-        if not tid.startswith(("table-oltp", "table-olap")) or is_durability(tid):
+        if not tid.startswith(("table-oltp", "table-olap")):
             assert reason not in table["conditions"], tid
             continue
         seen += 1

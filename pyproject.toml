@@ -8,10 +8,6 @@ license = { text = "Apache-2.0" }
 dependencies = []
 
 [dependency-groups]
-docs = [
-  "mike>=2.1,<3",
-  "mkdocs-material>=9.6,<10",
-]
 publish = [
     "matplotlib>=3.11.2",
     "numpy>=2.5.5",

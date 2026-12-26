@@ -32,8 +32,8 @@ from page_lanes import LANES
 HERE = Path(__file__).resolve().parent
 # BENCH_RUNS_DIR moves the runs folder (a test builds a fixture run there); a landing never sets it.
 RUNS = Path(os.environ.get("BENCH_RUNS_DIR") or HERE / "runs")
-DOCS = "https://docs.humem.ai/mmdbbench/latest/"
 REPO = "https://github.com/humemai/mmdbbench"
+DOCS = f"{REPO}/blob/main/docs/"
 SCHEMA = 1
 RUN_NAME = re.compile(r"^\d{2}\.\d{2}(\.\d+)?$")
 
@@ -156,7 +156,7 @@ def build(name: str) -> dict:
     method_notes = [s for s in payload["conditions"] if not s.startswith("Engine version of the ArcadeDB rows")]
     method_body: list = [
         "\n".join(f"{i}. {m}" for i, m in enumerate(payload.get("method", METHOD), 1)),
-        f"The full rules are in the [methodology]({DOCS}methodology/).",
+        f"The full rules are in the [methodology]({DOCS}methodology.md).",
     ]
     if method_notes:
         method_body.append(
@@ -219,7 +219,7 @@ def build(name: str) -> dict:
             "title": "Who runs MMDBBench, and how to correct it.",
             "body": [
                 payload.get("who", WHO),
-                f"If a setting for your engine differs from what you recommend, [open an issue]({REPO}/issues) with the engine and version, what we use, what you recommend and where your documentation says so. The affected cells are rerun with your configuration and published beside the earlier result. The [contribution guide]({DOCS}contribute/) covers adding an engine, a query or a lane.",
+                f"If a setting for your engine differs from what you recommend, [open an issue]({REPO}/issues) with the engine and version, what we use, what you recommend and where your documentation says so. The affected cells are rerun with your configuration and published beside the earlier result. The [contribution guide]({DOCS}contribute.md) covers adding an engine, a query or a lane.",
             ],
         }
     )

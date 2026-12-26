@@ -9,11 +9,11 @@ An open, independent benchmark of databases that serve several data models: tabl
 Agent memory is becoming an important workload. An agent keeps what it learns as facts and events (documents and tables), the relations between them (a graph), their meaning (vectors), their words (text), and their time. It asks one database to serve all of these at once, usually in many small collections that change on every turn: a few inserts, then a query right away, with other agents writing next to it. Most benchmarks measure one data model at a time, so the cost of putting them in one engine is not visible. MMDBBench measures multi-model and single-model databases on the same tasks across these models, and it states the settings, versions and hardware of every result.
 
 - **Results:** <https://humem.ai/research/mmdbbench>
-- **Documentation:** <https://docs.humem.ai/mmdbbench/> (methodology, engine settings, how to reproduce, how to contribute a correction)
+- **Documentation:** in this repository: [methodology and engine settings](docs/methodology.md), [how to reproduce](docs/reproduce-next.md), [how to contribute a correction](docs/contribute.md)
 
 ## Run it yourself
 
-[docs/reproduce-next.md](docs/reproduce-next.md) (<https://docs.humem.ai/mmdbbench/latest/reproduce-next/>) has the datasets with their checksums and the commands of every lane.
+[docs/reproduce-next.md](docs/reproduce-next.md) has the datasets with their checksums and the commands of every lane.
 
 ## Lanes
 
@@ -38,7 +38,7 @@ OLTP means many small operations measured as latency and throughput. OLAP means 
 
 ## Which databases
 
-The next timed pass runs 4 multi-model databases on all seven models (ArcadeDB, ArangoDB, SurrealDB, and HumemDB) and, for each model, the reference databases that are most popular for it (PostgreSQL, DuckDB, SQLite, MongoDB, Neo4j, LadybugDB, Qdrant, Elasticsearch, TimescaleDB, and Redis). The list per model, the reasons, and the databases that are no longer run are in [The next design](docs/next-design.md#61-roster-per-lane) and [Decisions](docs/decisions.md#the-database-list-of-the-next-timed-pass-2026-12-18). The maintainer of this benchmark works on ArcadeDB and maintains HumemDB, and both are on the list for that reason.
+The next timed pass runs 4 multi-model databases on all seven models (ArcadeDB, ArangoDB, SurrealDB, and HumemDB) and, for each model, the reference databases that are most popular for it (PostgreSQL, DuckDB, SQLite, MongoDB, Neo4j, LadybugDB, Qdrant, Elasticsearch, TimescaleDB, and Redis). The list per model, the reasons, and the databases that are no longer run are in [The next design](docs/next-design.md#61-roster-per-lane) and [Decisions](docs/decisions.md#the-database-list-of-the-next-timed-pass-2026-12-18). The maintainer of this benchmark works on ArcadeDB and maintains HumemDB, and both are on the list for that reason. HumemDB was developed with the queries of this benchmark in view, so its speed on them says less about other queries than the speed of the others does. The small size fits in memory, so its results do not show how a database behaves when the disk is the limit.
 
 ## Status
 
@@ -67,7 +67,7 @@ The DOI for all versions is [10.5281/zenodo.23481288](https://doi.org/10.5281/ze
 ## Contributing
 
 If a setting we use for your engine differs from what you recommend, open an issue with the engine, the version, what differs and where your documentation says so; see
-[Contribute](https://docs.humem.ai/mmdbbench/latest/contribute/). A corrected configuration is re-run, and the earlier result stays visible in the [changelog](https://docs.humem.ai/mmdbbench/latest/changelog/).
+[Contribute](docs/contribute.md). A corrected configuration is re-run, and the earlier result stays visible in the [changelog](docs/changelog.md).
 
 ## License
 

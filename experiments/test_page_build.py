@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import copy
 import json
+import re
+from pathlib import Path
 
 import pytest
 
@@ -20,6 +22,16 @@ def test_committed_pages_pass_the_checker():
     for name in page_build.run_names():
         run = json.loads((page_build.RUNS / name / "run.json").read_text())
         assert page_model_check.problems(page_build.build(name), run) == []
+
+
+def test_every_docs_link_of_the_page_names_a_file():
+    """A link into docs/ is a GitHub file address, so a wrong name is a 404 on the published page."""
+    here = Path(__file__).resolve().parent
+    for source in ("page_build.py", "run_payload.py"):
+        names = re.findall(r"\{(?:page_build\.)?DOCS\}([^)#\"]*)", (here / source).read_text(encoding="utf-8"))
+        assert names, source
+        for name in names:
+            assert (here.parent / "docs" / name).is_file(), (source, name)
 
 
 def table(table_id):

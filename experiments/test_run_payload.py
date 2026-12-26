@@ -383,7 +383,7 @@ def test_every_row_says_whether_the_database_used_a_built_in_type(built):
     _, rows = cells_of(payload, "table-olap-q02")
     assert rows["SQLite"]["stored as"] == {"text": "built-in: SQL tables"}
     assert rows["ArcadeDB server JVM"]["stored as"] == {"text": "plain: a document type with declared properties"}
-    assert any("model-types/" in m for m in payload["method"])
+    assert any("model-types.md" in m for m in payload["method"])
 
 
 def test_every_metric_a_lane_records_has_a_label():

@@ -1,6 +1,6 @@
 # Reads the live page https://humem.ai/research/mmdbbench once a day and asks every link on it; checks every in-page anchor (humemai/mmdbbench#124).
-# The page is built from the site repository, so a broken link can appear with no change here: a site deploy, a moved docs page, a renamed file.
-# A link of humem.ai or docs.humem.ai that does not answer, any 404 or 410, an anchor with no target, or a template rendered as a link fails the run;
+# The page is built from the site repository, so a broken link can appear with no change here: a site deploy, a moved page, a renamed file.
+# A link of humem.ai that does not answer, any 404 or 410, an anchor with no target, or a template rendered as a link fails the run;
 # another site that turns a script away (403, 429, 5xx after three tries) is only reported. About 15 seconds. By hand, from `experiments/`:
 # `uv run --no-project python tools/check_live_page.py`.
 name: Live Page Links

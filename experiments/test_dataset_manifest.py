@@ -88,9 +88,7 @@ def test_the_fetch_script_parses():
     subprocess.run(["bash", "-n", bdm.FETCH], check=True)
 
 
-def test_the_guide_is_in_the_navigation_and_linked():
-    with open(os.path.join(REPO, "mkdocs.yml"), encoding="utf-8") as f:
-        assert "reproduce-next.md" in f.read()
+def test_the_guide_is_linked():
     with open(os.path.join(REPO, "README.md"), encoding="utf-8") as f:
         assert "docs/reproduce-next.md" in f.read()
 

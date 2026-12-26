@@ -370,7 +370,7 @@ def table_of(table_id, title, dataset, source, rows, column_order, conditions=()
 
 STORED_AS = (
     f"**Built-in type or plain table.** `{model_types.COLUMN}` says whether a database used a type or an index made for the model, or a plain "
-    f"table or collection. The definition and the source of each label are on [a page of their own]({page_build.DOCS}model-types/)."
+    f"table or collection. The definition and the source of each label are on [a page of their own]({page_build.DOCS}model-types.md)."
 )
 
 

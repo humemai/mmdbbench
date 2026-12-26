@@ -6,7 +6,7 @@ and found them by reading. This reads the page the way a visitor's browser does 
 
     uv run --no-project python tools/check_live_page.py [--url URL] [--html FILE] [--markdown]
 
-WHAT FAILS (exit 1): the page does not answer; a link answers 404 or 410; a link of this project's own hosts (humem.ai, docs.humem.ai) does not answer;
+WHAT FAILS (exit 1): the page does not answer; a link answers 404 or 410; a link of this project's own host (humem.ai) does not answer;
 an anchor (`#name`, or `/research/mmdbbench#name`) has no element with that id; a link text or address that is a template (`<pin>`, `{name}`).
 WHAT IS ONLY REPORTED: another site that answers 403, 429 or 5xx, or times out, after three tries (a site that turns a script away, as GitHub did with
 503 on 2026-11-29: both files existed). `mailto:` links are not asked.
@@ -23,7 +23,7 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
 PAGE = "https://humem.ai/research/mmdbbench"
-OWN_HOSTS = ("humem.ai", "www.humem.ai", "docs.humem.ai")
+OWN_HOSTS = ("humem.ai", "www.humem.ai")
 ATTEMPTS = 3
 WAIT_S = 5
 TIMEOUT_S = 30

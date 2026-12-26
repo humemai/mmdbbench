@@ -54,7 +54,7 @@ Durability of each engine of the roster, in the words of design 6.6. This lane's
 | ArangoDB | `waitForSync=false` (collection), `rocksdb.sync-interval` at its default | 100 ms (`rocksdb.sync-interval`, read back) | yes | `waitForSync=true` | none |
 | ArcadeDB (embedded and served) | `arcadedb.txWalFlush=0`, set explicitly at process start (`ARCADEDB_JVM_ARGS` for `arcadedb-jvm`, `ARCADEDB_NATIVE_ISOLATE_ARGS` for `arcadedb`, `JAVA_OPTS` for the server); the engine sets 1 in `production` server mode when it is not set | OS writeback, no time bound (the settings page lists no flush interval) | no | `txWalFlush=1`, data-only sync at every commit | none |
 | CrateDB | `translog.durability='ASYNC'`, `translog.sync_interval='1s'` | 1 s (configured; the default is 5 s); the audit counted the 5 s interval, not 1 s | yes | translog `REQUEST` | none |
-| DuckDB | none: no relaxed setting | none: syncs at every commit | not applicable | none: one cell only | stricter than the class |
+| DuckDB | none: no relaxed setting that is safe after a crash | none: syncs at every commit | not applicable | none: one cell only | stricter than the class |
 | MongoDB | write concern `{w: 1, j: false}`, `storage.journal.commitIntervalMs` 100 | 100 ms (journal synced every `commitIntervalMs`, also at 128 kB of buffered records and at a new journal file) | yes | `w=1, j=true` | none |
 | PostgreSQL (all variants) | `synchronous_commit=off`, `fsync=on` | 600 ms (3 x `wal_writer_delay` of 200 ms, read back) | yes | `synchronous_commit=on` | none |
 | QuestDB | `cairo.commit.mode=nosync` (the vendor default; `async` is not counted) | OS writeback, no time bound (documented: the operating system writes the data to the disk later) | no | `cairo.commit.mode=sync` | none |
@@ -273,3 +273,13 @@ Where an earlier section says otherwise, it describes an earlier pass.
 - **Cores.** No run is pinned to cores of its own. Every run is placed on all performance cores, with a CPU quota (with a period of 10 milliseconds): 2 CPUs for a one-client cell (six side by side on the benchmark host). This replaces the pinned workers and cpusets named above.
 - **Runs.** One mixed pass over all lanes, permuted, with no solo pass. A cell gets 3 valid runs, or 5 when the first 3 differ by more than 5 percent. The figure of a cell is the median of those runs, printed with the smallest and the largest one. The run counts per side named above (5 or 20) are not used.
 - **Comparing two figures.** Rule B1 of `docs/preregistration-draft.md`: the ranges do not overlap and the ratio is at least 1.3. The shared rules are in `docs/methodology.md`.
+
+## Amendment of 2026-12-26: DuckDB has timed cells (Refs #794; added before any timed run of the next pass)
+
+What changed: DuckDB 2.0.1 joins the timed engines as a reference, beside SQLite and TimescaleDB. It runs the cells of every other engine: the 15 query types, `bulk-load`, and `append`. Schema, indexes, query text, and bulk path (`COPY` from a CSV file written before the clock) are those it used for the answer check. One `append` step is one transaction with one multi-row INSERT per table, the form its guide on inserts asks for. It syncs at every commit. Its setting that skips the sync, `fsync_mode=NONE`, may corrupt the file after a crash of the system (its own description), so it is not used, and its write cells are flagged `stricter` and it has no `strict` check cell.
+
+The load: one `COPY` per table, each its own commit. The sentence "the load itself commits once at its end" (section 3) holds for SQLite and HumemDB only. The other engines commit as their documented bulk form does, which `ingest_path` names, and the note on the row now says so. This replaces "`duckdb` keeps one job" in the amendment of 2026-12-18 and the sentence on DuckDB in the amendment of 2026-12-24.
+
+Why: HumemDB contains SQLite and DuckDB and chooses between them for each read, so both are shown beside it at the versions it contains.
+
+What stays: every other engine, the data, the bindings, the expected answers, and the two engines that must agree on them.

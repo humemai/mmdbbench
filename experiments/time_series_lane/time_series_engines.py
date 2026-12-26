@@ -392,6 +392,8 @@ class TsDuckDB(TsBase, tl.DuckDBEngine):
     FILE = "time_series_lane.duckdb"
     BULK_PATH = "COPY FROM a CSV file written before the clock, indexes created after"
     DESIGN_ROW = "duckdb"
+    # its guide asks for many rows in one INSERT, and warns against one statement per row, which is what `executemany` sends (https://duckdb.org/docs/current/data/insert)
+    APPEND_FORM = "one transaction per time step, one multi-row INSERT per table"
 
     def open(self, store, run_dir, writable):
         if not self.fresh:
@@ -403,14 +405,25 @@ class TsDuckDB(TsBase, tl.DuckDBEngine):
         os.makedirs(run_dir, exist_ok=True)
         self.cx = duckdb.connect(os.path.join(run_dir, self.FILE), config=self.duckdb_config())
 
+    def append_step(self, step):
+        self.begin()
+        try:
+            for m, rows in step.items():
+                row = "(" + ", ".join(["?"] * len(rows[0])) + ")"
+                self.exec(f"INSERT INTO {m} VALUES {', '.join([row] * len(rows))}", [v for r in rows for v in r])
+        except BaseException:
+            self.rollback()
+            raise
+        self.commit()
+
     def durability_readback(self):
-        """The read-back of 6.6 (`SELECT name, value FROM duckdb_settings()`, the wal, sync and checkpoint entries) beside the fact that the engine has no setting
-        to turn the sync at commit off (flagged `stricter` by design 6.6)."""
+        """The read-back of 6.6 (`SELECT name, value FROM duckdb_settings()`, the wal, sync and checkpoint entries). `fsync_mode=NONE` skips the sync
+        at commit, but DuckDB warns that it may corrupt the file after a crash of the system, so the default stays (flagged `stricter` by design 6.6)."""
         rows = self.cx.execute(
             "SELECT name, value FROM duckdb_settings() WHERE name ILIKE '%wal%' OR name ILIKE '%sync%' OR name ILIKE '%checkpoint%' ORDER BY name"
         ).fetchall()
         return {
-            "fsync": "at commit, not configurable",
+            "fsync": "at commit",
             "duckdb_settings": {n: v for n, v in rows},
             "class_flag": self.class_flag(),
         }

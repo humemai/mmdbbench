@@ -571,3 +571,12 @@ The design had grown to several vector sets. It now has two, and the same two at
 ## The small-size run measures HumemDB 0.8.0 (2026-12-26)
 
 HumemDB 0.8.0 was released before the first timed run, and every database runs its latest release. It replaces 0.7.0. What changes for the benchmark is the vector search: a graph index (DiskANN) in place of an exact scan. The vector, cross-model, and text search lanes say so in an amendment of the same day.
+
+## DuckDB is a timed reference in the time series lane (2026-12-26)
+
+HumemDB keeps its data in SQLite and answers some heavy reads from a DuckDB copy. A reader who wants to know what that gains, and what it costs, needs plain SQLite and plain DuckDB beside it, at the versions that HumemDB contains (SQLite 3.55.0 and DuckDB 2.0.1). The table lanes had both. The time series lane had SQLite, and DuckDB only checked its answers.
+
+- DuckDB now has timed cells in the time series lane: the 15 queries, the bulk load, and the append. Its tables, indexes, and query text are the ones that already checked the answers.
+- It keeps its default, a sync to disk at every commit, so its write cells are flagged `stricter than the class`, as in the table lanes. DuckDB 2.0.1 has a setting that skips the sync (`fsync_mode=NONE`), but its own description warns that a crash of the system may then corrupt the file. The class `bounded` allows the loss of the last writes, not a corrupt file. Earlier text that says DuckDB has no such setting is corrected.
+- The list of 2026-12-18 had DuckDB in the table tests only. Time series is now the one other lane with it, and has three references, the most that list allows for a model.
+- The other lanes stay as they are. The document lane has its three references, and the graph lanes have no plain SQL database.

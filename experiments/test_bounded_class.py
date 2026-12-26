@@ -109,7 +109,7 @@ def test_setting_and_window_follow_the_class():
         "yes",
     )
     assert (
-        bc.setting_of("duckdb", "bounded") == "none: no relaxed setting"
+        bc.setting_of("duckdb", "bounded") == "none: no relaxed setting that is safe after a crash"
         and bc.window_of("duckdb", "bounded")[1] == "not applicable"
     )
     f = bc.row_fields("postgresql", "bounded", {"synchronous_commit": "off"})

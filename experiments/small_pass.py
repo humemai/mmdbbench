@@ -124,6 +124,7 @@ ROSTER = {
         ("surrealdb_server", "SurrealDB server"),
         ("humemdb", "HumemDB embedded"),
         ("sqlite", "SQLite (reference)"),
+        ("duckdb", "DuckDB (reference)"),
         ("timescaledb", "TimescaleDB (reference)"),
     ],
     "key_value": _KV_ARCADE

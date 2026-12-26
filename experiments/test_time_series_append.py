@@ -34,7 +34,10 @@ def test_the_cell_is_scheduled_for_the_engines_of_the_pass_only():
         cls = te.ENGINES.get(b)
         assert cls is None or cls.APPEND_FORM  # the four ArcadeDB variants and humemdb register on import elsewhere
     got = [c for c in tc.cell_list(["sqlite", "duckdb"], "devops_small") if c["workload"] == tc.APPEND]
-    assert [(c["backend"], c["lane"], c["durability_class"]) for c in got] == [("sqlite", tc.LANE_WRITE, "bounded")]
+    assert [(c["backend"], c["lane"], c["durability_class"]) for c in got] == [
+        ("sqlite", tc.LANE_WRITE, "bounded"),
+        ("duckdb", tc.LANE_WRITE, "bounded"),
+    ]
     assert tc.is_write(got[0]) and tc.APPEND not in tc.INGEST
     assert data.PROFILES["small"]["append_steps"] == 1000 and tc.APPEND_BUDGET_S == 120
 
@@ -63,7 +66,8 @@ def test_a_longer_run_that_differs_from_the_loaded_data_stops_the_data_step(tmp_
 
 
 def _run(root, tmp_path, engine_class, budget_s=tc.APPEND_BUDGET_S):
-    pytest.importorskip("sqlean")
+    if engine_class is not te.TsDuckDB:
+        pytest.importorskip("sqlean")
     store = str(tmp_path / "store")
     engine_class().load(root, store)
     eng = engine_class()
@@ -80,6 +84,15 @@ def test_sqlite_appends_every_step_and_the_check_holds(root, tmp_path):
     assert row["answer_ok"], row["answer_note"]
     assert (row["ops"], row["warm_ops"], row["points_per_step"]) == (10, 2, 72)
     assert set(row["metrics"]) == {"median_ms"} and row["points_per_s"] > 0 and row["append_atomic"]
+
+
+def test_duckdb_appends_every_step_and_the_check_holds(root, tmp_path):
+    """Skipped in CI, which has no DuckDB package; run by hand with `--with duckdb==2.0.1`."""
+    pytest.importorskip("duckdb")
+    row = _run(root, tmp_path, te.TsDuckDB)
+    assert row["answer_ok"], row["answer_note"]
+    assert (row["ops"], row["points_per_step"], row["append_form"]) == (10, 72, te.TsDuckDB.APPEND_FORM)
+    assert row["points_per_s"] > 0 and row["append_atomic"]
 
 
 def test_the_time_budget_ends_the_timed_part(root, tmp_path):

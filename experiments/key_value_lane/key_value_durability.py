@@ -26,7 +26,7 @@ DESIGN_ROWS = {
     ),
     "duckdb": (
         "DuckDB",
-        "none: no relaxed setting",
+        "none: no relaxed setting that is safe after a crash",
         "none: syncs at every commit",
         "not applicable",
         "stricter than the class",
@@ -95,8 +95,14 @@ SPECS = {
     "duckdb": {
         "design": "duckdb",
         "flag": STRICTER,
-        "bounded": ("none: no relaxed setting; syncs at every commit", {"fsync": "at commit"}),
-        "strict": ("none: no relaxed setting; syncs at every commit", {"fsync": "at commit"}),
+        "bounded": (
+            "none: no relaxed setting that is safe after a crash; syncs at every commit",
+            {"fsync": "at commit"},
+        ),
+        "strict": (
+            "none: no relaxed setting that is safe after a crash; syncs at every commit",
+            {"fsync": "at commit"},
+        ),
     },
     "redis": {
         "design": "redis",

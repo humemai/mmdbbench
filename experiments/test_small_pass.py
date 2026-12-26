@@ -60,8 +60,8 @@ def test_dropped_databases_are_not_in_the_roster():
     }
     for lane, engines in sp.ROSTER.items():
         assert not dropped & {n for n, _ in engines}, lane
-    # DuckDB is a compared database in the table lane only
-    assert [lane for lane, e in sp.ROSTER.items() if any(n == "duckdb" for n, _ in e)] == ["table"]
+    # DuckDB is a compared database where HumemDB, which contains it, may answer with it: the table and the time series lanes
+    assert [lane for lane, e in sp.ROSTER.items() if any(n == "duckdb" for n, _ in e)] == ["table", "time_series"]
 
 
 def test_a_missing_class_is_listed_not_skipped():

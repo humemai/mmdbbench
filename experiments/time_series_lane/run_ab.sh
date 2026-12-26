@@ -16,9 +16,9 @@ TS_DATA=${TS_DATA:?TS_DATA is the data root}
 TS_WORK=${TS_WORK:?TS_WORK is the study folder}
 TS_RUN=${TS_RUN:?TS_RUN is the run name, YY.MM}
 CPUS=${HUMEM_HOST_CPUS:-0-11}
-# the timed engines: the time series row of humemai/mmdbbench#788, without arcadedb_embedded_native (its wheel cannot share an environment with arcadedb-jvm, #794)
-BACKENDS=${TS_BACKENDS:-arcadedb_embedded,arcadedb_server,arcadedb_server_native,arangodb,surrealdb_embedded,surrealdb_server,humemdb,sqlite,timescaledb}
-# the untimed answer check (`load`, `qualify`): two independent engines that must both give the expected answers; DuckDB is only here
+# the timed engines: the time series row of humemai/mmdbbench#788 and DuckDB (docs/decisions.md, 2026-12-26), without arcadedb_embedded_native (its wheel cannot share an environment with arcadedb-jvm, #794)
+BACKENDS=${TS_BACKENDS:-arcadedb_embedded,arcadedb_server,arcadedb_server_native,arangodb,surrealdb_embedded,surrealdb_server,humemdb,sqlite,duckdb,timescaledb}
+# the untimed answer check (`load`, `qualify`): two independent engines that must both give the expected answers
 REAL=${TS_REAL:-sqlite,duckdb}
 . "$HERE/../humemdb.env"  # HUMEMDB_VERSION
 cli() { uv run --no-project --with duckdb==2.0.1 --with sqlean.py==3.55.0 --with 'psycopg[binary]==3.3.11' --with python-arango==8.3.8 --with numpy==2.5.5 --with pymongo==4.20.3 --with redis==8.2.1 --with requests==2.34.2 --with "humemdb==$HUMEMDB_VERSION" --with 'surrealdb[embedded]==3.0.0' --with arcadedb-jvm==26.12.1.post1 python -I "$CLI" "$@"; }

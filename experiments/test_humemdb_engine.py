@@ -85,4 +85,29 @@ def test_another_database_gets_no_field():
 def test_every_lane_watches_its_query_loops(lane, loops):
     src = open(os.path.join(HERE, lane)).read()
     calls = re.findall(r"humemdb_engine\.(watch|stop)\(", src)
-    assert calls == ["watch", "stop"] * loops
+    assert calls[: 2 * loops] == ["watch", "stop"] * loops
+    # the one more `stop` is for a timed execution that raised: in the envelope the lanes share, and in the vector lane's own
+    assert calls[2 * loops :] == (["stop"] if lane in ("table_lanes/table_cells.py", "vector_lane/cell.py") else [])
+
+
+def test_a_later_stop_keeps_what_was_counted_before_an_error(eng):
+    import table_cells as cells
+
+    plain, row, n = eng.cx, {}, []
+    script = eng.script
+
+    def fails_third(stmts):
+        n.append(1)
+        if len(n) == 3:
+            raise RuntimeError("stopped")
+        return script(stmts)
+
+    want, eng.script = eng.cx.execute(GROUPS).fetchall(), fails_third
+    with pytest.raises(RuntimeError):
+        cells.run_olap(
+            eng, {"workload": "q1"}, "suite", {1: {"stmts": [GROUPS]}}, [[str(v) for v in r] for r in want], row
+        )
+    humemdb_engine.stop(eng, row)  # as `run_envelope` does
+    assert row["read_engines"] == {"duckdb": 1}  # one cold, one timed, then the error
+    humemdb_engine.stop(eng, row)
+    assert row["read_engines"] == {"duckdb": 1} and eng.cx is plain

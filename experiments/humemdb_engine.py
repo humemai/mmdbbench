@@ -4,8 +4,9 @@ HumemDB answers a read from SQLite or from its DuckDB copy, and says which on th
 the place of `eng.cx` right before the timed executions of a read cell, and `stop` puts the plain one back right after them. The field counts statements, not executions: a
 query of three statements adds three per execution.
 
-Counting costs about 0.3 microseconds per statement inside the clock, a tenth of a point read by key. So only the cells whose executions are whole queries are watched. On every
-other HumemDB row (point reads, the short reads of SNB, writes, key-value, several clients) the field is null: not recorded, and not a statement about the engine.
+Counting costs about 0.3 microseconds per statement inside the clock: under 2 percent of the fastest query cell on tiny data, but a tenth of a read by key in a tight loop. So the
+cells that time each query by itself are watched. On every other HumemDB row (reads by key, writes, key-value, several clients, a cell that ended before its timed part) the field
+is null: not recorded, and not a statement about the engine. After an error it holds what was counted until then.
 """
 
 FIELD = "read_engines"

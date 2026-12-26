@@ -585,6 +585,9 @@ def run_cell(
         row.update({"outcome": "error", "error": f"{type(e).__name__}: {e}"})
     finally:
         row.update(meter.stop())  # the last sample, before the engine closes
+        humemdb_engine.stop(engine, row)  # what was counted before an error
+        if arm == "humemdb":
+            row.setdefault(humemdb_engine.FIELD, None)  # null: no timed search ran
         written = False
         try:
             if engine is not None and after is not None and changes.wanted(spec, row):

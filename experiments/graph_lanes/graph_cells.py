@@ -278,8 +278,7 @@ def run_point_query(eng, cell, form, params, golden, row, on_cap, cap_s=core.CAP
             break
     times, rows_n, spent = [], [], 0.0
     memory_peak.count_calls()  # the warm-up is over: the timed executions are the CPU figure
-    if q.startswith("IC"):  # SNB's complex reads; counting would add a tenth to a short read (humemdb_engine.py)
-        humemdb_engine.watch(eng)
+    humemdb_engine.watch(eng)
     for i, (b, e) in enumerate(zip(binds[n_warm:], exp[n_warm:])):
         dt, n = one(b, e, first=(n_warm == 0 and i == 0))
         if cold_s is None:

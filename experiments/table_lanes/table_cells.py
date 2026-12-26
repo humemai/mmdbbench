@@ -953,6 +953,9 @@ def run_envelope(cell, eng, store, run_dir, claim_cpus, emit, writable, body, ha
             row["outcome"] = "cannot express"
     if "exec_t0" in row:
         row["exec_t1"] = time.time()
+    humemdb_engine.stop(
+        eng, row
+    )  # a timed execution that raised left before its lane's own stop: keep what was counted
     row.update(meter.stop())  # the last sample, before the engine closes
     row.update(meter.cpu_fields())  # the timed parts the lane marked, none when it marked none
     try:

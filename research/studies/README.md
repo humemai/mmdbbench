@@ -4,7 +4,7 @@ Each directory is one study: the rules (`README.txt`), the scripts that run it, 
 
 | kit | what it holds |
 |---|---|
-| `small-pass-20261225` | The kit of the small-size run (#794, #993), with the checksums of the expected answers. |
+| `small-pass-20261227` | The kit of the small-size run (#794, #993), with the checksums of the expected answers. |
 | `cross-model-small-data-20261222` | Builds the small cross-model data (cases and citations). |
 | `data-ldbc-20261204` | Builds the LDBC data. |
 | `data-text-vector-20261204` | Builds the text and vector data. |

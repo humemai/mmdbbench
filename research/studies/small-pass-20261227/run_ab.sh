@@ -2,8 +2,6 @@
 # The small-size run of MMDBBench (humemai/mmdbbench#794, #993): ONE shared queue over every lane and suite (experiments/mixed_pass.py), every cell until it has 3 valid runs
 # (5 when the first 3 spread over 5 percent). The rules are in README.txt, the claims in claims.tsv. The Worker starts it as `bash ./run_ab.sh` with OUT=<label>, one claim per label.
 # The workers follow from the cores of the claim (experiments/worker_sets.py). The memory budget follows from the host's memory (config.env, QUEUE_BUDGET_GB).
-# The pass is split over two hosts by lane (config.env, LANES_GRAPH): setup, pull, envs, smoke, answers, audit, confirm-capped, dry-run and the mixed-* steps are
-# labels `<step>.graph` and `<step>.rest` and work on the lanes of that group; every other label names its lane.
 # Labels:
 #   setup             clone the harness at HARNESS_SHA (detached), check disk, docker and every pinned image by digest
 #   pull              pull a pinned image that is missing, by digest
@@ -37,28 +35,28 @@ set -a
 # shellcheck source=config.env
 . "${PAR_CONFIG:-$HERE/config.env}"
 set +a
-# the host group of the label (config.env): `<step>.graph` or `<step>.rest` for the steps that work on many lanes; the other labels name their lane
-GROUP=""; STEP="$OUT"
-case "$OUT" in *.graph | *.rest) GROUP="${OUT##*.}"; STEP="${OUT%.*}" ;; *.*) echo "no host group '${OUT##*.}': the groups are graph and rest" >&2; exit 2 ;; esac
-case "$STEP" in
-setup | pull | envs | smoke | answers | audit | confirm-capped | dry-run | mixed-*) [ -n "$GROUP" ] || { echo "$STEP is a step of a host group: $STEP.graph or $STEP.rest" >&2; exit 2; } ;;
-*) [ -z "$GROUP" ] || { echo "$STEP is not a step of a host group: run it without .$GROUP" >&2; exit 2; } ;;
-esac
-for l in $LANES_GRAPH; do case " $LANES " in *" $l "*) ;; *) echo "LANES_GRAPH names '$l', which LANES does not have" >&2; exit 2 ;; esac; done
-in_graph() { case " $LANES_GRAPH " in *" $1 "*) return 0 ;; *) return 1 ;; esac; }
-if [ -n "$GROUP" ]; then
-    mine=""
-    for l in $LANES; do if in_graph "$l"; then [ "$GROUP" != graph ] || mine="$mine $l"; else [ "$GROUP" != rest ] || mine="$mine $l"; fi; done
-    LANES="${mine# }"
-fi
-in_group() { case " $LANES " in *" $1 "*) return 0 ;; *) return 1 ;; esac; }
 case "$WORK_ROOT" in /tmp/* | /dev/shm/*) echo "refused: WORK_ROOT $WORK_ROOT is RAM" >&2; exit 2 ;; esac
 # every row carries the harness commit (#878): the harness folder on a host may be a copy without .git, so the commit is given by env in every phase
 if [ "${PAR_LOCAL:-0}" = 1 ]; then MMDB_HARNESS_COMMIT="$(git -C "$HARNESS" rev-parse HEAD 2> /dev/null || echo local)"; else MMDB_HARNESS_COMMIT="$HARNESS_SHA"; fi
 export MMDB_HARNESS_COMMIT
 R="$HERE/results/$OUT"
 mkdir -p "$R" "$WORK_ROOT"
-free_gb() { df -P --block-size=1G "$WORK_ROOT" | awk 'NR==2 {print $4}'; }
+free_gb() { df -P --block-size=1G "${1:-$WORK_ROOT}" | awk 'NR==2 {print $4}'; }
+# check_disk <GB the work folder needs> <GB docker's data root needs>: on one filesystem it needs the first figure plus the third argument (default: the second figure)
+check_disk() {
+    local root w d both="${3:-$2}"
+    root="$(docker info --format '{{.DockerRootDir}}')" && [ -n "$root" ] || { echo "disk: docker does not name its data root"; return 4; }
+    w="$(free_gb "$WORK_ROOT")" && d="$(free_gb "$root")" && [ -n "$w" ] && [ -n "$d" ] || { echo "disk: cannot read the free space of $WORK_ROOT or $root"; return 4; }
+    echo "disk: work folder $WORK_ROOT has $w GB free, docker's data root $root has $d GB free"
+    if [ "$(stat -c %d "$WORK_ROOT")" = "$(stat -c %d "$root")" ]; then
+        [ "$w" -ge "$(($1 + both))" ] || { echo "disk: SHORT: the one filesystem of the work folder and docker's data root has $w GB free, the kit needs $1 + $both GB"; return 4; }
+        return 0
+    fi
+    local rc=0
+    [ "$w" -ge "$1" ] || { echo "disk: SHORT: the work folder ($WORK_ROOT) has $w GB free, the kit needs $1 GB"; rc=4; }
+    [ "$d" -ge "$2" ] || { echo "disk: SHORT: docker's data root ($root) has $d GB free, the kit needs $2 GB"; rc=4; }
+    return "$rc"
+}
 # the cpus of the one-client workers, from the cores of the claim
 worker_cpus() {
     WORKER_CPUS="$(uv run --no-project python -I "$(EXP)/worker_sets.py")" || return 4
@@ -139,14 +137,14 @@ lane_def() {
     *) echo "no lane '$1'" >&2; return 2 ;;
     esac
 }
-# CLIENT_CELLS: how many several-client cells the lanes of the group scheduled (the graph lanes have none); a failure to read them fails the label
+# CLIENT_CELLS: how many several-client cells the lanes scheduled (the graph lanes have none); a failure to read them fails the label
 count_clients() {
     local l files=()
     for l in $LANES; do [ "$l" = vector ] && continue; lane_def "$l"; files+=("$WORKF/schedule.json"); done
     CLIENT_CELLS="$(uv run --no-project python -I -c 'import json, sys
 sys.path[:0] = [sys.argv[1], sys.argv[1] + "/table_lanes"]
 import table_core as c
-print(sum(c.is_client_cell(k) for p in sys.argv[2:] for k in json.load(open(p))["needed"]))' "$(EXP)" "${files[@]}")" || { echo "cannot read the schedules of the group"; return 1; }
+print(sum(c.is_client_cell(k) for p in sys.argv[2:] for k in json.load(open(p))["needed"]))' "$(EXP)" "${files[@]}")" || { echo "cannot read the schedules of the lanes"; return 1; }
 }
 # the timed pass runs only the queues `mixed-balance` passed: it wrote their hashes, and `mixed-plan` after it changes them
 balance_passed() {
@@ -423,18 +421,17 @@ print(",".join(map(str, out[: int(sys.argv[2])])))' "$fast" "$1"; }
     rm -f "$O"
     host_note start
     # the shares of this host's workers: one core for a one-client cell, three for a several-client cell (threads of the cores, 1 or 2 each)
-    local one many c4 c6 only=next shares
+    local one many c4 c6 shares
     shares="$(uv run --no-project python -I -c 'import sys
 sys.path.insert(0, sys.argv[1])
 import worker_sets as w
 print(w.worker_sets(w.ONE_CLIENT_CORES)[1], w.worker_sets(w.EIGHT_CLIENT_CORES)[1])' "$(EXP)")" || return 4
     read -r one many <<< "$shares"
-    [ "$GROUP" != graph ] || only="$AUDIT_ONLY_GRAPH"
     c4="$(small $((2 * one)))" && c6="$(small "$many")" || return 1
-    "${A[@]}" run --share "$one" --cpus "$c4" --only "${AUDIT_ONLY:-$only}" --no-pull --out "$O" &&
-        "${A[@]}" run --share "$one" --cpus "$fast" --only "${AUDIT_ONLY:-$only}" --no-pull --out "$O" &&
-        "${A[@]}" run --share "$many" --cpus "$c6" --only "${AUDIT_ONLY:-$only}" --no-pull --out "$O" &&
-        "${A[@]}" run --share "$many" --cpus "$fast" --only "${AUDIT_ONLY:-$only}" --no-pull --out "$O" || { host_note end; return 1; }
+    "${A[@]}" run --share "$one" --cpus "$c4" --only "${AUDIT_ONLY:-next}" --no-pull --out "$O" &&
+        "${A[@]}" run --share "$one" --cpus "$fast" --only "${AUDIT_ONLY:-next}" --no-pull --out "$O" &&
+        "${A[@]}" run --share "$many" --cpus "$c6" --only "${AUDIT_ONLY:-next}" --no-pull --out "$O" &&
+        "${A[@]}" run --share "$many" --cpus "$fast" --only "${AUDIT_ONLY:-next}" --no-pull --out "$O" || { host_note end; return 1; }
     host_note end
     "${A[@]}" table "$O" | tee "$R/audit.md"
 }
@@ -514,7 +511,7 @@ mark_prep() { mkdir -p "$WORK_ROOT/$1/done" && printf '%s\n' "$MMDB_HARNESS_COMM
 data_start() {
     pinned_harness || return $?
     need_scope || return $?
-    [ "$(free_gb)" -ge "$DATA_FREE_GB" ] || { echo "disk: $(free_gb) GB free, a data label asks for $DATA_FREE_GB"; return 4; }
+    check_disk "$DATA_FREE_GB" "$DATA_FREE_DOCKER_GB" 0 || return $?
     use_envs
 }
 prep_label() {
@@ -604,7 +601,6 @@ smoke() {
     want() { [ -z "${SMOKE_ONLY:-}" ] || case " $SMOKE_ONLY " in *" $1 "*) return 0 ;; *) return 1 ;; esac; }
     local c0=(--cpus "${SMOKE_CPUS:-0-1}" --mem-gb 2) c
     for l in document kv ts text graph graph_lsqb graph_snb graph_snb_bi cross_model; do
-        in_group "$l" || continue
         c=("${c0[@]}"); [ "$l" = text ] || c+=(--profile micro) # the text lane's `smoke` has no --profile
         case "$l" in graph_*) c+=(--suite "${l#graph_}") ;; esac
         lane_def "$l"; nn="$(non_native "$BACKS" "$l")"
@@ -619,7 +615,7 @@ smoke() {
         fi
     done
     # TPC-C has no `smoke` of its own: one warehouse, the one-client cell once, for every engine
-    if in_group table && want tpcc; then
+    if want tpcc; then
         rm -rf "$S/tpcc" "$S/tpcc-native"
         for b in ${TL_BACKENDS//,/ }; do
             py="$JVM_PY"; local w="$S/tpcc"; [ "$b" != arcadedb_embedded_native ] || { py="$NATIVE_PY"; w="$S/tpcc-native"; }
@@ -628,13 +624,10 @@ smoke() {
             timeout "$SMOKE_TIMEOUT_S" "$py" -I "$E/table_lanes/table_cli.py" solo --data-root "$TL_DATA" --work "$w" --cpus "${SMOKE_CPUS:-0-1}" --solo-cpus "${SMOKE_CPUS:-0-1}" --mem-gb 8 --backends "$b" --tpcc 1 --only tpcc --reps 1 --run-name smoke --nice 19 --allow-foreign --gate-wait-s 1 || { echo "SMOKE tpcc $b FAILED"; return 1; }
         done
     fi
-    if in_group table; then
-        specs+=("tpcc:$(non_native "$TL_BACKENDS" table)")
-        case ",$TL_BACKENDS," in *,arcadedb_embedded_native,*) specs+=("tpcc-native:arcadedb_embedded_native") ;; esac
-    fi
+    specs+=("tpcc:$(non_native "$TL_BACKENDS" table)")
+    case ",$TL_BACKENDS," in *,arcadedb_embedded_native,*) specs+=("tpcc-native:arcadedb_embedded_native") ;; esac
     for l in table lifecycle vector; do # these lanes have no `smoke` command of their own: the adapter CI job of the engine judges (every cell answered or declared, the vector recall floor)
         case "$l" in table) bl="$TL_BACKENDS" ;; lifecycle) bl="$LL_BACKENDS" ;; vector) bl="$VEC_ARMS" ;; esac
-        in_group "$l" || continue
         for b in ${bl//,/ }; do
             want "$l" || continue
             echo "== adapter smoke $l $b"
@@ -645,12 +638,11 @@ smoke() {
     uv run --no-project python -I "$HERE/smoke_check.py" "$S" "${specs[@]}"
 }
 run() {
-    case "$STEP" in
+    case "$OUT" in
     setup | pull)
         docker info > /dev/null || { echo "docker is not up"; return 4; }
         local t; for t in jq zstd; do command -v "$t" > /dev/null || { echo "$t is missing: graph-inputs needs it"; return 4; }; done
-        local need="$MIN_FREE_GB"; [ "$GROUP" != graph ] || need="$MIN_FREE_GB_GRAPH"
-        [ "$STEP" != setup ] || [ "$(free_gb)" -ge "$need" ] || { echo "disk: $(free_gb) GB free on $WORK_ROOT, the kit needs $need"; return 4; }
+        [ "$OUT" != setup ] || check_disk "$MIN_FREE_GB" "$MIN_FREE_DOCKER_GB" || return $?
         if [ "${PAR_LOCAL:-0}" != 1 ]; then
             [ "$HARNESS_SHA" != __SET_AT_SEAL__ ] || { echo "HARNESS_SHA is not set"; return 2; }
             [ -d "$HARNESS/.git" ] || git clone --quiet "$HARNESS_URL" "$HARNESS"
@@ -660,11 +652,10 @@ run() {
         pinned_harness || return $?
         local imgs img missing=0 E; E="$(EXP)"
         imgs="$(grep -h -o -E '"[^" ]*@sha256:[0-9a-f]{64}"' "$E"/*/*engine*.py "$E/arcadedb_build.py" | tr -d '"' | sort -u)"
-        [ "$GROUP" != graph ] || imgs="$(grep -E "$IMAGES_GRAPH" <<< "$imgs")"
         [ -n "$imgs" ] || { echo "no pinned image found: the grep matched nothing"; return 1; }
         for img in $imgs; do
             if docker image inspect "$img" > /dev/null 2>&1; then echo "image present: $img"
-            elif [ "$STEP" = pull ] && docker pull --quiet "$img" > /dev/null && docker image inspect "$img" > /dev/null 2>&1; then echo "PULLED: $img"
+            elif [ "$OUT" = pull ] && docker pull --quiet "$img" > /dev/null && docker image inspect "$img" > /dev/null 2>&1; then echo "PULLED: $img"
             else echo "image MISSING: $img"; missing=1; fi
         done
         [ "$missing" = 0 ] || { echo "a pinned image is missing: run OUT=pull through a claim, never by hand"; return 4; }
@@ -678,10 +669,9 @@ run() {
         local l pairs=() oldargs=() vec=()
         for l in $LANES; do [ "$l" = vector ] && continue; lane_plan "$l" || return $?; done
         for l in $LANES; do [ "$l" = vector ] && continue; lane_def "$l"; pairs+=("$l=$WORKF"); done
-        in_group vector && [ -e "$VEC_DIR/schedule.json" ] && vec=(--vector "$VEC_DIR/schedule.json")
+        [ -e "$VEC_DIR/schedule.json" ] && vec=(--vector "$VEC_DIR/schedule.json")
         # the stopped run's rows, read only, for the hours of the estimate: outside WORK_ROOT, never data
         for l in table document kv; do
-            in_group "$l" || continue  # the graph group has no old rows: its dry run gives memory, and mixed-balance gives the hours
             [ -e "$OLD_ROWS_ROOT/$l/work/rows.jsonl" ] || { echo "no old rows $OLD_ROWS_ROOT/$l/work/rows.jsonl: the dry run would give no hours"; return 4; }
             oldargs+=(--old "$l=$OLD_ROWS_ROOT/$l/work/rows.jsonl")
         done
@@ -713,8 +703,8 @@ run() {
         local l B=(--work "$WORK_ROOT/queue" --budget-gb "$QUEUE_BUDGET_GB" --margin-mb "$QUEUE_MARGIN_MB" --pass-id "$PASS_ID")
         local P=("${B[@]}") C=("${B[@]}" --part clients)
         mkdir -p "$WORK_ROOT/queue"
-        ! in_group vector || [ -e "$VEC_DIR/schedule.json" ] || { echo "no vector schedule: run OUT=vector-plan first"; return 4; }
-        case "$STEP" in
+        [ -e "$VEC_DIR/schedule.json" ] || { echo "no vector schedule: run OUT=vector-plan first"; return 4; }
+        case "$OUT" in
         mixed-calibrate) for l in $LANES; do [ "$l" = vector ] || lane_plan "$l" || return $?; done
             # one calibration run per cell, on the workers it is timed on: the one-client cells first, then the 8-client cells on their bigger workers
             "${MX[@]}" calibrate "${P[@]}" --part one "${LANE_ARGS[@]}" || return $?
@@ -740,7 +730,7 @@ run() {
         mixed-par-clients)
             balance_passed || return 4
             count_clients || return 1
-            [ "$CLIENT_CELLS" -gt 0 ] || { echo "no several-client cell in the group $GROUP: nothing to run"; return 0; }
+            [ "$CLIENT_CELLS" -gt 0 ] || { echo "no several-client cell: nothing to run"; return 0; }
             [ -e "$WORK_ROOT/queue/queue_mixed_clients.balanced.json" ] || { echo "no checked queue: run mixed-calibrate, mixed-plan and mixed-balance first"; return 4; }
             "${MX[@]}" plan "${C[@]}" "${LANE_ARGS[@]}" || return $?
             cmp -s "$WORK_ROOT/queue/queue_mixed_clients.json" "$WORK_ROOT/queue/queue_mixed_clients.balanced.json" || { echo "the queue differs from the one mixed-balance reported on"; return 4; }

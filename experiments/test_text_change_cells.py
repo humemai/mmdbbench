@@ -12,7 +12,7 @@ from test_text_search_lane import data, tc, te, text_search_cli
 
 study = base.study  # the same tiny synthetic study as the lane's tests
 
-KIT = os.path.join(base.HERE, "..", "research", "studies", "small-pass-20261225", "config.env")
+KIT = os.path.join(base.HERE, "..", "research", "studies", "small-pass-20261227", "config.env")
 
 
 def test_the_change_cells_are_those_of_the_backends_of_the_pass():

@@ -1,4 +1,4 @@
-"""The kit of the next small pass (research/studies/small-pass-20261225, humemai/mmdbbench#794, #993) against the roster of small_pass.py."""
+"""The kit of the next small pass (research/studies/small-pass-20261227, humemai/mmdbbench#794, #993) against the roster of small_pass.py."""
 
 import fnmatch
 import json
@@ -10,7 +10,7 @@ import sys
 import pytest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-KIT = os.path.join(HERE, "..", "research", "studies", "small-pass-20261225")
+KIT = os.path.join(HERE, "..", "research", "studies", "small-pass-20261227")
 for p in (HERE, os.path.join(HERE, "text_search_lane"), os.path.join(HERE, "table_lanes")):
     if p not in sys.path:
         sys.path.insert(0, p)
@@ -79,34 +79,76 @@ def shell_function(name):
     return text[start : text.index("\n}\n", start) + 2]
 
 
-def test_the_two_host_groups_are_every_lane_once():
-    """One setting: the graph group's lanes; the other group is the rest of LANES, so no lane is left out or in both."""
+def test_every_lane_runs_on_one_host():
+    """No label is split: every step over many lanes is one claim, and each lane and suite is in LANES once."""
     c = config()
-    graph = c["LANES_GRAPH"].split()
-    assert set(graph) == GRAPH_SUITES | {"graph"} and len(set(graph)) == len(graph)
-    assert set(graph) <= set(c["LANES"].split()) and len(set(c["LANES"].split())) == len(c["LANES"].split())
-    seen = {}
+    assert GRAPH_SUITES | {"graph"} <= set(c["LANES"].split()) and len(set(c["LANES"].split())) == len(
+        c["LANES"].split()
+    )
+    assert not [r["out"] for r in claims() if "." in r["out"]]
+    assert "LANES_GRAPH" not in run_ab_text() and "host group" not in run_ab_text()
+
+
+def test_the_claims_fit_the_host_and_the_timed_hours_limit():
+    """8 fast and 12 slow cores without hyper-threading, 62 GB; rule 15: at most 48 hours of timed runs."""
+    fast, slow = 8, 12
     for r in claims():
-        step, _, suffix = r["out"].partition(".")
-        if suffix:
-            assert suffix == r["group"], r["out"]
-            seen.setdefault(step, set()).add(suffix)
+        if r["cpu"] == "all":
+            assert (r["memory_gb"], r["expect_gb"]) == ("56", "52"), r["out"]
         else:
-            assert (r["lane"] in graph) == (r["group"] == "graph"), r["out"]
-        for a in filter(None, r["after"].split(",")):
-            assert next(x for x in claims() if x["out"] == a)["group"] == r["group"], (r["out"], a)
-    assert seen.pop("mixed-par-clients") == {"rest"}  # the graph lanes have no several-client cell
-    assert set(map(frozenset, seen.values())) == {frozenset({"graph", "rest"})}, seen
+            assert int(r["cpu"]) <= (fast if r["core_type"] == "performance" else slow), r["out"]
+        assert int(r["expect_gb"]) <= int(r["memory_gb"]) <= 59, r["out"]
+    assert sum(float(r["est_hours"]) for r in claims() if r["timed"] == "yes") <= 48
 
 
 @pytest.mark.parametrize(
-    "out, code",
-    [("setup", 2), ("mixed-par", 2), ("kv-data.rest", 2), ("setup.mini", 2)],
+    "work, docker, one_fs, ok, short",
+    [
+        (550, 550, True, True, []),
+        (549, 549, True, False, ["one filesystem"]),
+        (450, 100, False, True, []),
+        (449, 100, False, False, ["work folder"]),
+        (450, 99, False, False, ["docker's data root"]),
+    ],
 )
-def test_a_label_names_its_group_exactly_when_it_works_on_many_lanes(out, code):
-    env = {**os.environ, "PAR_LOCAL": "1", "OUT": out}
-    p = subprocess.run(["bash", os.path.join(KIT, "run_ab.sh")], env=env, capture_output=True, text=True, timeout=60)
-    assert p.returncode == code, p.stdout + p.stderr
+def test_setup_checks_the_disk_of_the_work_folder_and_of_docker(work, docker, one_fs, ok, short):
+    fakes = f"""
+docker() {{ echo /dockerroot; }}
+free_gb() {{ [ "$1" = /dockerroot ] && echo {docker} || echo {work}; }}
+stat() {{ [ "$3" = /dockerroot ] && echo {1 if one_fs else 2} || echo 1; }}
+"""
+    script = fakes + shell_function("check_disk") + "\ncheck_disk 450 100"
+    p = subprocess.run(
+        ["bash", "-c", script], env={"PATH": os.environ["PATH"], "WORK_ROOT": "/work"}, capture_output=True, text=True
+    )
+    assert p.returncode == (0 if ok else 4), p.stdout + p.stderr
+    for words in short:
+        assert "SHORT" in p.stdout and words in p.stdout
+
+
+def test_the_work_folder_is_a_setting_or_the_first_disk_with_room(tmp_path):
+    a, b = tmp_path / "a", tmp_path / "b"
+    a.mkdir(), b.mkdir()
+
+    def pick(free_a, **extra):
+        env = {"PATH": os.environ["PATH"], "HOME": str(tmp_path), "WORK_DISKS": f"{a} {b}", **extra}
+        fake = f'df() {{ case "$3" in {a}) echo; echo x x x {free_a} ;; *) echo; echo x x x 999 ;; esac; }}; '
+        out = subprocess.run(
+            ["bash", "-euc", fake + '. ./config.env; echo "$WORK_ROOT"'],
+            cwd=KIT,
+            env=env,
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        return out.stdout.strip()
+
+    name = "build-scratch/small-pass-20261227"
+    assert pick(999) == f"{a}/{name}"
+    assert pick(10) == f"{b}/{name}"
+    assert pick(999, WORK_ROOT="/x") == "/x"
+    (a / name / "mmdbbench").mkdir(parents=True)
+    assert pick(10) == f"{a}/{name}"  # a folder in use stays when its disk fills
 
 
 def test_the_two_snb_suites_run_the_roster_without_the_arm_that_has_no_view():
@@ -122,7 +164,7 @@ def test_every_claim_is_a_label_of_the_kit_and_comes_after_the_claims_it_needs()
     arms = re.findall(r"^    ([a-z_*|\- ]+?)\)", run_ab[run_ab.index("\nrun() {") :], re.M)
     patterns = [p.strip() for a in arms for p in a.split("|") if p.strip() != "*"]
     for n, r in enumerate(rows):
-        step = r["out"].removesuffix(".graph").removesuffix(".rest")
+        step = r["out"]
         assert any(fnmatch.fnmatchcase(step, p) for p in patterns), r["out"]
         assert set(filter(None, r["after"].split(","))) <= set(labels[:n]), (r["out"], r["after"])
         assert r["timed"] == ("yes" if step.startswith("mixed-par") else "no"), r["out"]
@@ -365,7 +407,7 @@ def test_the_sample_check_has_a_claim_after_text_data():
 
 def test_the_work_folder_is_not_the_one_of_the_trials():
     """#794: stores, calibration peaks, and the vector schedule of the trials must not be reused."""
-    assert not config()["WORK_ROOT"].rstrip("}").endswith(("small-pass-20261218", "small-pass-20261223"))
+    assert config()["WORK_NAME"] == "small-pass-20261227"
 
 
 def test_every_lane_plan_reads_the_calibration_walls_and_the_kit_plans_again_after_calibrate():

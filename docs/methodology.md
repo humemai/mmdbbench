@@ -4,7 +4,7 @@ This page is the entry point to the rules of the next run, the next small pass (
 
 ## The rules
 
-1. **Same task, same data, same machine.** Every database in a lane answers the same queries over the same data on the same dedicated machine. The graph lanes run on one host and the other lanes on another, so lanes of different hosts are never compared.
+1. **Same task, same data, same machine.** Every database in a lane answers the same queries over the same data on the same dedicated machine.
 2. **Answers are checked.** Each answer is checked against the expected one. A fast wrong answer is a failure, not a result.
 3. **Settings are public.** Every setting, schema, index, and query text comes from public documentation, public answers of the developers, or source code, and is published before the first timed run. No maker of a database is asked to check them, before or after publication, and no outside review is requested ([decision](decisions.md#the-author-sets-up-every-database-and-publishes-the-setup-2026-12-24)). An index added for one database is added, in its equivalent form, for every database that has one.
 4. **Equal resources.** The same memory cap and the same CPU quota for every database ([below](#memory-and-cores)). Every write runs in one durability class, `bounded`, with one `strict` check cell per write lane. The vector lane is the exception: its adds, replacements, and deletes run in `bounded` only. A database with no relaxed setting syncs at every commit and is marked `stricter than the class`. It is comparable, not identical: each setting is disclosed with its loss window, and no page says the databases are equal in durability ([durability settings](next-design.md#66-durability-settings)).

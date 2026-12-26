@@ -22,7 +22,7 @@ updates:
       pre-commit:
         patterns:
           - "*"
-  # The docs and publish dependency groups of pyproject.toml, locked in uv.lock.
+  # The publish dependency group of pyproject.toml, locked in uv.lock.
   - package-ecosystem: uv
     directory: /
     schedule:

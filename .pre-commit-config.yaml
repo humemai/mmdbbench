@@ -17,7 +17,6 @@ repos:
       - id: check-yaml
         args:
           - --allow-multiple-documents
-        exclude: ^mkdocs\.yml$
       - id: check-json
 
   # Ruff reads its rules, line length and excluded folders from pyproject.toml ([tool.ruff]); no --fix, a finding is for a person to read.

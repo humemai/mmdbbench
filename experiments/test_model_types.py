@@ -52,5 +52,3 @@ def test_the_cross_model_record_follows_the_table_model():
 
 def test_the_docs_page_is_what_the_labels_say():
     assert mt.main(["--check"]) == 0
-    with open(os.path.join(HERE, "..", "mkdocs.yml"), encoding="utf-8") as fh:
-        assert "model-types.md" in fh.read()

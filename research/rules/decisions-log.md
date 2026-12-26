@@ -330,7 +330,7 @@ and an Elasticsearch row could go stale while every gate stayed green.
 
 ## #44 Median [min-max], not mean, across repetitions (2026-08-13)
 
-Moved to the public decisions page, https://docs.humem.ai/mmdbbench/decisions/ (2026-12-03, humem-ops#56). The full private text, with the owner statements and numbers, is in this repository's git history before the commit that made this edit.
+Moved to the public decisions page, https://github.com/humemai/mmdbbench/blob/main/docs/decisions.md (2026-12-03, humem-ops#56). The full private text, with the owner statements and numbers, is in this repository's git history before the commit that made this edit.
 
 ## #45 neighborOverflowFactor stays at the engine default 1.2 (2026-08-20)
 
@@ -973,7 +973,7 @@ User, looking at the page: no disk usage anywhere, no peak memory on the multipa
 
 ## #62 No fallback to an older pin, anywhere (2026-09-08)
 
-Moved to the public decisions page, https://docs.humem.ai/mmdbbench/decisions/ (2026-12-03, humem-ops#56). The full private text, with the owner statements and numbers, is in this repository's git history before the commit that made this edit.
+Moved to the public decisions page, https://github.com/humemai/mmdbbench/blob/main/docs/decisions.md (2026-12-03, humem-ops#56). The full private text, with the owner statements and numbers, is in this repository's git history before the commit that made this edit.
 
 ## #63 Analytical queries report p50 and p99 over 100 iterations (2026-09-10)
 
@@ -1098,7 +1098,7 @@ Two pinning defects found by the survey, both to fix at the re-pin and not befor
 
 ## #88 Equivalent queries must return equivalent answers, and a gate says so (2026-09-14)
 
-Moved to the public decisions page, https://docs.humem.ai/mmdbbench/decisions/ (2026-12-03, humem-ops#56). The full private text, with the owner statements and numbers, is in this repository's git history before the commit that made this edit.
+Moved to the public decisions page, https://github.com/humemai/mmdbbench/blob/main/docs/decisions.md (2026-12-03, humem-ops#56). The full private text, with the owner statements and numbers, is in this repository's git history before the commit that made this edit.
 
 ## #82a Single-record CRUD joins both transactional tables (2026-09-14, amends #82)
 > Status: closed by #82d.
@@ -1440,11 +1440,11 @@ User, on the options: "I'll go with your recommendation." The recommendation was
 
 ## #111 A censored engine keeps its row and prints its outcome in the cell (2026-09-21)
 
-Moved to the public decisions page, https://docs.humem.ai/mmdbbench/decisions/ (2026-12-03, humem-ops#56). The full private text, with the owner statements and numbers, is in this repository's git history before the commit that made this edit.
+Moved to the public decisions page, https://github.com/humemai/mmdbbench/blob/main/docs/decisions.md (2026-12-03, humem-ops#56). The full private text, with the owner statements and numbers, is in this repository's git history before the commit that made this edit.
 
 ## #112 Index configuration is matched by effect, measured per engine, and its build time published (2026-09-22)
 
-Moved to the public decisions page, https://docs.humem.ai/mmdbbench/decisions/ (2026-12-03, humem-ops#56). The full private text, with the owner statements and numbers, is in this repository's git history before the commit that made this edit.
+Moved to the public decisions page, https://github.com/humemai/mmdbbench/blob/main/docs/decisions.md (2026-12-03, humem-ops#56). The full private text, with the owner statements and numbers, is in this repository's git history before the commit that made this edit.
 
 ## #113 The graph lane asks ArcadeDB in Cypher and keeps doing so (2026-09-22)
 > Status: premise corrected: with parameters Cypher and SQL are 1.00x (#8132, verified 2026-09-23, issues-trail); keeping Cypher stands, #116 item 2 binds values everywhere.
@@ -1701,7 +1701,7 @@ User: "the most important ones are benchmark performance related issues, improve
 
 ## #144 Security findings go to upstream's private advisory channel, never a public issue (2026-10-04, the user approved)
 
-Moved to the public decisions page, https://docs.humem.ai/mmdbbench/decisions/ (2026-12-03, humem-ops#56). The full private text, with the owner statements and numbers, is in this repository's git history before the commit that made this edit.
+Moved to the public decisions page, https://github.com/humemai/mmdbbench/blob/main/docs/decisions.md (2026-12-03, humem-ops#56). The full private text, with the owner statements and numbers, is in this repository's git history before the commit that made this edit.
 
 ## #145 Hygiene is a routine on four cadences, not an occasional sweep (2026-10-04, the user's direction)
 
@@ -1995,7 +1995,7 @@ Laptop probes (official 26.10.1 jars, JDK 25 and 21, `repros/GroupByBudgetCores.
 
 ## #178 Index parity: any index added to the ArcadeDB harness is matched for every comparator or not added (2026-10-08; the user: "ofc it has to be fair with other db indexing as well")
 
-Moved to the public decisions page, https://docs.humem.ai/mmdbbench/decisions/ (2026-12-03, humem-ops#56). The full private text, with the owner statements and numbers, is in this repository's git history before the commit that made this edit.
+Moved to the public decisions page, https://github.com/humemai/mmdbbench/blob/main/docs/decisions.md (2026-12-03, humem-ops#56). The full private text, with the owner statements and numbers, is in this repository's git history before the commit that made this edit.
 
 ## #179 ArangoDB's, MongoDB's and Memgraph's analytics queries are cut by the server at their budget (AQL maxRuntime, aggregate maxTimeMS, Bolt tx_timeout), so one iteration cannot run past the cell cap; a killed query is a censored measurement (2026-10-10; the user: "i go with your recommendation")
 
@@ -2127,7 +2127,7 @@ The user, asked whether tier 1 on mini would end before the 26.10.2 cut (it may 
 
 ## #192 A failure is a result unless it is ours or an engine default that refuses the task; triage every pass's failures before a repair (2026-10-20)
 
-Moved to the public decisions page, https://docs.humem.ai/mmdbbench/decisions/ (2026-12-03, humem-ops#56). The full private text, with the owner statements and numbers, is in this repository's git history before the commit that made this edit.
+Moved to the public decisions page, https://github.com/humemai/mmdbbench/blob/main/docs/decisions.md (2026-12-03, humem-ops#56). The full private text, with the owner statements and numbers, is in this repository's git history before the commit that made this edit.
 
 ## #193 Resource values are judged, not only recorded: a publish gate, a harness fix, and the shared-memory disclosure everywhere (2026-10-20)
 

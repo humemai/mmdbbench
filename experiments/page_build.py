@@ -32,8 +32,8 @@ from page_lanes import LANES
 HERE = Path(__file__).resolve().parent
 # BENCH_RUNS_DIR moves the runs folder (a test builds a fixture run there); a landing never sets it.
 RUNS = Path(os.environ.get("BENCH_RUNS_DIR") or HERE / "runs")
-DOCS = "https://docs.humem.ai/mmdbbench/latest/"
 REPO = "https://github.com/humemai/mmdbbench"
+DOCS = f"{REPO}/blob/main/docs/"
 SCHEMA = 1
 RUN_NAME = re.compile(r"^\d{2}\.\d{2}(\.\d+)?$")
 
@@ -156,7 +156,7 @@ def build(name: str) -> dict:
     method_notes = [s for s in payload["conditions"] if not s.startswith("Engine version of the ArcadeDB rows")]
     method_body: list = [
         "\n".join(f"{i}. {m}" for i, m in enumerate(payload.get("method", METHOD), 1)),
-        f"The full rules are in the [methodology]({DOCS}methodology/).",
+        f"The full rules are in the [methodology]({DOCS}methodology.md).",
     ]
     if method_notes:
         method_body.append(

@@ -554,3 +554,16 @@ ArcadeDB's SQL is used here for documents. It has no join between two tables tha
 - This replaces the entries of 2026-12-08 and 2026-12-20 about ArcadeDB in the table lane, and it is the one exception to the rule of 2026-12-20 that every listed database answers every query of its models.
 - ArcadeDB stays in every other lane: documents, graphs, vectors, text search, time series, key-value, cross-model, and lifecycle.
 - The ArcadeDB classes of the table lanes, the links that their load stored, and the queries over those links are removed from the code. No timed run had used them, and no published figure changes.
+
+## The vector lane has two datasets, each small and large (2026-12-26)
+
+The design had grown to several vector sets. It now has two, and the same two at both sizes:
+
+| Dataset | Small | Large |
+|---|---|---|
+| Caselaw, 1,536 dimensions, cosine | 1,000,000 vectors | 7,414,023 vectors, the whole set |
+| SIFT, 128 dimensions, L2 | 1,000,000 vectors (SIFT1M) | 10,000,000 vectors (the first rows of BIGANN) |
+
+- The Cohere Wikipedia vectors (768 dimensions) leave the design at every size. Their published answers use the inner product, which SurrealDB, SQLite `vec1`, and HumemDB do not offer, and the licence of the embeddings could not be confirmed. The Cohere text of the text search lane is not affected.
+- The 3,000,000 Caselaw vectors of the vector lane and the ann-benchmarks Deep file leave it too.
+- Nothing changes for the small-size run: it already had these two small sets.

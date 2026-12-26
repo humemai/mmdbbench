@@ -37,6 +37,7 @@ if EXP not in sys.path:
     sys.path.insert(0, EXP)
 import bounded_class as bc  # noqa: E402
 import hostjob  # noqa: E402
+import humemdb_engine  # noqa: E402
 import memory_peak  # noqa: E402
 
 HARNESS = "text_search_lane/1"
@@ -474,6 +475,7 @@ def run_query(eng, cell, form, ds, row, on_cap, run_dir=None, runs_dir=None, cap
         cold.append(dt)
         cold_res.append(r)
     memory_peak.count_calls()  # the cold pass is over: the timed executions are the CPU figure
+    humemdb_engine.watch(eng)
     reps = 1 if max(cold) > core.COLD_REDUCE_S else w
     times, last, earlier = (
         [],
@@ -488,6 +490,7 @@ def run_query(eng, cell, form, ds, row, on_cap, run_dir=None, runs_dir=None, cap
             r, dt = one(b)
             times.append(dt * 1000)
             last.append(r)
+    humemdb_engine.stop(eng, row)
     allt = sorted(times)
     row.update(
         {

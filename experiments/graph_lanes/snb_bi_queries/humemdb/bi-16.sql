@@ -1,4 +1,4 @@
--- rewrite: HumemDB's Cypher has no `date()` of an instant and no `CALL { }` subquery, so in SQL: the day is the first ten characters of the stored ISO-8601 instant
+-- rewrite: no `CALL { }` subquery (`ext.call_subquery`), so in SQL: the day is the first ten characters of the stored ISO-8601 instant
 WITH tagged(letter, personId, messageId) AS MATERIALIZED (
     SELECT 'A', c.dst, m.id FROM Tag t JOIN Post_hasTag_Tag h ON h.dst = t.id JOIN Post m ON m.id = h.src JOIN Post_hasCreator_Person c ON c.src = m.id
      WHERE t.name = :tagA AND substr(m.creationDate, 1, 10) = substr(:dateA, 1, 10)

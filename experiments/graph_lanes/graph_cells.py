@@ -30,6 +30,7 @@ import graph_writes as writes  # noqa: E402
 import table_cells as tcells  # noqa: E402
 import table_core as core  # noqa: E402
 import hostjob  # noqa: E402
+import humemdb_engine  # noqa: E402
 import memory_peak  # noqa: E402
 import snb_data as sd  # noqa: E402
 
@@ -277,6 +278,7 @@ def run_point_query(eng, cell, form, params, golden, row, on_cap, cap_s=core.CAP
             break
     times, rows_n, spent = [], [], 0.0
     memory_peak.count_calls()  # the warm-up is over: the timed executions are the CPU figure
+    humemdb_engine.watch(eng)
     for i, (b, e) in enumerate(zip(binds[n_warm:], exp[n_warm:])):
         dt, n = one(b, e, first=(n_warm == 0 and i == 0))
         if cold_s is None:
@@ -286,6 +288,7 @@ def run_point_query(eng, cell, form, params, golden, row, on_cap, cap_s=core.CAP
         spent += dt
         if spent >= TIMED_BUDGET_S:
             break
+    humemdb_engine.stop(eng, row)
     available = len(binds) - n_warm
     row.update(
         {
@@ -345,6 +348,7 @@ def run_query(eng, cell, form, params, golden, row, on_cap, cap_s=core.CAP_S, w=
         if sum(cold) >= OLAP_COLD_BUDGET_S:
             break
     memory_peak.count_calls()  # the cold pass is over: the timed executions are the CPU figure
+    humemdb_engine.watch(eng)
     reps = 1 if max(cold) > core.COLD_REDUCE_S else w
     order = list(zip(binds, exp))[: len(cold)]
     times, ok_all, rows_n, spent = [], bool(ok_cold), {}, 0.0
@@ -357,6 +361,7 @@ def run_query(eng, cell, form, params, golden, row, on_cap, cap_s=core.CAP_S, w=
         spent += dt
         if spent >= OLAP_TIMED_BUDGET_S:
             break
+    humemdb_engine.stop(eng, row)
     budget_reached = len(cold) < len(binds) or len(times) < reps * len(order)
     row.update(
         {

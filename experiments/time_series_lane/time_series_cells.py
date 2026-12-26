@@ -30,6 +30,7 @@ import time_series_data as data  # noqa: E402
 import table_cells as tcells  # noqa: E402
 import table_core as core  # noqa: E402
 import hostjob  # noqa: E402
+import humemdb_engine  # noqa: E402
 import memory_peak  # noqa: E402
 
 HARNESS = "time_series_lane/1"
@@ -204,6 +205,7 @@ def run_query(eng, cell, form, params, golden, row, on_cap, cap_s=core.CAP_S, w=
         cold.append(dt)
         ok_cold &= ok(r, e)
     memory_peak.count_calls()  # the cold pass is over: the timed executions are the CPU figure
+    humemdb_engine.watch(eng)
     reps = 1 if max(cold) > core.COLD_REDUCE_S else w
     times, ok_last, rows_n = [], True, []
     for _ in range(reps):
@@ -214,6 +216,7 @@ def run_query(eng, cell, form, params, golden, row, on_cap, cap_s=core.CAP_S, w=
             res.append(r)
         ok_last &= all(ok(r, e) for r, e in zip(res, exp))  # every timed repetition, not the last (#878)
         rows_n = [len(r) for r in res]
+    humemdb_engine.stop(eng, row)
     row.update(
         {
             "iters": len(times),

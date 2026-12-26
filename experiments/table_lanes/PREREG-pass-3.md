@@ -163,7 +163,7 @@ Every container of a served engine, in a timed cell and in an untimed step, has 
 
 Where an earlier section says otherwise, it describes an earlier pass.
 
-- **Databases.** ArcadeDB 26.12.1 (Python wheels 26.12.1.post1) in four versions, ArangoDB 3.12.15, SurrealDB server 4.1.4 and embedded (Python SDK 3.0.0), and HumemDB 0.6.0. References: PostgreSQL 19.0, DuckDB 2.0.1, and SQLite 3.55.0. No other class named above runs.
+- **Databases.** ArcadeDB 26.12.1 (Python wheels 26.12.1.post1) in four versions, ArangoDB 3.12.15, SurrealDB server 4.1.4 and embedded (Python SDK 3.0.0), and HumemDB 0.7.0. References: PostgreSQL 19.0, DuckDB 2.0.1, and SQLite 3.55.0. No other class named above runs.
 - **Cores.** No run is pinned to cores of its own. Every run is placed on all performance cores, with a CPU quota (with a period of 10 milliseconds): 2 CPUs for a one-client cell (six side by side on the benchmark host). The 8-client cells run one at a time, with 6 CPUs for the clients and 6 for the server. This replaces the pinned workers and cpusets named above.
 - **Runs.** One mixed pass over all lanes, permuted, with no solo pass. A cell gets 3 valid runs, or 5 when the first 3 differ by more than 5 percent. The figure of a cell is the median of those runs, printed with the smallest and the largest one. The run counts per side named above (5 or 20) are not used.
 - **Comparing two figures.** Rule B1 of `docs/preregistration-draft.md`: the ranges do not overlap and the ratio is at least 1.3. The shared rules are in `docs/methodology.md`.
@@ -171,3 +171,7 @@ Where an earlier section says otherwise, it describes an earlier pass.
 ## Amendment of 2026-12-25: one wrong answer ends a cell (Refs #794; added before any timed run of the next pass)
 
 This replaces, for a wrong answer, the rule above that such a run is invalid and the cell stops after three. A wrong answer or a failed consistency check in a timed run is the database's own behaviour and never noise. The run is a finished run with no figure: no host reason voids it, the cell and its A/A copy are not started again, the cell's outcome is `wrong`, and `right_before_wrong` records how many runs answered before it. A run that is void for an outside cause is repeated as before. A calibration run with a wrong answer is a finished calibration, as one over its limit is: the memory it used is the peak, and the timed run decides the outcome. It holds in every lane of the pass. In TPC-C, a read of a row that must exist and comes back empty is a wrong answer too (ArcadeData/arcadedb#15998), unless the engine refuses that transaction at commit: then it is run again like any conflict.
+
+## Amendment of 2026-12-26: ArcadeDB is not measured in the table lanes (Refs #1027, #794; added before any timed run of the next pass)
+
+The list of 2026-12-24 named ArcadeDB 26.12.1 in four versions. No ArcadeDB class runs TPC-H or TPC-C in the next pass, and a results page shows its cells of these lanes as `not measured`, with the reason: its SQL is used here for documents, and it has no join between two tables that were not linked in advance, so 2 of the 22 TPC-H queries run as published. ArcadeDB stays in every other lane. The decision is in `docs/decisions.md` ("ArcadeDB is not measured in the table lane").

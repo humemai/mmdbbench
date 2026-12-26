@@ -178,7 +178,7 @@ Every container of a served engine, in a timed cell and in an untimed step, has 
 
 Where an earlier section says otherwise, it describes an earlier pass.
 
-- **Databases.** ArcadeDB 26.12.1 (Python wheels 26.12.1.post1) in four versions, ArangoDB 3.12.15, SurrealDB server 4.1.4 and embedded (Python SDK 3.0.0), and HumemDB 0.6.0. References: Neo4j 2026.11.0 and LadybugDB 0.24.0. ArcadeDB embedded JVM also runs once without the Graph Analytical View. No other class named above runs.
+- **Databases.** ArcadeDB 26.12.1 (Python wheels 26.12.1.post1) in four versions, ArangoDB 3.12.15, SurrealDB server 4.1.4 and embedded (Python SDK 3.0.0), and HumemDB 0.7.0. References: Neo4j 2026.11.0 and LadybugDB 0.24.0. ArcadeDB embedded JVM also runs once without the Graph Analytical View. No other class named above runs.
 - **Cores.** No run is pinned to cores of its own. Every run is placed on all performance cores, with a CPU quota (with a period of 10 milliseconds): 2 CPUs for a one-client cell (six side by side on the benchmark host). This replaces the pinned workers and cpusets named above.
 - **Runs.** One mixed pass over all lanes, permuted, with no solo pass. A cell gets 3 valid runs, or 5 when the first 3 differ by more than 5 percent. The figure of a cell is the median of those runs, printed with the smallest and the largest one. The run counts per side named above (5 or 20) are not used.
 - **Comparing two figures.** Rule B1 of `docs/preregistration-draft.md`: the ranges do not overlap and the ratio is at least 1.3. The shared rules are in `docs/methodology.md`.
@@ -208,3 +208,15 @@ The SNB BI cells took the first five published SF1 parameter sets of each query 
 | BI16b, BI20a | 400 each | 0 | 0 to 4, as before: an empty answer is the right one |
 
 The other 22 variants do not change, because their first five sets all return rows. `experiments/tools/pick_snb_bi_parameters.py` finds the positions again.
+
+## Amendment of 2026-12-26: HumemDB 0.7.0 runs more of the published texts (Refs #794; added before any timed run of the next pass)
+
+The rule is unchanged: the published text first, a rewrite only where the engine refuses, disclosed. HumemDB 0.7.0 runs forms that 0.6.0 refused, so these rewrites are gone and the published text runs (for SNB Interactive, the text of `fixed/` where every database needs it). Each was compared with the reference answers on the small stand-ins.
+
+- **G10** is the one statement of the other Cypher engines.
+- **SNB Interactive:** IC1, IC6, IC9, IC12, IC13, IS2, IS6, IS7, INS4, and INS6. A list property is read as a list, so the client parses no JSON text.
+- **SNB BI:** BI2, BI3, BI9, BI12, and BI17 run the official Cypher.
+
+The official IC13 returns no row for two people without a path, where the definition says -1. The client answers -1 then, for every engine that runs that text (Neo4j, ArcadeDB, and HumemDB), as it does for MongoDB.
+
+What stays a rewrite, each for what 0.7.0 refuses: IC10 (a pattern predicate on an element of a list; the birthday now comes from `datetime()`), IC14 (`allShortestPaths()`, returning a path), INS1 (`CALL { }`, and a value from a nested list; the list properties are now written in the `CREATE`), INS7 (a relationship end on two tables; the tags are now in the first statement), BI1 (a label predicate in a `WITH`), BI4 and BI16 (`CALL { }`), BI8 (pattern comprehension), BI10 (`apoc`), and BI13 (a collected list of nodes that is unwound and read later).

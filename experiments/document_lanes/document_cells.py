@@ -22,6 +22,7 @@ import table_core as core  # noqa: E402
 import table_engines as tengines  # noqa: E402
 import client_runner  # noqa: E402
 import hostjob  # noqa: E402
+import humemdb_engine  # noqa: E402
 import memory_peak  # noqa: E402
 
 HARNESS = "document_lanes/1"
@@ -571,6 +572,7 @@ def run_olap(eng, cell, form, params, row, on_cap, cap_s=core.CAP_S, w=core.W_TI
         cold.append(dt)
         ok_cold &= data.equal(answer_of(eng, wl, r), e)  # normalised after the clock
     memory_peak.count_calls()  # the cold pass is over: the timed executions are the CPU figure
+    humemdb_engine.watch(eng)
     reps = 1 if max(cold) > core.COLD_REDUCE_S else w
     times, ok_last = [], True
     for _ in range(reps):
@@ -582,6 +584,7 @@ def run_olap(eng, cell, form, params, row, on_cap, cap_s=core.CAP_S, w=core.W_TI
         ok_last &= all(
             data.equal(answer_of(eng, wl, r), e) for r, e in zip(res, exp)
         )  # every timed repetition, normalised after the clock (#878)
+    humemdb_engine.stop(eng, row)
     row.update(
         {
             "iters": len(times),

@@ -1,5 +1,5 @@
 // From ldbc_snb_interactive_v1_impls cypher/queries (Apache-2.0, see ../NOTICE.txt), changed.
-// rewrite: a write ends its statement, so the person and each list are statements of one transaction; `speaks` and `WORK_AT` as the loader and IC1 name them; a list property cannot be written in Cypher, so one statement is SQL; a value from a nested list has no fixed type, so `studyAt` and `workAt` are passed as lists of maps
+// rewrite: no `CALL { }` subquery, so the person and each list are statements of one transaction; a value from a nested list has no fixed type (`write.create.rel`), so `studyAt` and `workAt` are passed as lists of maps; `speaks` and `WORK_AT` as the loader and IC1 name them
 MATCH (c:City {id: $cityId})
 CREATE (p:Person {
     id: $personId,
@@ -9,9 +9,10 @@ CREATE (p:Person {
     birthday: $birthday,
     creationDate: $creationDate,
     locationIP: $locationIP,
-    browserUsed: $browserUsed
+    browserUsed: $browserUsed,
+    speaks: $languages,
+    email: $emails
   })-[:IS_LOCATED_IN]->(c);
-UPDATE Person SET speaks = $languages, email = $emails WHERE id = $personId;
 MATCH (p:Person {id: $personId})
 UNWIND $tagIds AS tagId
 MATCH (t:Tag {id: tagId})

@@ -37,6 +37,7 @@ import table_cells as tcells  # noqa: E402
 import table_core as core  # noqa: E402
 import cross_model_effort as ceff  # noqa: E402
 import hostjob  # noqa: E402
+import humemdb_engine  # noqa: E402
 import memory_peak  # noqa: E402
 
 HARNESS = "cross_model_lane/1"
@@ -324,6 +325,7 @@ def run_reads(eng, cell, method, params, grader, row, on_cap, cap_s=core.CAP_S, 
             row.setdefault("answer_note", note)
     pass_recalls.append(recalls)
     memory_peak.count_calls()  # the cold pass is over: the timed executions are the CPU figure
+    humemdb_engine.watch(eng)
     reps = 1 if max(cold) > core.COLD_REDUCE_S else w
     times, ok_last, rows_n = [], True, []
     for _ in range(reps):
@@ -337,6 +339,7 @@ def run_reads(eng, cell, method, params, grader, row, on_cap, cap_s=core.CAP_S, 
         )  # every timed repetition, not the last (#878)
         pass_recalls.append([grader.seeds_ok(op, i, list(r["seeds"]))[1] for i, r in enumerate(res)])
         rows_n = [len(r["rows"]) for r in res]
+    humemdb_engine.stop(eng, row)
     ok_recall, mean_recall, worst_recall, recall_note = ceff.judge_passes(pass_recalls)
     if not ok_recall:
         row["answer_note"] = "; ".join(x for x in (row.get("answer_note"), recall_note) if x)

@@ -118,18 +118,6 @@ class GraphHumemDB(writes.CypherWrites, graph_base.GraphBase, th.HumemDBEngine):
     def cy_read(self, text, params):
         return self._rows(text, params)
 
-    def w_add(self, op):
-        # HumemDB refuses a WITH in a writing statement (`write.multipart`), so the node and its tags are two statements in one transaction
-        with self.cx.transaction():
-            self._rows(
-                "MATCH (p:Person {id: $creator}) CREATE (m:Message {id: $m})-[:HAS_CREATOR]->(p)",
-                {"creator": op["creator"], "m": op["m"]},
-            )
-            self._rows(
-                "MATCH (m:Message {id: $m}) UNWIND $tags AS t MATCH (g:Tag {id: t}) CREATE (m)-[:HAS_TAG]->(g)",
-                {"m": op["m"], "tags": op["tags"]},
-            )
-
     def cypher(self, qid, binding):
         rows = self._rows(CYPHER[qid], cypher_params(qid, binding))
         if qid == "G03":

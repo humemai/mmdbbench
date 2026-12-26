@@ -50,6 +50,7 @@ The label says how the data is stored. It says nothing about speed, and a plain 
 | time series | SurrealDB embedded, SurrealDB server | plain: a schemaless table per measurement | [docs](https://surrealdb.com/docs/learn/data-models/time-series/overview) |
 | time series | HumemDB embedded | plain: a plain table | [docs](https://docs.humem.ai/humemdb/latest/data-models/#time-series) |
 | time series | SQLite | plain: a plain table | [docs](https://sqlite.org/lang_createtable.html) |
+| time series | DuckDB | plain: a plain table | [docs](https://duckdb.org/docs/current/sql/statements/create_table) |
 | time series | TimescaleDB | built-in: a hypertable | [docs](https://www.tigerdata.com/docs/learn/hypertables/understand-hypertables) |
 | key value | ArcadeDB embedded JVM, ArcadeDB embedded native, ArcadeDB server JVM, ArcadeDB server native | plain: a document type with a unique index on the key | [docs](https://docs.arcadedb.com/arcadedb/concepts/multi-model) |
 | key value | ArangoDB server | plain: a document collection, keyed by `_key` | [docs](https://docs.arango.ai/arangodb/3.12/concepts/data-models/) |

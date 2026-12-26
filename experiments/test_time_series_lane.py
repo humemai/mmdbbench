@@ -1398,7 +1398,7 @@ def test_an_ingest_cell_opens_no_store_and_a_query_cell_opens_the_loaded_one(tmp
 
 
 def test_run_ab_times_the_roster_and_checks_answers_with_two_engines():
-    """The default lists of run_ab.sh: the timed engines are the row of #788, and DuckDB only checks answers."""
+    """The default lists of run_ab.sh: the timed engines are the row of #788 and DuckDB; SQLite and DuckDB check the answers."""
     text = open(
         os.path.join(os.path.dirname(os.path.abspath(__file__)), "time_series_lane", "run_ab.sh"), encoding="utf-8"
     ).read()
@@ -1415,6 +1415,7 @@ def test_run_ab_times_the_roster_and_checks_answers_with_two_engines():
         "surrealdb_embedded",
         "surrealdb_server",
         "sqlite",
+        "duckdb",
         "timescaledb",
     }
     assert default["REAL"] == {"sqlite", "duckdb"}

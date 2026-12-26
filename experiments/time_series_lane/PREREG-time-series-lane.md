@@ -273,3 +273,11 @@ Where an earlier section says otherwise, it describes an earlier pass.
 - **Cores.** No run is pinned to cores of its own. Every run is placed on all performance cores, with a CPU quota (with a period of 10 milliseconds): 2 CPUs for a one-client cell (six side by side on the benchmark host). This replaces the pinned workers and cpusets named above.
 - **Runs.** One mixed pass over all lanes, permuted, with no solo pass. A cell gets 3 valid runs, or 5 when the first 3 differ by more than 5 percent. The figure of a cell is the median of those runs, printed with the smallest and the largest one. The run counts per side named above (5 or 20) are not used.
 - **Comparing two figures.** Rule B1 of `docs/preregistration-draft.md`: the ranges do not overlap and the ratio is at least 1.3. The shared rules are in `docs/methodology.md`.
+
+## Amendment of 2026-12-26: DuckDB has timed cells (Refs #794; added before any timed run of the next pass)
+
+What changed: DuckDB 2.0.1 joins the timed engines as a reference, beside SQLite and TimescaleDB. It runs the cells of every other engine: the 15 query types, `bulk-load`, and `append`. Schema, indexes, query text, and bulk path (`COPY` from a CSV file written before the clock) are those it used for the answer check. One `append` step is one transaction with one multi-row INSERT per table, the form its guide on inserts asks for. It syncs at every commit and has no setting to change that, so its write cells are flagged `stricter` and it has no `strict` check cell. This replaces "`duckdb` keeps one job" in the amendment of 2026-12-18 and the sentence on DuckDB in the amendment of 2026-12-24.
+
+Why: HumemDB contains SQLite and DuckDB and chooses between them for each read, so both are shown beside it at the versions it contains.
+
+What stays: every other engine, the data, the bindings, the expected answers, and the two engines that must agree on them.

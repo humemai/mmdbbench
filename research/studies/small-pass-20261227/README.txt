@@ -21,7 +21,7 @@ DATABASES
 The engines are passed explicitly per lane in config.env; experiments/small_pass.py is the roster as data and experiments/test_small_pass_kit.py checks config.env against it.
   multi-model, on every model: ArcadeDB (four versions), ArangoDB, SurrealDB (embedded and server), HumemDB
   one exception: the table lane does not measure ArcadeDB (docs/decisions.md, 2026-12-26). Its SQL is used here for documents. It has no join between two tables that were not linked in advance, so 2 of the 22 TPC-H queries run as published and the other 20 would need links stored at load time and a rewrite by hand. The benchmark therefore shows no table result for ArcadeDB.
-  references: table PostgreSQL, DuckDB, SQLite | document MongoDB, PostgreSQL, SQLite | graph Neo4j, LadybugDB | vector SQLite vec1, Qdrant, PostgreSQL pgvector | text search SQLite FTS5, Elasticsearch | time series SQLite, TimescaleDB | key-value SQLite, Redis | lifecycle PostgreSQL, SQLite | cross-model PostgreSQL with pgvector, and Qdrant + Neo4j + SQLite as one stack
+  references: table PostgreSQL, DuckDB, SQLite | document MongoDB, PostgreSQL, SQLite | graph Neo4j, LadybugDB | vector SQLite vec1, Qdrant, PostgreSQL pgvector | text search SQLite FTS5, Elasticsearch | time series SQLite, DuckDB, TimescaleDB | key-value SQLite, Redis | lifecycle PostgreSQL, SQLite | cross-model PostgreSQL with pgvector, and Qdrant + Neo4j + SQLite as one stack
 The graph lane also runs ArcadeDB embedded JVM without the Graph Analytical View. The two SNB suites have no such arm.
 A roster engine that a lane has no class for is listed in the dry run, never skipped silently; what a database cannot express is a `cannot express` row, shown on the page.
 

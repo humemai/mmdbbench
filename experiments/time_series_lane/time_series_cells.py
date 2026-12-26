@@ -50,6 +50,7 @@ APPEND_ENGINES = (
     "surrealdb_server",
     "humemdb",
     "sqlite",
+    "duckdb",
     "timescaledb",
 )
 INGEST_CAP_S = 3600  # one load; the cap of a query execution is the shared 300 s (core.CAP_S). Equal for every engine; a decision to confirm (PREREG section 11)

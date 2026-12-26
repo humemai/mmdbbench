@@ -97,6 +97,7 @@ FACTS = {
         "https://github.com/pgvector/pgvector",
     ),
     ("duckdb", "table"): (True, "SQL tables", "https://duckdb.org/docs/current/sql/statements/create_table"),
+    ("duckdb", "time series"): (False, "a plain table", "https://duckdb.org/docs/current/sql/statements/create_table"),
     ("mongodb", "document"): (True, "a document collection", "https://www.mongodb.com/docs/manual/core/document/"),
     ("neo4j", "graph"): (
         True,

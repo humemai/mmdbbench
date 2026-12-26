@@ -853,6 +853,17 @@ class StageMeter(Meter):
         }
 
 
+def stage_peaks(record):
+    """{stage: its highest owned memory in MiB, or None when it ran and no reading was possible} of the database's own stages of a load record; a stage
+    that a load entered more than once counts once."""
+    peaks = {}
+    for s in record.get("load_stages") or []:
+        if s["stage"] not in StageMeter.HARNESS:
+            seen = [m for m in (peaks.get(s["stage"]), s["mem_owned_mib"]) if m is not None]
+            peaks[s["stage"]] = max(seen) if seen else None
+    return peaks
+
+
 STAGES = None  # the StageMeter of this load, set by the step that loads; None in every other process
 
 

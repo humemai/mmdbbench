@@ -904,6 +904,8 @@ def cmd_verdict(a):
             fig["durability"] = durability
         if fig.get("n"):
             fig["resources"] = verdict.resource_figures(runs)
+        if runs:  # also of a cell that ran on a prebuilt store, whose load gives no figure of time
+            fig["load_memory"] = verdict.load_memory_figures(runs)
         fig["n_valid"] = len(rs)
         fig["runs_used"] = [
             r.get("exec_id") or r.get("job") for r in runs

@@ -616,9 +616,8 @@ class TextSQLite(TextMixin, tl.SQLiteEngine):
             self.cx.close()
             self.cx = self._connect(self.path)
             self.cx.execute(f"PRAGMA synchronous={self.PRAGMA_SYNC[self.durability]}")
-        so = vec1_ext.ensure(
-            os.environ.get("MMDB_VEC1_DIR") or os.path.join(os.path.expanduser("~"), ".cache", "mmdbbench")
-        )
+        folder = os.environ.get("MMDB_VEC1_DIR") or os.path.join(os.path.expanduser("~"), ".cache", "mmdbbench")
+        so = memory_peak.aside("prepare", lambda: vec1_ext.ensure(folder))  # compiled on first use
         self.cx.enable_load_extension(True)
         self.cx.load_extension(so)
         self.cx.enable_load_extension(False)

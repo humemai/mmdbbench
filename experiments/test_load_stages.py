@@ -121,6 +121,19 @@ def test_a_server_that_starts_late_is_read_within_a_part_of_a_second(tmp_path, m
     assert m.samples and m.stop_stages()["load_mem_owned_mib"] >= 100
 
 
+def test_a_server_without_its_client_is_no_reading(tmp_path, monkeypatch):
+    scope = tmp_path / memory_peak.DOCKER_SCOPE_DIRS[0].format(cid="id")
+    scope.mkdir(parents=True)
+    (scope / "memory.stat").write_text("anon 104857600\nshmem 0\nfile 0\n")
+    m = memory_peak.Meter(cgroup_root=str(tmp_path))
+    monkeypatch.setattr(m, "_inspect", lambda name: "id")
+    m.add_container_name("one")
+    assert m.read_now()[0] >= 100
+    monkeypatch.setattr(memory_peak, "_proc_owned_mib", lambda root: None)
+    m.client_dir = None
+    assert m.read_now() is None
+
+
 def test_the_client_alone_is_no_reading_of_a_served_engine(tmp_path):
     m = memory_peak.StageMeter(server_names=lambda: [None], served=True, cgroup_root=str(tmp_path))
     m.stage("data")  # the container starts after the mark

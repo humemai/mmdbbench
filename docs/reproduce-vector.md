@@ -3,35 +3,37 @@
 !!! note "Status"
     This page is for the next run of MMDBBench, which is still a design ([The next design](next-design.md#36-vector-lane)). The rules of the vector lane are pre-registered in [`experiments/vector_lane/PREREG-vector-lane.md`](https://github.com/humemai/mmdbbench/blob/main/experiments/vector_lane/PREREG-vector-lane.md), and the harness is built and tested, but no timed pass has run and no result exists. Nothing here is a measurement.
 
-The harness lives in `experiments/vector_lane/`. It reads the published files exactly, builds one index per engine with the engine's documented defaults, searches at the engine's own smallest breadth that reaches recall@10 of 0.95 against the published ground truth, and writes one row per repetition. A second command runs the permuted whole-host parallel pass over the 30 vector cells only and gives each cell a figure with its A/A control beside it. The pass over all modalities, which includes these cells and gives the mixed-load figure, is the `mixed_pass.py` command of [Reproduce the next run's data](reproduce-next.md).
+The harness lives in `experiments/vector_lane/`. It reads the published files exactly, builds one index per engine with the engine's documented defaults, searches at the engine's own smallest breadth that reaches recall@10 of 0.95 against the published ground truth, and writes one row per repetition. A second command runs the permuted whole-host parallel pass over the 44 vector cells only and gives each cell a figure with its A/A control beside it. The pass over all modalities, which includes these cells and gives the mixed-load figure, is the `mixed_pass.py` command of [Reproduce the next run's data](reproduce-next.md).
 
 ## Data
 
-The data are the files of [Reproduce the next run's data](reproduce-next.md): the Cohere Wikipedia 768-dimension prefix of 1,000,000 rows with its 5,000 queries and `wikipedia-1M`, and the Caselaw 1,536-dimension prefix of 1,000,000 rows with the published queries and `caselaw_gt_1M`. Set `MMDB_DATA` to the directory that holds them and check them first.
+The data are the files of [Reproduce the next run's data](reproduce-next.md): the Caselaw 1,536-dimension prefix of 1,000,000 rows with the published queries and `caselaw_gt_1M`, asked with cosine, and SIFT1M (128 dimensions, 1,000,000 rows), asked with L2. MMDBBench uses no other vector set. Set `MMDB_DATA` to the directory that holds them and check them first.
 
 ```bash
 export MMDB_DATA=$PWD/mmdb-data
-bash datasets/fetch-small.sh wiki-cohere-768 caselaw-1536
+bash datasets/fetch-small.sh caselaw-1536 sift1m
 cd experiments
 export PYTHONPATH=$PWD
 uv run --no-project --with numpy python -m vector_lane check-data --data-root "$MMDB_DATA"
 ```
 
-The two base prefixes are not header-patched: the header says 35,000,000 or 7,414,023 rows and the file holds 1,000,000. The harness takes the row count from the file size and stops if it is not 1,000,000. `check-data` prints both numbers and compares every file size with the manifest. SIFT1M (`sift1m/sift-128-euclidean.hdf5`) and the ann-benchmarks Deep file (`deep-image-96/deep-image-96-angular.hdf5`) stay as comparison datasets and are read from the HDF5 files of ann-benchmarks as shipped; Deep has 9,990,000 base vectors, so it belongs to the large size and the small pass leaves it out.
+The Caselaw base prefix is not header-patched: the header says 7,414,023 rows and the file holds 1,000,000. The harness takes the row count from the file size and stops if it is not 1,000,000. `check-data` prints both numbers. It also prints `wiki768: base file missing`, which is expected: that set is no longer used. SIFT1M (`sift1m/sift-128-euclidean.hdf5`) is read from the HDF5 file of ann-benchmarks as shipped, and `check-data` does not look at it. The download script has checked the SHA-256 of both sets.
 
 ## Engines
 
-| Arm | Engine | Metric of the Wikipedia cell | Metric of the Caselaw cell | Search breadth |
+| Arm | Engine | Metric of the Caselaw cells | Metric of the SIFT cell | Search breadth |
 |---|---|---|---|---|
-| `arcadedb_native` | ArcadeDB embedded, native build, JVector | `DOT_PRODUCT` | `EUCLIDEAN` | `efSearch` of `vectorNeighbors` |
-| `arcadedb_jvm` | ArcadeDB embedded, JVM build, JVector | `DOT_PRODUCT` | `EUCLIDEAN` | `efSearch` of `vectorNeighbors` |
-| `sqlite_vec1` | SQLite 3.55.0 with its own `vec1` extension (built from the pinned release, run in `apsw` 3.55.0.0), flat index, exact scan | `cannot express` (no dot product) | L2 | none, recall is read as measured on a fixed random subset of 200 queries (20 warm-up) |
-| `pgvector` | PostgreSQL 19, pgvector 0.8.7, HNSW, container pinned by digest | `vector_ip_ops` | `vector_l2_ops` | `hnsw.ef_search` |
-| `qdrant` | Qdrant 1.21.0, HNSW (PiPNN for segments of 30,000 points or more, at the engine's defaults) | `Dot` | `Euclid` | `hnsw_ef` |
-| `arangodb` | ArangoDB 3.12.15, vector index | `innerProduct` | `l2` | `nProbe` |
-| `tiervec` | extension point only | | | |
+| `arcadedb_native`, `arcadedb_jvm`, `arcadedb_server`, `arcadedb_server_native` | ArcadeDB, embedded and server, native and JVM build, JVector | `COSINE` | `EUCLIDEAN` | `efSearch` of `vectorNeighbors` |
+| `arangodb` | ArangoDB, vector index | `cosine` | `l2` | `nProbe` |
+| `surrealdb`, `surrealdb_server` | SurrealDB, embedded and server, HNSW | `COSINE` | `EUCLIDEAN` | `ef` |
+| `humemdb` | HumemDB embedded, DiskANN graph index | `cosine` | `euclidean` | none: the index has no setting, recall is read as measured |
+| `pgvector` | PostgreSQL with pgvector, HNSW | `vector_cosine_ops` | `vector_l2_ops` | `hnsw.ef_search` |
+| `qdrant` | Qdrant, HNSW (PiPNN for segments of 30,000 points or more, at the engine's defaults) | `Cosine` | `Euclid` | `hnsw_ef` |
+| `sqlite_vec1` | SQLite with its own `vec1` extension (built from the pinned release, run in `apsw`), flat index, exact scan | `cos` | `l2` | none, recall is read as measured on a fixed random subset of 200 queries (20 warm-up) |
 
-Every index uses the engine's defaults ([registration, section 11](https://github.com/humemai/mmdbbench/blob/main/experiments/vector_lane/PREREG-vector-lane.md)). The only parameter beyond the dimensions and the metric is resource fitting, the same rule for all engines (memory settings from the cell's memory cap, threads from the cpus of the slot). The one tuning knob family is the search breadth, taken from one fixed ladder. `vec1` runs flat only: its approximate (IVF) mode has no documented defaults to take, so it is not registered ([registration, section 15](https://github.com/humemai/mmdbbench/blob/main/experiments/vector_lane/PREREG-vector-lane.md)). tiervec has no installable release in this harness: `Tiervec` in `vector_lane/engines.py` is the extension point, and adding it needs no change elsewhere.
+The versions are on [the comparator list](https://github.com/humemai/mmdbbench/blob/main/experiments/COMPARATORS.md).
+
+Every index uses the engine's defaults ([registration, section 11](https://github.com/humemai/mmdbbench/blob/main/experiments/vector_lane/PREREG-vector-lane.md)). The only parameter beyond the dimensions and the metric is resource fitting, the same rule for all engines (memory settings from the cell's memory cap, threads from the cpus of the slot). The one tuning knob family is the search breadth, taken from one fixed ladder. `vec1` runs flat only: its approximate (IVF) mode has no documented defaults to take, so it is not registered ([registration, section 15](https://github.com/humemai/mmdbbench/blob/main/experiments/vector_lane/PREREG-vector-lane.md)).
 
 ## Search within a scope
 
@@ -62,7 +64,7 @@ uv run --no-project --with numpy --with arcadedb-jvm \
 
 ## The study
 
-There is one study: the whole-host parallel pass (section 12 of `experiments/vector_lane/PREREG-vector-lane.md`, decided 2026-12-08). There are no solo or anchor runs. `plan` writes the schedule from a fixed seed (the 30 cells and the A/A control). The study is one shared queue (`experiments/shared_queue.py`): every cell runs until it has 3 valid runs, 5 when the first 3 spread by more than 5 percent (a cell that fails on its own 3 times is reported broken), N equal workers share one memory budget, and the order is a seeded shuffle chosen by a neighbour-balance score. The cells are started through `uv run` with the dependencies of their arm. Pass the version of the ArcadeDB wheels with `--arcadedb`.
+There is one study: the whole-host parallel pass (section 12 of `experiments/vector_lane/PREREG-vector-lane.md`, decided 2026-12-08). There are no solo or anchor runs. `plan` writes the schedule from a fixed seed (the 44 cells and the A/A control). The study is one shared queue (`experiments/shared_queue.py`): every cell runs until it has 3 valid runs, 5 when the first 3 spread by more than 5 percent (a cell that fails on its own 3 times is reported broken), N equal workers share one memory budget, and the order is a seeded shuffle chosen by a neighbour-balance score. The cells are started through `uv run` with the dependencies of their arm. Pass the version of the ArcadeDB wheels with `--arcadedb`.
 
 ```bash
 cd experiments

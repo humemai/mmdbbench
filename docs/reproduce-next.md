@@ -15,7 +15,7 @@ A workflow (`verify-datasets.yml`) checks the manifest against the sources: on a
 - A Linux machine with `git`, `curl` and the GNU `sha256sum` (the `--ignore-missing` flag is used below).
 - `zstd` to unpack the LDBC and LSQB archives, and `unzip` for the TPC-H kit. The hashes are of the archives as downloaded, so you can check a file before you unpack it.
 - `gcc` and `make` for TPC-H, and [Go](https://go.dev/dl/) 1.23 and `git` for TSBS.
-- Disk space for the total in the list below the tables, plus the unpacked copies. The two vector base prefixes are 3.07 GB and 6.14 GB, and the TSBS data file is 10 GB.
+- Disk space for the total in the list below the tables, plus the unpacked copies. The Caselaw base prefix is 6.14 GB, and the TSBS data file is 10 GB.
 
 ## Download and check
 
@@ -25,7 +25,7 @@ The script downloads the files that have a URL into `mmdb-data/` (set `MMDB_DATA
 git clone https://github.com/humemai/mmdbbench.git
 cd mmdbbench
 bash datasets/fetch-small.sh -l                    # lists the dataset ids
-bash datasets/fetch-small.sh wiki-cohere-768       # one dataset
+bash datasets/fetch-small.sh caselaw-1536          # one dataset
 bash datasets/fetch-small.sh all                   # every dataset that has a URL
 ```
 
@@ -115,7 +115,7 @@ The cross-model lane builds its graph from files that are all public. `caselaw-a
 
 Semantic Scholar Open Data is not used by the lane (its file URLs need a partner key), so it is not in the manifest. The join is built by `experiments/tools/build_caselaw_join.py` (the command is in the table row of each edge file); the weekly job `join` of Verify Datasets rebuilds the three edge files from the public inputs in about 5 minutes and compares bytes and SHA-256.
 
-The Cohere Wikipedia licence line: the embeddings card of `Cohere/wikipedia-22-12-en-embeddings` said apache-2.0 on the Internet Archive capture of 2025-09-05, which I read directly; the live card is gone (401 anonymous, 404 when logged in). The big-ann host states no licence for its copy of the vectors, so the licence of that copy stays the open question of tiervec#321. The text of the Cohere corpus is not available under its published name (see the list below).
+The Cohere Wikipedia vectors are listed below, but MMDBBench does not use them: its vector sets are SIFT and Caselaw ([decision of 2026-12-26](decisions.md)). The entry leaves the manifest after the small-size run, because the run is pinned to these files. Its licence line: the embeddings card of `Cohere/wikipedia-22-12-en-embeddings` said apache-2.0 on the Internet Archive capture of 2025-09-05, which I read directly; the live card is gone (401 anonymous, 404 when logged in). The big-ann host states no licence for its copy of the vectors, so the licence of that copy stays the open question of tiervec#321. The text of the Cohere corpus is not available under its published name (see the list below).
 
 ## Prefix files
 

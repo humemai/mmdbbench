@@ -388,7 +388,7 @@ Every container of a served engine, in a timed cell and in an untimed step, has 
 
 Where an earlier section says otherwise, it describes an earlier pass.
 
-- **Databases.** ArcadeDB 26.12.1 (Python wheels 26.12.1.post1) in four versions, ArangoDB 3.12.15, SurrealDB server 4.1.4 and embedded (Python SDK 3.0.0), and HumemDB 0.6.0. References: SQLite 3.55.0 and Elasticsearch 9.6.0. No other class named above runs.
+- **Databases.** ArcadeDB 26.12.1 (Python wheels 26.12.1.post1) in four versions, ArangoDB 3.12.15, SurrealDB server 4.1.4 and embedded (Python SDK 3.0.0), and HumemDB 0.7.0. References: SQLite 3.55.0 and Elasticsearch 9.6.0. No other class named above runs.
 - **Cores.** No run is pinned to cores of its own. Every run is placed on all performance cores, with a CPU quota (with a period of 10 milliseconds): 2 CPUs for a one-client cell (six side by side on the benchmark host). The 8-client cells run one at a time, with 6 CPUs for the clients and 6 for the server. This replaces the pinned workers and cpusets named above.
 - **Runs.** One mixed pass over all lanes, permuted, with no solo pass. A cell gets 3 valid runs, or 5 when the first 3 differ by more than 5 percent. The figure of a cell is the median of those runs, printed with the smallest and the largest one. The run counts per side named above (5 or 20) are not used.
 - **Comparing two figures.** Rule B1 of `docs/preregistration-draft.md`: the ranges do not overlap and the ratio is at least 1.3. The shared rules are in `docs/methodology.md`.

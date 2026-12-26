@@ -25,6 +25,7 @@ metric each stop the build. An engine whose load passed its limit or ran out of 
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import math
 import re
@@ -242,6 +243,14 @@ def read_json(path, missing):
         missing.append(str(path))
         return {}
     return json.loads(path.read_text())
+
+
+def input_files(results):
+    """The verdict and row files of a pass, each with its SHA-256: a reader of the payload can check that it holds the same files."""
+    of_kits = [f"{folder}/work/{name}" for folder, _, _ in KITS.values() for name in ("verdicts.json", "rows.jsonl")]
+    of_vectors = [f"vector/run/{name}" for name in ("verdict.json", "rows.jsonl", "changes_rows.jsonl")]
+    found = [rel for rel in of_kits + of_vectors if (results / rel).is_file()]
+    return {rel: hashlib.sha256((results / rel).read_bytes()).hexdigest() for rel in found}
 
 
 def check_cells(lane, found, registered):
@@ -1291,6 +1300,7 @@ def build_payload(results, run):
     return {
         "source": "the verdict files of the pass",
         "generator": "experiments/run_payload.py",
+        "inputs": input_files(results),
         "arcadedb_version": None,
         "arcadedb_engines": arcade,
         "instrument": name,

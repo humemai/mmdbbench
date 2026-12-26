@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import ast
 import contextlib
+import hashlib
 import io
 import json
 import re
@@ -189,6 +190,15 @@ def built(tmp_path_factory):
     tmp = tmp_path_factory.mktemp("pass")
     root = work_root(tmp, SPECIAL, {"arangodb/sift1m": "not reached"})
     return root, rp.build_payload(root, run_json())
+
+
+def test_the_payload_names_the_files_it_was_built_from(built):
+    root, payload = built
+    read = sorted(
+        p for p in root.rglob("*") if p.name in ("verdicts.json", "verdict.json", "rows.jsonl", "changes_rows.jsonl")
+    )
+    assert payload["inputs"] == {str(p.relative_to(root)): hashlib.sha256(p.read_bytes()).hexdigest() for p in read}
+    assert {"kv/work/verdicts.json", "vector/run/verdict.json", "vector/run/rows.jsonl"} <= set(payload["inputs"])
 
 
 def test_figures_are_copied_from_the_verdict(built):

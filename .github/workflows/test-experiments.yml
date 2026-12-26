@@ -11,7 +11,7 @@ on:
     paths:
       - 'experiments/**'
       - 'benchmarks/**'
-      - 'docs/reproduce-next.md'
+      - 'docs/**'
       - 'datasets/**'
       - 'README.md'
       - '.github/workflows/test-experiments.yml'
@@ -21,7 +21,7 @@ on:
     paths:
       - 'experiments/**'
       - 'benchmarks/**'
-      - 'docs/reproduce-next.md'
+      - 'docs/**'
       - 'datasets/**'
       - 'README.md'
       - '.github/workflows/test-experiments.yml'

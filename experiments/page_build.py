@@ -219,7 +219,7 @@ def build(name: str) -> dict:
             "title": "Who runs MMDBBench, and how to correct it.",
             "body": [
                 payload.get("who", WHO),
-                f"If a setting for your engine differs from what you recommend, [open an issue]({REPO}/issues) with the engine and version, what we use, what you recommend and where your documentation says so. The affected cells are rerun with your configuration and published beside the earlier result. The [contribution guide]({DOCS}contribute/) covers adding an engine, a query or a lane.",
+                f"If a setting for your engine differs from what you recommend, [open an issue]({REPO}/issues) with the engine and version, what we use, what you recommend and where your documentation says so. The affected cells are rerun with your configuration and published beside the earlier result. The [contribution guide]({DOCS}contribute.md) covers adding an engine, a query or a lane.",
             ],
         }
     )

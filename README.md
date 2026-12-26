@@ -38,7 +38,7 @@ OLTP means many small operations measured as latency and throughput. OLAP means 
 
 ## Which databases
 
-The next timed pass runs 4 multi-model databases on all seven models (ArcadeDB, ArangoDB, SurrealDB, and HumemDB) and, for each model, the reference databases that are most popular for it (PostgreSQL, DuckDB, SQLite, MongoDB, Neo4j, LadybugDB, Qdrant, Elasticsearch, TimescaleDB, and Redis). The list per model, the reasons, and the databases that are no longer run are in [The next design](docs/next-design.md#61-roster-per-lane) and [Decisions](docs/decisions.md#the-database-list-of-the-next-timed-pass-2026-12-18). The maintainer of this benchmark works on ArcadeDB and maintains HumemDB, and both are on the list for that reason.
+The next timed pass runs 4 multi-model databases on all seven models (ArcadeDB, ArangoDB, SurrealDB, and HumemDB) and, for each model, the reference databases that are most popular for it (PostgreSQL, DuckDB, SQLite, MongoDB, Neo4j, LadybugDB, Qdrant, Elasticsearch, TimescaleDB, and Redis). The list per model, the reasons, and the databases that are no longer run are in [The next design](docs/next-design.md#61-roster-per-lane) and [Decisions](docs/decisions.md#the-database-list-of-the-next-timed-pass-2026-12-18). The maintainer of this benchmark works on ArcadeDB and maintains HumemDB, and both are on the list for that reason. HumemDB was developed with the queries of this benchmark in view, so its speed on them says less about other queries than the speed of the others does.
 
 ## Status
 

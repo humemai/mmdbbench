@@ -514,7 +514,8 @@ def draw_params_real(root, profile="small", seed=data.SEED):
     qpath = os.path.join(root, "load", "queries.bin")
     qmm = open_vectors(qpath, n_rows(qpath, dim), dim)
     nq = len(qmm)
-    ops = min(pr["ops"], nq // 5)  # five groups of queries are drawn without repeat
+    # seven groups of queries are drawn without repeat: five here, CM12, and the inserts of CM08
+    ops = min(pr["ops"], nq // 7)
     rng = random.Random(seed)
     ids = sorted(corpus.rec)
     years_sorted = sorted(r[1] for r in corpus.rec.values())
@@ -560,8 +561,8 @@ def draw_params_real(root, profile="small", seed=data.SEED):
     params["CM08"] = []
     year_new = max(years_sorted) + 1
     courts = sorted({r[2] for r in corpus.rec.values()})
-    # a vector that the loaded set does not have (PREREG, amendment of 2026-12-26): a published query that no other operation took. Its own exact top-10 has to hold the inserted id:
-    # fewer than ten loaded vectors may score at least as high as the vector's score against itself; such a vector is skipped and the next one taken
+    # a vector that the loaded set does not have (PREREG, amendment of 2026-12-26): a published query that no other operation took. Every loaded
+    # vector has to score lower with it than it scores with itself, so it is no copy and its own exact top-10 holds the inserted id; else it is skipped and the next one taken
     rng08 = random.Random(f"{seed}/CM08")
     left = [i for i in rest if i not in set(drawn12)]
     rng08.shuffle(left)
@@ -571,13 +572,13 @@ def draw_params_real(root, profile="small", seed=data.SEED):
         qv = np.asarray(qmm[cand], dtype=np.float32)
         for c, top in zip(cand, topk_batch(corpus.mm, qv, data.K)):
             v = np.asarray(qmm[c], dtype=np.float64)
-            if float(np.dot(np.asarray(corpus.mm[top[-1]], dtype=np.float64), v)) < float(np.dot(v, v)) - 1e-6:
+            if float(np.dot(np.asarray(corpus.mm[top[0]], dtype=np.float64), v)) < float(np.dot(v, v)) - 1e-6:
                 chosen.append(c)
         if len(chosen) >= ops:
             break
     if len(chosen) < ops:
         raise SystemExit(
-            f"only {len(chosen)} of {ops} insert vectors have a clear exact top-10: the set has too many near-duplicates for CM08"
+            f"only {len(chosen)} of {ops} queries left for the inserts of CM08 are no copy of a loaded vector"
         )
     for j in range(ops):
         refs = sorted(rng.sample(ids, min(5, len(ids))))

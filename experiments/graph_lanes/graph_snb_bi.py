@@ -128,12 +128,20 @@ def _read_parameters(folder):
     return out
 
 
-def _sample(rows, per_variant):
-    """The first `per_variant` rows of each parameter file, the two variants of a query taking turns (the first bindings `qualify` checks cover both)."""
+# The published parameters of SF1, by position in their file: the first five of a variant that return rows on the SF1 initial snapshot, where the first five of the file do not all
+# do so. Of 400 published sets, BI16a has 31 that return rows, BI17 has 68, BI16b and BI20a have none: those two keep the first five of the file, and an empty answer is their
+# right answer. `tools/pick_snb_bi_parameters.py` finds these positions again.
+PICKS = {"1": {"10b": (0, 5, 6, 10, 13), "14b": (0, 2, 3, 4, 5), "16a": (30, 58, 74, 78, 84), "17": (3, 4, 12, 13, 16)}}
+
+
+def _sample(rows, per_variant, picks=None):
+    """`per_variant` rows of each parameter file, the first ones or the positions of `picks`, the two variants of a query taking turns (the first bindings `qualify` checks cover both)."""
     by = {}
     for variant, p in rows:
         by.setdefault(variant, []).append({"variant": variant, "p": p})
-    taken = [v[:per_variant] for _, v in sorted(by.items())]
+    taken = [
+        [v[i] for i in (picks or {}).get(variant, range(len(v)))][:per_variant] for variant, v in sorted(by.items())
+    ]
     return [x[i] for i in range(per_variant) for x in taken if i < len(x)]
 
 
@@ -225,10 +233,10 @@ def build(snapshot, parameters, root, sf, per_variant=5):
             ),
         )
 
-    bindings = {q: _sample(rows, per_variant) for q, rows in _read_parameters(parameters).items()}
-    return _finish(
-        root, w, bindings, {"kind": "ldbc", "name": "graph_snb_bi.build", "sf": str(sf), "per_variant": per_variant}
-    )
+    picks = PICKS.get(str(sf), {})
+    bindings = {q: _sample(rows, per_variant, picks) for q, rows in _read_parameters(parameters).items()}
+    generator = {"kind": "ldbc", "name": "graph_snb_bi.build", "sf": str(sf), "per_variant": per_variant}
+    return _finish(root, w, bindings, {**generator, "positions": {k: list(v) for k, v in picks.items()}})
 
 
 def _open(path):

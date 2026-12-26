@@ -192,7 +192,7 @@ def _measure_scoped(row, engine, spec, ds, cell, calibrate, calibrate_if_missing
                 return answers.recall(ds.base, qs, run(qs, cs), spec.tol)[0]
 
             point = scoped.choose(measure, engine.set_exact, (None,) if one_point else scoring.LADDER)
-            if oppoints_path:
+            if oppoints_path and cal_idx is not time_idx:  # a choice made on the timed queries is for this run only
                 save_oppoint(oppoints_path, cell, point)
             row["calibrated"] = True
         elif not stored:

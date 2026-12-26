@@ -185,6 +185,7 @@ def test_a_cell_with_too_few_queries_to_hold_some_back_chooses_on_the_timed_ones
     row = run(tmp_path, monkeypatch, "filtered", floor=40, n_queries=3, ef=40, breadth_kind=None, one_point=True)
     assert row["error"] is None, row["error"]
     assert row["n_queries"] == row["n_calibration_queries"] == 3 and row["recall10"] == 1.0
+    assert not (tmp_path / "op.json").exists()  # a run with all queries does not take this choice
 
 
 def test_humemdb_ranks_by_two_keys_only_in_the_exact_search():

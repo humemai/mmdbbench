@@ -703,7 +703,8 @@ class DocArcade(DocBase, tl.ArcadeEngine):
         return [
             {"type": r["type"], "count": int(r["c"]), "sum": int(r["s"]), "avg": float(r["a"])}
             for r in self._rows(
-                "SELECT type, count(*) AS c, sum(cited_by_count) AS s, avg(cited_by_count) AS a FROM Work GROUP BY type ORDER BY type"
+                # the order is taken outside the grouping: with both in one SELECT, ArcadeDB walks the whole index on `type` and scans as well
+                "SELECT type, c, s, a FROM (SELECT type, count(*) AS c, sum(cited_by_count) AS s, avg(cited_by_count) AS a FROM Work GROUP BY type) ORDER BY type"
             )
         ]
 
@@ -756,8 +757,8 @@ class DocArcade(DocBase, tl.ArcadeEngine):
         return [
             {"month": r["m"], "type": r["type"], "count": int(r["n"])}
             for r in self._rows(
-                "SELECT m, type, count(*) AS n FROM (SELECT publication_date.substring(0,7) AS m, type FROM Work "
-                "WHERE publication_date >= ? AND publication_date < ?) GROUP BY m, type ORDER BY m, n DESC, type",
+                "SELECT publication_date.substring(0,7) AS m, type, count(*) AS n FROM Work "
+                "WHERE publication_date >= ? AND publication_date < ? GROUP BY m, type ORDER BY m, n DESC, type",
                 lo,
                 hi,
             )

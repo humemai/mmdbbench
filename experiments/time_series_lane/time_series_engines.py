@@ -1484,10 +1484,11 @@ class ArcadeTsSql:
         spec = data.QUERIES[qid]
         kind = spec["kind"]
         mets = [_q(m) for m in b.get("metrics", [])]
-        hosts = ", ".join("'" + _q(h) + "'" for h in b.get("hosts", []))
+        hosts = [f"{HOST_COL} = '{_q(h)}'" for h in b.get("hosts", [])]
         conds = []
         if spec["hosts"] != "all":
-            conds.append(f"{HOST_COL} IN [{hosts}]")
+            # `=` or an OR of `=`, not `IN`: ArcadeDB 26.12.1 filters a TIMESERIES tag while it reads only for these, and keeps its own aggregation
+            conds.append(hosts[0] if len(hosts) == 1 else "(" + " OR ".join(hosts) + ")")
         if "start" in b:
             conds.append(f"ts >= {int(b['start']) * 1000} AND ts < {int(b['end']) * 1000}")
         w = spec.get("bucket")
@@ -1841,7 +1842,9 @@ class TsArcadeServer(ArcadeTsSql, TsBase, tl.Engine):
                     + tl._sh("docker", "logs", "--tail", "5", cname, check=False).stderr[-300:]
                 )
             time.sleep(0.5)
-        self.http = requests.Session()
+        import lean_http
+
+        self.http = lean_http.LeanSession()  # the client of the served ArcadeDB arms (docs/methodology.md)
         self.http.auth = (self.USER, self.PASSWORD)
 
     def _post(self, path, body, timeout=900):

@@ -231,3 +231,7 @@ Where an earlier section says otherwise, it describes an earlier pass.
 - **Cores.** No run is pinned to cores of its own. Every run is placed on all performance cores, with a CPU quota (with a period of 10 milliseconds): 2 CPUs for a one-client cell (six side by side on the benchmark host). The 8-client cells run one at a time, with 6 CPUs for the clients and 6 for the server. This replaces the pinned workers and cpusets named above.
 - **Runs.** One mixed pass over all lanes, permuted, with no solo pass. A cell gets 3 valid runs, or 5 when the first 3 differ by more than 5 percent. The figure of a cell is the median of those runs, printed with the smallest and the largest one. The run counts per side named above (5 or 20) are not used.
 - **Comparing two figures.** Rule B1 of `docs/preregistration-draft.md`: the ranges do not overlap and the ratio is at least 1.3. The shared rules are in `docs/methodology.md`.
+
+## Amendment of 2026-12-26: how the ArcadeDB server receives rows (Refs #1026; added before any timed run of the next pass)
+
+The load and D03 send `INSERT INTO Work CONTENT :rows`, 1,000 documents bound as data per request, and reads go to `/query`. One command is one transaction. Before, each was a `sqlscript` of one `INSERT` per record. The server returns the inserted records, which the script did not. No query answer, limit, or data changes.

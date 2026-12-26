@@ -388,13 +388,9 @@ def test_the_arcadedb_server_reads_through_the_read_endpoint_and_writes_through_
         def close(self):
             pass
 
-    import importlib.machinery
+    import lean_http
 
-    monkeypatch.setitem(
-        sys.modules,
-        "requests",
-        types.SimpleNamespace(Session=Http, __spec__=importlib.machinery.ModuleSpec("requests", None)),
-    )
+    monkeypatch.setattr(lean_http, "LeanSession", Http)
     s = ke.ArcadeServerSession("http://x", "db", ("u", "p"))
     s.read("k")
     s.scan("a", 3)

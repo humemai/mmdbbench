@@ -516,10 +516,10 @@ class GraphArcadeServer(ArcadeGraphBase):
     def _session(self):
         """One HTTP session for the engine's life: the connection is kept between requests, as every other served client of the lanes does (a new TCP connection per request
         cost 1.6 ms of a 4 ms read; humemai/mmdbbench#880 for the table and document lanes)."""
-        import requests
+        import lean_http
 
         if getattr(self, "_http", None) is None:
-            self._http = requests.Session()
+            self._http = lean_http.LeanSession()
             self._http.auth = (USER, PASSWORD)
         return self._http
 
@@ -554,8 +554,6 @@ class GraphArcadeServer(ArcadeGraphBase):
             yield ("\n".join(map(json.dumps, part)) + "\n").encode()
 
     def load(self, data_dir, store):
-        import requests
-
         os.makedirs(store, exist_ok=True)
         golden = f"gl_adb_{uuid.uuid4().hex[:8]}"
         self._docker("volume", "create", "--label", tl.LABEL, "--label", tl.RUN_LABEL, golden)
@@ -571,10 +569,9 @@ class GraphArcadeServer(ArcadeGraphBase):
                 self._post(f"/api/v1/command/{DB}", {"language": "sql", "command": st})
             n_edges = sum(len(pairs) for _, pairs, _ in plan["edges"])
 
-            r = requests.post(
+            r = self._session().post(
                 f"{self.url}/api/v1/batch/{DB}?wal=true&expectedEdgeCount={n_edges}",
                 data=body,
-                auth=(USER, PASSWORD),
                 headers={"Content-Type": "application/x-ndjson"},
                 timeout=36000,
             )

@@ -4,7 +4,7 @@ It is the embedded class `DocArcade` with one difference, the client path: the c
 the embedded class's own code, and `self.db` is `HttpDb`, a thin object with the embedded package's `query`, `command`, `begin`, `commit` and `rollback` that sends each call over HTTP
 (`POST /api/v1/command/<db>`, a transaction as `begin`, `commit` and `rollback` with the session id header) to the server of the table lanes (`table_engine_arcadedb_server.ArcadeServerEngine`:
 the container of the pinned image, one container per run on a copy of the loaded volume, `txWalFlush` in `JAVA_OPTS`, or a `-D` argument of the native executable, read back from `schema:database`).
-The load is `sqlscript` over HTTP, `BEGIN; INSERT INTO Work CONTENT {...}; ... COMMIT;` of 1,000 documents per request, the three indexes after the load.
+The load is `INSERT INTO Work CONTENT :rows` over HTTP, 1,000 documents bound as data per request (one command is one transaction), the three indexes after the load.
 """
 
 import json
@@ -27,6 +27,9 @@ class _Rows(list):
 
     def first(self):
         return self[0] if self else None
+
+
+INSERT_ROWS = "INSERT INTO Work CONTENT :rows"
 
 
 class HttpDb:
@@ -90,16 +93,30 @@ class DocArcadeServer(tas.ArcadeServerEngine, de.DocArcade):
     def index_plan(self):
         return de.DocArcade.index_plan(self)
 
+    def run(self, sql, params=None, language="sql"):
+        """A read goes to the endpoint for statements that only read, which opens no transaction of its own (inside `begin` it reads in that session); a write as the table class sends it."""
+        if language != "sql" or not sql.lstrip().upper().startswith(("SELECT", "MATCH")):
+            return super().run(sql, params, language)
+        out = self._http(
+            f"/api/v1/query/{tas.ARCADE_DB}",
+            {"language": language, "command": sql, "params": params or {}},
+            session=True,
+        )
+        if out.get("truncated"):
+            raise tas.HttpError(
+                f"the server cut the answer at {out.get('limit')} rows (`truncated`); the statement needs a LIMIT"
+            )
+        return out.get("result", [])
+
     def _cmd(self, sql, *p):
         """One request for one auto-committed statement, as every other server of the lane and the table lane's `exec` (an HTTP command outside `begin` and `commit` is its own
         transaction); the embedded class's `begin`, `command`, `commit` would be three requests (humemai/mmdbbench#880)."""
         return self.db.command("sql", sql, *p).to_list()
 
     def d03(self, docs):
-        """The batch as one `sqlscript` request, `BEGIN; INSERT INTO Work CONTENT {...}; ... COMMIT;`, the form of this class's own load. The JSON text of the documents is made here, inside the clock,
-        as the clients of the other engines encode inside their call."""
-        script = "BEGIN;\n" + "\n".join(f"INSERT INTO Work CONTENT {json.dumps(d)};" for d in docs) + "\nCOMMIT;"
-        self.db.command("sqlscript", script)
+        """The batch as one command with the documents bound as data, `INSERT INTO Work CONTENT :rows`, the form of this class's own load; one command is one transaction. The client encodes the
+        documents here, inside the clock, as the clients of the other engines encode inside their call."""
+        self.db.command("sql", INSERT_ROWS, {"rows": docs})
 
     def open(self, store, run_dir, writable):
         tas.ArcadeServerEngine.open(self, store, run_dir, writable)
@@ -132,10 +149,7 @@ class DocArcadeServer(tas.ArcadeServerEngine, de.DocArcade):
             batch = []
 
             def flush(docs):
-                script = (
-                    "BEGIN;\n" + "\n".join(f"INSERT INTO Work CONTENT {json.dumps(d)};" for d in docs) + "\nCOMMIT;"
-                )
-                self.run(script, language="sqlscript")
+                self.run(INSERT_ROWS, {"rows": docs})
 
             for _, d, _ in data.iter_docs(self.load_files(data_dir)):
                 batch.append(d)
@@ -165,7 +179,7 @@ class DocArcadeServer(tas.ArcadeServerEngine, de.DocArcade):
             "volume": vol,
             "indexes": self.index_plan(),
             "server_version": version,
-            "ingest_path": f"`sqlscript` over HTTP, `BEGIN; INSERT INTO Work CONTENT {{...}}; ... COMMIT;` of {BATCH} documents per request, indexes after the load; `arcadedb.txWalFlush={flush_class}` (class `{self.durability}`) at process start",
+            "ingest_path": f"`{INSERT_ROWS}` over HTTP, {BATCH} documents bound as data per request, one transaction each, indexes after the load; `arcadedb.txWalFlush={flush_class}` (class `{self.durability}`) at process start",
         }
 
 

@@ -1335,7 +1335,7 @@ def test_arcadedb_classes_replace_the_two_stubs_and_write_native_timeseries_sql(
     bind = {"metrics": ["usage_user"], "hosts": ["host_1", "host_2"], "start": 100, "end": 200}
     stmt, tcols = b.arcade_sql("single-groupby-1-8-1", bind, fields)
     assert stmt == (
-        "SELECT ts.timeBucket('60s', ts) AS c0, max(usage_user) AS c1 FROM cpu WHERE hostname IN ['host_1', 'host_2'] AND ts >= 100000 AND ts < 200000 GROUP BY c0 ORDER BY c0"
+        "SELECT ts.timeBucket('60s', ts) AS c0, max(usage_user) AS c1 FROM cpu WHERE (hostname = 'host_1' OR hostname = 'host_2') AND ts >= 100000 AND ts < 200000 GROUP BY c0 ORDER BY c0"
     )
     assert tcols == (0,)
     last, _ = b.arcade_sql("lastpoint", {}, fields)

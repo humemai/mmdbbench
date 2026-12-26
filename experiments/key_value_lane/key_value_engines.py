@@ -955,9 +955,9 @@ class ArcadeServerSession(ArcadeSession):
     for statements that do not change data (the time-series lane reads the same way, #879)."""
 
     def __init__(self, url, db, auth):
-        import requests
+        import lean_http
 
-        self.http, self.url = requests.Session(), f"{url}/api/v1/command/{db}"
+        self.http, self.url = lean_http.LeanSession(), f"{url}/api/v1/command/{db}"
         self.query_url = f"{url}/api/v1/query/{db}"
         self.http.auth = auth
 
@@ -1153,7 +1153,7 @@ class KVArcadeServer(KVMixin, tl.Engine):
     USER, PASSWORD = "root", os.environ.get("KV_ARCADEDB_PASSWORD", "kvbench-local-only")
     MULTI_PROCESS_WRITERS = True
     LOAD_BATCH = 1000
-    INGEST_PATH = "HTTP `sqlscript` batches of 1,000 `INSERT ... CONTENT` statements, one transaction each (the server has no faster loader here), the UNIQUE index built after the load"
+    INGEST_PATH = "HTTP `INSERT ... CONTENT :rows`, 1,000 records bound as data per request, one transaction each (the server has no faster loader here), the UNIQUE index built after the load"
 
     def __init__(self, cpus="0-5", mem_gb=6, durability=kd.DEFAULT_CLASS):
         kd.init_engine(self, cpus, mem_gb, durability)
@@ -1229,10 +1229,7 @@ class KVArcadeServer(KVMixin, tl.Engine):
         batch = []
 
         def flush(rows):
-            script = (
-                "BEGIN;\n" + "\n".join(f"INSERT INTO {data.TABLE} CONTENT {json.dumps(r)};" for r in rows) + "\nCOMMIT;"
-            )
-            s.run(script, language="sqlscript")
+            s.run(f"INSERT INTO {data.TABLE} CONTENT :rows", {"rows": rows})
 
         for _, k, v in data.iter_records(spec["recordcount"]):
             batch.append({data.KEY_COLUMN: k, **dict(zip(data.FIELDS, v))})

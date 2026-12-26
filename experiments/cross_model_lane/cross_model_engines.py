@@ -1884,6 +1884,9 @@ class CmArcadeEmbedded(CmArcadeMixin, ga.GraphArcadeEmbedded):
     BULK_PATH = "`GraphBatch` (`db.graph_batch`, the engine's bulk graph loader) with the write-ahead log on and the edge count given; the vector index is created after the load"
     FORMS = {}
 
+    def _q(self, b):
+        return {"q": self._lib().to_java_float_array(b["q"])}  # a Java float[], as the vector lane passes it
+
 
 class CmArcadeServer(CmArcadeMixin, ga.GraphArcadeServer):
     BULK_PATH = "`POST /api/v1/batch/<db>` (JSONL, the server's `GraphBatch` loader, `wal=true`, the edge count given); the vector index is created after the load"

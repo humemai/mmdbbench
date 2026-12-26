@@ -280,7 +280,7 @@ class _Rows(list):
         return list(self)
 
 
-def test_an_arcadedb_server_write_is_one_request_and_the_batch_one_script():
+def test_an_arcadedb_server_write_is_one_request_and_the_batch_one_command():
     import document_engine_arcadedb_server as das
 
     e = das.DocArcadeServer(cpus="0", mem_gb=1)
@@ -297,12 +297,10 @@ def test_an_arcadedb_server_write_is_one_request_and_the_batch_one_script():
     e.db.calls.clear()
     e.d03(*e.prepare("D03", ([{"id": "W1"}, {"id": "W2"}],)))
     ((name, args),) = e.db.calls
-    assert (
-        name == "command"
-        and args[0] == "sqlscript"
-        and args[1].startswith("BEGIN;")
-        and args[1].count("INSERT INTO Work CONTENT") == 2
-        and args[1].endswith("COMMIT;")
+    assert name == "command" and args == (
+        "sql",
+        "INSERT INTO Work CONTENT :rows",
+        {"rows": [{"id": "W1"}, {"id": "W2"}]},
     )
 
 

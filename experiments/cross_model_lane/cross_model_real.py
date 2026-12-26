@@ -548,10 +548,8 @@ def draw_params_real(root, profile="small", seed=data.SEED):
     # CM12 draws with a generator of its own, from the queries the other operations did not take (from all of them when too few are left)
     rest = [i for i in range(nq) if i not in set(drawn)]
     rng12 = random.Random(f"{seed}/CM12")
-    params["CM12"] = [
-        {"q": [float(x) for x in qmm[qi]], "query_index": int(qi)}
-        for qi in rng12.sample(rest if len(rest) >= ops else range(nq), ops)
-    ]
+    drawn12 = rng12.sample(rest if len(rest) >= ops else range(nq), ops)
+    params["CM12"] = [{"q": [float(x) for x in qmm[qi]], "query_index": int(qi)} for qi in drawn12]
     for b in params["CM04"]:
         b["year_min"] = quantile(rng.random() * 0.5)
     pool = list(ids)
@@ -562,20 +560,18 @@ def draw_params_real(root, profile="small", seed=data.SEED):
     params["CM08"] = []
     year_new = max(years_sorted) + 1
     courts = sorted({r[2] for r in corpus.rec.values()})
-    # a copy of an existing vector (PREREG section 11, item 8) whose own exact top-10 would hold the inserted id: fewer than ten existing vectors may score at least as high as the
-    # copy's score against itself (a near-duplicate case would make a correct engine fail the visibility check); such a vector is skipped and the next one drawn
+    # a vector that the loaded set does not have (PREREG, amendment of 2026-12-26): a published query that no other operation took. Its own exact top-10 has to hold the inserted id:
+    # fewer than ten loaded vectors may score at least as high as the vector's score against itself; such a vector is skipped and the next one taken
+    rng08 = random.Random(f"{seed}/CM08")
+    left = [i for i in rest if i not in set(drawn12)]
+    rng08.shuffle(left)
     chosen = []
-    for _ in range(20):
-        cand = [rng.choice(ids) for _ in range(2 * ops)]
-        qv = np.asarray(corpus.mm[cand], dtype=np.float32)
+    for at in range(0, min(len(left), 40 * ops), 2 * ops):
+        cand = left[at : at + 2 * ops]
+        qv = np.asarray(qmm[cand], dtype=np.float32)
         for c, top in zip(cand, topk_batch(corpus.mm, qv, data.K)):
-            self_score = float(
-                np.dot(np.asarray(corpus.mm[c], dtype=np.float64), np.asarray(corpus.mm[c], dtype=np.float64))
-            )
-            tenth = float(
-                np.dot(np.asarray(corpus.mm[top[-1]], dtype=np.float64), np.asarray(corpus.mm[c], dtype=np.float64))
-            )
-            if tenth < self_score - 1e-6 and c not in chosen:
+            v = np.asarray(qmm[c], dtype=np.float64)
+            if float(np.dot(np.asarray(corpus.mm[top[-1]], dtype=np.float64), v)) < float(np.dot(v, v)) - 1e-6:
                 chosen.append(c)
         if len(chosen) >= ops:
             break
@@ -585,12 +581,11 @@ def draw_params_real(root, profile="small", seed=data.SEED):
         )
     for j in range(ops):
         refs = sorted(rng.sample(ids, min(5, len(ids))))
-        base = corpus.vec[chosen[j]]
         params["CM08"].append(
             {
                 "id": new0 + j,
                 "record": [f"case new{new0 + j}", year_new, courts[rng.randrange(len(courts))], 0, 0, 1],
-                "vector": [float(x) for x in base],
+                "vector": [float(x) for x in qmm[chosen[j]]],
                 "refs": refs,
             }
         )

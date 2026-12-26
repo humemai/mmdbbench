@@ -121,7 +121,7 @@ A wrong answer is `wrong`, not a fast time.
 5. **CM10 is a count, not a cell.** It is run and recorded by `qualify` (`forms_<engine>.json`, entry `CM10`), with the torn count and state; the outcome is `answered` whatever the count, because the count is the finding. A served engine's trial injects the failure on the client side between the two writes.
 6. **Seeds per run.** 20 bindings per operation at `small`, 3 timed repetitions of the read bindings, 40 trials of CM10 (design). Parameters of the code.
 7. **CM02 filter.** A year range only at first; a court filter (the vector lane's attribute filter) is added when the real attributes are read.
-8. **Insert and delete targets.** CM08 inserts ids above the largest id, with five edges to seeded existing ids and a copy of an existing vector (the real set: the stored vector of a seeded case); CM09 deletes distinct seeded ids. The citation count is a stored attribute and is not maintained by CM08 and CM09.
+8. **Insert and delete targets.** CM08 inserts ids above the largest id, with five edges to seeded existing ids and a copy of an existing vector (the real set: the stored vector of a seeded case; replaced by the amendment of 2026-12-26: a new vector); CM09 deletes distinct seeded ids. The citation count is a stored attribute and is not maintained by CM08 and CM09.
 
 
 ## Amendment of 2026-12-18: every database starts from a dropped cache of its own files (Refs #799; added before any timed run of the next pass)
@@ -195,3 +195,9 @@ Where an earlier section says otherwise, it describes an earlier pass.
 - **Cores.** No run is pinned to cores of its own. Every run is placed on all performance cores, with a CPU quota (with a period of 10 milliseconds): 2 CPUs for a one-client cell (six side by side on the benchmark host). This replaces the pinned workers and cpusets named above.
 - **Runs.** One mixed pass over all lanes, permuted, with no solo pass. A cell gets 3 valid runs, or 5 when the first 3 differ by more than 5 percent. The figure of a cell is the median of those runs, printed with the smallest and the largest one. The run counts per side named above (5 or 20) are not used.
 - **Comparing two figures.** Rule B1 of `docs/preregistration-draft.md`: the ranges do not overlap and the ratio is at least 1.3. The shared rules are in `docs/methodology.md`.
+
+## Amendment of 2026-12-26: CM08 inserts a new vector, not a copy of a loaded one (Refs #1033, #794; added before any timed run of the next pass)
+
+This replaces the vector of section 11, item 8. For every database, CM08 now inserts a published query vector that no other operation uses (on the stand-in set: a drawn vector near a loaded one), so the insert is of a vector that the loaded set does not have. The check is the same: CM01 with that vector returns the new id right after the commit. The other operations draw what they drew before.
+
+Why: a program mostly adds new content, and the exact copy was only a short way to get a vector. The change came up when a check run failed once: ArcadeDB 26.12.1 sometimes does not return a row right after its insert when its vector is an exact copy of a loaded one (24 of 18,000 searches on 240 vectors of 16 dimensions), and it missed none of the new vectors (0 of 18,000). Its development version missed none of either. The benchmark no longer tests inserts of exact copies, for any database.

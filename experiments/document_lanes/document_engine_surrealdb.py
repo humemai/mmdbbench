@@ -64,6 +64,7 @@ for p_ in (HERE, os.path.join(os.path.dirname(HERE), "table_lanes")):
 
 import document_data as data  # noqa: E402
 import document_engines as de  # noqa: E402
+import memory_peak  # noqa: E402
 import document_indexes as idx  # noqa: E402
 import table_engines as tl  # noqa: E402
 import hostjob  # noqa: E402
@@ -267,6 +268,7 @@ class DocSurreal(de.DocBase, tl.Engine):
 
     def _load_into(self, vol, data_dir, store):
         t0 = time.time()
+        memory_peak.stage("data")
         self._start(vol)
         n, batch = 0, []
         for _, d, _ in data.iter_docs(self.load_files(data_dir)):
@@ -277,11 +279,13 @@ class DocSurreal(de.DocBase, tl.Engine):
                 batch = []
         if batch:
             self._load_statement(batch)
-        stored = self.count()
+        stored = memory_peak.aside("check", self.count)
         if stored != n:
             raise SystemExit(f"stored {stored} of {n} works, the load lost records")
+        memory_peak.stage("index")
         for name, fields in self.INDEXES:
             self._define_index(name, fields)
+        memory_peak.stage("check")
         tl._sh("docker", "stop", "-t", "120", self.cname)
         tl.remove_container(self.cname, check=True)
         self.cname = None
@@ -698,6 +702,7 @@ class DocSurrealEmbedded(DocSurreal):
         path = os.path.join(store, self.DIRNAME)
         shutil.rmtree(path, ignore_errors=True)
         t0 = time.time()
+        memory_peak.stage("data")
         self._open_store(path)
         n, batch = 0, []
         for _, d, _ in data.iter_docs(self.load_files(data_dir)):
@@ -708,12 +713,14 @@ class DocSurrealEmbedded(DocSurreal):
                 batch = []
         if batch:
             self._load_statement(batch)
-        stored = self.count()
+        stored = memory_peak.aside("check", self.count)
         if stored != n:
             raise SystemExit(f"stored {stored} of {n} works, the load lost records")
+        memory_peak.stage("index")
         for name, fields in self.INDEXES:
             self._define_index(name, fields)
         self.close()
+        memory_peak.stage("check")
         size = sum(os.path.getsize(os.path.join(r, f)) for r, _, fs in os.walk(path) for f in fs)
         return {
             "build_s": time.time() - t0,

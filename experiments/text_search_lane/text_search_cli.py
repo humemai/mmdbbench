@@ -284,6 +284,7 @@ def _load_body(a):
                 return 1
             want, root = ds["digest"], ds["set_root"]
     info = eng.load(root, store, vectors=ds.get("vectors") if vec else None)
+    core.memory_peak.stage("check")  # what follows is the harness's own work
     if vec and ds["vectors"].get("passage_set"):
         info["passage_set"] = ds["vectors"]["passage_set"]
     info["digest_ok"] = info["digest"] == want["digest"] and info["digest_rows"] == want["rows"]

@@ -638,7 +638,7 @@ def test_a_timed_served_run_whose_server_was_killed_for_memory(tmp_path, monkeyp
 
 
 def test_the_changes_row_says_its_server_was_killed_for_memory(monkeypatch):
-    from vector_lane import changes, containers
+    from vector_lane import changes, containers, engines
 
     def fill(*a, **k):
         raise ConnectionError("the server is gone")
@@ -648,7 +648,8 @@ def test_the_changes_row_says_its_server_was_killed_for_memory(monkeypatch):
     monkeypatch.setattr(changes.memory_peak, "container_peak_by_name_mib", lambda name: None)
     monkeypatch.setattr(containers, "OOM_KILLED", set())
     monkeypatch.setattr(containers, "note_oom", lambda name: containers.OOM_KILLED.add(name))
-    engine = SimpleNamespace(name="vector_lane-x", docker_args=[])
+    engine = engines.ServedEngine.__new__(engines.ServedEngine)
+    engine.name = "vector_lane-x"
     assert changes.run(engine, {"scale": "small"}, None, None, "")["server_oom_killed"] is True
     # killed before the changes started: the cell's own row says it, the changes row does not say it again
     assert "server_oom_killed" not in changes.run(engine, {"server_oom_killed": True}, None, None, "")

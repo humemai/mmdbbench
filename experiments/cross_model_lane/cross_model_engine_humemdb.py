@@ -15,6 +15,7 @@ import time
 
 import cross_model_engines as cm
 import table_engine_humemdb as th
+import memory_peak  # noqa: E402
 
 
 class CmHumemDB(cm.CmBase, th.HumemDBEngine):
@@ -45,14 +46,18 @@ class CmHumemDB(cm.CmBase, th.HumemDBEngine):
                 os.remove(path + suffix)
         self._connect(path)
         t0 = time.time()
+        memory_peak.stage("data")
         for s in self.schema_ddl():
             self.exec(s)
         self.bulk_insert(data_dir)
+        memory_peak.stage("index")
         for s in self.index_ddl():
             self.exec(s)
+        memory_peak.stage("finish")
         self.exec("ANALYZE")
         self.cx.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchall()
         build = time.time() - t0
+        memory_peak.stage("check")
         info = self.load_info(build, path)
         self.close()
         return info

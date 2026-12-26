@@ -183,6 +183,20 @@ def test_judge_vector_fails_low_recall_a_wrong_class_and_a_read_back_that_failed
         "durability_readback": {"flush_interval_sec": 5},
     }
     assert ci.judge_vector([ok], "bounded") == ([], [])
+    served = {**ok, "container_image": "qdrant/qdrant@sha256:0", "cpu_window_client_s": 0.04}
+    assert ci.judge_vector([{**served, "cpu_window_server_s": 0.45}], "bounded") == ([], [])
+    assert "not on the meter" in ci.judge_vector([{**served, "cpu_window_server_s": 0.0}], "bounded")[0][0]
+    assert "not on the meter" in ci.judge_vector([served], "bounded")[0][0]  # a server that could not be read
+    by_class = {**ok, "engine_class": "served", "cpu_window_client_s": 0.04}
+    assert "not on the meter" in ci.judge_vector([by_class], "bounded")[0][0]
+    composed = {**by_class, "engine_class": "composed"}
+    assert "not on the meter" in ci.judge_vector([composed], "bounded")[0][0]
+    embedded = {
+        **by_class,
+        "engine_class": "in-process",
+        "image": "surrealdb/surrealdb@sha256:0",
+    }  # the image is inherited
+    assert ci.judge_vector([{**embedded, "cpu_window_server_s": 0.0}], "bounded") == ([], [])
     cannot = {"backend": "sqlite_vec1", "dataset": "wiki768", "outcome": "cannot express", "reason": "no ip distance"}
     assert ci.judge_vector([cannot], "bounded") == ([], [("sqlite_vec1/wiki768@bounded", "no ip distance")])
     assert len(ci.judge_vector([{**cannot, "reason": None}], "bounded")[0]) == 1

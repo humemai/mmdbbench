@@ -366,6 +366,7 @@ class SQLiteEngine(Engine):
         # (humemai/mmdbbench#880): the class's own `synchronous` (NORMAL at `bounded`), a batch of `LOAD_BATCH` rows, one transaction per batch.
         cx.execute(f"PRAGMA synchronous={self.CLASS_SETTINGS[self.durability]['synchronous']}")
         t0 = time.time()
+        memory_peak.stage("data")
         counts = {}
         for t in self.schema.LOAD_ORDER:
             cols = self.schema.TABLES[t]
@@ -387,10 +388,12 @@ class SQLiteEngine(Engine):
             if batch:
                 flush(batch)
             counts[t] = n
+        memory_peak.stage("index")
         for t, cols, uniq in self.schema.INDEXES:
             cx.execute(
                 f"CREATE {'UNIQUE ' if uniq else ''}INDEX {tpch.index_name(t, cols, uniq)} ON {t} ({', '.join(cols)})"
             )
+        memory_peak.stage("finish")
         cx.execute("ANALYZE")
         cx.execute("PRAGMA wal_checkpoint(TRUNCATE)")
         cx.close()
@@ -530,6 +533,7 @@ class DuckDBEngine(Engine):
                 os.remove(path + suffix)
         cx = duckdb.connect(path, config=self.duckdb_config())
         t0 = time.time()
+        memory_peak.stage("data")
         counts = {}
         for t in self.schema.LOAD_ORDER:
             cols = self.schema.TABLES[t]
@@ -541,11 +545,13 @@ class DuckDBEngine(Engine):
                 f"INSERT INTO {t} SELECT {', '.join(c for c, _ in cols)} FROM read_csv('{os.path.join(data_dir, t + '.tbl')}', "
                 f"delim='|', header=false, columns={{{spec}}})"
             )
-            counts[t] = cx.execute(f"SELECT count(*) FROM {t}").fetchone()[0]
+            counts[t] = memory_peak.aside("check", lambda: cx.execute(f"SELECT count(*) FROM {t}").fetchone())[0]
+        memory_peak.stage("index")
         for t, cols, uniq in self.schema.INDEXES:
             cx.execute(
                 f"CREATE {'UNIQUE ' if uniq else ''}INDEX {tpch.index_name(t, cols, uniq)} ON {t} ({', '.join(cols)})"
             )
+        memory_peak.stage("finish")
         cx.execute("CHECKPOINT")
         cx.close()
         return {
@@ -794,6 +800,7 @@ class PostgresEngine(Engine):
         (index-only scans can skip the heap) and the statistics in one pass, and leaves no freshly loaded rows for autovacuum to pick up in the middle of a timed query;
         then a checkpoint, so the stopped volume is the clean copy every run clones. `cx` is an autocommit connection (VACUUM cannot run in a transaction block).
         https://www.postgresql.org/docs/current/routine-vacuuming.html"""
+        memory_peak.stage("finish")
         cx.execute("VACUUM (ANALYZE)")
         cx.execute("CHECKPOINT")
 
@@ -802,6 +809,7 @@ class PostgresEngine(Engine):
         vol = f"tl_pg_golden_{uuid.uuid4().hex[:8]}"
         _sh("docker", "volume", "create", "--label", RUN_LABEL, vol)
         t0 = time.time()
+        memory_peak.stage("data")
         cx = self._start(vol, data_dir)
         cx.execute(f"CREATE DATABASE {self.DBNAME}")
         cx.close()
@@ -818,12 +826,15 @@ class PostgresEngine(Engine):
                 cx.execute(f"COPY {t} FROM PROGRAM $$sed 's/|$//' /data/{t}.tbl$$ WITH (FORMAT text, DELIMITER '|')")
             else:  # TPC-C: no trailing delimiter, NULL is the empty field
                 cx.execute(f"COPY {t} FROM '/data/{t}.tbl' WITH (FORMAT text, DELIMITER '|', NULL '')")
-            counts[t] = cx.execute(f"SELECT count(*) FROM {t}").fetchone()[0]
+            counts[t] = memory_peak.aside("check", lambda: cx.execute(f"SELECT count(*) FROM {t}").fetchone())[0]
+        memory_peak.stage("index")
         for t, cols, uniq in self.schema.INDEXES:
             cx.execute(
                 f"CREATE {'UNIQUE ' if uniq else ''}INDEX {tpch.index_name(t, cols, uniq)} ON {t} ({', '.join(cols)})"
             )
+        memory_peak.stage("finish")
         self.finish_load(cx)
+        memory_peak.stage("check")
         cx.close()
         _sh("docker", "stop", "-t", "120", self.cname)
         remove_container(self.cname, check=True)

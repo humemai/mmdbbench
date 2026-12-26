@@ -32,6 +32,7 @@ for p_ in (HERE, os.path.dirname(HERE), os.path.join(os.path.dirname(HERE), "tab
     if p_ not in sys.path:
         sys.path.insert(0, p_)
 
+import memory_peak  # noqa: E402
 import graph_data as data  # noqa: E402
 import graph_engine_arcadedb as arcadedb  # noqa: E402
 import graph_engine_bolt as bolt  # noqa: E402
@@ -424,16 +425,20 @@ class BiSQLite(Bi):
         cx.execute("PRAGMA journal_mode=WAL")
         cx.execute("PRAGMA synchronous=OFF")
         t0 = time.time()
+        memory_peak.stage("data")
         cx.execute("BEGIN")
         for s in SQL_SCHEMA:
             cx.execute(s)
         _sql_fill(cx, data_dir)
+        memory_peak.stage("index")
         for i, s in enumerate(SQL_INDEXES):
             cx.execute(f"CREATE INDEX ix_{i} ON {s}")
         cx.execute("COMMIT")
+        memory_peak.stage("finish")
         cx.execute("ANALYZE")
         cx.execute("PRAGMA wal_checkpoint(TRUNCATE)")
         build_s = time.time() - t0
+        memory_peak.stage("check")
         stored = _sql_counts(cx)
         cx.close()
         snb.check_counts("sqlite load", stored, snb.manifest_counts(data_dir))
@@ -760,6 +765,7 @@ class BiArcade(Bi, snb.SnbArcade):
     ]
 
     def after_load(self, plan):
+        memory_peak.stage("finish")
         for q in ("19", "20"):
             self.cy_write(cypher_file(f"bi-{q}-create-graph", self.PORT)[0], {})
 
@@ -817,6 +823,7 @@ class BiLadybug(Bi, snb.SnbLadybug):
         return (convert(r) for r in records)
 
     def after_load(self):
+        memory_peak.stage("finish")
         for q in ("19", "20"):
             self.cx.execute(f"CREATE REL TABLE BI{q}_WEIGHT(FROM Person TO Person, weight INT64)")
             self.cx.execute(cypher_file(f"bi-{q}-create-graph", self.PORT)[0])
@@ -913,17 +920,21 @@ class BiHumemDB(Bi, humem.GraphHumemDB):
         self._connect(path)
         cx = self.cx
         t0 = time.time()
+        memory_peak.stage("data")
         for name, cols, ddl in tables:
             cx.execute(ddl)
             put = f"INSERT INTO {name}({', '.join(cols)}) VALUES ({', '.join('?' * len(cols))})"
             for chunk in sd.batched(sd.rows(data_dir, name)):
                 cx.executemany(put, [[self._value(c, v) for c, v in zip(cols, r)] for r in chunk])
+        memory_peak.stage("index")
         cx.execute(graph)
         for table in self.DATE_INDEXED:
             self._index_date(table)
+        memory_peak.stage("finish")
         cx.execute("ANALYZE")
         cx.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchall()
         build_s = time.time() - t0
+        memory_peak.stage("check")
         counts = self.snb_counts()
         cx.close()
         self.cx = None
@@ -1024,6 +1035,7 @@ class BiMongo(Bi, snb.SnbMongo):
         return [(c, ["id"], {"unique": True}) for c in self.NODE_COLLECTIONS] + [(c, f, {}) for c, f in self.INDEXES]
 
     def after_indexes(self):
+        memory_peak.stage("finish")
         for q in ("19", "20"):
             query = self._text(f"bi-{q}-create-graph")
             self.db[query["aggregate"]].aggregate(query["pipeline"], allowDiskUse=True)

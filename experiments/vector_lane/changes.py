@@ -19,6 +19,7 @@ import memory_peak  # noqa: E402
 import numpy as np
 
 from . import containers, datasets, limits, scoring
+from .engines import container_of
 
 WORKLOAD = "changing_top10"
 DATASET = "caselaw1536"
@@ -368,8 +369,8 @@ def _fill(out, engine, ds, spec, data_root, smoke, cap_s):
         }
     )
     meter = memory_peak.start_meter()
-    name = getattr(engine, "name", None)
-    if name and hasattr(engine, "docker_args"):
+    name = container_of(engine)
+    if name:
         meter.add_container_name(name)
     meter.reset()
     try:
@@ -423,9 +424,7 @@ def run(engine, row, ds, spec, data_root, left_s=None):
             out.update({"outcome": "over cap", "cap_s": e.cap_s, "error": str(e)})
         except Exception as e:  # noqa: BLE001  a failure is a result
             out.update({"outcome": "error", "error": f"{type(e).__name__}: {e}"})
-        if getattr(engine, "name", None) and hasattr(
-            engine, "docker_args"
-        ):  # a served engine: its peak with the changes
+        if container_of(engine):  # a served engine: its peak with the changes
             out["container_peak_mib"] = memory_peak.container_peak_by_name_mib(engine.name)
             containers.note_oom(
                 engine.name

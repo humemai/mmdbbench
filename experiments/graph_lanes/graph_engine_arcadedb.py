@@ -38,6 +38,7 @@ import graph_base  # noqa: E402
 import graph_data as data  # noqa: E402
 import graph_writes as writes  # noqa: E402
 import table_engines as tl  # noqa: E402
+import memory_peak  # noqa: E402
 import hostjob  # noqa: E402
 
 DEPTH = data.MAX_DEPTH
@@ -378,6 +379,7 @@ class GraphArcadeEmbedded(ArcadeGraphBase):
         plan = self.plan(data_dir)
         self.db = arcadedb.create_database(path, **self._kw())
         t0 = time.time()
+        memory_peak.stage("data")
         for st in plan["schema"]:
             self.db.command("sql", st)
         rid = {}
@@ -398,6 +400,7 @@ class GraphArcadeEmbedded(ArcadeGraphBase):
                     gb.new_edges(src, etype, dst, part)
         self.after_load(plan)
         build_s = time.time() - t0  # the clock ends when the queries are allowed; the count check is not part of it
+        memory_peak.stage("check")
         counts = self.verify_load()
         flush = self.read_wal_flush()
         self.db.close()
@@ -563,6 +566,7 @@ class GraphArcadeServer(ArcadeGraphBase):
         self._start(golden)
         container_start_s = time.time() - t_start  # the container start is apart from the clock of the load (#883)
         t0 = time.time()
+        memory_peak.stage("data")
         try:
             self._post("/api/v1/server", {"command": f"create database {DB}"})
             for st in plan["schema"]:
@@ -579,6 +583,7 @@ class GraphArcadeServer(ArcadeGraphBase):
                 raise RuntimeError(f"HTTP {r.status_code} /batch: {r.text[:300]}")
             self.after_load(plan)
             build_s = time.time() - t0
+            memory_peak.stage("check")
             counts = self.verify_load()
             flush = self.read_wal_flush()
             version = self.version()

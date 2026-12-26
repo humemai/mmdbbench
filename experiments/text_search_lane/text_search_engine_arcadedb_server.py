@@ -27,6 +27,7 @@ import time
 import uuid
 
 import text_search_engines as te  # noqa: E402
+import memory_peak  # noqa: E402
 import text_search_data as data  # noqa: E402
 import table_engines as tl  # noqa: E402
 import arcadedb_server as tas  # noqa: E402
@@ -136,6 +137,7 @@ class TextArcadeServer(te.ArcadeTextSql, te.TextMixin, tas.ArcadeServerEngine):
         for i in range(0, len(rows), BATCH):
             self._insert_rows(self.with_tokens(rows[i : i + BATCH]))
         t1 = time.perf_counter()
+        memory_peak.stage("index")
         self._create_indexes()
         t2 = time.perf_counter()
         return {
@@ -265,6 +267,7 @@ class TextArcadeServer(te.ArcadeTextSql, te.TextMixin, tas.ArcadeServerEngine):
                 params[f"v{j}"], params[f"i{j}"] = [float(x) for x in matrix[j]], ids[j]
             stmts.append("COMMIT;")
             self.run("\n".join(stmts), params, language="sqlscript")
+        memory_peak.stage("index")
         self._cmd(f'CREATE INDEX ON docs (vec) LSM_VECTOR METADATA {{ "dimensions": {dim}, "similarity": "COSINE" }}')
         self._vec_dim = dim
 

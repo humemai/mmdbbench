@@ -30,6 +30,7 @@ for p_ in (HERE, GL, os.path.dirname(HERE)):
     if p_ not in sys.path:
         sys.path.insert(0, p_)
 
+import memory_peak  # noqa: E402
 import cross_model_data as data  # noqa: E402
 import table_engines as tl  # noqa: E402
 from cross_model_effort import EffortMixin, ef_ladder  # noqa: E402
@@ -145,6 +146,7 @@ class CmLadybug(EffortMixin, tl.Engine):
             if os.path.exists(path + suffix):
                 os.remove(path + suffix)
         t0 = time.time()
+        memory_peak.stage("data")
         self._open_db(path)
         self.cx.execute(
             f"CREATE NODE TABLE Doc(cid INT64, title STRING, year INT64, court STRING, cites INT64, views INT64, valid INT64, embedding FLOAT[{self.dim}], PRIMARY KEY(cid))"
@@ -177,8 +179,10 @@ class CmLadybug(EffortMixin, tl.Engine):
         del rels
         t_load = time.time() - t0
         t1 = time.time()
+        memory_peak.stage("index")
         self.cx.execute("CALL CREATE_VECTOR_INDEX('Doc', 'ix', 'embedding', metric := 'cosine')")
         index_s = time.time() - t1
+        memory_peak.stage("check")
         rows = self.counts()
         self.close()
         return {

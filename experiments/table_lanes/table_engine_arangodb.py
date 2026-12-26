@@ -29,6 +29,7 @@ import uuid
 
 import arango_common
 import table_engines as tl
+import memory_peak  # noqa: E402
 import hostjob  # noqa: E402
 import table_arango_queries as aq
 import table_mongo_queries as mq
@@ -154,6 +155,7 @@ class ArangoEngine(nat.NativeMixin, tl.Engine):
         vol = f"tl_arango_golden_{uuid.uuid4().hex[:8]}"
         tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, vol)
         t0 = time.time()
+        memory_peak.stage("data")
         ok = False
         counts = {}
         try:
@@ -174,15 +176,19 @@ class ArangoEngine(nat.NativeMixin, tl.Engine):
                 if batch:
                     self._import(col, batch)
                 counts[t] = n
+                memory_peak.stage("check")
                 want = sum(1 for _ in open(os.path.join(data_dir, f"{t}.tbl"), "rb"))
                 if col.count() != want:
                     raise SystemExit(f"{t}: stored {col.count()} of {want} rows, the load lost records")
+                memory_peak.resume("data")
             t_ix = time.time()
+            memory_peak.stage("index")
             for t, cols, uniq in self.schema.INDEXES:
                 self.db.collection(t).add_persistent_index(
                     fields=list(cols), unique=uniq, name=tpch.index_name(t, cols, uniq)
                 )
             index_s = time.time() - t_ix
+            memory_peak.stage("check")
             self.client.close()
             self.db = None
             self._stop()

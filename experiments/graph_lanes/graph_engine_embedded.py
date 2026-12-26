@@ -25,6 +25,7 @@ import graph_base  # noqa: E402
 import graph_data as data  # noqa: E402
 import graph_writes as writes  # noqa: E402
 import table_engines as tl  # noqa: E402
+import memory_peak  # noqa: E402
 import hostjob  # noqa: E402
 
 DEPTH = data.MAX_DEPTH
@@ -117,6 +118,7 @@ class GraphLadybug(writes.CypherWrites, graph_base.GraphBase, tl.Engine):
         t0 = (
             time.time()
         )  # the first statement after the database is open; the id file above is file writing, apart from the clock
+        memory_peak.stage("data")
         for s in self.DDL:
             self.cx.execute(s)
         for s in (
@@ -129,6 +131,7 @@ class GraphLadybug(writes.CypherWrites, graph_base.GraphBase, tl.Engine):
         ):
             self.cx.execute(s)
         build_s = time.time() - t0
+        memory_peak.stage("check")
         counts = self.counts()
         self.close()
         os.remove(ids)

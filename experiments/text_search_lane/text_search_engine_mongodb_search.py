@@ -30,6 +30,7 @@ import os
 import time
 
 import text_search_engines as te  # noqa: E402
+import memory_peak  # noqa: E402
 import text_search_data as data  # noqa: E402
 import table_engines as tl  # noqa: E402
 import mongo_bulk as mb  # noqa: E402
@@ -174,9 +175,11 @@ class TextMongoSearch(mt.TextMongoText):
 
     def ingest_rows(self, rows, run_dir):
         path = os.path.join(run_dir, "docs.ndjson")
+        memory_peak.stage("prepare")
         with open(path, "w") as fh:
             for r in rows:
                 fh.write(json.dumps(r, separators=(",", ":")) + "\n")
+        memory_peak.stage("data")
         t0 = time.perf_counter()
         mb.import_files(
             self.cname,
@@ -187,6 +190,7 @@ class TextMongoSearch(mt.TextMongoText):
             auth=("--username", msc.USER, "--password", msc.PASSWORD, "--authenticationDatabase", "admin"),
         )
         t1 = time.perf_counter()
+        memory_peak.stage("index")
         self._create_index()
         t2 = time.perf_counter()
         os.remove(path)
@@ -286,6 +290,7 @@ class TextMongoSearch(mt.TextMongoText):
                 ],
                 ordered=False,
             )
+        memory_peak.stage("index")
         msc.create_search_index(
             self.coll,
             VINDEX,

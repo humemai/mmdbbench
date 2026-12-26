@@ -125,6 +125,7 @@ def _load_body(a):
     core.track_resources(eng)
     store = p(a.work, "store", a.backend)
     info = eng.load(a.data_root, store)
+    core.memory_peak.stage("check")  # what follows is the harness's own work
     info.update(
         {
             "backend": a.backend,

@@ -25,6 +25,7 @@ for p_ in (HERE, TL, os.path.dirname(HERE)):
     if p_ not in sys.path:
         sys.path.insert(0, p_)
 
+import memory_peak  # noqa: E402
 import bounded_class as bc  # noqa: E402
 
 import graph_data as data  # noqa: E402
@@ -222,14 +223,17 @@ class GraphSQLite(SqlWrites, SqlGraph, tl.SQLiteEngine):
         cx.execute("PRAGMA journal_mode=WAL")
         cx.execute("PRAGMA synchronous=OFF")
         t0 = time.time()
+        memory_peak.stage("data")
         for s in DDL:
             cx.execute(s)
         cx.execute("BEGIN")
         for t, rows in tables.items():
             cx.executemany(f"INSERT INTO {t} VALUES ({', '.join('?' * len(data.TABLES[t]))})", rows)
         cx.execute("COMMIT")
+        memory_peak.stage("index")
         for s in INDEXES:
             cx.execute(s)
+        memory_peak.stage("finish")
         cx.execute("ANALYZE")
         cx.execute("PRAGMA wal_checkpoint(TRUNCATE)")
         cx.close()
@@ -263,12 +267,15 @@ class GraphHumemDBSql(SqlGraph, tl.HumemDBEngine):
         self._connect(path)
         cx = self.cx
         t0 = time.time()
+        memory_peak.stage("data")
         for s in DDL:
             cx.execute(s)
         for t, rows in tables.items():
             cx.executemany(f"INSERT INTO {t} VALUES ({', '.join('?' * len(data.TABLES[t]))})", rows)
+        memory_peak.stage("index")
         for s in INDEXES:
             cx.execute(s)
+        memory_peak.stage("finish")
         cx.execute("ANALYZE")
         cx.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchall()
         cx.close()

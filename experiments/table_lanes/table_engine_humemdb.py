@@ -12,6 +12,7 @@ import time
 
 import table_engines as tl
 import table_tpch as tpch
+import memory_peak  # noqa: E402
 import humemdb_pin  # noqa: E402  (table_engines puts experiments/ on sys.path)
 
 PINNED = humemdb_pin.VERSION  # one version for every lane, humemdb_pin.py
@@ -72,6 +73,7 @@ class HumemDBEngine(tl.SQLiteEngine):
         self._connect(path)
         cx = self.cx
         t0 = time.time()
+        memory_peak.stage("data")
         counts = {}
         for t in self.schema.LOAD_ORDER:
             cols = self.schema.TABLES[t]
@@ -87,10 +89,12 @@ class HumemDBEngine(tl.SQLiteEngine):
             if batch:
                 cx.executemany(sql, batch)
             counts[t] = n
+        memory_peak.stage("index")
         for t, cols, uniq in self.schema.INDEXES:
             cx.execute(
                 f"CREATE {'UNIQUE ' if uniq else ''}INDEX {tpch.index_name(t, cols, uniq)} ON {t} ({', '.join(cols)})"
             )
+        memory_peak.stage("finish")
         cx.execute("ANALYZE")
         cx.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchall()
         version = self.version()

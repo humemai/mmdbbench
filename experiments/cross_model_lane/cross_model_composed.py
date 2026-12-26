@@ -36,6 +36,7 @@ for p_ in (HERE, GL, os.path.dirname(HERE)):
     if p_ not in sys.path:
         sys.path.insert(0, p_)
 
+import memory_peak  # noqa: E402
 import cross_model_data as data  # noqa: E402
 import cross_model_effort as ceff  # noqa: E402
 import table_engines as tl  # noqa: E402
@@ -107,6 +108,7 @@ class Records:
         for rec in batches:
             self.cx.executemany("INSERT INTO records VALUES (?,?,?,?,?,?,?)", rec)
         self.cx.execute("COMMIT")
+        memory_peak.stage("finish")
         self.cx.execute("PRAGMA wal_checkpoint(TRUNCATE)")
 
     def get(self, ids, cols=REC):
@@ -222,6 +224,7 @@ class QdrantVectors:
                 ),
                 wait=True,
             )
+        memory_peak.stage("index")
         self.qc.create_payload_index(self.COLLECTION, "year", field_schema=m.PayloadSchemaType.INTEGER, wait=True)
         for _ in range(3600):
             if self.qc.get_collection(self.COLLECTION).status == m.CollectionStatus.GREEN:
@@ -797,13 +800,17 @@ class CmComposedServed(CmComposed):
             self._container(vols)
             container_start_s = time.time() - t_start  # the container start is apart from the clock of the load (#883)
             t0 = time.time()
+            memory_peak.stage("data")
             self.rec.load(data.iter_record_batches(data_dir, BATCH))
+            memory_peak.stage("data")
             self.vec.load(data.iter_joined(data_dir, BATCH), self.dim)
+            memory_peak.stage("data")
             self.graph.load(
                 ([r[0] for r in recs] for recs in data.iter_record_batches(data_dir, BATCH)),
                 data.iter_edge_batches(data_dir, BATCH),
             )
             build_s = time.time() - t0
+            memory_peak.stage("check")
             rows = self.counts()
             qdrant_index = self.vec.index_readback()
         finally:

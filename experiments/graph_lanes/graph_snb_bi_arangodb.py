@@ -16,6 +16,7 @@ import graph_engine_arangodb as arangodb
 import graph_snb as snb
 import graph_snb_bi as bi
 import snb_data as sd
+import memory_peak  # noqa: E402
 
 COLLECTION = {
     **{n: n.lower() for n in sd.NODES},
@@ -140,8 +141,10 @@ class BiArango(bi.Bi, arangodb.GraphArangoDB):
                     for r in sd.rows(data_dir, f)
                 ),
             )
+        memory_peak.stage("index")
         for i, (c, fields) in enumerate(INDEXES):
             db.collection(c).add_persistent_index(fields=fields, name=f"ix_{i}")
+        memory_peak.stage("finish")
         for q in ("19", "20"):
             for text in aql_file(f"bi-{q}-create-graph")[0]:
                 list(db.aql.execute(text))

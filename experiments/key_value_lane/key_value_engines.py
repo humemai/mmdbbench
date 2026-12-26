@@ -49,6 +49,7 @@ import arcadedb_build as ab  # noqa: E402
 import key_value_data as data  # noqa: E402
 import key_value_durability as kd  # noqa: E402
 import table_engines as tl  # noqa: E402
+import memory_peak  # noqa: E402
 import arango_common  # noqa: E402
 import hostjob  # noqa: E402
 import humemdb_pin  # noqa: E402
@@ -265,6 +266,7 @@ class KVSQLite(KVMixin, tl.SQLiteEngine):
             f"PRAGMA synchronous={SYNCHRONOUS[self.durability]}"
         )  # the class's setting, set explicitly and read back below
         t0, n, batch = time.time(), 0, []
+        memory_peak.stage("data")
         cx.execute(self.TABLE_DDL)
         sql = f"INSERT INTO {data.TABLE} VALUES ({', '.join('?' * (1 + data.FIELD_COUNT))})"
         cx.execute("BEGIN")
@@ -278,9 +280,11 @@ class KVSQLite(KVMixin, tl.SQLiteEngine):
             cx.executemany(sql, batch)
         cx.execute("COMMIT")
         read_back = SYNC_NAMES[cx.execute("PRAGMA synchronous").fetchone()[0]]
+        memory_peak.stage("finish")
         cx.execute("PRAGMA wal_checkpoint(TRUNCATE)")
         cx.close()
         build = time.time() - t0
+        memory_peak.stage("check")
         self.path = path
         dig = self.digest_of(path)
         return {
@@ -587,9 +591,11 @@ class KVRedis(tl.Engine):
         with open(os.path.join(store, "redis_spec.json"), "w") as fh:
             json.dump({"recordcount": spec["recordcount"]}, fh)
         t0 = time.time()
+        memory_peak.stage("data")
         try:
             self._start()
             self._fill(self._connect(), spec["recordcount"])
+            memory_peak.stage("check")
             dig = self.digest()
         finally:
             self._stop()
@@ -747,6 +753,7 @@ class KVHumemDB(KVMixin, tl.Engine):
             if os.path.exists(path + suffix):
                 os.remove(path + suffix)
         t0, n, batch = time.time(), 0, []
+        memory_peak.stage("data")
         cx = humemdb.connect(path, durability=kd.HUMEMDB_DURABILITY[self.durability])
         cx.execute(self.TABLE_DDL)
         sql = f"INSERT INTO {data.TABLE} VALUES ({', '.join('?' * (1 + data.FIELD_COUNT))})"
@@ -760,9 +767,11 @@ class KVHumemDB(KVMixin, tl.Engine):
         if batch:
             cx.executemany(sql, batch)
         read_back = SYNC_NAMES[cx.execute("PRAGMA synchronous").fetchall()[0][0]]
+        memory_peak.stage("finish")
         cx.execute("PRAGMA wal_checkpoint(TRUNCATE)")
         cx.close()
         build = time.time() - t0
+        memory_peak.stage("check")
         self.path = path
         s = humemdb_session(path, self.durability)
         try:
@@ -1041,6 +1050,7 @@ class KVArcadeEmbedded(KVMixin, tl.Engine):
         shutil.rmtree(path, ignore_errors=True)
         db = arcadedb.create_database(path, **self._kw())
         t0, n, batch = time.time(), 0, []
+        memory_peak.stage("data")
         db.command("sql", f"CREATE DOCUMENT TYPE {data.TABLE}")
         for c in (data.KEY_COLUMN, *data.FIELDS):
             db.command("sql", f"CREATE PROPERTY {data.TABLE}.{c} {self.TYPES}")
@@ -1052,7 +1062,9 @@ class KVArcadeEmbedded(KVMixin, tl.Engine):
                 batch = []
         if batch:
             db.insert_many(data.TABLE, batch, parallel=True)
+        memory_peak.stage("index")
         db.command("sql", f"CREATE INDEX ON {data.TABLE} ({data.KEY_COLUMN}) UNIQUE")
+        memory_peak.stage("check")
         stored = ArcadeEmbeddedSession(db).count()
         if stored != n:
             raise SystemExit(f"{data.TABLE}: stored {stored} of {n} records, the load lost records")
@@ -1220,6 +1232,7 @@ class KVArcadeServer(KVMixin, tl.Engine):
         vol = f"kv_adb_golden_{uuid.uuid4().hex[:8]}"
         tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, vol)
         t0, n = time.time(), 0
+        memory_peak.stage("data")
         self._start(vol)
         self.server_command(f"create database {ARCADE_DB}")
         s = self._session()
@@ -1239,7 +1252,9 @@ class KVArcadeServer(KVMixin, tl.Engine):
                 batch = []
         if batch:
             flush(batch)
+        memory_peak.stage("index")
         s.run(f"CREATE INDEX ON {data.TABLE} ({data.KEY_COLUMN}) UNIQUE")
+        memory_peak.stage("check")
         stored = s.count()
         if stored != n:
             raise SystemExit(f"{data.TABLE}: stored {stored} of {n} records, the load lost records")
@@ -1424,6 +1439,7 @@ class KVPostgres(KVMixin, tl.PostgresEngine):
         vol = f"kv_pg_golden_{tl.uuid.uuid4().hex[:8]}"
         tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, vol)
         t0, n = time.time(), 0
+        memory_peak.stage("data")
         cx = self._start(
             vol, None, ("-c", f"synchronous_commit={self.CLASS_SETTINGS[self.durability]['synchronous_commit']}")
         )
@@ -1437,9 +1453,11 @@ class KVPostgres(KVMixin, tl.PostgresEngine):
             for _, k, v in data.iter_records(spec["recordcount"]):
                 cp.write_row((k, *v))
                 n += 1
+        memory_peak.stage("finish")
         cx.execute("ANALYZE")
         cx.execute("CHECKPOINT")
         s = PGSession(cx)
+        memory_peak.stage("check")
         stored = int(cx.execute(f"SELECT count(*) FROM {data.TABLE}").fetchone()[0])
         if stored != n:
             raise SystemExit(f"{data.TABLE}: stored {stored} of {n} records, the load lost records")
@@ -1656,6 +1674,7 @@ class KVMongoDB(KVMixin, tl.Engine):
         vol = f"kv_mongo_golden_{uuid.uuid4().hex[:8]}"
         tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, vol)
         t0, ok = time.time(), False
+        memory_peak.stage("data")
         cl = self._start(vol)
         try:
             tool = tl._sh("docker", "exec", self.cname, "mongoimport", "--version").stdout.splitlines()[0].strip()
@@ -1689,6 +1708,7 @@ class KVMongoDB(KVMixin, tl.Engine):
             log.close()
             if rc:
                 raise SystemExit(f"mongoimport failed (exit {rc}), see {os.path.join(store, 'mongoimport.log')}")
+            memory_peak.stage("check")
             stored = cl[MONGO_DB][data.TABLE].count_documents({})
             if stored != n:
                 raise SystemExit(f"{data.TABLE}: stored {stored} of {n} records, the load lost records")
@@ -2040,6 +2060,7 @@ class KVSurrealDB(KVMixin, tl.Engine):
         vol = f"kv_sdb_golden_{uuid.uuid4().hex[:8]}"
         self._prepare_volume(vol)
         t0, n, ok = time.time(), 0, False
+        memory_peak.stage("data")
         try:
             self._start(vol)
             s = SurrealSession(self.cx)
@@ -2052,6 +2073,7 @@ class KVSurrealDB(KVMixin, tl.Engine):
                     batch = []
             if batch:
                 s._q(f"INSERT INTO {data.TABLE} $docs RETURN NONE", {"docs": batch})
+            memory_peak.stage("check")
             stored = s.count()
             if stored != n:
                 raise SystemExit(f"{data.TABLE}: stored {stored} of {n} records, the load lost records")
@@ -2239,6 +2261,7 @@ class KVSurrealEmbedded(KVSurrealDB):
         path = os.path.join(store, self.DIRNAME)
         shutil.rmtree(path, ignore_errors=True)
         t0, n = time.time(), 0
+        memory_peak.stage("data")
         self._open_store(path)
         s = SurrealSession(self.cx)
         batch = []
@@ -2250,6 +2273,7 @@ class KVSurrealEmbedded(KVSurrealDB):
                 batch = []
         if batch:
             s._q(f"INSERT INTO {data.TABLE} $docs RETURN NONE", {"docs": batch})
+        memory_peak.stage("check")
         stored = s.count()
         if stored != n:
             raise SystemExit(f"{data.TABLE}: stored {stored} of {n} records, the load lost records")
@@ -2487,6 +2511,7 @@ class KVArangoDB(KVMixin, tl.Engine):
         vol = f"kv_arango_golden_{uuid.uuid4().hex[:8]}"
         tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, vol)
         t0, ok = time.time(), False
+        memory_peak.stage("data")
         try:
             self._start(vol)
             self.sysdb.create_database(ARANGO_DB)
@@ -2501,6 +2526,7 @@ class KVArangoDB(KVMixin, tl.Engine):
                     batch = []
             if batch:
                 self._import(col, batch)
+            memory_peak.stage("check")
             stored = int(col.count())
             if stored != n:
                 raise SystemExit(f"{data.TABLE}: stored {stored} of {n} records, the load lost records")

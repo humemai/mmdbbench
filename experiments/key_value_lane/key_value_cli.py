@@ -184,6 +184,7 @@ def _load_body(a):
     # the state the runs use is the bulk load, checked against the digest the generator gives
     store = p(a.work, "store", a.backend)
     info = eng.load(a.data_root, store)
+    core.memory_peak.stage("check")  # what follows is the harness's own work
     info["digest_ok"] = (
         info.get("digest") == params["load_digest"]["digest"]
         and info.get("digest_rows") == params["load_digest"]["rows"]

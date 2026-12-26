@@ -15,6 +15,7 @@ import graph_engine_surrealdb as surreal
 import graph_snb as snb
 import graph_snb_bi as bi
 import snb_data as sd
+import memory_peak  # noqa: E402
 
 # relation table -> ([IN tables], [OUT tables]), from the schema
 RELATIONS = {}
@@ -90,12 +91,14 @@ class BiSurreal(bi.Bi, surreal.SurrealGraphMixin):
                         yield {"in": rid(b, r[1]), "out": rid(a, r[0]), **extra}
 
             self._insert(f"INSERT RELATION INTO {table} $rows RETURN NONE", edges())
+        memory_peak.stage("index")
         for name, table, field in INDEXES:
             self._define_index(name, table, field)
+        memory_peak.stage("finish")
         for name in PRECOMPUTED:
             with surreal.surreal_common.verify_timeout(self.cx):  # part of the load, not a measured query
                 self._retry(surql_file(name))
-        counts = self.snb_counts()
+        counts = memory_peak.aside("check", self.snb_counts)
         snb.check_counts(f"{self.name} load", counts, snb.manifest_counts(data_dir))
         return counts
 

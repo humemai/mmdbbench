@@ -21,6 +21,7 @@ for p_ in (HERE, TL, os.path.dirname(HERE)):
     if p_ not in sys.path:
         sys.path.insert(0, p_)
 
+import memory_peak  # noqa: E402
 import graph_base  # noqa: E402
 import graph_data as data  # noqa: E402
 import graph_writes as writes  # noqa: E402
@@ -71,6 +72,7 @@ class GraphHumemDB(writes.CypherWrites, graph_base.GraphBase, th.HumemDBEngine):
         self._connect(path)
         cx = self.cx
         t0 = time.time()
+        memory_peak.stage("data")
         cx.executescript(SCHEMA)
         cx.executemany("INSERT INTO Person(id, first_name, city) VALUES (?, ?, ?)", tables["person"])
         cx.executemany("INSERT INTO Message(id) VALUES (?)", [(m,) for m, _ in tables["message"]])
@@ -78,9 +80,11 @@ class GraphHumemDB(writes.CypherWrites, graph_base.GraphBase, th.HumemDBEngine):
         cx.executemany("INSERT INTO KNOWS(src, dst, since) VALUES (?, ?, ?)", tables["knows"])
         cx.executemany("INSERT INTO HAS_CREATOR(src, dst) VALUES (?, ?)", [tuple(r) for r in tables["message"]])
         cx.executemany("INSERT INTO HAS_TAG(src, dst) VALUES (?, ?)", [tuple(r) for r in tables["has_tag"]])
+        memory_peak.stage("finish")
         cx.execute("ANALYZE")
         cx.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchall()
         build_s = time.time() - t0
+        memory_peak.stage("check")
         counts = self.counts()  # what the database holds, not the row counts of the input files (#883)
         want = {t: len(r) for t, r in tables.items()}
         cx.close()

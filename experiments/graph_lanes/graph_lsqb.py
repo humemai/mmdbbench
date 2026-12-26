@@ -28,6 +28,7 @@ for p_ in (HERE, os.path.dirname(HERE), os.path.join(os.path.dirname(HERE), "tab
     if p_ not in sys.path:
         sys.path.insert(0, p_)
 
+import memory_peak  # noqa: E402
 import bounded_class as bc  # noqa: E402
 
 import graph_cells as gc  # noqa: E402
@@ -557,6 +558,7 @@ class LsqbSQLite(Lsqb):
         cx.execute("PRAGMA journal_mode=WAL")
         cx.execute("PRAGMA synchronous=OFF")
         t0 = time.time()
+        memory_peak.stage("data")
         cx.execute("BEGIN")
 
         def put(table, rows, width):
@@ -582,14 +584,17 @@ class LsqbSQLite(Lsqb):
         # both directions, as `sql/snb-load.sql` loads it
         cx.execute("INSERT INTO Person_knows_Person SELECT Person2Id, Person1Id FROM Person_knows_Person")
         cx.execute("COMMIT")
+        memory_peak.stage("index")
         for t, cols in SQL_TABLES.items():  # every id column and foreign key, one index each
             for c in cols.split(", "):
                 cx.execute(f"CREATE INDEX ix_{t}_{c} ON {t} ({c})")
+        memory_peak.stage("finish")
         for v in SQL_VIEWS:
             cx.execute(v)
         cx.execute("ANALYZE")
         cx.execute("PRAGMA wal_checkpoint(TRUNCATE)")
         build_s = time.time() - t0 - self.harness_s
+        memory_peak.stage("check")
         one = lambda q: cx.execute(q).fetchone()[0]  # noqa: E731
         counts = {n: one(f"SELECT count(*) FROM {n}") for n in NODES}
         counts.update(dict.fromkeys(TYPES, 0))
@@ -816,11 +821,13 @@ class LsqbLadybug(Lsqb):
                 put(r, (e for f in files for e in edges[f]))
             self._db(path)
             t0 = time.time()
+            memory_peak.stage("data")
             for s in self.DDL:
                 self.cx.execute(s)
             for t in LB_NODES + list(LB_RELS):
                 self.cx.execute(f"COPY {t} FROM '{tmp}/{t}.csv' (header=false)")
             build_s = time.time() - t0
+            memory_peak.stage("check")
         counts = self.counts()
         self.close()
         return {
@@ -902,6 +909,7 @@ class LsqbHumemDB(Lsqb):
         self._connect(path)
         cx = self.cx
         t0 = time.time()
+        memory_peak.stage("data")
         cx.executescript(self.SCHEMA)
 
         def put(stmt, rows):
@@ -913,9 +921,11 @@ class LsqbHumemDB(Lsqb):
             put(f"INSERT INTO {n}(id) VALUES (?)", nodes[n].map(lambda i: (i,)))
         for f, t, a, b in EDGES:
             put(f"INSERT INTO {humem_rel(t, a, b)}(src, dst) VALUES (?, ?)", edges[f])
+        memory_peak.stage("finish")
         cx.execute("ANALYZE")
         cx.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchall()
         build_s = time.time() - t0 - self.harness_s
+        memory_peak.stage("check")
         counts = self.counts()
         cx.close()
         self.cx = None
@@ -1106,7 +1116,7 @@ class LsqbSurreal(Lsqb):
                 ),
             )
         t0 = time.time()
-        counts = self.counts()
+        counts = memory_peak.aside("check", self.counts)
         self.harness_s += time.time() - t0  # the check of the counts is not part of the load
         return counts
 

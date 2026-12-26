@@ -152,7 +152,7 @@ Durability of each engine of the roster, in the words of design 6.6. MongoDB Sea
 | ArangoDB | `waitForSync=false` (collection), `rocksdb.sync-interval` at its default | 100 ms (`rocksdb.sync-interval`, read back) | yes | `waitForSync=true` | none |
 | ArcadeDB (embedded and served) | `arcadedb.txWalFlush=0`, set explicitly at process start (`ARCADEDB_JVM_ARGS` for `arcadedb-jvm`, `ARCADEDB_NATIVE_ISOLATE_ARGS` for `arcadedb`, `JAVA_OPTS` for the server); the engine sets 1 in `production` server mode when it is not set | OS writeback, no time bound (the settings page lists no flush interval) | no | `txWalFlush=1`, data-only sync at every commit | none |
 | CrateDB | `translog.durability='ASYNC'`, `translog.sync_interval='1s'` | 1 s (configured; the default is 5 s); the audit counted the 5 s interval, not 1 s | yes | translog `REQUEST` | none |
-| DuckDB | none: no relaxed setting | none: syncs at every commit | not applicable | none: one cell only | stricter than the class |
+| DuckDB | none: no relaxed setting that is safe after a crash | none: syncs at every commit | not applicable | none: one cell only | stricter than the class |
 | Elasticsearch | `index.translog.durability=async`, `index.translog.sync_interval=1s` | 1 s (configured; the default is 5 s, the minimum 100 ms); the audit counted the 5 s interval, not 1 s | yes | `index.translog.durability=request` | none |
 | MongoDB | write concern `{w: 1, j: false}`, `storage.journal.commitIntervalMs` 100 | 100 ms (journal synced every `commitIntervalMs`, also at 128 kB of buffered records and at a new journal file) | yes | `w=1, j=true` | none |
 | Neo4j | none: no relaxed setting found | none: syncs at every commit | not applicable | none: one cell only | stricter than the class |

@@ -290,8 +290,8 @@ def run_ingest(eng, cell, params, run_dir, files, profile, row, emit):
         }
     )
     row["durability_note"] = (
-        f"the bulk path commits once at its end: the engine was configured `{eng.durability}` explicitly, the setting it ran in is read back in "
-        "`durability_readback`"
+        f"the bulk path commits as its documented form does (`ingest_path`). The class asked for is `{eng.durability}`; the setting the engine ran in is "
+        "read back in `durability_readback`, and `durability_flag` says when it is stricter"
     )
     return row
 

@@ -1340,7 +1340,8 @@ def test_the_parallel_pass_and_the_verdicts_include_the_check_cells(study, tmp_p
 def test_a_stricter_engine_is_flagged_on_the_row_and_has_the_one_cell():
     assert te.TextNeo4j().class_flag() == "stricter" and te.TextElasticsearch().class_flag() is None
     f = bc.row_fields("duckdb", "bounded", {"fsync": "at commit"})
-    assert f["durability_setting"] == "none: no relaxed setting" and f["loss_window_fits_1s"] == "not applicable"
+    assert f["durability_setting"] == "none: no relaxed setting that is safe after a crash"
+    assert f["loss_window_fits_1s"] == "not applicable"
 
 
 def test_an_engine_without_a_row_in_the_design_says_so():

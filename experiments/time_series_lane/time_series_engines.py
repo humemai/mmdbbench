@@ -417,13 +417,13 @@ class TsDuckDB(TsBase, tl.DuckDBEngine):
         self.commit()
 
     def durability_readback(self):
-        """The read-back of 6.6 (`SELECT name, value FROM duckdb_settings()`, the wal, sync and checkpoint entries) beside the fact that the engine has no setting
-        to turn the sync at commit off (flagged `stricter` by design 6.6)."""
+        """The read-back of 6.6 (`SELECT name, value FROM duckdb_settings()`, the wal, sync and checkpoint entries). `fsync_mode=NONE` skips the sync
+        at commit, but DuckDB warns that it may corrupt the file after a crash of the system, so the default stays (flagged `stricter` by design 6.6)."""
         rows = self.cx.execute(
             "SELECT name, value FROM duckdb_settings() WHERE name ILIKE '%wal%' OR name ILIKE '%sync%' OR name ILIKE '%checkpoint%' ORDER BY name"
         ).fetchall()
         return {
-            "fsync": "at commit, not configurable",
+            "fsync": "at commit",
             "duckdb_settings": {n: v for n, v in rows},
             "class_flag": self.class_flag(),
         }

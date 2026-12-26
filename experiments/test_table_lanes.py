@@ -1810,7 +1810,7 @@ def test_an_engine_with_no_relaxed_setting_is_flagged_stricter_and_has_one_cell(
         and f["loss_window"] == "none: syncs at every commit"
     )
     assert (
-        f["durability_setting"] == "none: no relaxed setting"
+        f["durability_setting"] == "none: no relaxed setting that is safe after a crash"
         and f["durability_readback"] == {}
         and f["loss_window_fits_1s"] == "not applicable"
     )

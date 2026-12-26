@@ -54,11 +54,11 @@ ROWS = {
     },
     "duckdb": {
         "label": "DuckDB",
-        "bounded": "none: no relaxed setting",
+        "bounded": "none: no relaxed setting that is safe after a crash",
         "window": "none: syncs at every commit",
         "fits_1s": "not applicable",
         "flag": "stricter than the class",
-        "strict": "fsync at commit, not configurable",
+        "strict": "fsync at commit (`fsync_mode=STANDARD`, the default)",
     },
     "ladybugdb": {
         "label": "LadybugDB",

@@ -103,7 +103,7 @@ BOUNDED = [
         "duckdb",
         (
             "DuckDB",
-            "none: no relaxed setting",
+            "none: no relaxed setting that is safe after a crash",
             "none: syncs at every commit",
             "not applicable",
             "stricter than the class",
@@ -333,9 +333,9 @@ DURABILITY = [
     (
         "DuckDB",
         "duckdb",
-        "fsync at commit, not configurable",
+        "fsync at commit (`fsync_mode=STANDARD`, the default)",
         "the same",
-        "strict by construction; no setting found, so this rests on the count. Read-back: `SELECT name, value FROM duckdb_settings() WHERE name ILIKE '%wal%' OR '%sync%' OR '%checkpoint%'`. Audit: 1.000 per commit (the vendor default is the same).",
+        "`fsync_mode=NONE` skips the sync, but DuckDB warns that it may corrupt the file after a crash of the system, so it is not used. Read-back: `SELECT name, value FROM duckdb_settings() WHERE name ILIKE '%wal%' OR '%sync%' OR '%checkpoint%'`. Audit: 1.000 per commit (the vendor default is the same).",
         {"by_construction": True},
     ),
     (

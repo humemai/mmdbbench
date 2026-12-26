@@ -146,8 +146,11 @@ def test_the_work_folder_is_a_setting_or_the_first_disk_with_room(tmp_path):
     name = "build-scratch/small-pass-20261227"
     assert pick(999) == f"{a}/{name}"
     assert pick(10) == f"{b}/{name}"
+    assert pick(549) == f"{b}/{name}"  # room for the work folder but not for docker's volumes beside it
     assert pick(999, WORK_ROOT="/x") == "/x"
-    (a / name / "mmdbbench").mkdir(parents=True)
+    (a / name).mkdir(parents=True)
+    assert pick(10) == f"{b}/{name}"  # a folder that `setup` never passed does not hold the choice
+    (a / name / ".work-root").touch()
     assert pick(10) == f"{a}/{name}"  # a folder in use stays when its disk fills
 
 
@@ -407,7 +410,7 @@ def test_the_sample_check_has_a_claim_after_text_data():
 
 def test_the_work_folder_is_not_the_one_of_the_trials():
     """#794: stores, calibration peaks, and the vector schedule of the trials must not be reused."""
-    assert config()["WORK_NAME"] == "small-pass-20261227"
+    assert config()["WORK_NAME"] == os.path.basename(os.path.normpath(KIT))
 
 
 def test_every_lane_plan_reads_the_calibration_walls_and_the_kit_plans_again_after_calibrate():

@@ -642,7 +642,10 @@ run() {
     setup | pull)
         docker info > /dev/null || { echo "docker is not up"; return 4; }
         local t; for t in jq zstd; do command -v "$t" > /dev/null || { echo "$t is missing: graph-inputs needs it"; return 4; }; done
-        [ "$OUT" != setup ] || check_disk "$MIN_FREE_GB" "$MIN_FREE_DOCKER_GB" || return $?
+        if [ "$OUT" = setup ]; then
+            check_disk "$MIN_FREE_GB" "$MIN_FREE_DOCKER_GB" || return $?
+            touch "$WORK_ROOT/.work-root" || return 1 # config.env keeps this folder from here on
+        fi
         if [ "${PAR_LOCAL:-0}" != 1 ]; then
             [ "$HARNESS_SHA" != __SET_AT_SEAL__ ] || { echo "HARNESS_SHA is not set"; return 2; }
             [ -d "$HARNESS/.git" ] || git clone --quiet "$HARNESS_URL" "$HARNESS"

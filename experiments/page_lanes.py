@@ -10,9 +10,9 @@ LANES: list[dict] = [
     {
         "slug": "table-oltp",
         "title": "Table OLTP",
-        "measures": "Point lookups, inserts, updates, deletes, and small transactions on relational tables, with one client and with eight at the same time. Latency and throughput.",
-        "data": "TPC-H tables",
-        "queries": "short operations of this benchmark on the TPC-H tables, and the TPC-H refresh functions",
+        "measures": "Point lookups, inserts, updates, deletes, and small transactions on relational tables, with one client and with several at the same time. Latency and throughput.",
+        "data": "TPC-H tables and TPC-C with 10 warehouses",
+        "queries": "short operations of this benchmark on the TPC-H tables, the TPC-H refresh functions, and the five TPC-C transactions (not TPC results)",
     },
     {
         "slug": "table-olap",
@@ -40,14 +40,14 @@ LANES: list[dict] = [
         "title": "Graph OLTP",
         "measures": "Neighbours, short paths, and reachability on a social network graph, and adding, changing, and deleting people, messages, and friendships. Latency.",
         "data": "LDBC Social Network Benchmark",
-        "queries": "G01 to G05 and G10 to G14 of this benchmark on the LDBC data, not LDBC results",
+        "queries": "G01 to G05 and G10 to G14 of this benchmark, and LDBC SNB Interactive v1, whole; not LDBC results",
     },
     {
         "slug": "graph-olap",
         "title": "Graph OLAP",
         "measures": "Triangles, two-hop paths, and grouped counts over the whole graph. Time to answer.",
         "data": "LDBC Social Network Benchmark",
-        "queries": "G06 to G09 of this benchmark on the LDBC data, not LDBC results",
+        "queries": "G06 to G09 of this benchmark, LSQB, and BI1 to BI20 of LDBC SNB BI on its first snapshot, without the daily updates; not LDBC results",
     },
     {
         "slug": "vector",

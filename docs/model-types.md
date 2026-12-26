@@ -29,7 +29,7 @@ The label says how the data is stored. It says nothing about speed, and a plain 
 | graph | ArcadeDB embedded JVM, ArcadeDB embedded native, ArcadeDB server JVM, ArcadeDB server native, ArcadeDB embedded JVM, no analytical view | built-in: vertex and edge types | [docs](https://docs.arcadedb.com/arcadedb/concepts/graphs) |
 | graph | ArangoDB server | built-in: document and edge collections | [docs](https://docs.arango.ai/arangodb/3.12/concepts/data-structure/collections/) |
 | graph | SurrealDB embedded, SurrealDB server | built-in: `TYPE RELATION` tables | [docs](https://surrealdb.com/docs/reference/query-language/statements/define/table) |
-| graph | HumemDB embedded | built-in: `CREATE NODE TABLE` and `CREATE REL TABLE` | [docs](https://docs.humem.ai/humemdb/latest/data-models/#graph) |
+| graph | HumemDB embedded | built-in: `CREATE NODE TABLE` and `CREATE REL TABLE`, or `CREATE PROPERTY GRAPH` over SQL tables (the LDBC SNB suites) | [docs](https://docs.humem.ai/humemdb/latest/data-models/#graph) |
 | graph | Neo4j | built-in: nodes and relationships | [docs](https://neo4j.com/docs/getting-started/appendix/graphdb-concepts/) |
 | graph | LadybugDB | built-in: node and relationship tables | [docs](https://docs.ladybugdb.com/cypher/data-definition/create-table/) |
 | vector | ArcadeDB embedded JVM, ArcadeDB embedded native, ArcadeDB server JVM, ArcadeDB server native | built-in: an `LSM_VECTOR` index | [docs](https://docs.arcadedb.com/arcadedb/concepts/vector-search) |

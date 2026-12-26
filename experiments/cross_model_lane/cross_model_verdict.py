@@ -30,7 +30,7 @@ def operations(doc):
     return {k: v for k, v in doc.items() if isinstance(v, dict) and k.startswith("CM")}
 
 
-def verdict(op, rec, floor, forms=None):
+def verdict(op, rec, floor):
     """One row: the effort and the verdict of `op` under the mean rule, from `rec["effort"]["steps"]`."""
     eff = rec.get("effort")
     out = {"op": op, "form": rec.get("form"), "form_outcome": rec.get("outcome")}
@@ -38,18 +38,6 @@ def verdict(op, rec, floor, forms=None):
         out.update(effort=None, verdict="no vector step", note="no effort record")
         return out
     mode = eff.get("mode")
-    if mode == "follows":
-        src = (forms or {}).get(eff.get("from"), {})
-        base = verdict(eff["from"], src, floor)
-        # the effort is inherited; the recall of CM07's own bindings is measured in its timed cell, not here
-        out.update(
-            effort=base.get("effort"),
-            knob=base.get("knob"),
-            mode=mode,
-            verdict="effort of " + eff["from"],
-            note="recall of its own bindings is not in the record",
-        )
-        return out
     out.update(mode=mode, knob=eff.get("knob"))
     if mode != "ladder":
         out.update(
@@ -74,7 +62,7 @@ def verdict(op, rec, floor, forms=None):
 
 def verdict_rows(doc, floor):
     forms = operations(doc)
-    return [verdict(op, forms[op], floor, forms) for op in sorted(forms)]
+    return [verdict(op, forms[op], floor) for op in sorted(forms)]
 
 
 def table(rows):

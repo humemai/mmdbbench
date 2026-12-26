@@ -211,3 +211,7 @@ This replaces the exact scan by `vec1_cos_distance`, a function that 0.8.0 does 
 ## Amendment of 2026-12-26: HumemDB 0.8.1 answers the filtered step from its index (Refs #794; added before any timed run of the next pass)
 
 The pin moves from HumemDB 0.8.0 to 0.8.1, whose vector index also answers a nearest-rows search over a join. CM02 uses that documented form (`FROM vectors v JOIN records r ON r.id = v.id WHERE r.year BETWEEN ? AND ? ORDER BY vector_distance(...) LIMIT 10`), so it is approximate. It follows the rule for an index form without an effort setting: the form runs once on every binding, and stays when the mean recall reaches 0.95; else the exact form runs. The load also checks that the plan of CM02 uses the index. CM11 ranks exactly by definition and does not change.
+
+## Amendment of 2026-12-27: CM07 chooses its search effort on its own bindings (Refs #794; added before any timed run of the next pass)
+
+CM07 took the effort that CM01 had chosen on other queries, but its recall was judged on its own. With 20 bindings per operation, an effort that reaches 0.95 for CM01 can stay just under it for CM07, by the choice of queries alone, and then CM07 shows no speed. CM07 now follows the rule of every other operation: the smallest rung of the ladder whose mean recall over the bindings of the operation reaches 0.95. The rungs are tried with the read form of CM01, which is the vector step of CM07, on the bindings of CM07; nothing is written. The same holds for every engine with a search effort.

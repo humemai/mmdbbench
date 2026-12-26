@@ -407,27 +407,6 @@ def test_docker_is_asked_once_per_server_when_the_count_can_be_read(tmp_path, mo
     assert read()["kills"] is None and calls[-1] == "{{.State.OOMKilled}}"
 
 
-@pytest.mark.parametrize(
-    "prior,want",
-    [
-        (
-            {"outcome": "out of memory", "effort": {"mode": "error", "outcome": "out of memory", "error": "x"}},
-            "out of memory",
-        ),
-        ({"outcome": "out of memory", "tried": []}, "out of memory"),
-        ({"outcome": "answered", "effort": {"mode": "error", "error": "HTTP 500"}}, "error"),
-        ({"outcome": "over cap", "tried": []}, "error"),
-    ],
-    ids=["the search ran out of memory", "stopped with its server killed", "the search failed", "stopped at the cap"],
-)
-def test_an_operation_that_follows_a_search_without_a_rung_has_no_effort_of_its_own(prior, want):
-    import cross_model_effort as ceff
-
-    eng = types.SimpleNamespace(EFFORT_KNOB="ef", EFFORT_OPS=("CM01",), EFFORT_FOLLOWS={"CM07": "CM01"})
-    rec = ceff.qualify_effort(eng, "CM07", {"CM01": prior}, {"CM07": [{}]}, {})
-    assert rec and rec["outcome"] == want and rec["mode"] == "error" and ceff.apply(eng, rec) is None
-
-
 def test_the_graph_log_gives_seconds_only_for_over_cap(tmp_path, monkeypatch, steps, capsys):  # noqa: F811
     import graph_cli
 

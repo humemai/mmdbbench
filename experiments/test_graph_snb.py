@@ -104,7 +104,12 @@ def test_an_in_process_engine_replays_the_stand_in(root, tmp_path, name, module)
     eng.load(root, str(tmp_path / "store"))
     eng.open(str(tmp_path / "store"), str(tmp_path / "run"), True)
     forms = snb.replay(eng, root, eng.is_syntax_error)
+    added = next(o["p"] for o in sd.ops(root) if o["q"] == "INS1")
+    alone = max(int(r[0]) for r in sd.rows(root, "Person")) + 10**9  # a new person, who knows nobody
+    eng.snb_update("INS1", {**added, "personId": alone})
+    path = getattr(eng, eng.QUERY_FORM)("IC13", {"person1Id": added["personId"], "person2Id": alone})
     eng.close()
+    assert path == [(-1,)]
     assert {f["outcome"] for f in forms.values()} <= {"answered", "rewrite"}, {
         q: f for q, f in forms.items() if f["outcome"] not in ("answered", "rewrite")
     }

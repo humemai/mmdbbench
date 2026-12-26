@@ -4,7 +4,8 @@ A data root of its own (`snb_data`), loaded into a store of its own: nothing of 
 `make-synth --suite snb` for the stand-in).
 
 Query texts (`snb_queries/`): the Cypher of `ldbc_snb_interactive_v1_impls` (Apache-2.0) in `cypher/`; an engine's own file of the same name replaces one, and its
-`rewrite:` line says why; `fixed/` holds the three official texts that give wrong answers on Neo4j itself (IC1, IS7, INS1). `sqlite/` is the reference: the official PostgreSQL texts ported to SQLite. A query an engine cannot run ends `cannot express` with the
+`rewrite:` line says why; `fixed/` holds the three official texts that give wrong answers on Neo4j itself (IC1, IS7, INS1). The official IC13 gives no row
+for two people without a path, where the definition says -1: the client answers -1 then, for every engine that runs the text. `sqlite/` is the reference: the official PostgreSQL texts ported to SQLite. A query an engine cannot run ends `cannot express` with the
 engine's own error. ArangoDB (`arangodb/`), SurrealDB (`surrealdb/`), and MongoDB (`mongodb/`, aggregation pipelines as JSON) have languages LDBC publishes no text for: their queries are written from the definitions, and a
 file has a `rewrite:` line only where it is not the engine's plain idiom.
 
@@ -172,6 +173,8 @@ class _Cypher(Snb):
     def snb_rows(self, q, params):
         text, _ = cypher_text(q, self.PORT)
         rows = self.cypher_rows(text, params)
+        if q == "IC13" and not rows:  # no path: -1 by the definition, but the official MATCH leaves no row
+            return [(-1,)]
         order = CYPHER_ORDER.get(q)
         return [tuple(r[i] for i in order) for r in rows] if order else rows
 

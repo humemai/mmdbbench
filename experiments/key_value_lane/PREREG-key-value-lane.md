@@ -270,4 +270,4 @@ What stays: the trace, the mixes and distributions of the 0.17.0 workload files,
 
 ## Amendment of 2026-12-26: how the ArcadeDB server receives rows (Refs #1026; added before any timed run of the next pass)
 
-The load of the server sends `INSERT ... CONTENT :rows`, 1,000 records bound as data per request. One command is one transaction. Before, each was a `sqlscript` of one `INSERT` per record. The server returns the inserted records, which the script did not. No query answer, limit, or data changes.
+The load of the server sends `BEGIN; INSERT ... CONTENT :rows; COMMIT;` as one `sqlscript`, 1,000 records bound as data per request. One request is one transaction. Before, each was a `sqlscript` of one `INSERT` per record. The answer is one small row, as before, not the inserted records. No query answer, limit, or data changes.

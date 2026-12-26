@@ -1153,7 +1153,7 @@ class KVArcadeServer(KVMixin, tl.Engine):
     USER, PASSWORD = "root", os.environ.get("KV_ARCADEDB_PASSWORD", "kvbench-local-only")
     MULTI_PROCESS_WRITERS = True
     LOAD_BATCH = 1000
-    INGEST_PATH = "HTTP `INSERT ... CONTENT :rows`, 1,000 records bound as data per request, one transaction each (the server has no faster loader here), the UNIQUE index built after the load"
+    INGEST_PATH = "HTTP `BEGIN; INSERT ... CONTENT :rows; COMMIT;`, 1,000 records bound as data per request, one transaction each (the server has no faster loader here), the UNIQUE index built after the load"
 
     def __init__(self, cpus="0-5", mem_gb=6, durability=kd.DEFAULT_CLASS):
         kd.init_engine(self, cpus, mem_gb, durability)
@@ -1229,7 +1229,7 @@ class KVArcadeServer(KVMixin, tl.Engine):
         batch = []
 
         def flush(rows):
-            s.run(f"INSERT INTO {data.TABLE} CONTENT :rows", {"rows": rows})
+            s.run(f"BEGIN;\nINSERT INTO {data.TABLE} CONTENT :rows;\nCOMMIT;", {"rows": rows}, language="sqlscript")
 
         for _, k, v in data.iter_records(spec["recordcount"]):
             batch.append({data.KEY_COLUMN: k, **dict(zip(data.FIELDS, v))})

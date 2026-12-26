@@ -395,4 +395,4 @@ Where an earlier section says otherwise, it describes an earlier pass.
 
 ## Amendment of 2026-12-26: how the ArcadeDB server receives rows (Refs #1026; added before any timed run of the next pass)
 
-The load and the insert batch of the server send `INSERT INTO docs CONTENT :rows`, 1,000 documents bound as data per request, and reads go to `/query`. One command is one transaction. Before, each was a `sqlscript` of one `INSERT` per record. The server returns the inserted records, which the script did not. No query answer, limit, or data changes.
+The load and the insert batch of the server send `BEGIN; INSERT INTO docs CONTENT :rows; COMMIT;` as one `sqlscript`, 1,000 documents bound as data per request, and reads go to `/query`. One request is one transaction. Before, each was a `sqlscript` of one `INSERT` per record. The answer is one small row, as before, not the inserted records. No query answer, limit, or data changes.

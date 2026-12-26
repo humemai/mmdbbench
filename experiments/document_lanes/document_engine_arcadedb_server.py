@@ -4,7 +4,7 @@ It is the embedded class `DocArcade` with one difference, the client path: the c
 the embedded class's own code, and `self.db` is `HttpDb`, a thin object with the embedded package's `query`, `command`, `begin`, `commit` and `rollback` that sends each call over HTTP
 (`POST /api/v1/command/<db>`, a transaction as `begin`, `commit` and `rollback` with the session id header) to the server of the table lanes (`table_engine_arcadedb_server.ArcadeServerEngine`:
 the container of the pinned image, one container per run on a copy of the loaded volume, `txWalFlush` in `JAVA_OPTS`, or a `-D` argument of the native executable, read back from `schema:database`).
-The load is `INSERT INTO Work CONTENT :rows` over HTTP, 1,000 documents bound as data per request (one command is one transaction), the three indexes after the load.
+The load is `BEGIN; INSERT INTO Work CONTENT :rows; COMMIT;` over HTTP, 1,000 documents bound as data per request (one transaction; the answer is one row, not the documents), the three indexes after the load.
 """
 
 import json
@@ -29,7 +29,7 @@ class _Rows(list):
         return self[0] if self else None
 
 
-INSERT_ROWS = "INSERT INTO Work CONTENT :rows"
+INSERT_ROWS = "BEGIN;\nINSERT INTO Work CONTENT :rows;\nCOMMIT;"  # a script answers with its commit; the bare command returns every document
 
 
 class HttpDb:
@@ -114,9 +114,9 @@ class DocArcadeServer(tas.ArcadeServerEngine, de.DocArcade):
         return self.db.command("sql", sql, *p).to_list()
 
     def d03(self, docs):
-        """The batch as one command with the documents bound as data, `INSERT INTO Work CONTENT :rows`, the form of this class's own load; one command is one transaction. The client encodes the
+        """The batch as one request with the documents bound as data, `INSERT INTO Work CONTENT :rows` in one transaction, the form of this class's own load. The client encodes the
         documents here, inside the clock, as the clients of the other engines encode inside their call."""
-        self.db.command("sql", INSERT_ROWS, {"rows": docs})
+        self.db.command("sqlscript", INSERT_ROWS, {"rows": docs})
 
     def open(self, store, run_dir, writable):
         tas.ArcadeServerEngine.open(self, store, run_dir, writable)

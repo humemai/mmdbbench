@@ -2404,6 +2404,7 @@ class _ArcadeOps:
     }
     vector_note = "does not apply: not built in this class (the LSM_VECTOR index is approximate, so a top-10 filtered on the court type needs an over-fetch that is checked against the 0.90 floor of INV6; it has not been built)"
     COLS = "id, ver, court_full_name, court_jurisdiction, court_type, date_filed"
+    INSERT_ROWS = "INSERT INTO cases CONTENT :rows"
     LEDGER_SEED = ("INSERT INTO ledger SET k = 'a', v = :a", "INSERT INTO ledger SET k = 'b', v = :b")
     LEDGER_MOVE = ("UPDATE ledger SET v = v + 1 WHERE k = 'a'", "UPDATE ledger SET v = v - 1 WHERE k = 'b'")
 
@@ -2472,7 +2473,7 @@ class _ArcadeOps:
         k = op["k"]
         if k == "insert":
             names = ("id", "ver", "court_full_name", "court_jurisdiction", "court_type", "date_filed")
-            return "INSERT INTO cases CONTENT :rows", {"rows": [dict(zip(names, r[:6])) for r in payload]}
+            return self.INSERT_ROWS, {"rows": [dict(zip(names, r[:6])) for r in payload]}
         if k == "update":
             return (
                 "UPDATE cases SET ver = :ver, court_full_name = :n, court_jurisdiction = :j, court_type = :t, date_filed = :d WHERE id = :id",
@@ -2632,9 +2633,10 @@ class ArcadeLife(_ArcadeOps, ServedLife):
     def sql(self, text, session=None, lang="sql", **params):
         # a read goes to the endpoint for statements that only read, which opens no transaction
         endpoint = "query" if lang == "sql" and text.lstrip().upper().startswith("SELECT") else "command"
-        body, _ = self._http(
-            f"/api/v1/{endpoint}/{self.DB}", {"language": lang, "command": text, "params": params}, session=session
-        )
+        request = {"language": lang, "command": text, "params": params}
+        if text == self.INSERT_ROWS:
+            request["limit"] = 1  # rows of the answer; without it the server returns every inserted record
+        body, _ = self._http(f"/api/v1/{endpoint}/{self.DB}", request, session=session)
         return body["result"]
 
     def _server(self, command):

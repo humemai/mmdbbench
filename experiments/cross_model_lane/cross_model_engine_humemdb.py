@@ -53,13 +53,32 @@ class CmHumemDB(cm.CmBase, th.HumemDBEngine):
             f"ORDER BY distance LIMIT {k})"
         )
 
+    def index_plans(self):
+        """{operation: the lines of `EXPLAIN QUERY PLAN`} of the whole statement of every operation with an unfiltered vector step. The operations
+        build the statements themselves; `fetch` explains them in place of running them. CM07 runs the step alone, inside its transaction."""
+        plans, binding = {}, {"q": [1.0] * int(self.dim), "year_min": 0}
+
+        def explain(op):
+            def fetch(sql, params=()):
+                plans[op] = [str(r[-1]) for r in self.cx.execute(f"EXPLAIN QUERY PLAN {sql}", tuple(params)).fetchall()]
+                return []
+
+            return fetch
+
+        try:
+            for op in ("cm01", "cm03", "cm04", "cm12"):
+                self.fetch = explain(op.upper())
+                getattr(self, op)(binding)
+            explain("CM07")(self.top_sql(False), self.top_params(binding, False))
+        finally:
+            del self.fetch  # the method of the class again
+        return plans
+
     def check_plan(self):
-        """The unfiltered step asks the vector index, or the load ends: a change of the statement or of the engine must not turn it into an exact scan in silence."""
-        rows = self.cx.execute(
-            f"EXPLAIN QUERY PLAN {self.top_sql(False)}", (self.qv([1.0] * int(self.dim)),)
-        ).fetchall()
-        if not any("humemdb_vector_search" in str(r[-1]) for r in rows):
-            raise RuntimeError(f"the vector step does not use the index {self.INDEX}: {[r[-1] for r in rows]}")
+        """Every unfiltered step asks the vector index, or the load ends: a change of a statement or of the engine must not turn it into an exact scan in silence."""
+        for op, lines in self.index_plans().items():
+            if not any("humemdb_vector_search" in line for line in lines):
+                raise RuntimeError(f"the vector step of {op} does not use the index {self.INDEX}: {lines}")
 
     def create_vector_index(self):
         self.cx.cypher(

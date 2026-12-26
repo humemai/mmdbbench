@@ -11,6 +11,7 @@ import os
 import re
 import sys
 import time
+import types
 
 import pytest
 
@@ -324,6 +325,32 @@ def test_the_reference_engine_answers_every_operation(tmp_path, root, prepared):
         f = _qualify(tmp_path / op, root, prepared, ce.CmSQLite, op)
         assert f["outcome"] == "answered", (op, f)
         assert f["form"] == ce.CmSQLite.KIND[op]
+
+
+def test_humemdb_explains_the_statements_that_the_cells_run(monkeypatch):
+    """Each operation with an unfiltered vector step is explained as a whole, and one that reads every vector ends the load."""
+    cls = ce.ENGINES["humemdb"]
+    e = object.__new__(cls)
+    e.dim, asked = 3, []
+
+    class Connection:
+        def __init__(self, lines):
+            self.lines = lines
+
+        def execute(self, sql, params):
+            asked.append(sql)
+            assert sql.count("?") == len(params)
+            return types.SimpleNamespace(fetchall=lambda: [(0, 0, 0, line) for line in self.lines])
+
+    e.cx = Connection(["SCAN humemdb_vector_search VIRTUAL TABLE INDEX 7:"])
+    e.check_plan()
+    assert [sql.startswith("EXPLAIN QUERY PLAN WITH top AS") for sql in asked] == [True] * 4 + [False]
+    assert asked[-1] == f"EXPLAIN QUERY PLAN {e.top_sql(False)}"  # CM07
+    assert sum(f"LIMIT {ce.data.CM12_K})" in sql for sql in asked) == 1
+    assert "fetch" not in vars(e)
+    e.cx = Connection(["SCAN v"])
+    with pytest.raises(RuntimeError, match="CM01 does not use the index"):
+        e.check_plan()
 
 
 def test_humemdb_answers_every_operation_with_its_own_cosine_distance(tmp_path, root, prepared):

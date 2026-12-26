@@ -149,7 +149,7 @@ class DocArcadeServer(tas.ArcadeServerEngine, de.DocArcade):
             batch = []
 
             def flush(docs):
-                self.run(INSERT_ROWS, {"rows": docs})
+                self.run(INSERT_ROWS, {"rows": docs}, language="sqlscript")
 
             for _, d, _ in data.iter_docs(self.load_files(data_dir)):
                 batch.append(d)
@@ -179,7 +179,7 @@ class DocArcadeServer(tas.ArcadeServerEngine, de.DocArcade):
             "volume": vol,
             "indexes": self.index_plan(),
             "server_version": version,
-            "ingest_path": f"`{INSERT_ROWS}` over HTTP, {BATCH} documents bound as data per request, one transaction each, indexes after the load; `arcadedb.txWalFlush={flush_class}` (class `{self.durability}`) at process start",
+            "ingest_path": f"`{' '.join(INSERT_ROWS.split())}` over HTTP, {BATCH} documents bound as data per request, one transaction each, indexes after the load; `arcadedb.txWalFlush={flush_class}` (class `{self.durability}`) at process start",
         }
 
 

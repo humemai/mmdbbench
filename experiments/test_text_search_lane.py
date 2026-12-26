@@ -2567,6 +2567,16 @@ def test_the_load_builds_the_vectors_into_the_store_and_writes_their_state(study
     assert info["vector_breadth"] is None or info["vector_recall"] is not None
 
 
+@pytest.mark.parametrize("found, outcome", [(60, "reached"), (30, "not reached")])
+def test_an_index_with_no_search_effort_has_its_recall_measured_and_is_not_stopped(found, outcome):
+    import text_search_engine_humemdb as th
+
+    e = _depth_engine(th.TextHumemDB)
+    e.vector_top = lambda q, k: e.exact_top([q], k)[0][:found]
+    e.calibrate_vectors()
+    assert (e.breadth, e.vector_recall, e.vector_recall_depth, e.vector_outcome) == (None, found / 60, 60, outcome)
+
+
 def test_the_calibration_queries_are_never_timed_bindings():
     import numpy as np
 

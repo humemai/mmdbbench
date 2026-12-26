@@ -937,10 +937,12 @@ def test_the_effort_of_cm07_follows_cm01_and_an_exact_engine_skips_the_ladder(pr
         and r["readback"] == 200
     )
     assert eff.qualify_effort(e, "CM06", f, params, golden) is None  # no vector step
-    for name in ("sqlite", "humemdb"):
+    for name, mode, word in (("sqlite", "exact", "exact"), ("humemdb", "no_knob", "approximate")):
         cls = ce.ENGINES[name]
         r = eff.qualify_effort(object.__new__(cls), "CM01", {}, params, golden)
-        assert r["mode"] == "exact" and "exact" in r["note"] and eff.apply(object.__new__(cls), r) is None
+        assert r["mode"] == mode and word in r["note"] and eff.apply(object.__new__(cls), r) is None
+    r = eff.qualify_effort(object.__new__(ce.ENGINES["humemdb"]), "CM02", {}, params, golden)
+    assert r["mode"] == "exact_form" and "exact" in r["note"]  # the filtered step
 
 
 def test_the_ladder_rungs_are_the_dense_lanes_beam_values_continued_upward():

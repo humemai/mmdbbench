@@ -122,6 +122,8 @@ def judge_passes(passes, floor=None):
 def describe(eng, op):
     """The record of an operation that has no ladder, or None when the engine has a ladder for it."""
     knob = getattr(eng, "EFFORT_KNOB", None)
+    if op in getattr(eng, "EFFORT_EXACT_OPS", ()):
+        return {"mode": "exact_form", "knob": knob, "note": "the vector step of this operation is the exact form"}
     if getattr(eng, "EFFORT_NA", "") and knob is None:
         mode = "exact" if getattr(eng, "EFFORT_EXACT", True) else "no_knob"
         return {"mode": mode, "knob": None, "note": eng.EFFORT_NA}

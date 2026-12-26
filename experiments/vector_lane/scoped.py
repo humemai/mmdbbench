@@ -306,6 +306,10 @@ class _HumemDB(Scoped):
         for s in WORKLOADS
     }
     EXACT_FORM = FORM
+    breadth_note = "exact over the rows that pass: SQL with a `WHERE` does not ask the vector index"
+
+    def index_facts(self):
+        return {**super().index_facts(), "index_search": "not used by these searches: exact over the rows that pass"}
 
     def load(self, base):
         values = self.values(len(base))

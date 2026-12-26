@@ -541,7 +541,7 @@ class Meter:
         return out
 
     def read_now(self):
-        """(owned MiB, file MiB) of everything now, or None. None too when a server container cannot be read: the client's memory alone is not the memory of a served engine."""
+        """(owned MiB, file MiB) of everything now, or None. None too when one part, the client or a server container, cannot be read: a part is not the memory of the engine."""
         parts = []
         if self.client_dir:
             parts.append(_stat_owned_file(_read(self.client_dir + "/memory.stat")))
@@ -551,12 +551,12 @@ class Meter:
         with self.lock:
             expected = len(self.cids) + len(self.names)
         servers = [_stat_owned_file(_read(d + "/memory.stat")) for d in dirs]
-        if len(dirs) != expected or None in servers:
+        if len(dirs) != expected or None in servers or None in parts:
             return None
         for d in dirs:
             self.swap_max.add(cgroup_swap_max(d))
-        parts = [p for p in (*parts, *servers) if p]
-        return (sum(p[0] for p in parts), sum(p[1] for p in parts)) if parts else None
+        parts += servers
+        return sum(p[0] for p in parts), sum(p[1] for p in parts)
 
     def sample(self):
         t0 = time.perf_counter()

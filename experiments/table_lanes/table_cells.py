@@ -21,6 +21,7 @@ import table_tpcc as tpcc
 import table_tpch as tpch
 import hostjob  # noqa: E402
 import humemdb_copy  # noqa: E402
+import humemdb_engine  # noqa: E402
 import memory_peak  # noqa: E402
 import pagecache  # noqa: E402
 import row_provenance  # noqa: E402
@@ -479,11 +480,13 @@ def run_olap(eng, cell, form, queries, ref, row, cap_s=core.CAP_S, w=core.W_TIME
     reps = 1 if cold > core.COLD_REDUCE_S else w
     last = cold_rows
     checks = [(ok, note)]  # the cold answer and every timed repetition are checked, not the last one alone (#878)
+    humemdb_engine.watch(eng)
     for _ in range(reps):
         rows, dt = one(timed=True)  # the repetitions the median is taken over; the cold run is not in the CPU figure
         times.append(dt * 1000)
         last = rows
         checks.append(check_answer(rows, ref, n, full))
+    humemdb_engine.stop(eng, row)
     ok2, note2 = checks[-1]
     failed = [c for c in checks if c[0] is False]
     if failed:
@@ -969,6 +972,7 @@ def run_envelope(cell, eng, store, run_dir, claim_cpus, emit, writable, body, ha
     except Exception as e:
         row["close_error"] = str(e)[:200]
     if cell.get("backend") == "humemdb":
+        row.setdefault(humemdb_engine.FIELD, None)  # null: a cell whose reads are not watched
         row["copy_bytes"] = humemdb_copy.copy_bytes(run_dir)  # after the close, so outside every timed part
     row.update(
         cov.end(row.get("exec_t0"), row.get("exec_t1"))

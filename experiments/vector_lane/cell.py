@@ -21,6 +21,7 @@ from .engines import bc
 from .engines import ENGINES, CannotExpress, Config, NotInstalled
 from .schedule import SEED
 import hostjob  # noqa: E402
+import humemdb_engine  # noqa: E402
 import pagecache  # noqa: E402
 import row_provenance  # noqa: E402
 
@@ -220,11 +221,13 @@ def _measure_scoped(row, engine, spec, ds, cell, calibrate, calibrate_if_missing
     )
     warm = slice(EXACT_WARM) if exact_scan else slice(None)
     run(qs[warm], cs[warm])  # warm pass, untimed
+    humemdb_engine.watch(engine)
     memory_peak.window_mark("start")  # the CPU window is the timed loop only (#901)
     t0 = time.perf_counter()
     ids, secs = run_search_pass(engine, qs, conds=cs)
     wall = time.perf_counter() - t0
     memory_peak.window_mark("end", len(qs))
+    humemdb_engine.stop(engine, row)
     rec, short, outside = answers.recall(ds.base, qs, ids, spec.tol)
     row["answers_sha256"] = answers_sha256(ids)
     row.update(scoring.latency_summary(secs))
@@ -547,11 +550,13 @@ def run_cell(
         run_search_pass(
             engine, ds.queries[: row["query_subset"]["warm"]] if "query_subset" in row else ds.queries
         )  # warm pass, untimed
+        humemdb_engine.watch(engine)
         memory_peak.window_mark("start")
         t0 = time.perf_counter()
         ids, secs = run_search_pass(engine, ds.queries)
         wall = time.perf_counter() - t0
         memory_peak.window_mark("end", len(ds.queries))
+        humemdb_engine.stop(engine, row)
         row.update(meter.cpu_fields())
         rec, _ = scoring.recall_by_score(spec.score_metric, ds.base, ds.queries, ids, ds.gt_scores, spec.tol)
         row["answers_sha256"] = answers_sha256(ids)

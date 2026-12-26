@@ -1,6 +1,6 @@
 """The DuckDB copy HumemDB may keep beside its database file (`<file>-duckdb*`, on by default since 0.6.0), as a figure of its own on a HumemDB row (humemai/mmdbbench#1017).
 
-A timed read of HumemDB may be answered by SQLite or by that copy, and the lanes do not record which (0.7.0 names it, `cursor.engine` and `result.engine`). The copy is built while a cell reads, so it is not in the
+A timed read of HumemDB may be answered by SQLite or by that copy, and `read_engines` on the row says which (humemdb_engine.py). The copy is built while a cell reads, so it is not in the
 disk of the built store (`disk_bytes`): `copy_bytes` lists it separately. Read after the last query and the close of the engine, never inside a timed part.
 """
 

@@ -1,0 +1,50 @@
+"""Which engine answered the timed reads of a HumemDB cell, as `read_engines` on its row (humemai/mmdbbench#1020).
+
+HumemDB answers a read from SQLite or from its DuckDB copy, and says which on the cursor and on the Cypher result (`engine`, from 0.7.0). `watch` puts a counting connection in
+the place of `eng.cx` right before the timed executions of a read cell, and `stop` puts the plain one back right after them. The field counts statements, not executions: a
+query of three statements adds three per execution.
+
+Counting costs about 0.3 microseconds per statement inside the clock, a tenth of a point read by key. So only the cells whose executions are whole queries are watched. On every
+other HumemDB row (point reads, writes, key-value, several clients) the field is null: not recorded, and not a statement about the engine.
+"""
+
+FIELD = "read_engines"
+
+
+class Watched:
+    """A HumemDB connection that counts the engine of every `execute` and `cypher`; everything else goes to the connection itself."""
+
+    def __init__(self, cx):
+        self.plain = cx
+        self.counts = {}
+        self._execute, self._cypher = cx.execute, cx.cypher
+
+    def __getattr__(self, name):
+        return getattr(self.plain, name)
+
+    def execute(self, *args):
+        cursor = self._execute(*args)
+        self.counts[cursor.engine] = self.counts.get(cursor.engine, 0) + 1
+        return cursor
+
+    def cypher(self, *args, **params):
+        result = self._cypher(*args, **params)
+        self.counts[result.engine] = self.counts.get(result.engine, 0) + 1
+        return result
+
+
+def is_humemdb(eng):
+    return type(getattr(eng, "cx", None)).__module__.split(".")[0] == "humemdb"
+
+
+def watch(eng):
+    """Count from here on; nothing for another database."""
+    if is_humemdb(eng):
+        eng.cx = Watched(eng.cx)
+
+
+def stop(eng, row):
+    """The counts since `watch` go on the row, and the engine has its plain connection again; nothing when `watch` did nothing."""
+    if isinstance(getattr(eng, "cx", None), Watched):
+        row[FIELD] = dict(sorted(eng.cx.counts.items())) or None
+        eng.cx = eng.cx.plain

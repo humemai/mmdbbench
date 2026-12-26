@@ -171,6 +171,8 @@ def test_the_parameters_are_the_first_five_published_sets_that_return_rows():
         (v, n) for a, b in zip(bi.PICKS["1"]["16a"], range(5)) for v, n in (("16a", a), ("16b", b))
     ]
     assert [b["p"]["n"] for b in bi._sample(rows, 5)] == [0, 0, 1, 1, 2, 2, 3, 3, 4, 4]  # a size without picks
+    more = [b["p"]["n"] for b in bi._sample(rows, 7, bi.PICKS["1"]) if b["variant"] == "16a"]
+    assert more == [*bi.PICKS["1"]["16a"], 0, 1]  # topped up from the start of the file
     sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "tools"))
     from pick_snb_bi_parameters import positions
 

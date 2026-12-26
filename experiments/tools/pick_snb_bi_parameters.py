@@ -31,7 +31,7 @@ def positions(answer, rows):
 
 
 def main(store, parameters, variants):
-    differ = 0
+    differ, checked = 0, set()
     with tempfile.TemporaryDirectory(dir=os.path.dirname(os.path.abspath(store))) as run:
         eng = bi.ENGINES["sqlite"](cpus="0-1", mem_gb=4)
         eng.open(store, os.path.join(run, "run"), False)
@@ -39,12 +39,16 @@ def main(store, parameters, variants):
             for variant in sorted({v for v, _ in published}):
                 if variants and variant not in variants:
                     continue
+                checked.add(variant)
                 got = positions(lambda p, q=q: eng.sql(q, p), [p for v, p in published if v == variant])
                 used = list(bi.PICKS["1"].get(variant, range(WANTED)))
                 differ += got != used
                 print(f"BI{variant}: {got}" + ("" if got == used else f"  the data root uses {used}"), flush=True)
         eng.close()
-    return 1 if differ else 0
+    unknown = sorted(set(variants) - checked)
+    if unknown:
+        print(f"no such variant: {', '.join(unknown)} (they are named 1, 2a, 2b, 3, ...)", file=sys.stderr)
+    return 1 if differ or unknown else 0
 
 
 if __name__ == "__main__":

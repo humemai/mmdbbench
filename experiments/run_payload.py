@@ -57,21 +57,51 @@ import page_build  # noqa: E402
 import small_pass  # noqa: E402
 import table_cells  # noqa: E402
 import table_core  # noqa: E402
+import table_tpcc  # noqa: E402
 import text_search_cells  # noqa: E402
 import text_search_data  # noqa: E402
 import time_series_cells  # noqa: E402
 from page_lanes import LANES  # noqa: E402
 
-# lane of the kit (and of the roster) -> (name of its folder under the work root, `cell_list`, the scales of the small size)
+TPCC_WAREHOUSES = 10  # the small size, as in the kit's config.env
+
+
+def table_cells_with_tpcc(names, scale):
+    return table_cells.cell_list(names, scale, TPCC_WAREHOUSES)
+
+
+# kit -> (name of its folder under the work root, `cell_list`, the scales of the small size). A kit is a lane of the roster, or a suite of the
+# graph lane with a data root of its own (`LANE_OF`)
 KITS = {
-    "table": ("table", table_cells.cell_list, ["tpch_small"]),
+    "table": ("table", table_cells_with_tpcc, ["tpch_small"]),
     "document": ("document", document_cells.cell_list, ["openalex_small"]),
     "graph": ("graph", graph_cells.cell_list, [graph_cells.scale_name("small")]),
+    "graph_lsqb": ("graph_lsqb", graph_cells.cell_list, ["lsqb_small"]),
+    "graph_snb": ("graph_snb", graph_cells.cell_list, ["snbiv1_small"]),
+    "graph_snb_bi": ("graph_snb_bi", graph_cells.cell_list, ["snbbi_small"]),
     "key_value": ("kv", key_value_cells.cell_list, [key_value_cells.SCALE]),
     "lifecycle": ("lifecycle", lifecycle_cells.cell_list, ["small"]),
     "text_search": ("text", text_search_cells.cell_list, ["beir_nq_small"]),
     "time_series": ("ts", time_series_cells.cell_list, [time_series_cells.scale_name("small")]),
     "cross_model": ("cross_model", cross_model_cells.cell_list, [cross_model_cells.scale_name("small")]),
+}
+
+# these run without the arm that has no Graph Analytical View, which an SNB schema does not have (`SNB_BACKENDS` of the kit)
+SNB_KITS = ("graph_snb", "graph_snb_bi")
+LANE_OF = {"graph_lsqb": "graph", "graph_snb": "graph", "graph_snb_bi": "graph"}
+
+NOT_LDBC = "Run by us with the LDBC queries and data, not audited: these are not LDBC Benchmark Results."
+# A published suite inside a lane has its own data, stores, and tables: scale prefix of its cells -> (suffix of the table ids, name in the titles, the
+# sentence under each of its tables)
+SUITES = {
+    "tpcc": ("tpcc", "TPC-C", f"{table_tpcc.NOTE[0].upper()}{table_tpcc.NOTE[1:]}."),
+    "lsqb": ("lsqb", "LSQB", NOT_LDBC),
+    "snbiv1": ("snb-interactive", "LDBC SNB Interactive", NOT_LDBC),
+    "snbbi": (
+        "snb-bi",
+        "LDBC SNB BI",
+        f"{NOT_LDBC} BI1 to BI20 run on the first snapshot; the daily batches of inserts and deletes are left out.",
+    ),
 }
 
 # the outcomes that have figures, and the ones that are shown as their own word
@@ -132,7 +162,7 @@ COMPARES = "Run {run} does not compare with run 26.12, because the design change
 # the sentences on what a latency holds (#901) and on who runs the benchmark (#788, "Rules"): both are promised for the page
 LATENCY = (
     "**What a latency holds.** A latency includes the database's driver and the connection to it. A client waits for each answer "
-    "before it sends the next operation: one client, or eight where a test says so. "
+    "before it sends the next operation: one client, or several at the same time where a test says so. "
     "A 99th percentile needs at least 1,000 operations."
 )
 WHO = (
@@ -182,19 +212,27 @@ def registered_vector_cells():
     return schedule.small_cells(support)
 
 
-def registered_cells(lane):
+def lane_of(kit):
+    return LANE_OF.get(kit, kit)
+
+
+def registered_cells(kit):
     """{cell id: cell} of a kit, for the engines of the roster."""
-    _, cell_list, scales = KITS[lane]
-    names = [name for name, _ in small_pass.ROSTER[lane]]
+    _, cell_list, scales = KITS[kit]
+    names = [name for name, _ in small_pass.ROSTER[lane_of(kit)]]
+    if kit in SNB_KITS:
+        names = [name for name in names if not name.endswith("_nogav")]
     return {table_core.cell_id(c): c for scale in scales for c in cell_list(names, scale)}
 
 
 def load_over_cap(lane, cell, records):
     """The record of `records` (a verdict's `loads_over_cap`) that says the load this cell needs passed its limit or ran out of memory, or None."""
-    name = cell["backend"]
+    name = table_core.store_name(cell)
     if lane == "text_search":
         cls, config = text_search_cells.split_workload(cell["workload"])
-        name = f"{name}.{config}.{text_search_data.BY_SCALE[cell['scale']]}" + (".vec" if cls == "T08" else "")
+        name = f"{cell['backend']}.{config}.{text_search_data.BY_SCALE[cell['scale']]}" + (
+            ".vec" if cls == "T08" else ""
+        )
     return next((r for r in records if r["name"] == name and r.get("scale") in (None, cell["scale"])), None)
 
 
@@ -216,12 +254,24 @@ def check_outcome(lane, cid, outcome):
         raise PayloadError(f"{lane}: unknown outcome {outcome!r} of cell {cid}")
 
 
+def run_remarks(cell):
+    """What a reader must know beside the figures of a cell that answered: transactions that never went through (TPC-C, counted over all its runs with
+    their warm-up), and a kill that lost an older change than the class allows (lifecycle, #915)."""
+    out = []
+    if cell.get("failed_transactions"):
+        out.append(f"{cell['failed_transactions']:,} transactions failed, warm-up included")
+    if cell.get("window_flag"):
+        out.append(f"{cell['window_flag']} (oldest lost {cell['lost_age_ms_max']:,.0f} ms)")
+    return out
+
+
 def runs_stat(cell):
     """The runs a figure is read from, with the spread and short flags of the verdict."""
     n = len(cell["runs_used"]) if "runs_used" in cell else cell.get("n", 0)
     flags = [
         flag for key, flag in (("short", "short"), ("spread_over_limit", "spread over the limit")) if cell.get(key)
     ]
+    flags += run_remarks(cell)
     return {"text": ", ".join([str(n), *flags])}
 
 
@@ -526,14 +576,19 @@ def table_block(table_id, digests=True):
     return block if digests else {**block, "showDigests": False}
 
 
-def lane_blocks(overview, size, details, arcade):
-    """The blocks of a lane section: the overview, size and cost, then the per-operation tables and the ArcadeDB versions, collapsed."""
+def lane_blocks(overview, size, details, arcade, suite=None):
+    """The blocks of a lane section, or of one suite in it: the overview, size and cost, then the per-operation tables and the ArcadeDB versions, collapsed."""
     blocks = [table_block(t["id"], False) for t in [*overview, *size]]
     for summary, tables in (
         ("Per-operation tables, with the lowest and highest run and the number of runs", details),
         ("ArcadeDB, all four versions", arcade),
     ):
         if tables:
+            summary = (
+                f"{suite}: {summary[0].lower() if summary.startswith('Per') else summary[0]}{summary[1:]}"
+                if suite
+                else summary
+            )
             blocks.append({"type": "details", "summary": summary, "body": [table_block(t["id"]) for t in tables]})
     return blocks
 
@@ -609,14 +664,28 @@ SIZE_COLUMNS = [LOAD_COLUMN, MEMORY_COLUMN, CPU_COLUMN, DISK_COLUMN]
 
 
 def slug_of(lane, cell):
-    """The lane slug of the page: the table, document and graph kits hold an OLTP and an OLAP lane each, named on the cell."""
-    return cell["lane"].replace("_", "-") if lane in ("table", "document", "graph") else lane.replace("_", "-")
+    """The slug that the tables of a cell start with: the section of the page (the table, document and graph lanes hold an OLTP and an OLAP section each,
+    named on the cell), then the suite when the cell belongs to one (`SUITES`)."""
+    slug = cell["lane"].replace("_", "-") if lane in ("table", "document", "graph") else lane.replace("_", "-")
+    suite = SUITES.get(cell["scale"].split("_")[0])
+    return f"{slug}-{suite[0]}" if suite else slug
+
+
+def section_of(slug):
+    """(the section of the page that a slug of `slug_of` belongs to, the name of its suite or None, the sentence under its tables or None)."""
+    for suffix, name, note in SUITES.values():
+        if slug.endswith(f"-{suffix}"):
+            return slug.removesuffix(f"-{suffix}"), name, note
+    return slug, None, None
 
 
 def workload_label(lane, workload):
     if lane == "key_value":
         letter, clients = key_value_cells.split_workload(workload)
         return f"workload {letter}, {clients} client{'' if clients == 1 else 's'}"
+    if lane == "table" and table_tpcc.is_tpcc(workload):
+        clients = table_tpcc.clients_of(workload)
+        return f"transactions, {clients} client{'' if clients == 1 else 's'}"
     if lane == "text_search":
         cls, config = text_search_cells.split_workload(workload)
         clients = client_runner.split(workload)[1]
@@ -703,11 +772,12 @@ def scored(table, registered, notes):
     return page_build.keep_under(table, *sentences)
 
 
-def kit_tables(lane, verdict, source):
-    """({lane slug: (tables, blocks)} of one kit, missing cell ids)."""
-    registered = registered_cells(lane)
+def kit_tables(kit, verdict, source):
+    """({slug: (tables, blocks)} of one kit, missing cell ids)."""
+    lane = lane_of(kit)
+    registered = registered_cells(kit)
     found = {cid: c for cid, c in verdict.get("cells", {}).items() if not cid.endswith(table_core.AA_SUFFIX)}
-    check_cells(lane, found, registered)
+    check_cells(kit, found, registered)
     over = verdict.get("loads_over_cap", [])
     missing = []
     for cid, cell in registered.items():
@@ -716,7 +786,7 @@ def kit_tables(lane, verdict, source):
             if rec:
                 found[cid] = {"outcome": rec.get("outcome", "over cap"), "runs_used": []}
             else:
-                missing.append(f"{lane}: {cid}")
+                missing.append(f"{kit}: {cid}")
     if missing:
         return {}, missing
     for cid, cell in found.items():
@@ -784,8 +854,8 @@ def kit_tables(lane, verdict, source):
             table_of(table_id, title, cells[0][1]["scale"], source, main, [FLAG_COLUMN, *columns])
         )
     out = {}
-    scale = KITS[lane][2][0]
     for slug, data in per_slug.items():
+        scale = next(c["scale"] for c in registered.values() if slug_of(lane, c) == slug)
         overview = overview_tables(slug, source, overview_rows(data["rows_of"], order))
         figures = (lane, slug, data["workloads"], registered, found, verdict.get("loads", {}), versions, source)
         size = [size_table(*figures)]
@@ -810,9 +880,24 @@ def kit_tables(lane, verdict, source):
             durability += strict_cost_tables(lane, slug, registered, found, flags[slug], scale, source, versions)
         stored_as(lane, [*overview, *size, *data["details"], *arcade])  # after the flag: "stored as" stays first
         not_measured(lane, overview, [*size, *durability, *data["details"]])
+        for table in overview:  # a database is a column there, so what its runs column says is told under the table
+            for name, label, _ in order:
+                if label not in table["columns"]:
+                    continue
+                for cid, c in registered.items():
+                    if c["backend"] != name or slug_of(lane, c) != slug or c["durability_class"] == "strict":
+                        continue
+                    remarks = run_remarks(found[cid])
+                    if remarks:
+                        page_build.keep_under(
+                            table, f"{label}, {workload_label(lane, c['workload'])}: {'; '.join(remarks)}."
+                        )
+        note = section_of(slug)[2]
+        for table in [*overview, *size, *durability, *data["details"], *arcade] if note else []:
+            page_build.keep_under(table, note)
         out[slug] = (
             [*overview, *size, *durability, *data["details"], *arcade],
-            lane_blocks(overview, [*size, *durability], data["details"], arcade),
+            lane_blocks(overview, [*size, *durability], data["details"], arcade, section_of(slug)[1]),
         )
     return out, []
 
@@ -838,7 +923,11 @@ def size_table(lane, slug, workloads, registered, found, loads, versions, source
         outcome = cell.get("outcome", "answered")
         word = None if outcome in FIGURES else outcome
         # the store the query cells of this lane open
-        store = f"{text_search_data.BY_SCALE[c['scale']]}/{name}.aligned" if lane == "text_search" else name
+        store = (
+            f"{text_search_data.BY_SCALE[c['scale']]}/{name}.aligned"
+            if lane == "text_search"
+            else table_core.store_name(c)
+        )
         record = loads.get(store) or {}
         gone = outcome if outcome in ("over cap", "out of memory", "not run") else "not recorded"
         disk = recorded(record.get("store_bytes"), 1048576) or {"text": gone}
@@ -877,7 +966,9 @@ def size_table(lane, slug, workloads, registered, found, loads, versions, source
 
 
 def _title(slug):
-    return next(ln["title"] for ln in LANES if ln["slug"] == slug)
+    section, suite, _ = section_of(slug)
+    title = next(ln["title"] for ln in LANES if ln["slug"] == section)
+    return f"{title}, {suite}" if suite else title
 
 
 def vector_tables(verdict, versions, source):
@@ -1056,18 +1147,24 @@ def build_payload(results, run):
             f"run.json of {name} needs host.name and lane_overrides.<lane>.data; lacking for: {', '.join(lacking) or 'host'}"
         )
     by_slug, missing, all_versions = {}, [], {}
-    for lane, (folder, _, _) in KITS.items():
+    for kit, (folder, _, _) in KITS.items():
+        lane = lane_of(kit)
         rel = f"{folder}/work/verdicts.json"
         absent = []
         verdict = read_json(results / rel, absent)
-        tables, lost = kit_tables(lane, verdict, rel)
+        tables, lost = kit_tables(kit, verdict, rel)
         if lane == "text_search":
             notes = sample_check_notes(results, verdict, absent)
             for table in tables.get("text-search", ([], []))[0]:
                 scored(table, registered_cells(lane), notes)
         missing += [f"no file {p}" for p in absent] + lost
-        by_slug.update(tables)
-        all_versions[lane] = verdict.get("engine_versions", {})
+        for slug, (of_slug, blocks) in tables.items():  # the suites of a section come after its own tables
+            section = by_slug.setdefault(section_of(slug)[0], ([], []))
+            section[0].extend(of_slug)
+            section[1].extend(blocks)
+        of_lane = all_versions.setdefault(lane, {})
+        for engine, seen in verdict.get("engine_versions", {}).items():
+            of_lane[engine] = sorted({*of_lane.get(engine, []), *seen})
     absent = []
     rel = "vector/run/verdict.json"
     verdict = read_json(results / rel, absent)

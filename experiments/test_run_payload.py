@@ -7,6 +7,7 @@ import ast
 import contextlib
 import io
 import json
+import re
 from pathlib import Path
 
 import bounded_class as bc
@@ -85,7 +86,7 @@ def kit_verdict(lane, special=None):
                 )
             )
     verdict = analyze.verdicts(rows, None, {"needed_spread": 5})
-    stores = {c["backend"] for c in rp.registered_cells(lane).values()}
+    stores = {table_core.store_name(c) for c in rp.registered_cells(lane).values()}
     if lane == "text_search":
         stores = {f"nq/{b}.aligned" for b in stores}
     verdict["loads"] = {s: {"build_s": 7.0, "index_s": 1.0, "store_bytes": 3 * 1048576} for s in stores}
@@ -285,19 +286,26 @@ def test_every_write_lane_has_the_settings_and_the_cost_of_strict(built):
     """Design 3.0, "What the page shows about durability": both tables beside the write cells, never ranked, and `strict` in no other table."""
     _, payload = built
     write = {
-        rp.slug_of(lane, c)
+        rp.slug_of(rp.lane_of(lane), c)
         for lane in rp.KITS
         for c in rp.registered_cells(lane).values()
         if c["durability_class"] != "-"
     }
     ids = {t["id"] for t in payload["tables"]}
     assert {i.removesuffix("-durability") for i in ids if i.endswith("-durability")} == write
-    assert {i.split("-strict-cost")[0] for i in ids if "-strict-cost" in i} == write
+    strict = {
+        rp.slug_of(rp.lane_of(lane), c)
+        for lane in rp.KITS
+        for c in rp.registered_cells(lane).values()
+        if c["durability_class"] == "strict"
+    }
+    assert write - strict == {"table-oltp-tpcc", "graph-oltp-snb-interactive"}  # suites with no check cell of their own
+    assert {i.split("-strict-cost")[0] for i in ids if "-strict-cost" in i} == strict
     for table in payload["tables"]:
         if is_durability(table["id"]):
             assert not any("best" in s for e in table["entries"] for s in e["metrics"].values()), table["id"]
             slug = table["id"].split("-durability")[0].split("-strict-cost")[0]
-            blocks = payload["lane_blocks"][slug]
+            blocks = payload["lane_blocks"][rp.section_of(slug)[0]]
             assert {"type": "benchmarkTable", "tableId": table["id"], "showDigests": False} in blocks
         else:
             assert not any("strict" in e["backend"] or "@strict" in e["workload"] for e in table["entries"])
@@ -526,6 +534,112 @@ def test_every_arcadedb_version_has_its_size_and_cost(built):
             "ArcadeDB embedded native",
             "ArcadeDB server JVM",
         }
+
+
+def test_every_suite_has_its_own_tables_in_the_section_of_its_lane(built):
+    """TPC-C, LSQB, and the two LDBC suites: other data than the lane's own queries, so never in one table with them."""
+    root, payload = built
+    tables = {t["id"]: t for t in payload["tables"]}
+    assert len(tables) == len(payload["tables"])
+    of_section = payload["lane_tables"]
+    for section, slug, name, scale, operations in (
+        ("table-oltp", "table-oltp-tpcc", "Table OLTP, TPC-C", "tpcc_small", 3),
+        ("graph-olap", "graph-olap-lsqb", "Graph OLAP, LSQB", "lsqb_small", 9),
+        ("graph-oltp", "graph-oltp-snb-interactive", "Graph OLTP, LDBC SNB Interactive", "snbiv1_small", 29),
+        ("graph-olap", "graph-olap-snb-bi", "Graph OLAP, LDBC SNB BI", "snbbi_small", 20),
+    ):
+        mine = [i for i in of_section[section] if i.startswith(slug)]
+        assert {f"{slug}-overview-embedded", f"{slug}-overview-server", f"{slug}-size"} <= set(mine)
+        assert all(tables[i]["title"].startswith(name) for i in mine)
+        assert (
+            sum(tables[i]["dataset"] == scale and i != f"{slug}-durability" and i != f"{slug}-arcadedb" for i in mine)
+            == operations
+        )
+        note = rp.section_of(slug)[2]
+        assert all(note in json.dumps(tables[i]) for i in mine)
+        shown = json.dumps(payload["lane_blocks"][section])
+        assert all(f'"{i}"' in shown for i in mine)
+    # the size of a TPC-C row is of the TPC-C store, not of the TPC-H one
+    verdict = json.loads((root / rp.KITS["table"][0] / "work/verdicts.json").read_text())
+    verdict["loads"]["sqlite.tpcc_small"]["store_bytes"] = 40 * 1048576
+    got, missing = rp.kit_tables("table", verdict, "x")
+    disk = {
+        slug: next(
+            e for t in got[slug][0] if t["id"] == f"{slug}-size" for e in t["entries"] if e["backend_key"] == "sqlite"
+        )
+        for slug in ("table-oltp", "table-oltp-tpcc")
+    }
+    assert not missing
+    assert [disk[s]["metrics"]["disk MiB"]["median"] for s in disk] == [3, 40]
+
+
+def test_the_cells_are_the_ones_the_kit_runs():
+    """The engine lists of the kit's config.env, not of the roster: the two SNB suites leave one arm out."""
+    text = (HERE.parent / "research/studies/small-pass-20261227/config.env").read_text()
+    listed = dict(re.findall(r"^([A-Z]+_BACKENDS)=(\S+)", text, re.M))
+    of_kit = {
+        "table": "TL",
+        "document": "DL",
+        "graph": "GL",
+        "graph_lsqb": "GL",
+        "graph_snb": "SNB",
+        "graph_snb_bi": "SNB",
+        "key_value": "KV",
+        "lifecycle": "LL",
+        "text_search": "TX",
+        "time_series": "TS",
+        "cross_model": "CM",
+    }
+    assert set(of_kit) == set(rp.KITS)
+    for kit, prefix in of_kit.items():
+        ran = {c["backend"] for c in rp.registered_cells(kit).values()}
+        assert ran == set(listed[f"{prefix}_BACKENDS"].split(",")), kit
+    assert f"TPCC_WAREHOUSES={rp.TPCC_WAREHOUSES}\n" in text
+
+
+def test_failed_transactions_are_shown():
+    verdict = kit_verdict("table")
+    cid = next(
+        i
+        for i, c in rp.registered_cells("table").items()
+        if (c["backend"], c["workload"]) == ("sqlite", "tpcc.4clients")
+    )
+    verdict["cells"][cid]["failed_transactions"] = 1200
+    tables = {t["id"]: t for t in rp.kit_tables("table", verdict, "x")[0]["table-oltp-tpcc"][0]}
+    runs = {e["backend_key"]: e["metrics"]["runs"]["text"] for e in tables["table-oltp-tpcc-tpcc-4clients"]["entries"]}
+    assert runs["sqlite"] == "3, 1,200 transactions failed, warm-up included" and runs["humemdb"] == "3"
+    assert any("1,200 transactions failed" in s for s in tables["table-oltp-tpcc-overview-embedded"]["conditions"])
+    assert not any("transactions failed" in s for s in tables["table-oltp-tpcc-overview-server"]["conditions"])
+
+
+def test_a_lost_change_older_than_the_window_is_shown():
+    verdict = kit_verdict("lifecycle")
+    cid = next(
+        i
+        for i, c in rp.registered_cells("lifecycle").items()
+        if (c["backend"], c["workload"], c["durability_class"]) == ("sqlite", "kill", "bounded")
+    )
+    verdict["cells"][cid].update(window_flag="over the window", lost_age_ms_max=1500.4)
+    tables = rp.kit_tables("lifecycle", verdict, "x")[0]["lifecycle"][0]
+    overview = next(t for t in tables if t["id"] == "lifecycle-overview-embedded")
+    assert any("over the window (oldest lost 1,500 ms)" in s for s in overview["conditions"])
+    assert "over the window (oldest lost 1,500 ms)" in json.dumps(tables)
+
+
+def test_a_failed_tpcc_load_is_not_a_failed_tpch_load():
+    verdict = kit_verdict("table")
+    cells = [
+        i for i, c in rp.registered_cells("table").items() if c["backend"] == "sqlite" and c["scale"] == "tpcc_small"
+    ]
+    assert cells
+    for cid in cells:
+        del verdict["cells"][cid]
+    _, missing = rp.kit_tables("table", verdict, "x")
+    assert len(missing) == len(cells)
+    verdict["loads_over_cap"] = [{"name": "sqlite", "scale": "tpch_small", "outcome": "over cap"}]
+    assert len(rp.kit_tables("table", verdict, "x")[1]) == len(cells)
+    verdict["loads_over_cap"] = [{"name": "sqlite.tpcc_small", "scale": "tpcc_small", "outcome": "over cap"}]
+    assert rp.kit_tables("table", verdict, "x")[1] == []
 
 
 def test_order_ranking_groups_and_the_arcadedb_table(built):

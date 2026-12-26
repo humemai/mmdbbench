@@ -74,7 +74,11 @@ FACTS = {
     ("surrealdb", "key-value"): (False, "a table read by record id", _DEFINE + "table"),
     ("humemdb", "table"): (True, "SQL tables", _HUMEM + "table"),
     ("humemdb", "document"): (False, "a `TEXT` column of JSON with expression indexes", _HUMEM + "document"),
-    ("humemdb", "graph"): (True, "`CREATE NODE TABLE` and `CREATE REL TABLE`", _HUMEM + "graph"),
+    ("humemdb", "graph"): (
+        True,
+        "`CREATE NODE TABLE` and `CREATE REL TABLE`, or `CREATE PROPERTY GRAPH` over SQL tables (the LDBC SNB suites)",
+        _HUMEM + "graph",
+    ),
     ("humemdb", "vector"): (True, "`CREATE VECTOR INDEX` over a `BLOB` column", _HUMEM + "vector"),
     ("humemdb", "text search"): (True, "an FTS5 full-text index", _HUMEM + "text-search"),
     ("humemdb", "time series"): (False, "a plain table", _HUMEM + "time-series"),

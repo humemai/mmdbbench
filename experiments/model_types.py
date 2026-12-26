@@ -157,7 +157,7 @@ CROSS_MODEL = {
     "humemdb": (
         ("humemdb", "table"),
         (*_JOIN, _HUMEM + "graph"),
-        (False, "a distance function over a `BLOB` column, with no index", _HUMEM + "vector"),
+        ("humemdb", "vector"),
     ),
     "postgresql": (("postgresql", "table"), (*_JOIN, _PG + "sql-createtable.html"), ("postgresql", "vector")),
     # the reference stack: SQLite holds the record, Neo4j the graph, Qdrant the vector

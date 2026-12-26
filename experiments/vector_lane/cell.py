@@ -403,7 +403,7 @@ def run_cell(
         full_ds = ds  # before the queries are split
         if spec.scope:
             row.update({"n": ds.n_base, "files": ds.files, "gt_source": "bruteforce-scope"})
-        elif eng_cls.breadth_kind is None and not smoke_base and not n_base:
+        elif eng_cls.exact_scan and not smoke_base and not n_base:
             idx = exact_scan_subset(len(ds.queries), ds_id)
             row["query_subset"] = {
                 "of": len(ds.queries),
@@ -413,17 +413,17 @@ def run_cell(
             }
             ds = dataclasses.replace(ds, queries=ds.queries[idx], gt_ids=ds.gt_ids[idx], gt_scores=ds.gt_scores[idx])
         cal_ds = None
-        if not spec.scope and eng_cls.breadth_kind is not None and len(ds.queries) >= scoring.CALIBRATION_EVERY:
-            cal_idx, time_idx = split_queries(
-                len(ds.queries)
-            )  # an approximate arm chooses its effort on queries that are never timed
-            cal_ds = dataclasses.replace(
-                ds, queries=ds.queries[cal_idx], gt_ids=ds.gt_ids[cal_idx], gt_scores=ds.gt_scores[cal_idx]
-            )
+        if not spec.scope and not eng_cls.exact_scan and len(ds.queries) >= scoring.CALIBRATION_EVERY:
+            # an approximate arm chooses its effort on queries that are never timed; one with no effort to choose times the same queries as the others
+            cal_idx, time_idx = split_queries(len(ds.queries))
+            if eng_cls.breadth_kind is not None:
+                cal_ds = dataclasses.replace(
+                    ds, queries=ds.queries[cal_idx], gt_ids=ds.gt_ids[cal_idx], gt_scores=ds.gt_scores[cal_idx]
+                )
+                row["n_calibration_queries"] = len(cal_idx)
             ds = dataclasses.replace(
                 ds, queries=ds.queries[time_idx], gt_ids=ds.gt_ids[time_idx], gt_scores=ds.gt_scores[time_idx]
             )
-            row["n_calibration_queries"] = len(cal_idx)
         if not spec.scope:
             row.update({"n": ds.n_base, "n_queries": len(ds.queries), "gt_source": ds.gt_source, "files": ds.files})
         cfg = Config(

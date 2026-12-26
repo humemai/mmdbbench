@@ -11,6 +11,7 @@ import os
 import re
 import sys
 import time
+import types
 
 import pytest
 
@@ -324,6 +325,32 @@ def test_the_reference_engine_answers_every_operation(tmp_path, root, prepared):
         f = _qualify(tmp_path / op, root, prepared, ce.CmSQLite, op)
         assert f["outcome"] == "answered", (op, f)
         assert f["form"] == ce.CmSQLite.KIND[op]
+
+
+def test_humemdb_explains_the_statements_that_the_cells_run(monkeypatch):
+    """Each operation with an unfiltered vector step is explained as a whole, and one that reads every vector ends the load."""
+    cls = ce.ENGINES["humemdb"]
+    e = object.__new__(cls)
+    e.dim, asked = 3, []
+
+    class Connection:
+        def __init__(self, lines):
+            self.lines = lines
+
+        def execute(self, sql, params):
+            asked.append(sql)
+            assert sql.count("?") == len(params)
+            return types.SimpleNamespace(fetchall=lambda: [(0, 0, 0, line) for line in self.lines])
+
+    e.cx = Connection(["SCAN humemdb_vector_search VIRTUAL TABLE INDEX 7:"])
+    e.check_plan()
+    assert [sql.startswith("EXPLAIN QUERY PLAN WITH top AS") for sql in asked] == [True] * 4 + [False]
+    assert asked[-1] == f"EXPLAIN QUERY PLAN {e.top_sql(False)}"  # CM07
+    assert sum(f"LIMIT {ce.data.CM12_K})" in sql for sql in asked) == 1
+    assert "fetch" not in vars(e)
+    e.cx = Connection(["SCAN v"])
+    with pytest.raises(RuntimeError, match="CM01 does not use the index"):
+        e.check_plan()
 
 
 def test_humemdb_answers_every_operation_with_its_own_cosine_distance(tmp_path, root, prepared):
@@ -937,10 +964,12 @@ def test_the_effort_of_cm07_follows_cm01_and_an_exact_engine_skips_the_ladder(pr
         and r["readback"] == 200
     )
     assert eff.qualify_effort(e, "CM06", f, params, golden) is None  # no vector step
-    for name in ("sqlite", "humemdb"):
+    for name, mode, word in (("sqlite", "exact", "exact"), ("humemdb", "no_knob", "approximate")):
         cls = ce.ENGINES[name]
         r = eff.qualify_effort(object.__new__(cls), "CM01", {}, params, golden)
-        assert r["mode"] == "exact" and "exact" in r["note"] and eff.apply(object.__new__(cls), r) is None
+        assert r["mode"] == mode and word in r["note"] and eff.apply(object.__new__(cls), r) is None
+    r = eff.qualify_effort(object.__new__(ce.ENGINES["humemdb"]), "CM02", {}, params, golden)
+    assert r["mode"] == "exact_form" and "exact" in r["note"]  # the filtered step
 
 
 def test_the_ladder_rungs_are_the_dense_lanes_beam_values_continued_upward():

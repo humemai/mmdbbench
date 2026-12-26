@@ -2,7 +2,7 @@
 
 An engine builds its index with its documented defaults. The only parameter the harness sets beyond what the engine requires
 (dimensions, metric) is resource fitting, the same rule for every engine (memory settings from the cell's cap, threads from the slot).
-The one tuning knob family is the search breadth: `breadth_kind` names the engine's own parameter, or is None for an exact scan.
+The one tuning knob family is the search breadth: `breadth_kind` names the engine's own parameter, or is None for an exact scan (`exact_scan`) and for an index that takes no breadth.
 
 Durability (design 3.0 and 6.6, #354): every engine is opened in a class, `bounded` by default (no sync on the commit path, a background flush) or `strict` (a sync at
 every commit, for the check cell of a write cell that this cut does not have yet). The setting of the class is set explicitly where the engine is started or opened,
@@ -93,6 +93,7 @@ class Engine:
     arm = "?"
     metrics = frozenset()
     breadth_kind = None
+    exact_scan = False  # True: every row is compared, so the arm times a fixed subset of the queries (an index that takes no breadth is not one)
     breadth_note = ""
     engine_backend = None
     container_image = None
@@ -426,6 +427,7 @@ class SqliteVec1(SqliteBase):
     CANNOT = {
         "ip": "vec1 offers L2 and cosine distance only; dot product is on the list of future work in its documentation"
     }
+    exact_scan = True
     DISTANCE = {"l2": "l2", "cosine": "cos"}  # the `distance` of the rebuild command
 
     def open(self, existing=False):
@@ -485,17 +487,18 @@ class SqliteVec1(SqliteBase):
 
 
 class HumemDB(SqliteBase):
-    """HumemDB's own vector search (`vec1`, bundled in its SQLite), through the public Python API of the published release, default settings plus the class (humemai/mmdbbench#788).
+    """HumemDB's own vector index (DiskANN, a graph in SQLite tables of the same file), through the public Python API of the published release, default settings plus the class (humemai/mmdbbench#788).
 
     The documented path (HumemDB docs, "Keyword and vector search"): a table with a BLOB column of packed float32 (`id INTEGER PRIMARY KEY, embedding BLOB`), `CREATE VECTOR INDEX ... IF NOT EXISTS FOR (d:vec)
     ON d.embedding OPTIONS {indexConfig: {`vector.dimensions`: N, `vector.similarity_function`: 'cosine' | 'euclidean'}}` in Cypher, and `CALL db.index.vector.queryNodes(name, k, $vector)` for the search. The index
-    is a `vec1` virtual table in its default mode (the catalog shows `USING vec1(vector)`): an exact scan, so there is no search breadth and recall is read as measured. The vector index takes cosine and
+    is approximate and takes no search effort (docs, "Exact or approximate"), so there is one point and its recall is read as measured. The vector index takes cosine and
     euclidean (L2) only: `vector.hnsw` and `vector.quantization` settings are ignored by the engine and are not sent. A built-in vector index over a plain table, not a built-in vector type: the column is a BLOB.
     The class is `humemdb.connect(path, durability="relaxed")` (WAL, `synchronous=NORMAL`) for `bounded` and `"strict"` (`synchronous=FULL`) for the check cell, set explicitly and read back with `PRAGMA`.
     """
 
     arm = "humemdb"
     metrics = frozenset({"l2", "cosine"})
+    breadth_note = "approximate, and the index takes no search breadth: one point, its recall read as measured"
     CANNOT = {
         "ip": "HumemDB's vector index takes cosine and euclidean only (`vector.similarity_function` is 'cosine' or 'euclidean'); the inner product is an exact scan of `vector_distance(..., 'ip')` that no index ranks by "
         "(https://github.com/humemai/humemdb/blob/main/docs/cypher.md, vector index and `vector_distance`)"
@@ -510,7 +513,7 @@ class HumemDB(SqliteBase):
         import humemdb
 
         self.humemdb = humemdb
-        self.version = f"humemdb {humemdb.__version__} (bundled SQLite, `vec1`)"
+        self.version = f"humemdb {humemdb.__version__} (bundled SQLite, its own vector index)"
         os.makedirs(self.cfg.workdir, exist_ok=True)
         self.path = self.cfg.path or os.path.join(self.cfg.workdir, f"humemdb-{self.cfg.run_id}.db")
         os.makedirs(os.path.dirname(os.path.abspath(self.path)), exist_ok=True)
@@ -519,6 +522,15 @@ class HumemDB(SqliteBase):
 
     def row_count(self):
         return int(self.cx.execute("SELECT count(*) FROM vec").fetchall()[0][0])
+
+    def index_facts(self):
+        return self.facts(
+            "up to 8 (the engine's own choice)",
+            "1 (one graph)",
+            "approximate (a DiskANN graph at the engine's defaults)",
+            "one byte per dimension in the graph, the distances of the answer from the full vectors",
+            "`CREATE VECTOR INDEX` after the load; the load is `ingest_s`",
+        )
 
     def load(self, base):
         self.cx.execute("CREATE TABLE vec (id INTEGER PRIMARY KEY, embedding BLOB)")

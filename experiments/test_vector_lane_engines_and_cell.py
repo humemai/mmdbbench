@@ -390,6 +390,7 @@ def test_an_exact_scan_arm_times_a_fixed_subset_of_200_queries_with_a_warm_pass_
     class Exact(FakeEngine):
         arm = "fake_scan"
         breadth_kind = None
+        exact_scan = True
 
         def search(self, q, k):
             calls.append(q.tobytes())
@@ -404,6 +405,20 @@ def test_an_exact_scan_arm_times_a_fixed_subset_of_200_queries_with_a_warm_pass_
     )
     assert r["query_subset"] == {"of": 1000, "count": 200, "warm": 20, "seed": 20261203}
     assert len(calls) == 20 + 200 and calls[20:] == [q[i].tobytes() for i in idx] and calls[:20] == calls[20:40]
+
+    class NoBreadth(
+        Exact
+    ):  # an index that takes no breadth: the timed queries of the other approximate arms, with a whole warm pass
+        arm = "fake_no_breadth"
+        exact_scan = False
+
+    calls.clear()
+    monkeypatch.setitem(engines.ENGINES, "fake_no_breadth", NoBreadth)
+    r = cell.run_cell("fake_no_breadth", "toy4", 1, "solo", str(tmp_path), str(tmp_path / "w2"), None)
+    timed = [q[i].tobytes() for i in cell.split_queries(1000)[1]]
+    assert calls == timed + timed and r["n_queries"] == len(timed) == 800
+    assert "query_subset" not in r and "n_calibration_queries" not in r and r["operating_breadth"] is None
+    assert [n for n, c in engines.ENGINES.items() if c.exact_scan and not n.startswith("fake")] == ["sqlite_vec1"]
 
 
 # ---------------------------------------------------------------- the class `bounded` and the `strict` setting (design 3.0 and 6.6, #354)

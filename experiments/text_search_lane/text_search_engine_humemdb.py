@@ -23,14 +23,14 @@ Configurations (design 3.7)
   vendor   `fulltext.analyzer` `standard` on `title` and `text` (one two-column FTS5 table, equal column weights): `porter unicode61`, so Porter stemming, no stop words.
   The CJK trigram analyzer (`cjk`) is not used: the lane's data is English.
 
-Vector side of T08: a column `embedding` (a BLOB made by `vec1_from_json`), `CREATE VECTOR INDEX` (cosine), searched with `db.index.vector.queryNodes`.
+Vector side of T08: a column `embedding` (a BLOB of packed 32-bit floats), `CREATE VECTOR INDEX` (cosine), searched with `db.index.vector.queryNodes`.
 Durability (design 3.0): `durability="relaxed"` is `bounded` and `"strict"` is `strict` (the library default); `PRAGMA journal_mode` and `PRAGMA synchronous` are read back (WAL, NORMAL or FULL). HumemDB has
   no row in design 6.6 yet, so the row says `not verified` for its loss window and nothing is borrowed from SQLite; the check cell runs.
 """
 
 import importlib.util
-import json
 import os
+import struct
 import time
 
 import text_search_engines as te  # noqa: E402
@@ -70,6 +70,9 @@ class TextHumemDB(te.TextMixin, tl.Engine):
             "index": "CREATE FULLTEXT INDEX ft FOR (d:docs) ON EACH [d.title, d.text] OPTIONS {indexConfig: {`fulltext.analyzer`: 'standard'}}",
         },
     }
+
+    VECTOR_TARGET = 0.95  # its vector index is approximate (DiskANN)
+    VECTOR_SEARCH = "approximate, no search effort to set"
 
     def __init__(self, cpus="0-5", mem_gb=6, durability=bc.DEFAULT_CLASS, config="aligned", dataset="nq"):
         super().__init__(cpus, mem_gb, durability)
@@ -328,7 +331,7 @@ class TextHumemDB(te.TextMixin, tl.Engine):
             self.cx.execute(f"DELETE FROM {IDS} WHERE id = ?", (doc["id"],))
 
     def attach_vectors(self, ids, matrix):
-        """The vector side of T08: a BLOB column `embedding` (0.3.0 refuses JSON text under a vector index) filled by `UPDATE` by id with `vec1_from_json`, `CREATE VECTOR INDEX` (cosine) after, searched with `db.index.vector.queryNodes`."""
+        """The vector side of T08: a BLOB column `embedding` (0.3.0 refuses JSON text under a vector index) of packed 32-bit floats, filled by `UPDATE` by id, `CREATE VECTOR INDEX` (cosine) after, searched with `db.index.vector.queryNodes`."""
         super().attach_vectors(ids, matrix)
         dim = len(matrix[0])
         if self._vec_dim == dim:
@@ -341,14 +344,22 @@ class TextHumemDB(te.TextMixin, tl.Engine):
             self.cx.execute("ALTER TABLE docs ADD COLUMN embedding BLOB")
         for i in range(0, len(ids), 2000):
             self.cx.executemany(
-                "UPDATE docs SET embedding = vec1_from_json(?) WHERE id = ?",
-                [(json.dumps([float(x) for x in matrix[j]]), ids[j]) for j in range(i, min(i + 2000, len(ids)))],
+                "UPDATE docs SET embedding = ? WHERE id = ?",
+                [(struct.pack(f"<{dim}f", *matrix[j]), ids[j]) for j in range(i, min(i + 2000, len(ids)))],
             )
         memory_peak.stage("index")
         self.cx.cypher(
             f"CREATE VECTOR INDEX {VEC} IF NOT EXISTS FOR (d:docs) ON d.embedding OPTIONS {{indexConfig: {{`vector.dimensions`: {dim}, `vector.similarity_function`: 'cosine'}}}}"
         )
         self._vec_dim = dim
+
+    def calibrate_vectors(self):
+        """The index takes no search effort, so there is one point: its recall on the calibration queries is measured and written to the store as it is, and nothing is chosen."""
+        qs = self.calibration_queries()
+        k = min(self.VECTOR_K, len(self.vec_ids))
+        hit = sum(len(set(self.vector_top(q, k)) & set(w)) for q, w in zip(qs, self.exact_top(qs, k)))
+        self.vector_recall_depth, self.vector_recall = self.VECTOR_K, hit / (k * len(qs))
+        self.vector_outcome = "reached" if self.vector_recall >= self.VECTOR_TARGET else "not reached"
 
     def vector_top(self, qvec, k):
         rows = self._run(

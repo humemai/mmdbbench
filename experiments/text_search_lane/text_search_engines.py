@@ -164,7 +164,7 @@ class TextMixin:
                     "vector_recall_check": getattr(self, "sample_recall", None),  # of `cells.check_vectors`
                     "vector_recall_depth": self.vector_recall_depth,
                     "vector_target": self.VECTOR_TARGET,
-                    "vector_search": "approximate, calibrated" if self.VECTOR_TARGET else "exact scan",
+                    "vector_search": self.VECTOR_SEARCH if self.VECTOR_TARGET else "exact scan",
                     "vector_build_s": getattr(self, "vector_build_s", None),
                 }
             )
@@ -179,8 +179,9 @@ class TextMixin:
 
     # the vector side of T08 (design 3.7). The vectors and their index are built into the store by the load step (`attach_vectors`, once, numpy matrix, never in a timed cell); the
     # search effort of an approximate index is chosen there too, once per store, on the first query vectors and never in a timed cell (`calibrate_vectors`), and written to the
-    # store (`vectors.json`); a cell only adopts the store (`adopt_vectors`). Engines that scan (SQLite `vec1`, HumemDB) have no target: their answer is exact.
+    # store (`vectors.json`); a cell only adopts the store (`adopt_vectors`). Engines that scan (SQLite `vec1`) have no target: their answer is exact.
     VECTOR_TARGET = None
+    VECTOR_SEARCH = "approximate, calibrated"
     passage_set = None  # which passages the hybrid store holds (`data.hybrid_view`), written to `vectors.json`
     VECTOR_K = data.VECTOR_POOL  # the depth the search effort is chosen at: what T08 asks for (#928)
     VECTOR_CALIBRATION_QUERIES = 100
@@ -3025,7 +3026,7 @@ class TextArango(TextMixin, tar.ArangoEngine):
 
 
 # The engines that search an approximate vector index are set, at the load, to the smallest breadth of the vector lane's ladder that reaches a recall of 0.95 at the depth T08 asks (ArangoDB's rule, #239, #928);
-# the engines that scan (SQLite `vec1`, HumemDB) answer exactly and keep no target.
+# the engine that scans (SQLite `vec1`) answers exactly and keeps no target.
 for _cls in (TextElasticsearch, TextSurreal, TextArcadeDB, TextNeo4j):
     _cls.VECTOR_TARGET = 0.95
 

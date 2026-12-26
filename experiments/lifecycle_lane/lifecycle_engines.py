@@ -699,7 +699,7 @@ class HumemDBLife(SQLiteLife):
     klass = "in-process"
     OWN_JOB = True
     EXTRA_DEPS = [humemdb_pin.REQUIREMENT]
-    vector_note = "HumemDB has a vector index (`vec1`), not part of this lane's data"
+    vector_note = "HumemDB has a vector index, not part of this lane's data"
     FILE = "cases.humemdb"
     FORMS = {
         "update": "native UPDATE in place",

@@ -26,7 +26,7 @@ WHAT DIFFERS ON PURPOSE: the exceptions are this module's (`HTTPError`, `Connect
 `Timeout` is a `TimeoutError` too); no lane catches a `requests` exception class by name (checked: every handler around these calls is `except
 Exception`, `BaseException`, or none). There are no redirects, cookies, proxies, or TLS verification options: the lanes need none of them, and a 3xx
 is returned as it is. A request that dies after it was sent on a reused connection (the server closed it at the same moment) is retried once ONLY
-when it is a read (a GET, or a POST to a `/query/` or `/server` endpoint); a write raises `ConnectionError`, as requests' does, so a statement is
+when it is a read (a GET, or a POST to a `/query/` endpoint); a write raises `ConnectionError`, as requests' does, so a statement is
 never run twice. A request that dies while it is still being SENT (`BrokenPipeError`, `ConnectionResetError`: a server that refuses early answers and
 closes) raises a `ConnectionError` that carries the status and the first 500 bytes of the answer the server had already sent, so a refusal
 says why (ArcadeDB 26.10.1's 100 MiB request-body limit looked like `[Errno 32] Broken pipe` until this).
@@ -227,7 +227,7 @@ def _early_answer(conn):
 
 # --------------------------------------------------------------------------------------------------------- session
 def _is_read(method, path):
-    return method == "GET" or "/query/" in path or path.rstrip("/").endswith("/server") or "/server?" in path
+    return method == "GET" or "/query/" in path
 
 
 class LeanSession:

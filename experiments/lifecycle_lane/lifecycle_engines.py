@@ -2737,7 +2737,8 @@ class ArcadeEmbeddedLife(_ArcadeOps, LifeEngine):
     def sql(self, text, session=None, lang="sql", **params):
         run = self.db.query if lang == "sql" and text.lstrip().upper().startswith("SELECT") else self.db.command
         rs = run(lang, text, params) if params else run(lang, text)
-        return [] if rs is None else rs.to_list()
+        # the inserted records are not turned into Python objects: the served class asks for one row of them too
+        return [] if rs is None or text == self.INSERT_ROWS else rs.to_list()
 
     def open(self, create=False):
         self.FORMS, self.formok = dict(type(self).FORMS), {}

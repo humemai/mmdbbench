@@ -400,3 +400,7 @@ The load and the insert batch of the server send `BEGIN; INSERT INTO docs CONTEN
 ## Amendment of 2026-12-26: HumemDB 0.8.0 searches a vector index (Refs #794; added before any timed run of the next pass)
 
 The pin moves from HumemDB 0.7.0 to 0.8.0. The vector index of T08 is made by the same statement and is now a graph index (DiskANN), so its answers are approximate. It takes no search effort, so none is chosen: its recall on the calibration queries is measured once, at the load, and shown on the row, and the check of the answers asks for the recall floor of the other approximate indexes instead of the exact answer. The vectors are stored as packed 32-bit floats, because 0.8.0 has no `vec1_from_json`. SQLite keeps its flat `vec1` index, so for T08 the two no longer share a vector method, and the SQLite row is no measure of HumemDB's overhead there.
+
+## Amendment of 2026-12-27 for the EX63 small pass (Refs #794, #1063, #1064, #1066)
+
+For run 26.12.1, this amendment replaces the earlier client and worker counts before calibration and timing. Each test uses one client, whether the database runs in the client process or on a server. Up to four tests share the eight performance cores. Each client gets two cores of CPU time per 10 ms period. An embedded engine shares that allowance. A separate database server gets its own two-core allowance. The [run kit](../../research/studies/small-pass-20261227/README.txt) specifies the memory limits and the thread checks.

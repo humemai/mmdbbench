@@ -215,3 +215,7 @@ The pin moves from HumemDB 0.8.0 to 0.8.1, whose vector index also answers a nea
 ## Amendment of 2026-12-27: CM07 chooses its search effort on its own bindings (Refs #794; added before any timed run of the next pass)
 
 CM07 took the effort that CM01 had chosen on other queries, but its recall was judged on its own. With 20 bindings per operation, an effort that reaches 0.95 for CM01 can stay just under it for CM07, by the choice of queries alone, and then CM07 shows no speed. CM07 now follows the rule of every other operation: the smallest rung of the ladder whose mean recall over the bindings of the operation reaches 0.95. The rungs are tried with the read form of CM01, which is the vector step of CM07, on the bindings of CM07; nothing is written. The same holds for every engine with a search effort.
+
+## Amendment of 2026-12-27 for the EX63 small pass (Refs #794, #1063, #1064, #1066)
+
+For run 26.12.1, this amendment replaces the earlier client and worker counts before calibration and timing. Each test uses one client, whether the database runs in the client process or on a server. Up to four tests share the eight performance cores. Each client gets two cores of CPU time per 10 ms period. An embedded engine shares that allowance. A separate database server gets its own two-core allowance. The [run kit](../../research/studies/small-pass-20261227/README.txt) specifies the memory limits and the thread checks.

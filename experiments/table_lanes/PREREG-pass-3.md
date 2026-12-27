@@ -175,3 +175,7 @@ This replaces, for a wrong answer, the rule above that such a run is invalid and
 ## Amendment of 2026-12-26: ArcadeDB is not measured in the table lanes (Refs #1027, #794; added before any timed run of the next pass)
 
 The list of 2026-12-24 named ArcadeDB 26.12.1 in four versions. No ArcadeDB class runs TPC-H or TPC-C in the next pass, and a results page shows its cells of these lanes as `not measured`, with the reason: its SQL is used here for documents, and it has no join between two tables that were not linked in advance, so 2 of the 22 TPC-H queries run as published. ArcadeDB stays in every other lane. The decision is in `docs/decisions.md` ("ArcadeDB is not measured in the table lane").
+
+## Amendment of 2026-12-27 for the EX63 small pass (Refs #794, #1063, #1064, #1066)
+
+For run 26.12.1, this amendment replaces the earlier client and worker counts before calibration and timing. Each test uses one client, whether the database runs in the client process or on a server. Up to four tests share the eight performance cores. Each client gets two cores of CPU time per 10 ms period. An embedded engine shares that allowance. A separate database server gets its own two-core allowance. The [run kit](../../research/studies/small-pass-20261227/README.txt) specifies the memory limits and the thread checks.

@@ -235,3 +235,7 @@ Where an earlier section says otherwise, it describes an earlier pass.
 ## Amendment of 2026-12-26: how the ArcadeDB server receives rows (Refs #1026; added before any timed run of the next pass)
 
 The load and D03 send `BEGIN; INSERT INTO Work CONTENT :rows; COMMIT;` as one `sqlscript`, 1,000 documents bound as data per request, and reads go to `/query`. One request is one transaction. Before, each was a `sqlscript` of one `INSERT` per record. The answer is one small row, as before, not the inserted records. No query answer, limit, or data changes.
+
+## Amendment of 2026-12-27 for the EX63 small pass (Refs #794, #1063, #1064, #1066)
+
+For run 26.12.1, this amendment replaces the earlier client and worker counts before calibration and timing. Each test uses one client, whether the database runs in the client process or on a server. Up to four tests share the eight performance cores. Each client gets two cores of CPU time per 10 ms period. An embedded engine shares that allowance. A separate database server gets its own two-core allowance. The [run kit](../../research/studies/small-pass-20261227/README.txt) specifies the memory limits and the thread checks.

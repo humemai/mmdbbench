@@ -1,0 +1,378 @@
+"""Untimed shared-store correctness pilot for #1065. No study results are written."""
+
+import argparse
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
+import json
+import os
+from pathlib import Path
+import random
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import small_pass  # noqa: E402
+
+# The kit runs the graph lane four times. Only LSQB and the base graph use the no-GAV arm.
+LANES = {
+    "table": "table",
+    "document": "document",
+    "kv": "key_value",
+    "lifecycle": "lifecycle",
+    "ts": "time_series",
+    "text": "text_search",
+    "graph": "graph",
+    "graph_lsqb": "graph",
+    "graph_snb": "graph",
+    "graph_snb_bi": "graph",
+    "cross_model": "cross_model",
+    "vector": "vector",
+}
+# Existing paths are candidates until exercised. The scope is the concurrent adapter, not
+# whether the engine can answer an individual query.
+WORKLOADS = {
+    "table": [
+        ("OLTP", "point_read", "read_modify_write, TPC-C", "other writes"),
+        ("OLAP", "", "", "TPC-H"),
+    ],
+    "document": [
+        ("OLTP", "D01", "D04a", "upsert"),
+        ("OLAP", "", "", "filter and aggregate"),
+    ],
+    "kv": [("YCSB", "read, scan", "update, insert, read-modify-write", "")],
+    "text": [("search", "aligned T02", "", "concurrent insert and update visibility")],
+    "graph": [
+        ("OLTP", "", "", "G01-G05 point reads, G10-G14 writes"),
+        ("OLAP", "", "", "G06-G09 analytical queries"),
+    ],
+    "graph_lsqb": [("LSQB", "", "", "Q1-Q9 analytical queries")],
+    "graph_snb": [("SNB interactive", "", "", "IC1-IC14, IS1-IS7 and INS1-INS8")],
+    "graph_snb_bi": [("SNB BI", "", "", "BI1-BI20 analytical queries")],
+    "vector": [("vector", "", "", "search, add, replace and visibility")],
+    "ts": [("time series", "", "", "windows and batch appends")],
+    "cross_model": [("linked", "", "", "search, traverse, fetch and insert")],
+    "lifecycle": [("steady state", "", "", "read, insert, update and delete")],
+}
+COUNTS = (1, 2, 4)
+DEADLINE = 5
+PILOT = ("sqlite", "redis")
+READ_ONLY = {"OLAP", "LSQB", "SNB BI"}
+
+
+def deployment(roster, cls):
+    if roster == "vector":
+        from vector_lane.engines import ServedEngine
+
+        return "server" if issubclass(cls, ServedEngine) else "embedded"
+    return {"in-process": "embedded", "served": "server", "composed": "stack"}[cls.klass]
+
+
+def client_model(lane, cls):
+    if lane == "kv":
+        if getattr(cls, "CLIENT_MODE", None) == "threads":
+            return "threads, shared handle"
+        return "processes, independent sessions"
+    engine = cls()
+    read = engine.client_mode(False)
+    write = engine.client_mode(True)
+    if read != write:
+        return f"{read} for reads, {write} with separate cursors for writes"
+    return "threads, shared handle" if read == "threads" else "processes, independent sessions"
+
+
+def restriction(lane, backend, candidate):
+    if not candidate:
+        return "no concurrent workload in this suite"
+    if backend in ("arcadedb", "arcadedb_jvm", "arcadedb_embedded", "arcadedb_embedded_native"):
+        return "one opening process, no separate writer processes"
+    if backend == "surrealdb_embedded":
+        return "one opening process, shared SDK handle, calls may serialize under the GIL"
+    if backend == "duckdb":
+        return "one writer process"
+    if backend == "sqlite":
+        return "one writer at a time"
+    return ""
+
+
+def matrix():
+    for lane, roster in LANES.items():
+        registry = small_pass.registry(roster)
+        for backend, label in small_pass.ROSTER[roster]:
+            if lane.startswith("graph_snb") and backend.endswith("_nogav"):
+                continue
+            cls = registry[backend]
+            for suite, reads, writes, missing in WORKLOADS[lane]:
+                candidate = bool(reads or writes)
+                yield {
+                    "lane": lane,
+                    "suite": suite,
+                    "backend": backend,
+                    "label": label,
+                    "deployment": deployment(roster, cls),
+                    "adapter": "path present" if candidate else "missing",
+                    "concurrent_reads": reads,
+                    "concurrent_writes": writes,
+                    "missing_concurrent_path": missing,
+                    "inapplicable": "writes" if suite in READ_ONLY else "",
+                    "client_model": client_model(lane, cls) if candidate else "unverified",
+                    "restriction": restriction(lane, backend, candidate),
+                    "pilot": "read, disjoint update, hot row update"
+                    if lane == "kv" and backend in PILOT
+                    else "unverified",
+                }
+
+
+def kv_modules():
+    small_pass.registry("key_value")
+    import key_value_data as data
+    import key_value_engines as engines
+
+    return data, engines
+
+
+@contextmanager
+def sqlite_store(root, count):
+    _, engines = kv_modules()
+    (root / "inputs.json").write_text(json.dumps({"recordcount": count}))
+    engine = engines.KVSQLite()
+    engine.load(root, root)
+
+    @contextmanager
+    def connect():
+        session = engines.sqlite_session(str(root / engine.FILE), False)
+        try:
+            session.cx.execute(f"PRAGMA busy_timeout={DEADLINE * 1000}")
+            if session.cx.execute("PRAGMA journal_mode").fetchone()[0] != "wal":
+                raise RuntimeError("expected WAL")
+            yield session, id(session.cx)
+        finally:
+            session.close()
+
+    yield connect
+
+
+@contextmanager
+def redis_store(root, count):
+    import redis
+    from redis.backoff import NoBackoff
+    from redis.retry import Retry
+
+    data, engines = kv_modules()
+    # A private socket in a new directory. No port, external URL, image pull, or existing database.
+    container = subprocess.check_output(
+        [
+            "docker",
+            "run",
+            "--detach",
+            "--rm",
+            "--pull=never",
+            "--network=none",
+            f"--user={os.getuid()}:{os.getgid()}",
+            "--cpus=1",
+            "--memory=256m",
+            "--mount",
+            f"type=bind,src={root},dst=/pilot",
+            engines.KVRedis.IMAGE,
+            "redis-server",
+            "--port",
+            "0",
+            "--unixsocket",
+            "/pilot/redis.sock",
+            "--unixsocketperm",
+            "600",
+            "--dir",
+            "/pilot",
+            "--save",
+            "",
+            "--appendonly",
+            "yes",
+            "--appendfsync",
+            "everysec",
+        ],
+        text=True,
+    ).strip()
+    try:
+        socket = root / "redis.sock"
+        limit = time.monotonic() + DEADLINE
+        while not socket.exists():
+            if time.monotonic() >= limit:
+                raise TimeoutError("Redis socket did not appear")
+            time.sleep(0.02)
+
+        @contextmanager
+        def connect():
+            with redis.Redis(
+                unix_socket_path=str(socket),
+                max_connections=1,
+                retry=Retry(NoBackoff(), 0),
+                socket_timeout=DEADLINE,
+                socket_connect_timeout=DEADLINE,
+            ) as client:
+                ident = client.client_id()
+                yield engines.RedisSession(client), ident
+                if client.client_id() != ident:
+                    raise RuntimeError("Redis changed the connection")
+
+        with connect() as (loader, _):
+            settings = loader.r.config_get("appendonly", "appendfsync")
+            if settings != {"appendonly": "yes", "appendfsync": "everysec"}:
+                raise RuntimeError(f"unexpected durability settings: {settings}")
+            for _, key, values in data.iter_records(count):
+                loader.insert(key, dict(zip(data.FIELDS, values)))
+            engines.wait_persistence_idle(loader.r)
+        yield connect
+    finally:
+        subprocess.run(["docker", "stop", container], check=True, stdout=subprocess.DEVNULL)
+
+
+def snapshot(session):
+    records = list(session.all_rows())
+    rows = dict(records)
+    if len(records) != len(rows):
+        raise ValueError("duplicate key at checkpoint")
+    return rows
+
+
+def plans(clients):
+    data, _ = kv_modules()
+    size = data.PROFILES["micro"]["recordcount"]
+    initial = {key: dict(zip(data.FIELDS, values)) for _, key, values in data.iter_records(size)}
+    keys = list(initial)
+    yield (
+        "read",
+        initial,
+        [[(key, initial[key]) for key in random.Random(data.SEED + i).sample(keys, 16)] for i in range(clients)],
+        initial,
+    )
+
+    for mode in ("disjoint", "hot"):
+        expected = {key: fields.copy() for key, fields in initial.items()}
+        streams = []
+        for i in range(clients):
+            field = data.FIELDS[i]
+            stream = []
+            for j in range(16):
+                key = keys[1 + i * 16 + j] if mode == "disjoint" else keys[0]
+                value = data.value(key, field, j + 1)
+                stream.append((key, {field: value}))
+                expected[key][field] = value
+            streams.append(stream)
+        yield mode, initial, streams, expected
+
+
+def run_trial(connect, mode, initial, streams, expected):
+    clients = len(streams)
+    barrier = threading.Barrier(clients, timeout=DEADLINE)
+    identities = set()
+    events = []
+    errors = []
+    outcomes = Counter()
+    gate = threading.Lock()
+
+    def worker(index):
+        try:
+            with connect() as (session, ident):
+                with gate:
+                    if ident in identities:
+                        raise ValueError("clients share a connection")
+                    identities.add(ident)
+                if snapshot(session) != initial:
+                    raise ValueError("initial snapshot mismatch")
+                barrier.wait()
+                for key, fields in streams[index]:
+                    # The gate is never held across a database call.
+                    with gate:
+                        started = time.monotonic()
+                        events.append(1)
+                    try:
+                        if mode == "read":
+                            if session.read(key) != fields:
+                                raise ValueError(f"wrong read of {key}")
+                        else:
+                            session.update(key, fields)
+                        result = "success"
+                    except Exception as exc:
+                        reason = str(exc).lower()
+                        result = "busy" if "locked" in reason or "busy" in reason else "error"
+                        if isinstance(exc, TimeoutError) or type(exc).__name__ == "TimeoutError":
+                            result = "timeout"
+                        with gate:
+                            errors.append(f"client {index}, {key}: {exc}")
+                    finally:
+                        with gate:
+                            elapsed = time.monotonic() - started
+                            events.append(-1)
+                            if elapsed > DEADLINE:
+                                outcomes["late"] += 1
+                                if result == "success":
+                                    result = "deadline"
+                            outcomes[result] += 1
+                    if result != "success":
+                        break
+                barrier.wait()
+                if snapshot(session) != expected:
+                    raise ValueError("final snapshot mismatch")
+        except Exception as exc:
+            barrier.abort()
+            with gate:
+                errors.append(f"client {index}: {type(exc).__name__}: {exc}")
+
+    with ThreadPoolExecutor(max_workers=clients) as workers:
+        list(workers.map(worker, range(clients)))
+    active = peak = 0
+    for event in events:
+        active += event
+        peak = max(active, peak)
+    attempted = len(events) // 2
+    planned = sum(map(len, streams))
+    return {
+        "mode": mode,
+        "clients": clients,
+        "connections": len(identities),
+        "planned": planned,
+        "attempted": attempted,
+        "successful": outcomes["success"],
+        "failed": attempted - outcomes["success"],
+        "unfinished": planned - attempted,
+        "busy": outcomes["busy"],
+        "timeouts": outcomes["timeout"],
+        "late": outcomes["late"],
+        "peak_in_flight": peak,
+        "errors": errors,
+        "ok": not errors and outcomes["success"] == planned,
+    }
+
+
+def pilot(backend, clients):
+    store = {"sqlite": sqlite_store, "redis": redis_store}[backend]
+    if clients not in COUNTS:
+        raise ValueError(f"client count must be one of {COUNTS}")
+    for mode, initial, streams, expected in plans(clients):
+        with tempfile.TemporaryDirectory(dir=Path.cwd()) as temp:
+            with store(Path(temp), len(initial)) as connect:
+                result = run_trial(connect, mode, initial, streams, expected)
+        yield {"backend": backend, "client_model": "one thread per connection", "deadline_s": DEADLINE, **result}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("command", choices=("matrix", *PILOT))
+    parser.add_argument("--clients", type=int, choices=COUNTS, nargs="+", default=COUNTS)
+    args = parser.parse_args()
+    if args.command == "matrix":
+        print(json.dumps(list(matrix()), indent=2))
+        return 0
+    ok = True
+    for count in args.clients:
+        for result in pilot(args.command, count):
+            print(json.dumps(result), flush=True)
+            ok &= result["ok"]
+    return 0 if ok else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

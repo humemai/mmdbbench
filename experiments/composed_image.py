@@ -29,7 +29,8 @@ def present(run=subprocess.run):
 
 
 def build(run=subprocess.run):
-    return run(["docker", "build", "-q", "-t", tag(), "-f", os.path.join(HERE, DOCKERFILE), HERE]).returncode == 0
+    cmd = ["docker", "build", "-q", "-t", tag(), "-f", os.path.join(HERE, DOCKERFILE), HERE]
+    return run(cmd, stdout=subprocess.DEVNULL).returncode == 0  # its stdout is the image id; errors go to stderr
 
 
 def main(argv):

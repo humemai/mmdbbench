@@ -206,6 +206,18 @@ def test_too_little_of_the_cell_limit_left_says_so_and_does_not_run(tmp_path, mo
     assert second["outcome"] == "not run" and "100 s" in second["reason"] and "ops_run" not in second
 
 
+def test_recheck_remaining_budget_after_preparation(tmp_path, monkeypatch):
+    class Expensive(FakeWriter):
+        def prepare(self):
+            super().prepare()
+            clock = changes.time.monotonic
+            monkeypatch.setattr(changes.time, "monotonic", lambda: clock() + 100)
+
+    _, second = run(tmp_path, monkeypatch, left_s=130, dataset="cohere10m", writer=Expensive)
+    assert second["outcome"] == "not run" and "preparation" in second["reason"]
+    assert "ops_run" not in second
+
+
 def test_a_failure_is_the_second_rows_outcome(tmp_path, monkeypatch):
     class Broken(FakeWriter):
         def add(self, ident, vec):

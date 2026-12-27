@@ -371,7 +371,8 @@ def score(base, queries, gt_ids, gt_scores, ops, vectors, answers, tol, k=scorin
     return recalls, dead, live
 
 
-def _fill(out, engine, ds, spec, data_root, smoke, cap_s):
+def _fill(out, engine, ds, spec, data_root, smoke, cap_s, left_s):
+    start = time.monotonic()
     counts = {k: c // SMOKE_DIVISOR for k, c in COUNTS.items()} if smoke else COUNTS
     ops, sources = make_ops(ds.n_base, len(ds.queries), counts)
     vectors, source = new_vectors(
@@ -391,6 +392,9 @@ def _fill(out, engine, ds, spec, data_root, smoke, cap_s):
             "write_form_doc": (writer.__doc__ or "").strip(),
         }
     )
+    if left_s is not None and left_s - (time.monotonic() - start) < cap_s:
+        out.update(outcome="not run", reason="preparation left less than the operation time cap")
+        return
     meter = memory_peak.start_meter()
     name = container_of(engine)
     if name:
@@ -444,7 +448,7 @@ def run(engine, row, ds, spec, data_root, left_s=None):
     else:
         limits.core.publish_cap_row(out)  # the supervisor completes this row, not the cell's, if it has to end the run
         try:
-            _fill(out, engine, ds, spec, data_root, smoke, cap_s)
+            _fill(out, engine, ds, spec, data_root, smoke, cap_s, left_s)
         except limits.OverCap as e:
             out.update({"outcome": "over cap", "cap_s": e.cap_s, "error": str(e)})
         except Exception as e:  # noqa: BLE001  a failure is a result

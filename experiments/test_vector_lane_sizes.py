@@ -50,8 +50,11 @@ def test_cohere_answers_and_reader(tmp_path, monkeypatch):
     ids, distances = datasets.exact_gt("cosine", base, queries)
     np.testing.assert_array_equal(data.gt_ids, ids)
     np.testing.assert_allclose(data.gt_scores, distances, atol=1e-7)
-    with pytest.raises(datasets.DataError, match="ascending"):
-        datasets.read_gt(tmp_path / spec.gt)
+    assert data.files[-1]["sha256"] == datasets.sha256_file(tmp_path / spec.gt)
+    wrong = dataclasses.replace(spec, id="cohere10m")
+    monkeypatch.setitem(datasets.SPECS, wrong.id, wrong)
+    with pytest.raises(datasets.DataError, match="wrong cosine reference"):
+        datasets.load_dataset(wrong.id, tmp_path)
     for scope in ("tenant", "filtered"):
         name = f"cohere1m-{scope}"
         scoped_spec = dataclasses.replace(datasets.SPECS[name], n_base=len(base), n_queries=len(queries), dim=8)

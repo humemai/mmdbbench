@@ -82,7 +82,7 @@ SPECS = {
                 "bigann",
                 f"wiki-cohere-768/wikipedia_base_prefix{m}M.bin",
                 "wiki-cohere-768/wikipedia_query.bin",
-                f"own-answers/wikipedia-{m}M-cosine",
+                f"own-answers/cohere{m}m.npz",
                 m * 1_000_000,
                 5000,
                 size,
@@ -183,7 +183,7 @@ def open_rows(path, dim, n_rows, strict=True, dtype="<f4"):
     return np.memmap(path, dtype=dtype, mode="r", offset=HEADER_BYTES, shape=(n_rows, dim))
 
 
-def read_gt(path, n_queries=None, k=None, *, similarities=False):
+def read_gt(path, n_queries=None, k=None):
     """(ids uint32 [q, k], scores float32 [q, k]) of a published ground-truth file; the size must match its header exactly."""
     q, kk = read_header(path)
     if os.path.getsize(path) != HEADER_BYTES + q * kk * 8:
@@ -198,10 +198,6 @@ def read_gt(path, n_queries=None, k=None, *, similarities=False):
         ids, scores = ids[:, :k], scores[:, :k]
     if not np.all(np.isfinite(scores)):
         raise DataError(f"{path}: non-finite score")
-    if similarities:
-        if np.any(np.abs(scores) > 1):
-            raise DataError(f"{path}: cosine similarity outside [-1, 1]")
-        scores = 1.0 - scores
     if not np.all(np.diff(scores, axis=1) >= 0):
         raise DataError(f"{path}: scores are not ascending in every row")
     return ids, scores
@@ -306,7 +302,7 @@ def load_dataset(
         if smoke:
             gt_ids, gt_scores = exact_gt(spec.score_metric, base, queries)
             gt_source = "bruteforce-smoke"
-        elif spec.scope and spec.similarities:
+        elif spec.similarities:
             from . import scoped, scoring
 
             gpath = os.path.join(root, spec.gt)
@@ -314,33 +310,49 @@ def load_dataset(
                 if (
                     data["spec"].item() != spec.id
                     or data["rows"].item() != nb
-                    or data["k"].item() != scoring.K
-                    or data["seed"].item() != scoped.SEED
                     or not np.array_equal(data["queries"][:nq], queries)
                 ):
-                    raise DataError(f"{gpath}: wrong scoped reference")
-                gt_scores = data["answers"][:nq]
-            if (
-                gt_scores.shape != (nq, 2)
-                or not np.isfinite(gt_scores).all()
-                or np.any(gt_scores[:, 1] < 1)
-                or np.any(gt_scores[:, 1] > nb)
-            ):
-                raise DataError(f"{gpath}: invalid scoped answers")
-            gt_ids = np.empty((nq, 0), dtype=np.uint32)
+                    raise DataError(f"{gpath}: wrong cosine reference")
+                if spec.scope:
+                    if data["k"].item() != scoring.K or data["seed"].item() != scoped.SEED:
+                        raise DataError(f"{gpath}: wrong scoped reference")
+                    gt_scores = data["answers"][:nq]
+                    if (
+                        gt_scores.shape != (nq, 2)
+                        or not np.isfinite(gt_scores).all()
+                        or np.any(gt_scores[:, 1] < 1)
+                        or np.any(gt_scores[:, 1] > nb)
+                    ):
+                        raise DataError(f"{gpath}: invalid scoped answers")
+                    gt_ids = np.empty((nq, 0), dtype=np.uint32)
+                    gt_source = "precomputed-scope"
+                else:
+                    gt_ids, scores = data["ids"][:nq], data["scores"][:nq]
+                    if (
+                        gt_ids.shape != (nq, 100)
+                        or gt_ids.dtype != np.dtype("<u4")
+                        or int(gt_ids.max()) >= nb
+                        or scores.shape != gt_ids.shape
+                        or scores.dtype != np.dtype("<f4")
+                        or not np.isfinite(scores).all()
+                        or np.any(np.abs(scores) > 1)
+                        or np.any(np.diff(scores, axis=1) > 0)
+                    ):
+                        raise DataError(f"{gpath}: invalid cosine answers")
+                    gt_scores = 1.0 - scores
+                    gt_source = "exact-cosine"
             files.append(_file_entry(root, spec.gt, manifest))
-            gt_source = "precomputed-scope"
         else:
             gpath = os.path.join(root, spec.gt)
-            gt_ids, gt_scores = read_gt(gpath, nq, similarities=spec.similarities)
-            if (spec.similarities or spec.dtype == "u1") and gt_ids.shape[1] != 100:
+            gt_ids, gt_scores = read_gt(gpath, nq)
+            if spec.dtype == "u1" and gt_ids.shape[1] != 100:
                 raise DataError(f"{gpath}: expected top 100 answers")
             files.append(_file_entry(root, spec.gt, manifest))
             if int(gt_ids.max()) >= nb:
                 raise DataError(f"{gpath}: an answer id is outside the {nb}-row base")
-            gt_source = "exact-cosine" if spec.similarities else "published"
-    if verify_sha:
-        for e in files:
+            gt_source = "published"
+    for e in files:
+        if verify_sha or (spec.similarities and e["file"] == spec.gt):
             have = sha256_file(os.path.join(root, e["file"]))
             if e["sha256"] and e["sha256"] != have:
                 raise DataError(f"{e['file']}: sha256 {have} differs from the manifest {e['sha256']}")

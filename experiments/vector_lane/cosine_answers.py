@@ -69,9 +69,7 @@ def build(root, spec):
                 )
             else:
                 ids, scores = top_cosine(base, queries)
-                np.asarray(ids.shape, dtype="<u4").tofile(f)
-                ids.tofile(f)
-                scores.tofile(f)
+                np.savez(f, spec=spec.id, rows=len(base), queries=queries, ids=ids, scores=scores)
         # Serialize publication among builders. The final file appears only after a complete write.
         directory = os.open(output.parent, os.O_DIRECTORY)
         try:

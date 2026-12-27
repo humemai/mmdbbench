@@ -4,7 +4,7 @@ The next study uses Cohere Wikipedia and SIFT. To reproduce the Caselaw study, u
 
 ## Data
 
-Cohere supplies 768-dimensional text embeddings. Use the original vectors and queries. The published answers use inner product, which ranks these vectors differently from cosine. The following command computes cosine similarities for all 5,000 queries against the full prefix, breaking ties by lower row ID. It runs once outside the benchmark and refuses to overwrite an existing answer file. Keep its SHA-256 with the input hashes.
+Cohere supplies 768-dimensional text embeddings. Use the original vectors and queries. The published answers use inner product, which ranks these vectors differently from cosine. The following command computes cosine similarities for all 5,000 queries against the full prefix, breaking ties by lower row ID. It runs once outside the benchmark and refuses to overwrite an existing answer file. The reader checks the dataset name, row count, and query vectors in each answer file and records its SHA-256. Verify the input hashes before the run.
 
 For the small study, fetch the two datasets and build the cosine answers. SIFT1M comes with L2 answers in the HDF5 file.
 

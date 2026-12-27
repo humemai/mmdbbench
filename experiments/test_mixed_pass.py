@@ -332,15 +332,9 @@ def tl_label():
 @pytest.mark.parametrize("unit", ["", "study.service"])
 def test_foreign_check_reads_the_cache_helper_and_servers_in_one_snapshot(monkeypatch, unit):
     import lifecycle_served
-    import pagecache
 
+    assert lifecycle_served.LABEL == tl_label()
     monkeypatch.setenv("HUMEMOPS_JOB", unit)
-
-    def helper(args, **kw):
-        assert lifecycle_served.LABEL in args and args[args.index(lifecycle_served.LABEL) - 1] == "--label"
-        return type("Response", (), {"stdout": "[]", "returncode": 0})()
-
-    pagecache.evict_volumes(["test"], run=helper)
     calls = []
 
     def snapshot(*args):

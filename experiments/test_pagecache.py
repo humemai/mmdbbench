@@ -157,6 +157,18 @@ def test_cold_fields_outcome():
     assert bad["cache_drop_pages_after"] is None
 
 
+def test_drop_helper_carries_the_study_label():
+    calls = []
+
+    def helper(args, **kw):
+        calls.append(args)
+        return subprocess.CompletedProcess(args, 0, stdout="[]")
+
+    pagecache.evict_volumes(["test"], run=helper)
+    (args,) = calls
+    assert ("--label", "mmdb.table_lanes=1") in zip(args, args[1:])
+
+
 def _docker_ok():
     if shutil.which("docker") is None:
         return False

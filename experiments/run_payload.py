@@ -1272,14 +1272,26 @@ def vector_versions(path, missing):
 
 
 def repetition_note(results):
-    """Name the fixed rule only when the saved queue records it."""
-    path = results / "queue" / "queue_mixed.json"
-    if path.is_file():
+    """Only describe a shared rule when the saved queues agree."""
+    general = "The run count follows the study schedule. The spread flag marks variation above its recorded threshold."
+    rules = set()
+    for filename in ("queue_mixed.json", "queue_mixed_clients.json"):
+        path = results / "queue" / filename
+        if not path.is_file():
+            continue
         queue = json.loads(path.read_text())
         targets = queue.get("needed")
-        if isinstance(targets, dict) and set(targets.values()) == {3} and "needed_spread" not in queue:
-            return "Each cell targets three valid runs. A wide range stays in the results and does not add runs."
-    return "The run count follows the study schedule."
+        if not isinstance(targets, dict) or set(targets.values()) != {3} or queue.get("spread_limit", 0.05) != 0.05:
+            return general
+        rules.add(queue.get("needed_spread"))
+    if rules == {None}:
+        return (
+            "Each cell targets three valid runs. The spread flag marks a highest run figure more than 5% above the lowest. "
+            "That variation does not add runs."
+        )
+    if rules == {5}:
+        return "This study targeted five valid runs when the highest of the first three figures exceeded the lowest by more than 5%, and three otherwise."
+    return general
 
 
 def build_payload(results, run):

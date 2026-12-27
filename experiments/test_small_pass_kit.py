@@ -294,7 +294,7 @@ def test_the_native_arms_are_named_per_lane_and_lifecycle_has_all_four_arcadedb_
     assert int(c["SMOKE_TIMEOUT_S"]) > 0
 
 
-def test_dry_run_caps_old_key_value_rows_at_the_timed_limit(tmp_path):
+def test_dry_run_caps_old_key_value_rows_at_the_timed_limit(tmp_path, capsys):
     import importlib.util
     import json
 
@@ -324,6 +324,8 @@ def test_dry_run_caps_old_key_value_rows_at_the_timed_limit(tmp_path):
     (work / "schedule.json").write_text(json.dumps({"peaks_mb": dict.fromkeys(needed, 2048), "needed": needed}))
     out = tmp_path / "cells.tsv"
     assert dr.main([HERE, str(out), f"kv={work}", "--old", f"kv={old}"]) == 0
+    report = capsys.readouterr().out
+    assert "0.3 at the scheduled counts" in report and "if every cell needed 5" not in report
     assert len(out.read_text().splitlines()) == 2
     assert out.read_text().splitlines()[1].split("\t")[1] == cell
     line = out.read_text().splitlines()[1].split("\t")
@@ -450,6 +452,44 @@ def test_thread_audit_uses_only_the_mixed_one_client_share():
     assert audit.count('run --share "$one"') == 2
     plan = next(r for r in claims() if r["out"] == "mixed-plan")
     assert (plan["cpu"], plan["core_type"]) == ("8", "performance")
+
+
+def test_dry_run_needs_the_new_vector_schedule(tmp_path):
+    run = run_ab_text()
+    fn = re.search(r"^require_vector_plan\(\) \{.*?^\}\n", run, re.S | re.M).group(0)
+    arm = run.split("\n    dry-run)\n", 1)[1].split(";;", 1)[0]
+    assert arm.index("require_vector_plan || return") < arm.index(' --vector "$VEC_DIR/schedule-three.json"')
+    (tmp_path / "schedule.json").write_text("{}")
+    script = fn + 'VEC_DIR="$1"; require_vector_plan'
+    for expected in (4, 0):
+        p = subprocess.run(["bash", "-c", script, "sh", str(tmp_path)], capture_output=True, text=True)
+        assert p.returncode == expected
+        if expected:
+            assert "OUT=vector-plan" in p.stdout
+            (tmp_path / "schedule-three.json").write_text("{}")
+
+
+def test_fixed_sample_guard_rejects_stale_queues_before_balance_and_timing(tmp_path):
+    run = run_ab_text()
+    fn = re.search(r"^fixed_three\(\) \{.*?^\}\n", run, re.S | re.M).group(0)
+    for label, action in (("mixed-balance", "balance"), ("mixed-par", "parallel")):
+        arm = run.split("\n        " + label + ")", 1)[1].split(";;", 1)[0]
+        assert arm.index("fixed_three ") < arm.index('"${MX[@]}" ' + action)
+    assert "$VEC_DIR/schedule.json" not in run and 'plan --needed 3 --out "$VEC_DIR/schedule-three.json"' in run
+    assert "extra=(--needed 3 " in run
+    queue = tmp_path / "queue.json"
+    import argparse
+    import shared_queue as sq
+
+    parser = argparse.ArgumentParser()
+    sq.add_needed_args(parser)
+    good = sq.build_queue(["a", "aa"], 1, tries=1, **sq.needed_kwargs(parser.parse_args(["--needed", "3"])))
+    for q in (good, dict(good, needed_spread=5, spread_limit=0.05), {"needed": {"a": 3, "aa": 5}}, {"needed": {}}):
+        queue.write_text(json.dumps(q))
+        p = subprocess.run(["bash", "-c", fn + 'fixed_three "$1"', "sh", str(queue)], capture_output=True, text=True)
+        assert (p.returncode == 0) == (q == good), p.stderr
+        if q != good:
+            assert "three valid runs" in p.stderr
 
 
 def test_the_timed_pass_runs_only_queues_that_mixed_balance_passed():

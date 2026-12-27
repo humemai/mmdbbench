@@ -5,12 +5,12 @@
 Reads what the lanes' own `plan` wrote (WORK/schedule.json: the cells, the runs each needs, the cap) and peaks.json (learned or reused peaks), never the stores. Per cell:
   memory   ceil(1.2 x learned peak) in MiB, never above the cap, when the cell has a peak; else the cap (it is calibrated first, at the first cap, by the pass)
   wall     the median `wall_s` of the valid calibration rows of the same cell in the stopped run's rows (--old), basis `cell`; else the median of its lane, basis `lane`; else of every lane, basis `all`
-  hours    runs needed (3, 5 when spread) x wall
+  hours    three valid runs times the wall time of one run
   part     `one` for this pass. The lane schedules can also contain multi-client workloads, which this kit skips.
 Key-value: the old rows were made before the 2 minute limit (#792), so a row of the key-value lane has its timed part (`total_s` of the row) cut to the registered `TIMED_LIMIT_S` of the harness's `key_value_cells.py`
   before its wall time is used: wall = wall_s - max(0, total_s - limit). The cap applies to every old key-value row, the printed line says how many rows it changed and the hours it took off. A row with no `total_s` is used as it is.
-Totals: run-hours of the pass at 3 runs and at 5 runs per cell, and the wall hours at 1 and at 2 cells running at a time (the sum divided by the packing level: a lower bound, it ignores that the
-memory budget may not hold two). The figures are estimates from the stopped run's rows; the pass measures its own.
+Estimate worker-hours for the saved schedule and divide by concurrency for ideal wall hours. The memory budget and the
+last few cells can reduce concurrency. The estimates use the earlier run's rows. This pass measures its own.
 """
 
 import json
@@ -100,17 +100,16 @@ def main(argv):
             h = (n * w / 3600) if w else ""
             part = "one"
             fh.write(f"{lane}\t{c}\t{b}\t{n}\t{'' if mem is None else mem}\t{'' if w is None else round(w, 1)}\t{basis}\t{'' if h == '' else round(h, 3)}\t{part}\n")
-    tot3 = sum(3 * w for *_, w, _ in [(r[0], r[5], r[6]) for r in rows] if w) / 3600
-    tot5 = sum(5 * w for *_, w, _ in [(r[0], r[5], r[6]) for r in rows] if w) / 3600
     per = {}
     for lane, c, b, n, mem, w, basis in rows:
         per[lane] = per.get(lane, 0) + (n * w / 3600 if w else 0)
     print(f"cells {len(rows)}; wall unknown for {sum(1 for r in rows if r[5] is None)}; basis counts {dict((k, sum(1 for r in rows if r[6] == k)) for k in ('cell', 'lane', 'all'))}")
     print(f"key-value old rows capped at the timed limit of {limit} s: {capped} rows, {cut_s / 3600:.1f} run-hours taken off their wall times")
     print("run-hours per lane at the runs the schedule asks: " + ", ".join(f"{k} {v:.1f}" for k, v in sorted(per.items())))
-    print(f"worker-hours of the part `one`: {len(rows)} cells, {tot3:.1f} at 3 runs per cell, {tot5:.1f} if every cell needed 5")
-    for lvl in (1, 2):
-        print(f"wall hours at {lvl} cell(s) at a time: {tot3 / lvl:.1f} at 3 runs per cell, {tot5 / lvl:.1f} if every cell needed 5")
+    total = sum(per.values())
+    print(f"worker-hours of the part `one`: {len(rows)} cells, {total:.1f} at the scheduled counts")
+    for lvl in (1, 2, 4):
+        print(f"ideal wall hours at {lvl} cell(s) at a time: {total / lvl:.1f}")
     mx = max((r[4] for r in rows if r[4]), default=0)
     print(f"largest memory need of a cell: {mx} MiB; cells without a learned peak (calibrated first at the cap): {len(nopeak)}")
     print(f"wrote {out}")

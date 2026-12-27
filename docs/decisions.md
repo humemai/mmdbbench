@@ -165,6 +165,8 @@ Humemai/mmdbbench#648, after #588. Choices that the issue left open, none of whi
 
 ## A cell needs 3 valid runs, 5 when its first 3 spread; workers are pairs of performance-core threads (2026-12-14)
 
+The fixed sample size in [#1081](https://github.com/humemai/mmdbbench/issues/1081) supersedes this repetition rule.
+
 Changed 2026-12-24: a cell is no longer pinned to cores of its own, see the last entry about that.
 
 From the next run on (the first mixed pass), every cell of a parallel pass runs until it has 3 valid runs. When those 3 runs spread by more than 5 percent (largest over smallest, minus 1), the cell gets 2 more, 5 in all. The figure of a cell stays what the parallel analysis computes over its valid runs (the geometric mean of each metric), and the A/A copy of each modality follows the same rule; under this rule the A/A verdict reads a copy with at least 3 valid runs (a schedule with the old rule keeps its minimum of 4), so a copy that stops at 3 still gets a verdict. The per-lane passes of 26.12.1 already run (table and time series) keep the 5 runs they were registered with; the rest of 26.12.1 follows this rule in its mixed pass (the entry below).
@@ -372,6 +374,9 @@ The owner decided on 2026-12-21 how the two sizes are run. Work for the project 
 
 - Every cell of both sizes runs on the same number of cores, set per host; memory decides how many cells run at once.
 - The large cells are queued first, and the small cells fill the free workers for the whole pass, so cells of both sizes run beside each other from the start to the end.
+
+The fixed sample size in [#1081](https://github.com/humemai/mmdbbench/issues/1081) supersedes both repetition rules below.
+
 - The large size keeps C5: 3 valid repetitions, 5 when the first 3 spread by more than 5 percent.
 - The small size runs in whole rounds: a round is every small cell once, in a new permutation. Rounds keep starting while large cells run, and a round starts only when its estimate ends before the last large cell is expected to end. Every small cell gets every round, at least 3, and C5's spread rule still adds runs to a cell whose first 3 spread by more than 5 percent. Each table prints the n of its size.
 - A small figure is computed over all its valid runs, by the same rule as any cell (the geometric mean of each metric over its valid runs).
@@ -602,3 +607,7 @@ The EX63 thread audit ran 52 probes under a two-core quota, first with two perfo
 ## Cohere Wikipedia and SIFT for the next vector study (2026-12-27)
 
 [Issue #1070](https://github.com/humemai/mmdbbench/issues/1070) supersedes the vector dataset choice of December 26 for future runs. Use 1M and 10M rows each of Cohere Wikipedia (768 dimensions, cosine) and SIFT (128 dimensions, L2). Exact cosine answers for each prefix remove the earlier dependency on inner product. SIFT1M and BIGANN are separate samples. The pinned small study keeps Caselaw and SIFT1M. The cross-model citation join still needs Caselaw.
+
+## Three valid repetitions per cell (2026-12-27)
+
+[Issue #1081](https://github.com/humemai/mmdbbench/issues/1081) amends the mixed pass after partial calibration and before timing. A slow valid run is evidence of variability. Letting it trigger two more runs changes the sample size according to the observed result. Both sizes and both client counts use three valid runs per cell, independently for each A/A copy. A complete cell never runs again to fill an idle slot. Replace attempts invalidated by documented interference and keep the reason. Existing correctness, resource failure, and stopping rules still apply. Report the median and range. Earlier results retain the rule saved with each study.

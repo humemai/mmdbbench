@@ -75,8 +75,11 @@ def test_independent_but_private_stores_fail_checkpoint():
     assert all("final snapshot mismatch" in error for error in result["errors"])
 
 
-@pytest.mark.parametrize("kind", ["busy", "socket"])
+@pytest.mark.parametrize("kind", ["busy", "humemdb", "socket"])
 def test_failed_operation_is_not_retried(kind):
+    if kind == "humemdb":
+        humemdb = pytest.importorskip("humemdb")
+
     class BusyStore:
         def all_rows(self):
             return [("a", {"v": 0})]
@@ -88,6 +91,8 @@ def test_failed_operation_is_not_retried(kind):
                 exc = sqlean.OperationalError("database is locked")
                 exc.sqlite_errorname = "SQLITE_BUSY_SNAPSHOT"
                 raise exc
+            if kind == "humemdb":
+                raise humemdb.OperationalError("SQLite: database is locked")
             raise ConnectionError("Redis socket is busy")
 
     @contextmanager
@@ -98,7 +103,7 @@ def test_failed_operation_is_not_retried(kind):
     result = pilot.run_trial(connect, "hot", initial, [[("a", {"v": 1}), ("a", {"v": 2})]], {"a": {"v": 2}})
     assert not result["ok"]
     assert result["attempted"] == result["failed"] == result["unfinished"] == 1
-    assert result["busy"] == (kind == "busy")
+    assert result["busy"] == (kind in ("busy", "humemdb"))
     assert result["final_snapshots_verified"] == 0
     assert len(result["errors"]) == 1
     assert result["successful"] == 0

@@ -347,7 +347,21 @@ def run_trial(connect, mode, initial, streams, expected):
                         result = "success"
                     except Exception as exc:
                         result = "error"
-                        if (getattr(exc, "sqlite_errorname", "") or "").startswith(("SQLITE_BUSY", "SQLITE_LOCKED")):
+                        sqlite_name = getattr(exc, "sqlite_errorname", "") or ""
+                        # The pinned HumemDB binding has no sqlite_errorname. Match its SQLite diagnostics only.
+                        humemdb_busy = (
+                            type(exc).__module__ == "humemdb"
+                            and type(exc).__name__ == "OperationalError"
+                            and str(exc).startswith(
+                                (
+                                    "SQLite: database is locked",
+                                    "SQLite: database table is locked",
+                                    "SQLite: database schema is locked",
+                                    "SQLite: database is busy",
+                                )
+                            )
+                        )
+                        if sqlite_name.startswith(("SQLITE_BUSY", "SQLITE_LOCKED")) or humemdb_busy:
                             result = "busy"
                         if isinstance(exc, TimeoutError) or type(exc).__name__ == "TimeoutError":
                             result = "timeout"

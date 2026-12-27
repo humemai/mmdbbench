@@ -10,7 +10,7 @@ LANES: list[dict] = [
     {
         "slug": "table-oltp",
         "title": "Table OLTP",
-        "measures": "Point lookups, inserts, updates, deletes, and small transactions on relational tables, with one client and with several at the same time. Latency and throughput.",
+        "measures": "Point lookups, inserts, updates, deletes, and small transactions on relational tables. Latency and throughput.",
         "data": "TPC-H tables and TPC-C with 10 warehouses",
         "queries": "short operations of this benchmark on the TPC-H tables, the TPC-H refresh functions, and the five TPC-C transactions (not TPC results)",
     },
@@ -24,7 +24,7 @@ LANES: list[dict] = [
     {
         "slug": "document-oltp",
         "title": "Document OLTP",
-        "measures": "Read by key, insert, partial update of a nested value, upsert, replace, update by filter, and delete on documents, with one client and with eight at the same time. Latency and throughput.",
+        "measures": "Read by key, insert, partial update of a nested value, upsert, replace, update by filter, and delete on documents. Latency and throughput.",
         "data": "OpenAlex works, a seeded subset",
         "queries": "D01 to D07, D20, and D21 of the next design",
     },
@@ -73,7 +73,7 @@ LANES: list[dict] = [
     {
         "slug": "key-value",
         "title": "Key-value",
-        "measures": "Point get, update, insert, and short scan, with one client and with eight at the same time. Latency and throughput.",
+        "measures": "Point get, update, insert, and short scan. Latency and throughput.",
         "data": "YCSB records",
         "queries": "YCSB workloads A to F",
     },

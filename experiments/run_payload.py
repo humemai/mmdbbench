@@ -164,7 +164,7 @@ COMPARES = "Run {run} does not compare with run 26.12, because the design change
 # the sentences on what a latency holds (#901) and on who runs the benchmark (#788, "Rules"): both are promised for the page
 LATENCY = (
     "**What a latency holds.** A latency includes the database's driver and the connection to it. A client waits for each answer "
-    "before it sends the next operation: one client, or several at the same time where a test says so. "
+    "before it sends the next operation. "
     "A 99th percentile needs at least 1,000 operations."
 )
 WHO = (
@@ -1304,6 +1304,10 @@ def build_payload(results, run):
         "(where no range is recorded, the medians alone). Recall and relevance scores are never bold, a figure of a load or a query that failed is printed and never bold, and the only database "
         "of its group has none to be compared with, so it is not bold either. A column with a `not run` has no bold value."
     )
+    if name == "26.12.1":
+        method.append(
+            "**One client per test.** Independent tests ran in parallel. Each database instance served one client."
+        )
     method.append(LATENCY)
     tables = [t for slug in wanted for t in by_slug.get(slug, ([], []))[0]]
     return {

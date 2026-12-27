@@ -366,6 +366,8 @@ Registered in `experiments/text_search_lane/PREREG-text-search-lane.md` (amendme
 
 ## Internal passes run the small size; a published run puts both sizes in one pass, and the small size repeats while the large cells run (2026-12-21)
 
+For EX63, see the [separate large-study proposal](#proposed-cpu-allocation-for-large-tests-on-ex63-2026-12-27). The current small study runs by itself.
+
 The owner decided on 2026-12-21 how the two sizes are run. Work for the project itself (checking a fix, tuning a lane, finding a regression) runs the small size only, and its rows are never a run's figures. A published run puts both sizes in one permuted parallel pass, so the figures of each size, and the ratio of one engine's large figure to its small one, come from the same window on the same host.
 
 - Every cell of both sizes runs on the same number of cores, set per host; memory decides how many cells run at once.
@@ -590,3 +592,9 @@ HumemDB keeps its data in SQLite and answers some heavy reads from a DuckDB copy
 [The small run](https://github.com/humemai/mmdbbench/issues/794) uses one client per test across all data models. Each worker in `mixed_pass.py --part one` gets a quota of two physical cores so a single query can use parallel execution. On EX63 this permits four workers across eight performance cores. The memory budget may admit fewer. Linux schedules every worker across the whole performance core set, as in [#975](https://github.com/humemai/mmdbbench/issues/975). The client and each server container have separate quotas. An embedded engine shares its client's quota.
 
 The audit checks the database thread pools with the same quota on a subset and on all performance cores. A pool that uses the machine's processor count can need an explicit setting. Total thread counts also include background work and sleeping threads. Calibration measures memory under the same quota used for timing. No calibration or timed rows from a different allocation enter the pass. The data loads, index builds, and answer checks have their own allocations and remain valid.
+
+The EX63 thread audit ran 52 probes under a two-core quota, first with two performance cores visible and then with all eight visible. Every probe completed queries without errors. LadybugDB chose 20 query threads by default and 2 with the harness setting in both placements. The ArangoDB settings kept its worker counts stable across placements within the audit tolerance. A separate read of the loaded TimescaleDB store’s `postgresql.conf` showed limits of 8 parallel workers across the server and 4 per gather operation. These are ceilings. Neither a pool limit nor the total number of threads tells how many threads competed for CPU time. The audit uses short diagnostic queries and cannot establish correctness for the benchmark workloads.
+
+## Proposed CPU allocation for large tests on EX63 (2026-12-27)
+
+[The large study](https://github.com/humemai/mmdbbench/issues/174) would use four cores of CPU time per test and at most two tests at once. This revises the assumption of 2026-12-08 that multiple large tests always run together. On EX63 it also replaces the combined pass, equal quotas, and repeated rounds of small cells described on 2026-12-21. Before timing, register a tolerance for differences between duplicate A/A controls under load ([#174](https://github.com/humemai/mmdbbench/issues/174)). The tolerance is still open. Admit two tests together only if their memory budgets fit and the pilot meets the tolerance. Otherwise admit one test at a time in the same mixed queue. There is no separate solo pass. Check thread pools and measure memory again under the large quota before timing. A comparison between the two sizes would change both CPU allocation and dataset size.

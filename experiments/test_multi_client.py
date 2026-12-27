@@ -24,7 +24,12 @@ def test_matrix_matches_kit_deployments():
         var = "SNB_BACKENDS" if lane.startswith("graph_snb") else kit.LANE_VAR[roster]
         assert {r["backend"] for r in rows if r["lane"] == lane} == set(config[var].split(","))
     assert {r["deployment"] for r in rows} == {"embedded", "server", "stack"}
-    assert {r["backend"] for r in rows if r["pilot"] != "unverified"} == {"sqlite", "humemdb", "redis"}
+    assert {r["backend"] for r in rows if r["pilot"] != "unverified"} == {
+        "sqlite",
+        "humemdb",
+        "redis",
+        "surrealdb_embedded",
+    }
     assert "postgresql" in pilot.PILOT and "postgresql" not in config["KV_BACKENDS"].split(",")
     assert all(r["adapter"] == "missing" for r in rows if r["suite"] == "OLAP")
     assert all("threads" in r["client_model"] for r in rows if r["lane"] == "kv" and r["backend"] == "arcadedb")
@@ -36,17 +41,24 @@ def test_matrix_matches_kit_deployments():
     assert repeat and all(r["inapplicable"] == "writes" and "G10" not in r["missing_concurrent_path"] for r in repeat)
 
 
-@pytest.mark.parametrize("backend", ["sqlite", "humemdb"])
+@pytest.mark.parametrize("backend", ["sqlite", "humemdb", "surrealdb_embedded"])
 def test_embedded_shared_store(tmp_path, monkeypatch, backend):
     if backend == "humemdb":
         pytest.importorskip("humemdb")
+    if backend == "surrealdb_embedded":
+        pytest.importorskip("surrealdb")
+        pytest.importorskip("surrealdb_embedded")
     monkeypatch.chdir(tmp_path)
     for count in pilot.COUNTS:
         rows = list(pilot.pilot(backend, count))
         assert [row["mode"] for row in rows] == ["read", "disjoint", "hot"]
         for row in rows:
             assert row["ok"], row
-            assert row["connections"] == row["final_snapshots_verified"] == count
+            assert row["final_snapshots_verified"] == count
+            if backend == "surrealdb_embedded":
+                assert row["connections"] == 1 and "sharing" in row["client_model"]
+            else:
+                assert row["connections"] == count
             assert row["planned"] == row["attempted"] == row["successful"] == 16 * count
             assert 1 <= row["peak_in_flight"] <= count
     assert not list(tmp_path.iterdir())
@@ -89,6 +101,45 @@ def test_postgres_independent_sessions_and_blocked_write():
             assert result["ok"], result["errors"]
             assert result["connections"] == result["final_snapshots_verified"] == 4
     assert errors == []
+
+
+def test_surreal_pilot_exposes_the_first_conflict(tmp_path, monkeypatch):
+    sdk = pytest.importorskip("surrealdb")
+    calls = []
+
+    class Handle:
+        def use(self, ns, db):
+            pass
+
+        def query(self, sql, params):
+            calls.append(sql)
+            raise RuntimeError("transaction conflict, try again")
+
+    @contextmanager
+    def open_store(url):
+        assert url.endswith("?sync=1s")
+        yield Handle()
+
+    monkeypatch.setattr(sdk, "Surreal", open_store)
+    with pilot.surreal_store(tmp_path, 0) as connect, connect() as (session, _):
+        with pytest.raises(RuntimeError, match="transaction conflict"):
+            session.update("key", {"field0": "v"})
+    assert len(calls) == 1
+
+
+@pytest.mark.parametrize("shared", [False, True])
+def test_clients_must_use_the_declared_connection_model(shared):
+    class Empty:
+        def all_rows(self):
+            return []
+
+    @contextmanager
+    def connect():
+        yield Empty(), object() if shared else 1
+
+    row = pilot.run_trial(connect, "read", {}, [[], []], {}, shared_handle=shared)
+    assert not row["ok"] and not row["final_snapshots_verified"]
+    assert any("shared handle" in e or "share a connection" in e for e in row["errors"])
 
 
 def test_independent_but_private_stores_fail_checkpoint():
@@ -232,7 +283,7 @@ def test_redis_starts_only_after_ping_and_preserves_a_trial_on_server_exit(tmp_p
     monkeypatch.setattr(pilot.subprocess, "run", docker)
     monkeypatch.setattr(redis, "Redis", Client)
     monkeypatch.setattr(pilot, "plans", lambda clients: [("read", {}, [[]], {})])
-    monkeypatch.setattr(pilot, "run_trial", lambda *args: {"errors": ["server exited"], "ok": False})
+    monkeypatch.setattr(pilot, "run_trial", lambda *args, shared_handle: {"errors": ["server exited"], "ok": False})
     row = next(pilot.pilot("redis", 1))
     assert row["errors"] == ["server exited", f"docker stop {calls[0]}: No such container"]
     assert not row["ok"]

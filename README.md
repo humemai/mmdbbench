@@ -76,3 +76,7 @@ If a setting we use for your engine differs from what you recommend, open an iss
 ## License
 
 Apache License 2.0, see [LICENSE](LICENSE).
+
+## Concurrent clients
+
+The [multi-client proposal and correctness pilot](docs/multi-client.md) map the small study's deployments and check shared-store reads and updates with SQLite and Redis.

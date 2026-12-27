@@ -795,12 +795,21 @@ def scored(table, registered, notes):
     return page_build.keep_under(table, *sentences)
 
 
-def kit_tables(kit, verdict, source):
+def kit_tables(kit, verdict, source, *, one_client=False):
     """({slug: (tables, blocks)} of one kit, missing cell ids)."""
     lane = lane_of(kit)
     registered = registered_cells(kit)
     found = {cid: c for cid, c in verdict.get("cells", {}).items() if not cid.endswith(table_core.AA_SUFFIX)}
     check_cells(kit, found, registered)
+    if one_client:
+        # The lane schedules also list other client counts. Their unrun verdicts
+        # are outside this pass, so they must not suppress the one-client rankings.
+        for cid in list(registered):
+            if table_core.is_client_cell(cid):
+                cell = found.pop(cid, {})
+                if cell.get("n_valid") or cell.get("n_own_invalid") or cell.get("runs_used") or cell.get("wrong_run"):
+                    raise PayloadError(f"{kit}: unexpected multi-client result in a one-client pass: {cid}")
+                del registered[cid]
     over = verdict.get("loads_over_cap", [])
     missing = []
     for cid, cell in registered.items():
@@ -1255,7 +1264,7 @@ def build_payload(results, run):
         rel = f"{folder}/work/verdicts.json"
         absent = []
         verdict = read_json(results / rel, absent)
-        tables, lost = kit_tables(kit, verdict, rel)
+        tables, lost = kit_tables(kit, verdict, rel, one_client=name == "26.12.1")
         if lane == "text_search":
             notes = sample_check_notes(results, verdict, absent)
             for table in tables.get("text-search", ([], []))[0]:

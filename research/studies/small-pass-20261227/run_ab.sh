@@ -724,8 +724,8 @@ run() {
         mixed-plan) "${MX[@]}" plan "${P[@]}" --part one "${LANE_ARGS[@]}" || return $?
             cp "$WORK_ROOT/queue/queue_mixed.json" "$WORK_ROOT/queue/queue_mixed.balanced.json" || return 1 ;;
         mixed-balance) local Q="$WORK_ROOT/queue"
-            rm -f "$Q/balance.passed" || return 1
             cmp -s "$Q/queue_mixed.json" "$Q/queue_mixed.balanced.json" || { echo "run mixed-plan again before mixed-balance"; return 4; }
+            rm -f "$Q/balance.passed" || return 1
             "${MX[@]}" balance --work "$Q" --part one || return $?
             sha256sum "$Q/queue_mixed.balanced.json" > "$Q/balance.passed" || return 1 ;;
         mixed-par)

@@ -6,7 +6,7 @@ import sys
 import numpy as np
 import pytest
 
-from vector_lane import cosine_answers, datasets, engines, limits, schedule
+from vector_lane import cosine_answers, datasets, engines, limits, schedule, scoped
 
 
 @pytest.mark.parametrize(("size", "m"), [("small", 1), ("large", 10)])
@@ -79,3 +79,10 @@ def test_bigann_u8_converted_in_batches(tmp_path, monkeypatch):
     assert block.dtype == np.float32
     np.testing.assert_array_equal(block, base)
     np.testing.assert_array_equal(data.gt_scores, scores)
+
+
+def test_pgvector_reserves_locks_for_the_large_partitioned_load():
+    for large, scope in ((True, "tenant"), (True, "filtered"), (False, "tenant")):
+        cls = scoped.engine_class("pgvector", scope)
+        args = cls(engines.Config(768, "cosine", 4, large=large)).docker_args()
+        assert ("max_locks_per_transaction=1024" in args) == (large and scope == "tenant")

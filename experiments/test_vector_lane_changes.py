@@ -227,6 +227,19 @@ def test_the_time_cap_ends_the_list_and_the_row_says_how_many_ran(tmp_path, monk
     assert second["ops_run"] == 0 and second["stopped_by"] == "the time cap" and second["recall10"] is None
 
 
+def test_capped_prefix_uses_held_out_queries_and_live_answers(tmp_path, monkeypatch):
+    execute = changes.execute
+
+    def prefix(engine, writer, ops, vectors, queries, cap_s):
+        assert len(queries) == 40
+        return execute(engine, writer, ops[:150], vectors, queries, cap_s)
+
+    monkeypatch.setattr(changes, "execute", prefix)
+    _, second = run(tmp_path, monkeypatch, dataset="cohere1m")
+    assert second["ops_run"] == 150 and second["stopped_by"] == "the time cap"
+    assert second["recall10"] == 1 and second["outcome"] == "reached"
+
+
 def test_writes_that_did_not_take_effect_are_wrong(tmp_path, monkeypatch):
     class Drops(FakeWriter):
         def add(self, ident, vec):

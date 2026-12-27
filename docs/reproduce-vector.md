@@ -29,6 +29,8 @@ For BIGANN, save the following files under `bigann-128/` in the same data root. 
 
 Record and verify the input hashes before timing. `check-data` lists binary base sizes, including any absent older datasets. It does not certify the answers. Use `plan --size large` for the large study and a separate output directory for each size. Each needs its own calibration and resource checks.
 
+For the 10M tenant load only, pgvector sets `max_locks_per_transaction=1024` to cover the 10,000 partitions and their indexes. Check the partitioned load and the cost of computing exact filtered answers before timing. Use `"vector_size": "large"` in the run metadata for large vector tables. This selects only the vector inputs and leaves other lanes at their registered sizes.
+
 ## Engines
 
 | Arm | Engine | Metric of the Cohere cells | Metric of the SIFT cell | Search breadth |

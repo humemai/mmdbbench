@@ -104,13 +104,14 @@ def kit_verdict(lane, special=None):
     return verdict
 
 
-def vector_files(folder, outcomes=None):
+def vector_files(folder, outcomes=None, *, scale="small", legacy=False):
     """rows.jsonl of every registered vector cell and the verdict.json the lane's `verdict` command prints from them."""
     from vector_lane import __main__ as cli
 
     outcomes = outcomes or {}
-    cells = rp.registered_vector_cells()
-    control = {"cell": "sqlite_vec1/sift1m", "copy": "sqlite_vec1/sift1m@aa"}
+    cells = rp.registered_vector_cells(scale, legacy)
+    sift = "sift1m" if scale == "small" else "sift10m"
+    control = {"cell": f"sqlite_vec1/{sift}", "copy": f"sqlite_vec1/{sift}@aa"}
     rows, recs = [], []
     for i, cid in enumerate([*cells, control["copy"]]):
         arm = cid.split("/")[0]
@@ -144,7 +145,7 @@ def vector_files(folder, outcomes=None):
     assert json.loads((folder / "verdict.json").read_text()) == json.loads(out.getvalue())
 
 
-def work_root(tmp_path, special=None, vector=None):
+def work_root(tmp_path, special=None, vector=None, *, legacy=False):
     root = tmp_path / "work"
     for lane, (folder, _, _) in rp.KITS.items():
         (root / folder / "work").mkdir(parents=True)
@@ -154,7 +155,7 @@ def work_root(tmp_path, special=None, vector=None):
     )
     check.update(backend="sqlite", config="aligned", dataset="nq")
     (root / "text/work/sample_check_sqlite.aligned.nq.json").write_text(json.dumps(check))
-    vector_files(root / "vector" / "run", vector)
+    vector_files(root / "vector" / "run", vector, legacy=legacy)
     return root
 
 
@@ -731,8 +732,23 @@ def test_a_lost_change_older_than_the_window_is_shown():
     assert "over the window (oldest lost 1,500 ms)" in json.dumps(tables)
 
 
+def test_large_vector_tables_use_large_labels_and_reject_mixed_inputs(tmp_path):
+    folder = tmp_path / "vector"
+    vector_files(folder, scale="large")
+    verdict = json.loads((folder / "verdict.json").read_text())
+    (tables, _), missing = rp.vector_tables(verdict, {}, "v", scale="large")
+    assert not missing and any(t["id"] == "vector-cohere10m" for t in tables)
+    assert {e["scale_label"] for t in tables for e in t["entries"]} == {"large"}
+    with pytest.raises(rp.PayloadError):
+        rp.vector_tables(verdict, {}, "v", legacy=True)
+
+
 def test_single_client_pass_omits_unscheduled_concurrency_without_hiding_results(tmp_path, monkeypatch):
-    root = work_root(tmp_path)
+    root = work_root(tmp_path, legacy=True)
+    vector_path = root / "vector/run/verdict.json"
+    vector = json.loads(vector_path.read_text())
+    vector["changes"] = {"qdrant/caselaw1536": vector_verdict.changes_figure([vc._second()])}
+    vector_path.write_text(json.dumps(vector))
     run = dict(run_json(), run="26.12.1")
     with pytest.raises(rp.PayloadError, match="unexpected multi-client result"):
         rp.build_payload(root, run)
@@ -748,6 +764,8 @@ def test_single_client_pass_omits_unscheduled_concurrency_without_hiding_results
     payload = rp.build_payload(root, run)
     shown = {e["workload"] for t in payload["tables"] for e in t["entries"]}
     assert excluded and not shown.intersection(excluded)
+    assert any(t["id"] == "vector-caselaw1536" for t in payload["tables"])
+    assert not any("vector-changes" in t["id"] for t in payload["tables"])
     assert any(".1clients@" in cid for cid in shown if cid)
     assert not any("8 clients" in t["title"] for t in payload["tables"])
     folder = tmp_path / "runs" / run["run"]

@@ -2,6 +2,7 @@
 
 import argparse
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 
 import numpy as np
 
@@ -47,10 +48,12 @@ def build(root, spec):
     queries = datasets.open_rows(root / spec.queries, spec.dim, spec.n_queries)
     ids, scores = top_cosine(base, queries)
     output.parent.mkdir(parents=True, exist_ok=True)
-    with output.open("xb") as f:
+    with NamedTemporaryFile(dir=output.parent) as f:
         np.asarray(ids.shape, dtype="<u4").tofile(f)
         ids.tofile(f)
         scores.tofile(f)
+        f.flush()
+        output.hardlink_to(f.name)  # Atomic, and never overwrites another builder's result.
     print(datasets.sha256_file(output), output)
 
 

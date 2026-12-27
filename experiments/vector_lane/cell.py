@@ -291,6 +291,7 @@ def build_cell(
         heap=heap,
         durability=durability,
         path=path,
+        large=spec.size == "large" and not (smoke_base or n_base),
     )
     engine = eng_cls(cfg)
     memory_peak.start_stages(server_names=lambda: [container_of(engine)], served=issubclass(eng_cls, ServedEngine))
@@ -441,6 +442,7 @@ def run_cell(
             heap=heap,
             durability=durability,
             run_id=run_id,
+            large=spec.size == "large" and not extra.get("smoke"),
             mem_limit_mb=int(os.environ["VECLANE_MEM_LIMIT_MB"]) if os.environ.get("VECLANE_MEM_LIMIT_MB") else None,
         )
         row["container_memory_limit"] = cfg.container_memory() if os.environ.get("VECLANE_MEM_LIMIT_MB") else None

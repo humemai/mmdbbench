@@ -206,12 +206,22 @@ def is_arcadedb(label):
     return label.startswith("ArcadeDB")
 
 
-def registered_vector_cells():
+def registered_vector_cells(scale="small", legacy=False):
     from vector_lane import engines, schedule
 
     roster = {name for name, _ in small_pass.ROSTER["vector"]}
     support = {a: m for a, m in engines.support_table().items() if a in roster}
-    return schedule.small_cells(support)
+    if legacy:
+        if scale != "small":
+            raise PayloadError("26.12.1 has only small vector cells")
+        return [
+            schedule.cell_id(a, ds)
+            for a in sorted(support)
+            for ds in ("caselaw1536", "caselaw1536-filtered", "caselaw1536-tenant", "sift1m")
+        ]
+    if scale not in ("small", "large"):
+        raise PayloadError(f"unknown vector size: {scale}")
+    return schedule.cells_for_size(support, scale)
 
 
 def lane_of(kit):
@@ -1063,14 +1073,16 @@ def _title(slug):
     return f"{title}, {suite}" if suite else title
 
 
-def vector_tables(verdict, versions, source):
+def vector_tables(verdict, versions, source, *, scale="small", legacy=False):
     """((tables, blocks) of the vector lane, missing cell ids)."""
     from vector_lane import schedule
 
-    registered = registered_vector_cells()
+    registered = registered_vector_cells(scale, legacy)
     found = {c: v for c, v in verdict.get("cells", {}).items() if not c.endswith(schedule.CONTROL_SUFFIX)}
     changes = {c: v for c, v in verdict.get("changes", {}).items() if not c.endswith(schedule.CONTROL_SUFFIX)}
     check_cells("vector", [*found, *changes], registered)
+    if legacy:
+        changes = {}  # #1068: this secondary stream reused tuning queries. Retain the raw verdict only.
     missing = [f"vector: {cid}" for cid in registered if cid not in found]
     if missing:
         return ([], []), missing
@@ -1192,15 +1204,18 @@ def vector_tables(verdict, versions, source):
 
     sizes = [size_of("vector-size", "Vector: size and cost", size)]
     sizes.append(load_memory("vector-load-memory", "Vector: memory of the load", loading))
-    arcades = [table_of("vector-arcadedb", "Vector: ArcadeDB, all versions", "small", source, arcade, main_columns)]
+    arcades = [table_of("vector-arcadedb", "Vector: ArcadeDB, all versions", scale, source, arcade, main_columns)]
     arcades.append(size_of("vector-arcadedb-size", "Vector: ArcadeDB, all versions, size and cost", arcade_size))
     title = "Vector: ArcadeDB, all versions, memory of the load"
     arcades.append(load_memory("vector-arcadedb-load-memory", title, arcade_loading))
     if changes:
         title = "Vector: ArcadeDB, all versions, changing top 10"
-        arcades.append(table_of("vector-arcadedb-changes", title, "small", source, arcade_changes, change_columns))
-    durability = [durability_table("vector", "small", source, order, records, versions)] if records else []
+        arcades.append(table_of("vector-arcadedb-changes", title, scale, source, arcade_changes, change_columns))
+    durability = [durability_table("vector", scale, source, order, records, versions)] if records else []
     tables = [*overview, *sizes, *durability, *details, *arcades]
+    for table in tables:
+        for record in table["entries"]:
+            record["scale_label"] = scale
     return (tables, lane_blocks(overview, [*sizes, *durability], details, arcades)), []
 
 
@@ -1281,7 +1296,9 @@ def build_payload(results, run):
     rel = "vector/run/verdict.json"
     verdict = read_json(results / rel, absent)
     all_versions["vector"] = vector_versions(results / "vector/run/rows.jsonl", absent)
-    by_slug["vector"], lost = vector_tables(verdict, all_versions["vector"], rel)
+    by_slug["vector"], lost = vector_tables(
+        verdict, all_versions["vector"], rel, scale=run.get("vector_size", "small"), legacy=name == "26.12.1"
+    )
     stored_as("vector", [t for t in by_slug["vector"][0] if t["id"] != "vector-durability"])
     missing += [f"no file {p}" for p in absent] + lost
     if missing:
@@ -1307,6 +1324,8 @@ def build_payload(results, run):
     if name == "26.12.1":
         method.append(
             "**One client per test.** Independent tests ran in parallel. Each database instance served one client."
+            " The client and each database server had separate CPU and memory limits. Embedded databases shared the client limit."
+            " The separate Caselaw update test reused tuning queries. Its raw rows are excluded from the held-out comparison."
         )
     method.append(LATENCY)
     tables = [t for slug in wanted for t in by_slug.get(slug, ([], []))[0]]

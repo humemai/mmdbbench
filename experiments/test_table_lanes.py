@@ -2745,18 +2745,18 @@ def test_the_analysis_reads_the_saved_rule_and_an_old_schedule_as_before():
     assert not analyze.verdicts(q03[:0] + rows + q03[:5], None, old)["cells"][cell]["short"]
 
 
-def test_plan_refuses_a_nonpositive_needed_and_a_spread_below_it():
+def test_plan_only_accepts_a_positive_fixed_count():
     import argparse as ap
 
-    for kw in (
-        {"needed": 0},
-        {"needed": 3, "needed_spread": 2},
-        {"spread_limit": -0.1},
-        {"needed_spread": None, "spread_limit": 0.1},
-    ):
-        with pytest.raises(SystemExit, match="--"):
-            core.sq.needed_kwargs(ap.Namespace(**dict({"needed": 3, "needed_spread": 5, "spread_limit": 0.05}, **kw)))
-    assert core.sq.needed_kwargs(ap.Namespace(needed=5, needed_spread=5, spread_limit=0.05))["needed"] == 5
+    parser = ap.ArgumentParser()
+    core.sq.add_needed_args(parser)
+    assert core.sq.needed_kwargs(parser.parse_args([])) == {"needed": 3}
+    assert core.sq.needed_kwargs(parser.parse_args(["--needed", "5"])) == {"needed": 5}
+    with pytest.raises(SystemExit, match="--needed"):
+        core.sq.needed_kwargs(parser.parse_args(["--needed", "0"]))
+    for args in (["--spread-limit", "0.05"], ["--needed-spread", "5"]):
+        with pytest.raises(SystemExit):
+            parser.parse_args(args)
 
 
 def test_child_python_per_backend(tmp_path):

@@ -285,42 +285,18 @@ def aa_min_runs(holder):
 
 
 def add_needed_args(parser):
-    """The three numbers of the run rule on a `plan` command: they go into the schedule, and a pass reads them from there."""
+    """New plans use a fixed count. Only saved schedules can carry the historical spread rule."""
     parser.add_argument(
         "--needed", type=int, default=NEEDED, help="plan: valid runs every cell needs (default %(default)s)"
-    )
-    parser.add_argument(
-        "--needed-spread",
-        type=int,
-        default=NEEDED_SPREAD,
-        help="reproduce a historical adaptive plan only (default: no extra runs for spread)",
-    )
-    parser.add_argument(
-        "--spread-limit",
-        type=float,
-        default=SPREAD_LIMIT,
-        help="historical adaptive plans only: largest over smallest figure minus 1 (default %(default)s)",
     )
 
 
 def needed_kwargs(a):
-    """`build_schedule` keywords from the arguments of `add_needed_args`."""
-    out = {
-        "needed": getattr(a, "needed", NEEDED),
-        "needed_spread": getattr(a, "needed_spread", NEEDED_SPREAD),
-        "spread_limit": getattr(a, "spread_limit", SPREAD_LIMIT),
-    }
-    if out["needed"] < 1:
-        raise SystemExit(f"--needed must be at least 1, got {out['needed']}")
-    if out["needed_spread"] is not None and out["needed_spread"] < out["needed"]:
-        raise SystemExit(
-            f"--needed-spread must be at least --needed ({out['needed']}), got {out['needed_spread']}; give the same number for no top-up"
-        )
-    if out["spread_limit"] < 0:
-        raise SystemExit(f"--spread-limit must not be negative, got {out['spread_limit']}")
-    if out["spread_limit"] != SPREAD_LIMIT and (out["needed_spread"] or 0) <= out["needed"]:
-        raise SystemExit("--spread-limit requires a historical --needed-spread above --needed")
-    return out
+    """Fixed run count for a new plan."""
+    needed = getattr(a, "needed", NEEDED)
+    if needed < 1:
+        raise SystemExit(f"--needed must be at least 1, got {needed}")
+    return {"needed": needed}
 
 
 def rule_of(needed, needed_spread, spread_limit):

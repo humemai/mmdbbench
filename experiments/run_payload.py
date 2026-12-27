@@ -1247,6 +1247,17 @@ def vector_versions(path, missing):
     return {k: sorted(v) for k, v in out.items()}
 
 
+def repetition_note(results):
+    """Name the fixed rule only when the saved queue records it."""
+    path = results / "queue" / "queue_mixed.json"
+    if path.is_file():
+        queue = json.loads(path.read_text())
+        targets = queue.get("needed")
+        if isinstance(targets, dict) and set(targets.values()) == {3} and "needed_spread" not in queue:
+            return "Each cell targets three valid runs. A wide range stays in the results and does not add runs."
+    return "The run count follows the study schedule."
+
+
 def build_payload(results, run):
     """The payload of the run `run` (its run.json) from the work root `results`."""
     name = run["run"]
@@ -1296,7 +1307,7 @@ def build_payload(results, run):
     method = list(page_build.METHOD)
     method.append(STORED_AS)
     method[4] = (
-        "**Repeated runs.** Each cell targets three valid runs. A wide range stays in the results and does not add runs. "
+        f"**Repeated runs.** {repetition_note(results)} "
         "The per-operation tables show the median, lowest, and highest values. In a table, an arrow ↑ "
         "after a column name means higher is better and ↓ means lower is better. Embedded and server databases are ranked apart, and the "
         "durability tables are never ranked; a table with several data sets or workloads ranks each apart. The best value of a column and every value that does not differ from it are marked together, in bold: two "

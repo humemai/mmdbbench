@@ -618,7 +618,7 @@ def merge(lanes, cfg, learned=None, seed=None, tries=sq.TRIES, exclude=(), part=
     refuse_mixed_parts(cells, cfg, part)
     if len(rules) > 1:
         raise sq.QueueError(
-            f"the lanes' schedules have different run rules {sorted(rules)}; plan them with the same --needed, --needed-spread and --spread-limit"
+            f"the lanes' schedules have different run rules {sorted(rules)}; regenerate the schedules with the same --needed"
         )
     queue = sq.build_queue(
         cells,

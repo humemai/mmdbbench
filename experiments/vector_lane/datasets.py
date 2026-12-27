@@ -144,6 +144,8 @@ for _name in ("caselaw1536", "cohere1m", "cohere10m"):
     for _scope in ("tenant", "filtered"):
         _key = f"{_name}-{_scope}"
         SPECS[_key] = dataclasses.replace(SPECS[_name], id=_key, scope=_scope)
+        if SPECS[_name].similarities:
+            SPECS[_key] = dataclasses.replace(SPECS[_key], gt=f"own-answers/{_key}.npz")
 
 
 class DataError(Exception):
@@ -304,6 +306,30 @@ def load_dataset(
         if smoke:
             gt_ids, gt_scores = exact_gt(spec.score_metric, base, queries)
             gt_source = "bruteforce-smoke"
+        elif spec.scope and spec.similarities:
+            from . import scoped, scoring
+
+            gpath = os.path.join(root, spec.gt)
+            with np.load(gpath, allow_pickle=False) as data:
+                if (
+                    data["spec"].item() != spec.id
+                    or data["rows"].item() != nb
+                    or data["k"].item() != scoring.K
+                    or data["seed"].item() != scoped.SEED
+                    or not np.array_equal(data["queries"][:nq], queries)
+                ):
+                    raise DataError(f"{gpath}: wrong scoped reference")
+                gt_scores = data["answers"][:nq]
+            if (
+                gt_scores.shape != (nq, 2)
+                or not np.isfinite(gt_scores).all()
+                or np.any(gt_scores[:, 1] < 1)
+                or np.any(gt_scores[:, 1] > nb)
+            ):
+                raise DataError(f"{gpath}: invalid scoped answers")
+            gt_ids = np.empty((nq, 0), dtype=np.uint32)
+            files.append(_file_entry(root, spec.gt, manifest))
+            gt_source = "precomputed-scope"
         else:
             gpath = os.path.join(root, spec.gt)
             gt_ids, gt_scores = read_gt(gpath, nq, similarities=spec.similarities)

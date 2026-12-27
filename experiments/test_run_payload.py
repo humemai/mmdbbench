@@ -738,6 +738,7 @@ def test_large_vector_tables_use_large_labels_and_reject_mixed_inputs(tmp_path):
     verdict = json.loads((folder / "verdict.json").read_text())
     (tables, _), missing = rp.vector_tables(verdict, {}, "v", scale="large")
     assert not missing and any(t["id"] == "vector-cohere10m" for t in tables)
+    rp.stored_as("vector", tables)
     assert {e["scale_label"] for t in tables for e in t["entries"]} == {"large"}
     with pytest.raises(rp.PayloadError):
         rp.vector_tables(verdict, {}, "v", legacy=True)

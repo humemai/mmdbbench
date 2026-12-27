@@ -173,7 +173,8 @@ def _measure_scoped(row, engine, spec, ds, cell, calibrate, calibrate_if_missing
 
     def subset(idx):
         qs, cs = queries[idx], [conds[i] for i in idx]
-        return qs, cs, scoped.Answers(spec.engine_metric, ds.base, qs, values, cs)
+        thresholds = ds.gt_scores[idx] if ds.gt_source == "precomputed-scope" else None
+        return qs, cs, scoped.Answers(spec.engine_metric, ds.base, qs, values, cs, thresholds=thresholds)
 
     def run(qs, cs):
         return run_search_pass(engine, qs, conds=cs)[0]
@@ -408,7 +409,13 @@ def run_cell(
         )
         full_ds = ds  # before the queries are split
         if spec.scope:
-            row.update({"n": ds.n_base, "files": ds.files, "gt_source": "bruteforce-scope"})
+            row.update(
+                {
+                    "n": ds.n_base,
+                    "files": ds.files,
+                    "gt_source": ds.gt_source if ds.gt_source == "precomputed-scope" else "bruteforce-scope",
+                }
+            )
         elif eng_cls.exact_scan and not smoke_base and not n_base:
             idx = exact_scan_subset(len(ds.queries), ds_id)
             row["query_subset"] = {

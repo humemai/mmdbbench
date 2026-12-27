@@ -52,6 +52,21 @@ def test_cohere_answers_and_reader(tmp_path, monkeypatch):
     np.testing.assert_allclose(data.gt_scores, distances, atol=1e-7)
     with pytest.raises(datasets.DataError, match="ascending"):
         datasets.read_gt(tmp_path / spec.gt)
+    for scope in ("tenant", "filtered"):
+        name = f"cohere1m-{scope}"
+        scoped_spec = dataclasses.replace(datasets.SPECS[name], n_base=len(base), n_queries=len(queries), dim=8)
+        monkeypatch.setitem(datasets.SPECS, name, scoped_spec)
+        monkeypatch.setattr(sys, "argv", ["cosine_answers", "--data-root", str(tmp_path), "--dataset", name])
+        cosine_answers.main()
+        ds = datasets.load_dataset(name, tmp_path)
+        assert ds.gt_source == "precomputed-scope"
+        values = scoped.field_values(scope, len(base))
+        conds = scoped.conditions(scope, len(base), len(queries))
+        idx = [0, 4, 8]
+        args = ("cosine", base, queries[idx], values, [conds[i] for i in idx])
+        expected = scoped.Answers(*args)
+        cached = scoped.Answers(*args, thresholds=ds.gt_scores[idx])
+        assert (expected.threshold, expected.want, expected.sizes) == (cached.threshold, cached.want, cached.sizes)
 
 
 def test_cosine_ties_across_blocks_and_batches():

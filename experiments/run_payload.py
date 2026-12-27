@@ -461,7 +461,16 @@ def stored_as(lane, tables):
                 e["metrics"] = {model_types.COLUMN: cell(e["backend_key"]), **e["metrics"]}
         else:  # an overview: the columns are databases
             stats = {c: cell(names[c]) for c in table["columns"]}
-            first = entry(model_types.COLUMN, "", "", model_types.COLUMN, {}, "overview", stats)
+            first = entry(
+                model_types.COLUMN,
+                "",
+                "",
+                model_types.COLUMN,
+                {},
+                "overview",
+                stats,
+                size=table["entries"][0]["scale_label"],
+            )
             first.update({"version_name": None, "is_arcadedb": False, "deployment": table["entries"][0]["deployment"]})
             table["entries"] = [first, *table["entries"]]
     return tables

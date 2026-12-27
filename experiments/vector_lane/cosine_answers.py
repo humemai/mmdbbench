@@ -1,8 +1,10 @@
-"""Make exact top-100 cosine similarities for a Cohere prefix, outside the benchmark."""
+"""Prepare exact cosine answers for one Cohere workload outside the benchmark."""
 
 import argparse
+import fcntl
+import os
 from pathlib import Path
-from tempfile import NamedTemporaryFile
+from tempfile import TemporaryDirectory
 
 import numpy as np
 
@@ -46,21 +48,46 @@ def build(root, spec):
         raise FileExistsError(output)
     base = datasets.open_rows(root / spec.base, spec.dim, spec.n_base)
     queries = datasets.open_rows(root / spec.queries, spec.dim, spec.n_queries)
-    ids, scores = top_cosine(base, queries)
     output.parent.mkdir(parents=True, exist_ok=True)
-    with NamedTemporaryFile(dir=output.parent) as f:
-        np.asarray(ids.shape, dtype="<u4").tofile(f)
-        ids.tofile(f)
-        scores.tofile(f)
-        f.flush()
-        output.hardlink_to(f.name)  # Atomic, and never overwrites another builder's result.
+    with TemporaryDirectory(dir=output.parent) as temp:
+        ready = Path(temp) / "answers"
+        with ready.open("xb") as f:
+            if spec.scope:
+                from . import scoped, scoring
+
+                values = scoped.field_values(spec.scope, len(base))
+                conds = scoped.conditions(spec.scope, len(base), len(queries))
+                answers = scoped.Answers("cosine", base, queries, values, conds)
+                np.savez(
+                    f,
+                    spec=spec.id,
+                    rows=len(base),
+                    seed=scoped.SEED,
+                    k=scoring.K,
+                    queries=queries,
+                    answers=np.column_stack((answers.threshold, answers.sizes)),
+                )
+            else:
+                ids, scores = top_cosine(base, queries)
+                np.asarray(ids.shape, dtype="<u4").tofile(f)
+                ids.tofile(f)
+                scores.tofile(f)
+        # Serialize publication among builders. The final file appears only after a complete write.
+        directory = os.open(output.parent, os.O_DIRECTORY)
+        try:
+            fcntl.flock(directory, fcntl.LOCK_EX)
+            if output.exists():
+                raise FileExistsError(output)
+            ready.rename(output)
+        finally:
+            os.close(directory)
     print(datasets.sha256_file(output), output)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data-root", type=Path, required=True)
-    parser.add_argument("--dataset", choices=("cohere1m", "cohere10m"), required=True)
+    parser.add_argument("--dataset", choices=[s.id for s in datasets.SPECS.values() if s.similarities], required=True)
     args = parser.parse_args()
     build(args.data_root, datasets.SPECS[args.dataset])
 

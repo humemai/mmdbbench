@@ -14,10 +14,12 @@ bash datasets/fetch-small.sh wiki-cohere-768 sift1m
 cd experiments
 export PYTHONPATH=$PWD
 uv run --no-project --with numpy python -m vector_lane.cosine_answers --data-root "$MMDB_DATA" --dataset cohere1m
+uv run --no-project --with numpy python -m vector_lane.cosine_answers --data-root "$MMDB_DATA" --dataset cohere1m-tenant
+uv run --no-project --with numpy python -m vector_lane.cosine_answers --data-root "$MMDB_DATA" --dataset cohere1m-filtered
 uv run --no-project --with numpy python -m vector_lane check-data --data-root "$MMDB_DATA"
 ```
 
-For the large study, use the same Cohere query file. Save bytes 0 through 30,720,000,007 (inclusive) of [the original base](https://comp21storage.z5.web.core.windows.net/wiki-cohere-35M/wikipedia_base.bin) as `wiki-cohere-768/wikipedia_base_prefix10M.bin` under the data root. Repeat the answer command with `--dataset cohere10m`. Preserve the original eight-byte header. The reader counts rows from the file length.
+For the large study, use the same Cohere query file. Save bytes 0 through 30,720,000,007 (inclusive) of [the original base](https://comp21storage.z5.web.core.windows.net/wiki-cohere-35M/wikipedia_base.bin) as `wiki-cohere-768/wikipedia_base_prefix10M.bin` under the data root. Repeat all three answer commands with `cohere10m`, `cohere10m-tenant`, and `cohere10m-filtered`. Preserve the original eight-byte header. The reader counts rows from the file length.
 
 For BIGANN, save the following files under `bigann-128/` in the same data root. Keep the published squared L2 scores. The reader maps uint8 vectors and the adapters convert them to float32 in batches. SIFT1M is a different sample.
 
@@ -49,7 +51,7 @@ Every index uses the engine's defaults ([registration, section 11](https://githu
 
 ## Search within a scope
 
-Two more cells per arm use the Cohere files. The `-tenant` test searches within a seeded tenant. The `-filtered` test uses a condition that keeps 1% of the rows. Each has a separate store. The harness computes the exact answers over eligible rows.
+Two more cells per arm use the Cohere files. The `-tenant` test searches within a seeded tenant. The `-filtered` test uses a condition that keeps 1% of the rows. Each has a separate store. The preparation commands store the exact cutoff and eligible count for each query in `own-answers/`. Only a smoke computes them inside the test.
 
 ## Changes between searches
 

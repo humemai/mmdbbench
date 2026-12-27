@@ -83,15 +83,23 @@ class Answers:
     """The exact answers of a set of queries within their scopes: the score of the k-th neighbour (the last one when the scope holds fewer), how many rows count (k, or the scope's size) and
     which row ids are in the scope. Scores are the engine's metric (cosine), computed from the base rows; ties and tolerance as in `scoring.recall_by_score`."""
 
-    def __init__(self, metric, base, queries, values, conds, k=scoring.K):
+    def __init__(self, metric, base, queries, values, conds, k=scoring.K, *, thresholds=None):
         self.metric, self.values, self.conds, self.k = metric, values, conds, k
+        if thresholds is not None:
+            self.threshold = thresholds[:, 0].tolist()
+            self.sizes = thresholds[:, 1].astype(int).tolist()
+            self.want = [min(n, k) for n in self.sizes]
+            return
         order = np.argsort(values, kind="stable")
         ranked = values[order]
         self.threshold, self.want, self.sizes = [], [], []
         for q, c in zip(queries, conds):
             lo, hi = self._range(c)
             ids = order[np.searchsorted(ranked, lo) : np.searchsorted(ranked, hi)]
-            scores = scoring.exact_scores_matrix(metric, base[np.sort(ids)], q)
+            ids = np.sort(ids)
+            scores = np.concatenate(
+                [scoring.exact_scores_matrix(metric, base[ids[j : j + 4096]], q) for j in range(0, len(ids), 4096)]
+            )
             want = min(k, len(ids))
             self.want.append(want)
             self.sizes.append(len(ids))

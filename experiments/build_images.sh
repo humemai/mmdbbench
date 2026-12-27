@@ -194,8 +194,9 @@ for be in "${targets[@]}"; do
     # Neo4j + Qdrant in one container (Dockerfile.composed), the composed
     # cross-model stack's server (BUGS F133, DECISIONS #117). Both halves
     # pinned by digest inside the Dockerfile.
-    echo "=== dbbench:composed (Dockerfile.composed)"
-    docker build -q -t dbbench:composed -f Dockerfile.composed . >/dev/null && echo "  ok"
+    # composed_image.py names it after the files it is built from.
+    echo "=== $(python3 -I composed_image.py build) (Dockerfile.composed)"
+    python3 -I composed_image.py >/dev/null && echo "  ok"
     continue
   fi
   if [ "$be" = "mongo-search" ]; then

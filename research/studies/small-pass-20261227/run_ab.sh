@@ -660,6 +660,11 @@ run() {
             elif [ "$OUT" = pull ] && docker pull --quiet "$img" > /dev/null && docker image inspect "$img" > /dev/null 2>&1; then echo "PULLED: $img"
             else echo "image MISSING: $img"; missing=1; fi
         done
+        # the two images that are built here, not pulled: the composed stack (its tag is the hash of its Dockerfile) and the helper that drops the file cache of every served database
+        if [ "$OUT" = pull ]; then uv run --no-project python -I "$E/composed_image.py" build > /dev/null || true; fi
+        if img="$(uv run --no-project python -I "$E/composed_image.py")"; then echo "image present: $img"; else echo "image MISSING: $img"; missing=1; fi
+        img="${MMDB_DROP_HELPER_IMAGE:-dbbench:client}"
+        if docker image inspect "$img" > /dev/null 2>&1; then echo "image present: $img"; else echo "image MISSING: $img (experiments/build_images.sh client)"; missing=1; fi
         [ "$missing" = 0 ] || { echo "a pinned image is missing: run OUT=pull through a claim, never by hand"; return 4; }
         ;;
     envs) pinned_harness || return $?; build_envs ;;

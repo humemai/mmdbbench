@@ -62,7 +62,7 @@ RULES (nothing below changes after the first timed row)
 ORDER AND CLAIMS
 claims.tsv has one claim per label, with its cores, memory, estimated hours, and the labels that must have ended before it. The Worker starts `bash ./run_ab.sh` with OUT=<label>; first `sha256sum -c SHA256SUMS`.
 The steps, in order:
-  1. setup, pull (only when setup says an image is missing), envs; then smoke, which may run beside the untimed steps 2 to 5 and must have passed before mixed-calibrate
+  1. setup, pull (only when setup says an image is missing; it also builds the image of the composed stack), envs; then smoke, which may run beside the untimed steps 2 to 5 and must have passed before mixed-calibrate
   2. graph-inputs, and the prep labels table, document, text, and cross_model
   3. the data labels, which can run side by side: one per lane, and one per engine group for the long lanes. An engine that has ended in a label is not loaded again when the label is queued again.
   4. sample-check (after text-data-rest; hours long), answers (after the data labels; commit ANSWERS.sha256)

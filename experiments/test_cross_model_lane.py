@@ -24,6 +24,7 @@ for p_ in (CM, TL, HERE):
 
 import adapter_ci as ci  # noqa: E402
 import bounded_class as bc  # noqa: E402
+import composed_image  # noqa: E402
 import cross_model_cells as cc  # noqa: E402
 import cross_model_cli  # noqa: E402
 import cross_model_data as data  # noqa: E402
@@ -719,7 +720,7 @@ def test_the_composed_stack_prints_their_glue_share():
     assert "composed_qdrant_neo4j_sqlite" not in cm.STUBS and "composed_sqlite_lance_ladybug" not in cm.ENGINES
     emb = cm.ENGINES["composed_qdrant_neo4j_sqlite"]
     assert (
-        emb.BUILD == ("dbbench:composed", "experiments/Dockerfile.composed")
+        emb.BUILD == (composed_image.tag(), "experiments/Dockerfile.composed")
         and not hasattr(emb, "IMAGE")
         and emb.OWN_JOB
     )

@@ -244,7 +244,9 @@ def test_the_vector_lane_has_no_job_for_a_database_the_next_pass_does_not_run_th
         and j["build_file"].endswith("Dockerfile.mongosearch")
         for j in mongo
     )
-    assert {j["name"] for j in jobs if j["build_image"] == "dbbench:composed"} == {"composed_qdrant_neo4j_sqlite"}
+    assert {j["name"] for j in jobs if j["build_image"].startswith("dbbench:composed-")} == {
+        "composed_qdrant_neo4j_sqlite"
+    }
 
 
 def test_the_two_arcadedb_arms_have_a_job_each_and_only_the_jvm_one_sets_up_java():

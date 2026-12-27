@@ -47,15 +47,11 @@ def _docker_lines(*a):
 
 def foreign_containers():
     """Read IDs and labels together so a concurrent start cannot look foreign."""
-    rows = _docker_lines("ps", "--format", '{{.ID}}|{{.Label "mmdb.table_lanes"}}|{{.Label "humemops.job"}}')
     unit = hostjob.job_unit()
-    foreign = []
-    for row in rows:
-        ident, _, labels = row.partition("|")
-        study, _, job = labels.partition("|")
-        if study != "1" or (unit and job != unit):
-            foreign.append(ident)
-    return foreign
+    # Volume copies and other short-lived helpers also belong to the Worker's exact job.
+    key, expected = ("humemops.job", unit) if unit else ("mmdb.table_lanes", "1")
+    rows = _docker_lines("ps", "--format", '{{.ID}}|{{.Label "' + key + '"}}')
+    return [row.partition("|")[0] for row in rows if row.partition("|")[2] != expected]
 
 
 # Runs this driver has ended. A container a run's docker client created after its cleanup (#370) carries the run's label, so a sweep by these ids finds it;

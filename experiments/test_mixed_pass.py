@@ -340,8 +340,11 @@ def test_foreign_check_reads_the_cache_helper_and_servers_in_one_snapshot(monkey
     def snapshot(*args):
         calls.append(args)
         assert args[:2] == ("ps", "--format")
-        assert "mmdb.table_lanes" in args[2] and "humemops.job" in args[2]
-        return [f"server|1|{unit}", f"helper|1|{unit}", "other||", "different|1|other.service"]
+        if unit:
+            assert "humemops.job" in args[2]
+            return [f"server|{unit}", f"helper|{unit}", "other|", "different|other.service"]
+        assert "mmdb.table_lanes" in args[2]
+        return ["server|1", "helper|1", "other|"]
 
     monkeypatch.setattr(driver, "_docker_lines", snapshot)
     assert driver.foreign_containers() == (["other", "different"] if unit else ["other"])

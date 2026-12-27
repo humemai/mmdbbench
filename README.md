@@ -15,7 +15,7 @@ Agent memory is becoming an important workload. An agent keeps what it learns as
 
 [docs/reproduce-next.md](docs/reproduce-next.md) has the datasets with their checksums and the commands of every lane.
 
-For the small run of 26.12.1, compare the files you generate with the [checksums of the expected answers, parameters, and worksets](research/studies/small-pass-20261227/ANSWERS.sha256). For `golden.json.gz`, hash the uncompressed contents.
+The [26.12.1 checksum list](research/studies/small-pass-20261227/ANSWERS.sha256) records the expected answers, parameters, and workset used for the small run. For `golden.json.gz`, hash the uncompressed contents. A `params.json` checksum can differ even when the answers match. For example, the time series parameters include a hash of the input manifest, which records a local path.
 
 ## Lanes
 

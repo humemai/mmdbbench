@@ -15,6 +15,7 @@ import threading
 import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import hostjob  # noqa: E402
 import small_pass  # noqa: E402
 
 # The kit runs the graph lane four times. Only LSQB and the base graph use the no-GAV arm.
@@ -93,7 +94,7 @@ def restriction(lane, backend, candidate):
         return "one opening process, shared SDK handle, calls may serialize under the GIL"
     if backend == "duckdb":
         return "one writer process"
-    if backend == "sqlite":
+    if backend in ("sqlite", "humemdb"):
         return "one writer at a time"
     return ""
 
@@ -135,7 +136,7 @@ def kv_modules():
 
 
 @contextmanager
-def sqlite_store(root, count):
+def sqlite_store(root, count, cleanup_errors):
     _, engines = kv_modules()
     (root / "inputs.json").write_text(json.dumps({"recordcount": count}))
     engine = engines.KVSQLite()
@@ -155,25 +156,46 @@ def sqlite_store(root, count):
     yield connect
 
 
+def wait_for_redis(client):
+    import redis
+
+    limit = time.monotonic() + DEADLINE
+    while True:
+        try:
+            if client.ping():
+                return
+        except (redis.ConnectionError, redis.TimeoutError) as exc:
+            if time.monotonic() >= limit:
+                raise TimeoutError("Redis did not answer PING") from exc
+        if time.monotonic() >= limit:
+            raise TimeoutError("Redis did not answer PING")
+        time.sleep(0.02)
+
+
 @contextmanager
-def redis_store(root, count):
+def redis_store(root, count, cleanup_errors):
     import redis
     from redis.backoff import NoBackoff
     from redis.retry import Retry
 
     data, engines = kv_modules()
     # A private socket in a new directory. No port, external URL, image pull, or existing database.
+    socket = root / "redis.sock"
+    if len(os.fsencode(socket)) > 107 or "," in str(root):
+        raise ValueError("Redis needs a short, comma-free socket path")
+    cpu_flags = () if "--cpu-period" in hostjob.JOB_LABEL else ("--cpus=1",)
     container = subprocess.check_output(
         [
             "docker",
             "run",
+            *hostjob.JOB_LABEL,
+            *hostjob.memory_flags("256m"),
+            *cpu_flags,
             "--detach",
             "--rm",
             "--pull=never",
             "--network=none",
             f"--user={os.getuid()}:{os.getgid()}",
-            "--cpus=1",
-            "--memory=256m",
             "--mount",
             f"type=bind,src={root},dst=/pilot",
             engines.KVRedis.IMAGE,
@@ -196,12 +218,10 @@ def redis_store(root, count):
         text=True,
     ).strip()
     try:
-        socket = root / "redis.sock"
-        limit = time.monotonic() + DEADLINE
-        while not socket.exists():
-            if time.monotonic() >= limit:
-                raise TimeoutError("Redis socket did not appear")
-            time.sleep(0.02)
+        with redis.Redis(
+            unix_socket_path=str(socket), retry=Retry(NoBackoff(), 0), socket_timeout=1, socket_connect_timeout=1
+        ) as probe:
+            wait_for_redis(probe)
 
         @contextmanager
         def connect():
@@ -226,7 +246,13 @@ def redis_store(root, count):
             engines.wait_persistence_idle(loader.r)
         yield connect
     finally:
-        subprocess.run(["docker", "stop", container], check=True, stdout=subprocess.DEVNULL)
+        # A server that exited first has already been removed by --rm. Keep the trial record.
+        try:
+            stopped = subprocess.run(["docker", "stop", container], capture_output=True, text=True)
+            if stopped.returncode:
+                cleanup_errors.append(f"docker stop: {stopped.stderr.strip()}")
+        except OSError as exc:
+            cleanup_errors.append(f"docker stop: {exc}")
 
 
 def snapshot(session):
@@ -267,6 +293,7 @@ def plans(clients):
 def run_trial(connect, mode, initial, streams, expected):
     clients = len(streams)
     barrier = threading.Barrier(clients, timeout=DEADLINE)
+    drain_timeout = DEADLINE * (1 + max(map(len, streams)))
     identities = set()
     events = []
     errors = []
@@ -313,7 +340,7 @@ def run_trial(connect, mode, initial, streams, expected):
                             outcomes[result] += 1
                     if result != "success":
                         break
-                barrier.wait()
+                barrier.wait(timeout=drain_timeout)
                 if snapshot(session) != expected:
                     raise ValueError("final snapshot mismatch")
         except Exception as exc:
@@ -352,9 +379,18 @@ def pilot(backend, clients):
     if clients not in COUNTS:
         raise ValueError(f"client count must be one of {COUNTS}")
     for mode, initial, streams, expected in plans(clients):
-        with tempfile.TemporaryDirectory(dir=Path.cwd()) as temp:
-            with store(Path(temp), len(initial)) as connect:
+        cleanup_errors = []
+        parent = Path.cwd()
+        if backend == "redis":
+            # Reserve room for the random directory name and socket below the Unix path limit.
+            home = Path.home()
+            parent = home if len(os.fsencode(home)) <= 80 and "," not in str(home) else Path("/tmp")
+        with tempfile.TemporaryDirectory(dir=parent) as temp:
+            with store(Path(temp), len(initial), cleanup_errors) as connect:
                 result = run_trial(connect, mode, initial, streams, expected)
+        if cleanup_errors:
+            result["errors"].extend(cleanup_errors)
+            result["ok"] = False
         yield {"backend": backend, "client_model": "one thread per connection", "deadline_s": DEADLINE, **result}
 
 

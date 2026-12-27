@@ -3,6 +3,9 @@
 from contextlib import contextmanager
 from pathlib import Path
 import sys
+from types import SimpleNamespace
+
+import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import multi_client as pilot  # noqa: E402
@@ -22,6 +25,9 @@ def test_matrix_matches_kit_deployments():
     assert all(r["adapter"] == "missing" for r in rows if r["suite"] == "OLAP")
     assert all("threads" in r["client_model"] for r in rows if r["lane"] == "kv" and r["backend"] == "arcadedb")
     assert all("processes" in r["client_model"] for r in rows if r["lane"] == "kv" and r["backend"] == "redis")
+    writers = [r for r in rows if r["backend"] == "humemdb" and r["concurrent_writes"]]
+    assert {r["lane"] for r in writers} == {"table", "document", "kv"}
+    assert all(r["restriction"] == "one writer at a time" for r in writers)
 
 
 def test_sqlite_shared_store(tmp_path, monkeypatch):
@@ -79,3 +85,86 @@ def test_failed_operation_is_not_retried():
     assert not result["ok"]
     assert result["attempted"] == result["busy"] == result["failed"] == result["unfinished"] == 1
     assert result["successful"] == 0
+
+
+def test_drain_barrier_allows_a_whole_stream_of_on_time_requests(monkeypatch):
+    waits = []
+
+    class Barrier:
+        def __init__(self, clients, timeout):
+            self.timeout = timeout
+
+        def wait(self, timeout=None):
+            waits.append(timeout or self.timeout)
+
+    monkeypatch.setattr(pilot.threading, "Barrier", Barrier)
+    initial = {"a": {"v": 0}}
+
+    @contextmanager
+    def connect():
+        yield SimpleNamespace(all_rows=initial.items, read=initial.get), 1
+
+    result = pilot.run_trial(connect, "read", initial, [[("a", initial["a"])] * 16], initial)
+    assert result["ok"]
+    assert waits[0] == pilot.DEADLINE
+    assert waits[1] >= 16 * pilot.DEADLINE
+
+
+def test_redis_starts_only_after_ping_and_preserves_a_trial_on_server_exit(tmp_path, monkeypatch):
+    redis = pytest.importorskip("redis")
+    home = tmp_path / ("long," + "y" * 100)
+    home.mkdir()
+    cwd = tmp_path / ("long," + "x" * 100)
+    cwd.mkdir()
+    monkeypatch.chdir(cwd)
+    monkeypatch.setenv("HOME", str(home))
+    flags = ("--label", "humemops.job=trial", "--cpu-period", "10000", "--cpu-quota", "10000")
+    monkeypatch.setattr(pilot.hostjob, "JOB_LABEL", flags)
+    calls = []
+
+    def start(args, **kw):
+        assert "--cpus=1" not in args
+        assert all(arg in args for arg in flags + pilot.hostjob.memory_flags("256m"))
+        mount = args[args.index("--mount") + 1]
+        assert "src=/tmp/" in mount
+        calls.append("start")
+        return "trial-id"
+
+    def stop(args, **kw):
+        assert args == ["docker", "stop", "trial-id"]
+        return SimpleNamespace(returncode=1, stderr="No such container")
+
+    class Client:
+        def __init__(self, unix_socket_path, **kw):
+            assert len(unix_socket_path.encode()) <= 107
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            pass
+
+        def ping(self):
+            calls.append("ping")
+            if len(calls) == 2:
+                raise redis.ConnectionError("starting")
+            return True
+
+        def client_id(self):
+            assert calls == ["start", "ping", "ping"]
+            return 1
+
+        def config_get(self, *args):
+            return {"appendonly": "yes", "appendfsync": "everysec"}
+
+    _, engines = pilot.kv_modules()
+    monkeypatch.setattr(engines, "wait_persistence_idle", lambda client: None)
+    monkeypatch.setattr(pilot.subprocess, "check_output", start)
+    monkeypatch.setattr(pilot.subprocess, "run", stop)
+    monkeypatch.setattr(redis, "Redis", Client)
+    monkeypatch.setattr(pilot, "plans", lambda clients: [("read", {}, [[]], {})])
+    monkeypatch.setattr(pilot, "run_trial", lambda *args: {"errors": ["server exited"], "ok": False})
+    row = next(pilot.pilot("redis", 1))
+    assert row["errors"] == ["server exited", "docker stop: No such container"]
+    assert not row["ok"]
+    assert not list(home.iterdir())

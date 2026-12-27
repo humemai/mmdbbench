@@ -61,7 +61,7 @@ WORKLOADS = {
 }
 COUNTS = (1, 2, 4)
 DEADLINE = 5
-PILOT = ("sqlite", "redis")
+PILOT = ("sqlite", "humemdb", "redis")
 READ_ONLY = {"OLAP", "LSQB", "SNB BI"}
 
 
@@ -140,18 +140,29 @@ def kv_modules():
 
 
 @contextmanager
-def sqlite_store(root, count, cleanup_errors):
+def embedded_store(root, count, backend):
     _, engines = kv_modules()
     (root / "inputs.json").write_text(json.dumps({"recordcount": count}))
-    engine = engines.KVSQLite()
+    if backend == "humemdb":
+        import humemdb
+        import humemdb_pin
+
+        if humemdb.__version__ != humemdb_pin.VERSION:
+            raise RuntimeError(f"expected {humemdb_pin.REQUIREMENT}, got {humemdb.__version__}")
+        engine = engines.KVHumemDB()
+    else:
+        engine = engines.KVSQLite()
     engine.load(root, root)
 
     @contextmanager
     def connect():
-        session = engines.sqlite_session(str(root / engine.FILE), False)
+        filename = str(root / engine.FILE)
+        session = engines.humemdb_session(filename) if backend == "humemdb" else engines.sqlite_session(filename, False)
         try:
             session.cx.execute(f"PRAGMA busy_timeout={DEADLINE * 1000}")
-            if session.cx.execute("PRAGMA journal_mode").fetchone()[0] != "wal":
+            if session.cx.execute("PRAGMA busy_timeout").fetchall()[0][0] != DEADLINE * 1000:
+                raise RuntimeError("unexpected busy timeout")
+            if session.cx.execute("PRAGMA journal_mode").fetchall()[0][0] != "wal":
                 raise RuntimeError("expected WAL")
             yield session, session.cx
         finally:
@@ -394,14 +405,20 @@ def run_trial(connect, mode, initial, streams, expected):
 
 
 def pilot(backend, clients):
-    store = {"sqlite": sqlite_store, "redis": redis_store}[backend]
+    if backend not in PILOT:
+        raise ValueError(f"unknown pilot backend {backend}")
     if clients not in COUNTS:
         raise ValueError(f"client count must be one of {COUNTS}")
     for mode, initial, streams, expected in plans(clients):
         cleanup_errors = []
         try:
             with tempfile.TemporaryDirectory(dir="/tmp") as temp:
-                with store(Path(temp), len(initial), cleanup_errors) as connect:
+                store = (
+                    redis_store(Path(temp), len(initial), cleanup_errors)
+                    if backend == "redis"
+                    else embedded_store(Path(temp), len(initial), backend)
+                )
+                with store as connect:
                     result = run_trial(connect, mode, initial, streams, expected)
         except BaseException as exc:
             if isinstance(exc, subprocess.CalledProcessError) and exc.stderr:

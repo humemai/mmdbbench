@@ -22,7 +22,7 @@ def test_matrix_matches_kit_deployments():
         var = "SNB_BACKENDS" if lane.startswith("graph_snb") else kit.LANE_VAR[roster]
         assert {r["backend"] for r in rows if r["lane"] == lane} == set(config[var].split(","))
     assert {r["deployment"] for r in rows} == {"embedded", "server", "stack"}
-    assert {r["backend"] for r in rows if r["pilot"] != "unverified"} == {"sqlite", "redis"}
+    assert {r["backend"] for r in rows if r["pilot"] != "unverified"} == {"sqlite", "humemdb", "redis"}
     assert all(r["adapter"] == "missing" for r in rows if r["suite"] == "OLAP")
     assert all("threads" in r["client_model"] for r in rows if r["lane"] == "kv" and r["backend"] == "arcadedb")
     assert all("processes" in r["client_model"] for r in rows if r["lane"] == "kv" and r["backend"] == "redis")
@@ -33,14 +33,17 @@ def test_matrix_matches_kit_deployments():
     assert repeat and all(r["inapplicable"] == "writes" and "G10" not in r["missing_concurrent_path"] for r in repeat)
 
 
-def test_sqlite_shared_store(tmp_path, monkeypatch):
+@pytest.mark.parametrize("backend", ["sqlite", "humemdb"])
+def test_embedded_shared_store(tmp_path, monkeypatch, backend):
+    if backend == "humemdb":
+        pytest.importorskip("humemdb")
     monkeypatch.chdir(tmp_path)
     for count in pilot.COUNTS:
-        rows = list(pilot.pilot("sqlite", count))
+        rows = list(pilot.pilot(backend, count))
         assert [row["mode"] for row in rows] == ["read", "disjoint", "hot"]
         for row in rows:
             assert row["ok"], row
-            assert row["connections"] == count
+            assert row["connections"] == row["final_snapshots_verified"] == count
             assert row["planned"] == row["attempted"] == row["successful"] == 16 * count
             assert 1 <= row["peak_in_flight"] <= count
     assert not list(tmp_path.iterdir())

@@ -632,7 +632,7 @@ The next small pass is one kit, `research/studies/small-pass-20261227`. It runs 
 
 The sections below run one lane by itself. Each lane's `run_ab.sh` still has a `solo` step (one cell at a time), which the next small pass does not use. The workers follow from your machine: one per physical core of one kind, from the cores in `HUMEM_HOST_CPUS` or, without it, the cores the process may run on (`experiments/worker_sets.py`, which prints the sets and the idle cpus). `plan` and `parallel` also need `--budget-gb` (memory for all cells together), and `--margin-mb` (added to each cell's memory need). With no solo figures, `plan` also needs `--peak-fallback-gb`, the memory limit of a cell whose peak is not known yet. The values in the examples are placeholders for a small machine.
 
-The following examples exercise individual lanes with their own settings. For the one-client run of 26.12.1, follow [the small pass kit](#the-next-small-pass), which selects `--part one` across lanes. The standalone document and text examples also exercise eight-client workloads.
+The following examples exercise individual lanes with their own settings. For the one-client run of 26.12.1, follow [the small pass kit](#the-next-small-pass), which selects `--part one` across lanes. The standalone table, document, and text examples also exercise eight-client workloads.
 
 ## Table lanes: harness and smoke
 

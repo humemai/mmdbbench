@@ -1,10 +1,12 @@
-small-pass-20261227: the kit of the small-size run of MMDBBench (humemai/mmdbbench#794, every suite of #993). This text holds the rules of the run. No row of this kit exists when it is sealed.
+small-pass-20261227: the kit of the small-size run of MMDBBench (humemai/mmdbbench#794, every suite of #993). This text holds the rules of the run.
+
+Amendment before calibration and timing. This pass uses one client per cell throughout. The earlier smoke, thread audit, and initial dry run also covered configurations with several clients. They supply no measured figures. The underlying lane planners still list those configurations for other studies.
 
 WHAT IT RUNS
 One mixed parallel pass (experiments/mixed_pass.py, docs/reproduce-next.md "Mixed parallel pass") at the small size, over these lanes:
-  table         the 22 TPC-H queries, the point and write cells on the TPC-H tables, and the five TPC-C transactions (10 warehouses, at 1, 4, and 16 clients)
+  table         the 22 TPC-H queries, the point and write cells on the TPC-H tables, and the five TPC-C transactions (10 warehouses, one client)
   document      the document queries and writes, D01 to D21
-  kv            YCSB 0.17.0, workloads A to F, at 1 and 8 clients
+  kv            YCSB 0.17.0, workloads A to F, with one client
   lifecycle     open, close, growth, and kill cells
   ts            TSBS devops, 100 hosts, and the append cell
   text          BEIR NQ: the text queries and the hybrid class T08
@@ -37,8 +39,8 @@ The run needs up to about 450 GB under WORK_ROOT and room for the volumes of the
 
 RULES (nothing below changes after the first timed row)
 1. Repetitions: every cell runs until it has 3 valid runs, 5 when its first 3 spread by more than 5 percent. No solo pass. One permuted shared queue; each lane keeps its A/A copy, so the noise floor is measured per lane. A run is void only for a cause outside the harness (foreign load, heat, a failed cache drop), and a void run is repeated. A wrong answer or a failed consistency check found in a timed run is the database's own fault and never noise: one such run ends the cell as `wrong`, with no figure, it is not started again, and the cell records how many runs were right before it (`right_before_wrong`). Calibration runs are not data: a wrong one counts as a finished calibration, and the timed run decides the outcome.
-2. Cores: no cell is pinned to chosen cores. A claim asks for a core type (core_type) or nothing. Workers are whole physical cores of one kind (experiments/worker_sets.py): one core for a one-client cell, three for a several-client cell. Nothing runs beside a timed pass.
-3. The pass has two parts, one queue rule. `mixed-par` runs every one-client cell. `mixed-par-clients` runs the several-client cells only (8 clients; TPC-C at 4 and 16). A database is compared with other databases at the same client count.
+2. Every worker gets a one-core CPU quota on the performance cores. The client process group and each separately served database container have their own quota. Embedded engines share the client quota. No cell is pinned to a particular core. Nothing else runs beside the timed pass.
+3. Calibration, planning, balance checks, and timing use only the one-client part of the mixed queue (`--part one`). Several independent cells can run at once. The limit of one client applies within each cell.
 4. Memory: every cell and every untimed step that starts a database (load with its index build, check, capabilities, integrity, durability) runs under 24 GB (MEM_GB_CELL). A served database's container has it as `--memory`; the step's own process runs in a user scope with the same `MemoryMax` and no swap. A data label refuses to start where no such scope can be made, and its claim is at least 26 GB.
 5. Time limits: one load with its index build 3,600 s, one cell 3,600 s, one query of a check 300 s, the same for every database. A key-value test ends after 2 minutes or 1,000,000 operations, whichever comes first.
 6. A load or a query check that passed its limit while other jobs shared the machine is run once more with all fast cores to itself, and the second outcome counts (label `confirm-capped`). Only `over cap` is repeated, never `out of memory`, `error`, or `wrong`. The first outcome is kept beside the second.
@@ -67,8 +69,8 @@ The steps, in order:
   3. the data labels, which can run side by side: one per lane, and one per engine group for the long lanes. An engine that has ended in a label is not loaded again when the label is queued again.
   4. sample-check (after text-data-rest; hours long), answers (after the data labels; commit ANSWERS.sha256)
   5. audit, confirm-capped (all fast cores, after the data labels)
-  6. vector-plan, dry-run (every cell with estimated hours and memory), mixed-calibrate, mixed-plan, mixed-balance (the operator reads it), mixed-par, and mixed-par-clients (the last two each the whole host)
-`mixed-calibrate` plans every lane again after the calibration, so the queue order and the estimate of `mixed-balance` read measured wall times; `mixed-balance` fails while a queued cell still has the placeholder wall of a first plan, and `mixed-par` and `mixed-par-clients` run only the queues it passed. The several-client cells are calibrated on their own bigger workers, the ones they are timed on. `dry-run` takes its hours from the rows of the run stopped on 2026-12-17 (`OLD_ROWS_ROOT`), read only and never data; it fails when they are missing. That run had none of the suites' cells, so for them (and for every lane but table, document, and kv) its estimate is rough; `mixed-balance` gives the hours from the calibration.
+  6. vector-plan, dry-run (every cell with estimated hours and memory), mixed-calibrate, mixed-plan, mixed-balance (the operator reads it), then mixed-par (whole host)
+`mixed-calibrate` plans every lane again after the calibration, so the queue order and the estimate of `mixed-balance` read measured wall times; `mixed-balance` fails while a queued cell still has the placeholder wall of a first plan, and `mixed-par` runs only the queue it passed. `dry-run` takes its hours from the rows of the run stopped on 2026-12-17 (`OLD_ROWS_ROOT`), read only and never data; it fails when they are missing. That run had none of the suites' cells, so for them (and for every lane but table, document, and kv) its estimate is rough; `mixed-balance` gives the hours from the calibration.
 The memory budget of the queue (QUEUE_BUDGET_GB) is the host's memory in whole GiB less 5; config.env works it out from the host's memory.
 
 INPUTS

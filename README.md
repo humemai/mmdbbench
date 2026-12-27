@@ -19,20 +19,22 @@ The [26.12.1 checksum list](research/studies/small-pass-20261227/ANSWERS.sha256)
 
 ## Lanes
 
+Run 26.12.1 uses one client per test. Independent tests run in parallel. This run measures latency and throughput at one client and does not measure how throughput scales with concurrent clients.
+
 MMDBBench has twelve lanes. A lane is one shape of data and one kind of workload, and engines are compared only inside a lane, never across lanes. An engine appears only in the lanes it is built for.
 
 | Lane | What it measures |
 |---|---|
-| table OLTP | point reads, inserts, updates, deletes, and small transactions on tables, with one client and with eight at the same time |
+| table OLTP | point reads, inserts, updates, deletes, and small transactions on tables |
 | table OLAP | scans, aggregates and joins over tables |
-| document OLTP | read by key, insert, partial update, upsert, and delete on nested documents, with one client and with eight |
+| document OLTP | read by key, insert, partial update, upsert, and delete on nested documents |
 | document OLAP | filtered scans, range and nested filters, group and aggregate over documents |
 | graph OLTP | neighbours, short paths, and reachability, and adding, changing, and deleting nodes and relationships |
 | graph OLAP | pattern queries and grouped counts over a whole graph |
 | vector | nearest-neighbour search over a whole collection, within one user, and with a filter, and searches while vectors change |
-| text search | BM25 retrieval, Boolean queries, and hybrid search, one search with eight clients, and adding, changing, and deleting documents |
+| text search | BM25 retrieval, Boolean queries, and hybrid search, and adding, changing, and deleting documents |
 | time series | loading and queries over host metrics, and new readings added in small steps |
-| key-value | point get, update, insert, and short scan, with one client and with eight |
+| key-value | point get, update, insert, and short scan |
 | cross-model | vector search, graph hop and record read or write in one operation |
 | lifecycle | growth, maintenance, clean restart and recovery after a kill |
 

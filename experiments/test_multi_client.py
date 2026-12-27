@@ -2,6 +2,8 @@
 
 from contextlib import contextmanager
 from pathlib import Path
+import os
+import tempfile
 import signal
 import sys
 from types import SimpleNamespace
@@ -23,6 +25,7 @@ def test_matrix_matches_kit_deployments():
         assert {r["backend"] for r in rows if r["lane"] == lane} == set(config[var].split(","))
     assert {r["deployment"] for r in rows} == {"embedded", "server", "stack"}
     assert {r["backend"] for r in rows if r["pilot"] != "unverified"} == {"sqlite", "humemdb", "redis"}
+    assert "postgresql" in pilot.PILOT and "postgresql" not in config["KV_BACKENDS"].split(",")
     assert all(r["adapter"] == "missing" for r in rows if r["suite"] == "OLAP")
     assert all("threads" in r["client_model"] for r in rows if r["lane"] == "kv" and r["backend"] == "arcadedb")
     assert all("processes" in r["client_model"] for r in rows if r["lane"] == "kv" and r["backend"] == "redis")
@@ -47,6 +50,45 @@ def test_embedded_shared_store(tmp_path, monkeypatch, backend):
             assert row["planned"] == row["attempted"] == row["successful"] == 16 * count
             assert 1 <= row["peak_in_flight"] <= count
     assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.parametrize(
+    "option",
+    ["root", "PGHOSTADDR", "PGSERVICE", "PGCLIENTENCODING", "PGTARGETSESSIONATTRS", "PGTZ", "PGDATESTYLE", "PGGEQO"],
+)
+def test_postgres_rejects_incompatible_connection_settings(tmp_path, monkeypatch, option):
+    defaults = [SimpleNamespace(envvar=None)]
+    if option not in {"PGTZ", "PGDATESTYLE", "PGGEQO"}:
+        defaults.append(SimpleNamespace(envvar=option.encode()))
+    for name in ("PGTZ", "PGDATESTYLE", "PGGEQO"):
+        monkeypatch.delenv(name, raising=False)
+    pq = SimpleNamespace(Conninfo=SimpleNamespace(get_defaults=lambda: defaults))
+    monkeypatch.setitem(sys.modules, "psycopg", SimpleNamespace(pq=pq))
+    monkeypatch.setattr(pilot.os, "getuid", lambda: 0 if option == "root" else 1000)
+    if option != "root":
+        monkeypatch.setenv(option, "" if option == "PGSERVICE" else "external")
+    with pytest.raises(RuntimeError, match=option), pilot.postgres_store(tmp_path, 1, []):
+        pytest.fail("invalid PostgreSQL setup reached the workload")
+
+
+@pytest.mark.skipif(os.environ.get("MMDB_TEST_PRIVATE_PG") != "1", reason="requires the local PostgreSQL image")
+def test_postgres_independent_sessions_and_blocked_write():
+    mode, initial, streams, expected = list(pilot.plans(4))[-1]
+    errors = []
+    with tempfile.TemporaryDirectory(dir="/tmp") as root:
+        with pilot.postgres_store(Path(root), len(initial), errors) as connect:
+            with connect() as (blocker, _):
+                with blocker.cx.transaction(force_rollback=True):
+                    blocker.update(*streams[0][0])
+                    failed = pilot.run_trial(connect, mode, initial, streams[:1], expected)
+                    assert not failed["ok"]
+                    assert failed["timeouts"] == failed["attempted"] == failed["failed"] == 1
+                    assert failed["unfinished"] == len(streams[0]) - 1
+                    assert "statement timeout" in failed["errors"][0]
+            result = pilot.run_trial(connect, mode, initial, streams, expected)
+            assert result["ok"], result["errors"]
+            assert result["connections"] == result["final_snapshots_verified"] == 4
+    assert errors == []
 
 
 def test_independent_but_private_stores_fail_checkpoint():
@@ -75,7 +117,7 @@ def test_independent_but_private_stores_fail_checkpoint():
     assert all("final snapshot mismatch" in error for error in result["errors"])
 
 
-@pytest.mark.parametrize("kind", ["busy", "humemdb", "socket"])
+@pytest.mark.parametrize("kind", ["busy", "humemdb", "socket", "pg_timeout", "pg_cancel"])
 def test_failed_operation_is_not_retried(kind):
     if kind == "humemdb":
         humemdb = pytest.importorskip("humemdb")
@@ -93,6 +135,10 @@ def test_failed_operation_is_not_retried(kind):
                 raise exc
             if kind == "humemdb":
                 raise humemdb.OperationalError("SQLite: database is locked")
+            if kind.startswith("pg_"):
+                exc = RuntimeError("statement timeout" if kind == "pg_timeout" else "user request")
+                exc.sqlstate = "57014"
+                raise exc
             raise ConnectionError("Redis socket is busy")
 
     @contextmanager
@@ -104,6 +150,7 @@ def test_failed_operation_is_not_retried(kind):
     assert not result["ok"]
     assert result["attempted"] == result["failed"] == result["unfinished"] == 1
     assert result["busy"] == (kind in ("busy", "humemdb"))
+    assert result["timeouts"] == (kind == "pg_timeout")
     assert result["final_snapshots_verified"] == 0
     assert len(result["errors"]) == 1
     assert result["successful"] == 0

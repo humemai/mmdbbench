@@ -61,7 +61,7 @@ WORKLOADS = {
 }
 COUNTS = (1, 2, 4)
 DEADLINE = 5
-PILOT = ("sqlite", "humemdb", "redis")
+PILOT = ("sqlite", "humemdb", "redis", "postgresql")
 READ_ONLY = {"OLAP", "LSQB", "SNB BI"}
 
 
@@ -188,14 +188,8 @@ def wait_for_redis(client):
 
 
 @contextmanager
-def redis_store(root, count, cleanup_errors):
-    import redis
-    from redis.backoff import NoBackoff
-    from redis.retry import Retry
-
-    data, engines = kv_modules()
-    # A private socket in a new directory. No port, external URL, image pull, or existing database.
-    socket = root / "redis.sock"
+def private_server(root, command, cleanup_errors):
+    _, engines = kv_modules()
     cpu_flags = () if "--cpu-period" in hostjob.JOB_LABEL else ("--cpus=1",)
     container = f"mmdb-client-{uuid.uuid4().hex}"
     args = [
@@ -213,6 +207,36 @@ def redis_store(root, count, cleanup_errors):
         f"--user={os.getuid()}:{os.getgid()}",
         "--mount",
         f"type=bind,src={root},dst=/pilot",
+        *command,
+    ]
+    try:
+        # A terminal interrupt must reach the driver, not kill Docker mid-request.
+        with engines.tl.term_deferred():
+            subprocess.run(args, check=True, capture_output=True, text=True, start_new_session=True)
+        yield
+    finally:
+        # A server that exited first has already been removed by --rm. Keep the trial record.
+        with engines.tl.term_deferred():
+            try:
+                stopped = subprocess.run(
+                    ["docker", "stop", container], capture_output=True, text=True, start_new_session=True
+                )
+                if stopped.returncode:
+                    cleanup_errors.append(f"docker stop {container}: {stopped.stderr.strip()}")
+            except OSError as exc:
+                cleanup_errors.append(f"docker stop {container}: {exc}")
+
+
+@contextmanager
+def redis_store(root, count, cleanup_errors):
+    import redis
+    from redis.backoff import NoBackoff
+    from redis.retry import Retry
+
+    data, engines = kv_modules()
+    # A private socket in a new directory. No port, external URL, image pull, or existing database.
+    socket = root / "redis.sock"
+    args = [
         "--entrypoint",
         "redis-server",
         engines.KVRedis.IMAGE,
@@ -231,10 +255,7 @@ def redis_store(root, count, cleanup_errors):
         "--appendfsync",
         "everysec",
     ]
-    try:
-        # A terminal interrupt must reach the driver, not kill Docker mid-request.
-        with engines.tl.term_deferred():
-            subprocess.run(args, check=True, capture_output=True, text=True, start_new_session=True)
+    with private_server(root, args, cleanup_errors):
         with redis.Redis(
             unix_socket_path=str(socket), retry=Retry(NoBackoff(), 0), socket_timeout=1, socket_connect_timeout=1
         ) as probe:
@@ -262,17 +283,83 @@ def redis_store(root, count, cleanup_errors):
                 loader.insert(key, dict(zip(data.FIELDS, values)))
             engines.wait_persistence_idle(loader.r)
         yield connect
-    finally:
-        # A server that exited first has already been removed by --rm. Keep the trial record.
-        with engines.tl.term_deferred():
+
+
+@contextmanager
+def postgres_store(root, count, cleanup_errors):
+    import psycopg
+
+    data, engines = kv_modules()
+    # The official image uses a temporary cluster on 5432 during initdb.
+    # Only the final server listens on this socket. The outer directory remains private.
+    sockets = root / "pg"
+    sockets.mkdir(mode=0o700)
+    port = 5433
+    engine = engines.KVPostgres
+    settings = engine.CLASS_SETTINGS["bounded"]
+    args = [
+        "--mount",
+        f"type=bind,src={sockets},dst=/run/postgresql",
+        "--env",
+        "PGDATA=/pilot/data",
+        "--env",
+        "POSTGRES_PASSWORD=bench",
+        engine.IMAGE,
+        "postgres",
+        "-p",
+        str(port),
+        "-c",
+        "listen_addresses=",
+        "-c",
+        "unix_socket_permissions=0700",
+        "-c",
+        "shared_buffers=32MB",
+        "-c",
+        "lc_messages=C",
+        *(flag for key, value in settings.items() for flag in ("-c", f"{key}={value}")),
+    ]
+
+    @contextmanager
+    def connect():
+        with psycopg.connect(
+            host=str(sockets),
+            port=port,
+            dbname="postgres",
+            user="postgres",
+            autocommit=True,
+            connect_timeout=DEADLINE,
+            options=f"-c statement_timeout={DEADLINE * 1000}",
+        ) as cx:
+            for name, value in {**settings, "statement_timeout": f"{DEADLINE}s"}.items():
+                if cx.execute(f"SHOW {name}").fetchone()[0] != value:
+                    raise RuntimeError(f"unexpected PostgreSQL {name}")
+            yield engines.PGSession(cx), cx.info.backend_pid
+
+    if os.getuid() == 0:
+        raise RuntimeError("run the private PostgreSQL pilot as a non-root user")
+    # libpq also reads three startup settings outside the connection option table.
+    names = {opt.envvar.decode() for opt in psycopg.pq.Conninfo.get_defaults() if opt.envvar}
+    inherited = sorted((names | {"PGTZ", "PGDATESTYLE", "PGGEQO"}).intersection(os.environ))
+    if inherited:
+        raise RuntimeError(f"unset {', '.join(inherited)} for the private socket pilot")
+    with private_server(root, args, cleanup_errors):
+        # Wait only for startup. Never retry a workload operation.
+        limit = time.monotonic() + 30
+        while True:
             try:
-                stopped = subprocess.run(
-                    ["docker", "stop", container], capture_output=True, text=True, start_new_session=True
-                )
-                if stopped.returncode:
-                    cleanup_errors.append(f"docker stop {container}: {stopped.stderr.strip()}")
-            except OSError as exc:
-                cleanup_errors.append(f"docker stop {container}: {exc}")
+                with psycopg.connect(
+                    host=str(sockets), port=port, dbname="postgres", user="postgres", connect_timeout=1
+                ):
+                    break
+            except psycopg.OperationalError as exc:
+                if time.monotonic() >= limit:
+                    raise TimeoutError("PostgreSQL did not accept a local connection") from exc
+                time.sleep(0.1)
+        with connect() as (loader, _):
+            loader.cx.execute(engine.TABLE_DDL)
+            for _, key, values in data.iter_records(count):
+                loader.insert(key, dict(zip(data.FIELDS, values)))
+        yield connect
 
 
 def snapshot(session):
@@ -363,7 +450,8 @@ def run_trial(connect, mode, initial, streams, expected):
                         )
                         if sqlite_name.startswith(("SQLITE_BUSY", "SQLITE_LOCKED")) or humemdb_busy:
                             result = "busy"
-                        if isinstance(exc, TimeoutError) or type(exc).__name__ == "TimeoutError":
+                        pg_timeout = getattr(exc, "sqlstate", None) == "57014" and "statement timeout" in str(exc)
+                        if pg_timeout or isinstance(exc, TimeoutError) or type(exc).__name__ == "TimeoutError":
                             result = "timeout"
                         with gate:
                             errors.append(f"client {index}, {key}: {exc}")
@@ -427,11 +515,11 @@ def pilot(backend, clients):
         cleanup_errors = []
         try:
             with tempfile.TemporaryDirectory(dir="/tmp") as temp:
-                store = (
-                    redis_store(Path(temp), len(initial), cleanup_errors)
-                    if backend == "redis"
-                    else embedded_store(Path(temp), len(initial), backend)
-                )
+                servers = {"redis": redis_store, "postgresql": postgres_store}
+                if backend in servers:
+                    store = servers[backend](Path(temp), len(initial), cleanup_errors)
+                else:
+                    store = embedded_store(Path(temp), len(initial), backend)
                 with store as connect:
                     result = run_trial(connect, mode, initial, streams, expected)
         except BaseException as exc:

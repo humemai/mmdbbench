@@ -582,25 +582,29 @@ class Meter:
         self._t.start()
         return self
 
-    def _server_cpu_s(self):
-        return sum((_cpu_usec(_read(d + "/cpu.stat")) or 0) for d in self._dirs()) / 1e6
-
-    def _check_server_cpu(self):
+    def _cpu_snapshot(self):
+        """Read each server once. A replacement can reuse a scope path but has a new counter file."""
         with self.lock:
             expected = len(self.cids) + len(self.names)
-        dirs = self._dirs()
-        if len(dirs) != expected or any(_cpu_usec(_read(d + "/cpu.stat")) is None for d in dirs):
-            self.cpu_lost = True
-
-    def _quota_now(self):
-        """{cgroup directory: `_quota_stat`} of the client scope and of every container, or None when one of them cannot be read."""
-        with self.lock:
-            expected = len(self.cids) + len(self.names)
-        dirs = self._dirs()
-        if not self.client_dir or len(dirs) != expected:
-            return None
-        out = {d: _quota_stat(_read(d + "/cpu.stat")) for d in [self.client_dir, *dirs]}
-        return None if None in out.values() else out
+        usage, quota = {}, {}
+        for d in self._dirs():
+            try:
+                with open(d + "/cpu.stat", encoding="utf-8") as f:
+                    key = (d, os.fstat(f.fileno()).st_ino)
+                    text = f.read()
+                value = _cpu_usec(text)
+            except (OSError, ValueError, IndexError):
+                return None, None
+            if value is None or value < 0:
+                return None, None
+            usage[key] = value
+            quota[key] = _quota_stat(text)
+        if len(usage) != expected:
+            return None, None
+        if not self.client_dir:
+            return usage, None
+        quota[self.client_dir] = _quota_stat(_read(self.client_dir + "/cpu.stat"))
+        return usage, None if None in quota.values() else quota
 
     def _quota_add(self, before, after):
         """Add one timed part. A part with an end that could not be read, or with other cgroups at its end (a restarted container counts from zero), loses
@@ -610,7 +614,11 @@ class Meter:
             return
         for d in before:
             for i in range(3):
-                self.quota[i] += after[d][i] - before[d][i]
+                delta = after[d][i] - before[d][i]
+                if delta < 0:
+                    self.quota_lost = True
+                    return
+                self.quota[i] += delta
         self.quota_parts += 1
 
     def quota_fields(self):
@@ -637,20 +645,20 @@ class Meter:
         `ops` on an end mark is the number of operations the part timed. The client clocks are read last in a start mark and first in an end mark, so that our own reads of the server are not
         in the client's CPU."""
         if name == "start":
-            self._check_server_cpu()
-            self._quota_open = self._quota_now()
-            srv = self._server_cpu_s()
+            srv, self._quota_open = self._cpu_snapshot()
             self._open = (srv,) + self._client_clocks(False) + (time.perf_counter(),)
         elif self._open:
             t1 = time.perf_counter()
             cg1, ru1 = self._client_clocks(True)
-            srv1 = self._server_cpu_s()
-            self._quota_add(self._quota_open, self._quota_now())
-            self._check_server_cpu()
+            srv1, quota = self._cpu_snapshot()
+            self._quota_add(self._quota_open, quota)
             srv0, cg0, ru0, t0 = self._open
             self._open = None
             self.acc[0] += t1 - t0
-            self.acc[1] += srv1 - srv0
+            if srv0 is None or srv1 is None or srv0.keys() != srv1.keys() or any(srv1[k] < srv0[k] for k in srv0):
+                self.cpu_lost = self.quota_lost = True
+            else:
+                self.acc[1] += sum(srv1[k] - srv0[k] for k in srv0) / 1e6
             self.acc[2] += ru1 - ru0
             if self.acc[3] is not None and cg0 is not None and cg1 is not None:
                 self.acc[3] += cg1 - cg0

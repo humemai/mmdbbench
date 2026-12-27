@@ -337,9 +337,9 @@ def postgres_store(root, count, cleanup_errors):
 
     if os.getuid() == 0:
         raise RuntimeError("run the private PostgreSQL pilot as a non-root user")
-    for option in ("PGHOSTADDR", "PGSERVICE", "PGREQUIREAUTH", "PGTARGETSESSIONATTRS"):
-        if os.environ.get(option):
-            raise RuntimeError(f"unset {option} for the private socket pilot")
+    for option in psycopg.pq.Conninfo.get_defaults():
+        if option.envvar and option.envvar.decode() in os.environ:
+            raise RuntimeError(f"unset {option.envvar.decode()} for the private socket pilot")
     with private_server(root, args, cleanup_errors):
         # Wait only for startup. Never retry a workload operation.
         limit = time.monotonic() + 30

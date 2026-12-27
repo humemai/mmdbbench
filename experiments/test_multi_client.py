@@ -52,14 +52,14 @@ def test_embedded_shared_store(tmp_path, monkeypatch, backend):
     assert not list(tmp_path.iterdir())
 
 
-@pytest.mark.parametrize("option", ["root", "PGHOSTADDR", "PGSERVICE", "PGREQUIREAUTH", "PGTARGETSESSIONATTRS"])
+@pytest.mark.parametrize("option", ["root", "PGHOSTADDR", "PGSERVICE", "PGCLIENTENCODING", "PGTARGETSESSIONATTRS"])
 def test_postgres_rejects_incompatible_connection_settings(tmp_path, monkeypatch, option):
-    monkeypatch.setitem(sys.modules, "psycopg", SimpleNamespace())
+    defaults = [SimpleNamespace(envvar=None), SimpleNamespace(envvar=option.encode())]
+    pq = SimpleNamespace(Conninfo=SimpleNamespace(get_defaults=lambda: defaults))
+    monkeypatch.setitem(sys.modules, "psycopg", SimpleNamespace(pq=pq))
     monkeypatch.setattr(pilot.os, "getuid", lambda: 0 if option == "root" else 1000)
-    for key in ("PGHOSTADDR", "PGSERVICE", "PGREQUIREAUTH", "PGTARGETSESSIONATTRS"):
-        monkeypatch.delenv(key, raising=False)
     if option != "root":
-        monkeypatch.setenv(option, "external")
+        monkeypatch.setenv(option, "" if option == "PGSERVICE" else "external")
     with pytest.raises(RuntimeError, match=option), pilot.postgres_store(tmp_path, 1, []):
         pytest.fail("invalid PostgreSQL setup reached the workload")
 

@@ -319,9 +319,13 @@ def test_dry_run_caps_old_key_value_rows_at_the_timed_limit(tmp_path):
     )
     work = tmp_path / "kv"
     work.mkdir()
-    (work / "schedule.json").write_text(json.dumps({"peaks_mb": {cell: 2048}, "needed": {cell: 3}}))
+    excluded = [cell.replace("1clients", count) for count in ("4clients", "8clients", "16clients")]
+    needed = dict.fromkeys([cell, *excluded], 3)
+    (work / "schedule.json").write_text(json.dumps({"peaks_mb": dict.fromkeys(needed, 2048), "needed": needed}))
     out = tmp_path / "cells.tsv"
     assert dr.main([HERE, str(out), f"kv={work}", "--old", f"kv={old}"]) == 0
+    assert len(out.read_text().splitlines()) == 2
+    assert out.read_text().splitlines()[1].split("\t")[1] == cell
     line = out.read_text().splitlines()[1].split("\t")
     # the first row: 1000 - (800 - 120) = 320 s; the second is under the limit and stays 300 s; the median is 310 s
     assert float(line[5]) == 310.0 and line[6] == "cell"
@@ -439,11 +443,14 @@ def test_the_old_rows_are_outside_the_work_folder_and_the_sample_check_file_is_a
 def test_the_timed_pass_runs_only_queues_that_mixed_balance_passed():
     with open(os.path.join(KIT, "run_ab.sh"), encoding="utf-8") as fh:
         run = fh.read()
-    for label in ("mixed-par", "mixed-par-clients"):
-        assert run.split(f"\n        {label})\n", 1)[1].lstrip().startswith("balance_passed || return 4"), label
+    assert "mixed-par-clients" not in run
+    assert [r["out"] for r in claims() if r["timed"] == "yes"] == ["mixed-par"]
+    assert run.split("\n        mixed-par)\n", 1)[1].lstrip().startswith("balance_passed || return 4")
     case = run.split("\n        mixed-balance) ", 1)[1].split("\n        mixed-par)", 1)[0]
-    assert case.index('rm -f "$Q/balance.passed"') < case.index('return "$rc"') < case.index('> "$Q/balance.passed"')
-    assert '"${MX[@]}" calibrate "${C[@]}"' in run and '"${MX[@]}" calibrate "${P[@]}" --part one' in run
+    assert case.index('rm -f "$Q/balance.passed"') < case.index(" balance ") < case.index('> "$Q/balance.passed"')
+    for action in ("calibrate", "plan", "balance", "parallel"):
+        calls = [s for s in run.splitlines() if f'"${{MX[@]}}" {action} ' in s]
+        assert calls and all("--part one" in s for s in calls), action
 
 
 def test_every_untimed_step_has_the_memory_of_a_timed_cell():

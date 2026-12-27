@@ -731,6 +731,35 @@ def test_a_lost_change_older_than_the_window_is_shown():
     assert "over the window (oldest lost 1,500 ms)" in json.dumps(tables)
 
 
+def test_single_client_pass_omits_unscheduled_concurrency_without_hiding_results(tmp_path, monkeypatch):
+    root = work_root(tmp_path)
+    run = dict(run_json(), run="26.12.1")
+    with pytest.raises(rp.PayloadError, match="unexpected multi-client result"):
+        rp.build_payload(root, run)
+    excluded = set()
+    for folder, _, _ in rp.KITS.values():
+        path = root / folder / "work" / "verdicts.json"
+        verdict = json.loads(path.read_text())
+        for cid in list(verdict["cells"]):
+            if rp.table_core.is_client_cell(cid):
+                excluded.add(cid)
+                verdict["cells"][cid] = {"outcome": "not run", "n_valid": 0, "short": True}
+        path.write_text(json.dumps(verdict))
+    payload = rp.build_payload(root, run)
+    shown = {e["workload"] for t in payload["tables"] for e in t["entries"]}
+    assert excluded and not shown.intersection(excluded)
+    assert any(".1clients@" in cid for cid in shown if cid)
+    assert not any("8 clients" in t["title"] for t in payload["tables"])
+    folder = tmp_path / "runs" / run["run"]
+    folder.mkdir(parents=True)
+    (folder / "run.json").write_text(json.dumps(run))
+    (folder / "payload.json").write_text(json.dumps(payload))
+    monkeypatch.setattr(page_build, "RUNS", folder.parent)
+    page = json.dumps(page_build.build(run["run"]))
+    assert "One client per test" in page
+    assert "one client and with" not in page
+
+
 def test_a_failed_tpcc_load_is_not_a_failed_tpch_load():
     verdict = kit_verdict("table")
     cells = [

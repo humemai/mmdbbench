@@ -676,7 +676,7 @@ run() {
     audit) audit_threads ;;
     smoke) smoke ;;
     smoke-vector) # the vector lane is the last one and a smoke stops at its first failure: a smoke that failed there has passed every other lane
-        case "$(grep -E '^SMOKE .* FAILED' "$HERE/results/smoke/run.log" | tail -n 1)" in "SMOKE vector "*) ;; *) echo "the last smoke did not fail at the vector lane: run OUT=smoke"; return 4 ;; esac
+        case "$(tail -n 2 "$HERE/results/smoke/run.log" | tr '\n' '|')" in "SMOKE vector "*" FAILED "*"|FINAL FAIL smoke "*) ;; *) echo "the last smoke did not fail at the vector lane: run OUT=smoke"; return 4 ;; esac
         SMOKE_ONLY=vector; smoke ;;
     dry-run)
         pinned_harness || return $?

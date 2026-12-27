@@ -1027,7 +1027,7 @@ def main(argv=None):
     ap.add_argument(
         "--part",
         choices=PARTS,
-        help="calibrate, plan, balance and parallel: only the one-client cells, or only the several-client cells (on bigger workers, worker_sets.py); default: every cell, on one-client workers, which refuses several-client cells",
+        help="calibrate, plan, balance and parallel: only the one-client cells (two physical cores of quota each), or only the several-client cells (on bigger workers, worker_sets.py); default: every cell, on one-client workers, which refuses several-client cells",
     )
     a = ap.parse_args(argv)
     if a.cmd == "deps":  # before any lane is loaded: loading needs the packages
@@ -1062,7 +1062,11 @@ def main(argv=None):
                 ln.analyze()
             print("\n".join(over_share_report(rows_by_part(lanes, pid))))
             return 0
-        cores = worker_sets.EIGHT_CLIENT_CORES if a.part == "clients" else worker_sets.ONE_CLIENT_CORES
+        cores = {
+            "one": worker_sets.MIXED_ONE_CLIENT_CORES,
+            "clients": worker_sets.EIGHT_CLIENT_CORES,
+            None: worker_sets.ONE_CLIENT_CORES,
+        }[a.part]
         cfg = worker_sets.queue_config(a.budget_gb, a.margin_mb, cores)
         lanes = [load_lane(s) for s in a.lane]
         if a.cmd == "calibrate":

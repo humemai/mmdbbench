@@ -2,9 +2,9 @@
 """The workers of the shared queue (humemai/mmdbbench#934). Nobody types them: they follow from the cores the job was given and the CPU topology.
 
 * The cores given are `HUMEM_HOST_CPUS`, else the affinity of this process.
-* A worker is a slot, not a set of cpus. Its share is the threads of whole physical cores (`thread_siblings_list`): one core for a one-client cell, three
-  for the 8-client cells. There are as many one-client slots as whole cores fill. An 8-client slot needs two shares of the placement (its clients and its
-  server are busy at once), at least one slot: on 12 cpus one 8-client cell runs at a time.
+* A worker is a slot. Its CPU quota covers the hardware threads of whole physical cores (`thread_siblings_list`).
+  The mixed pass with `--part one` uses two cores per slot. Standalone lanes retain one. An 8-client slot needs two three-core shares
+  (its clients and its server are busy at once), at least one slot.
 * One kind of core, read as Linux shows it (`cpu_core` and `cpu_atom` on a hybrid x86 machine, neither on a machine with one kind): the performance cores
   when the job holds any.
 * Every slot is placed on all whole cores of that kind. The cores of the other kind, and a core of which the job holds only some threads, stay idle, and
@@ -24,6 +24,7 @@ SYSFS = "/sys/devices"  # the tests point this at a fake tree
 KINDS = {"cpu_core": "performance cores", "cpu_atom": "efficiency cores"}  # in the order they are preferred
 ONE_KIND = "cores of one kind"
 ONE_CLIENT_CORES = 1
+MIXED_ONE_CLIENT_CORES = 2  # mixed_pass --part one, including calibration and planning
 EIGHT_CLIENT_CORES = 3
 
 

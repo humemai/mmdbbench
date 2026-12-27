@@ -19,7 +19,7 @@ The [26.12.1 checksum list](research/studies/small-pass-20261227/ANSWERS.sha256)
 
 ## Lanes
 
-Run 26.12.1 uses one client per test. Independent tests run in parallel. This run measures latency and throughput at one client and does not measure how throughput scales with concurrent clients.
+Run 26.12.1 uses one client per test. Up to four independent tests share the eight performance cores on EX63. Each client and each database server gets two cores of CPU time. Embedded databases share the client’s quota. This run measures latency and throughput at one client and does not measure how throughput scales with concurrent clients.
 
 MMDBBench has twelve lanes. A lane is one shape of data and one kind of workload, and engines are compared only inside a lane, never across lanes. An engine appears only in the lanes it is built for.
 

@@ -584,3 +584,9 @@ HumemDB keeps its data in SQLite and answers some heavy reads from a DuckDB copy
 - It keeps its default, a sync to disk at every commit, so its write cells are flagged `stricter than the class`, as in the table lanes. DuckDB 2.0.1 has a setting that skips the sync (`fsync_mode=NONE`), but its own description warns that a crash of the system may then corrupt the file. The class `bounded` allows the loss of the last writes, not a corrupt file. Earlier text that says DuckDB has no such setting is corrected.
 - The list of 2026-12-18 had DuckDB in the table tests only. Time series is now the one other lane with it, and has three references, the most that list allows for a model.
 - The other lanes stay as they are. The document lane has its three references, and the graph lanes have no plain SQL database.
+
+## Two cores of CPU time per worker for the small mixed pass (2026-12-27)
+
+[The small run](https://github.com/humemai/mmdbbench/issues/794) uses one client per test across all data models. Each worker in `mixed_pass.py --part one` gets a quota of two physical cores so a single query can use parallel execution. On EX63 this permits four workers across eight performance cores. The memory budget may admit fewer. Linux schedules every worker across the whole performance core set, as in [#975](https://github.com/humemai/mmdbbench/issues/975). The client and each server container have separate quotas. An embedded engine shares its client's quota.
+
+The audit checks the database thread pools with the same quota on a subset and on all performance cores. A pool that uses the machine's processor count can need an explicit setting. Total thread counts also include background work and sleeping threads. Calibration measures memory under the same quota used for timing. No calibration or timed rows from a different allocation enter the pass. The data loads, index builds, and answer checks have their own allocations and remain valid.

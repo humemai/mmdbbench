@@ -440,6 +440,16 @@ def test_the_old_rows_are_outside_the_work_folder_and_the_sample_check_file_is_a
     assert 'cp "$TX_WORK"/sample_check_*.json "$R"/' in run
 
 
+def test_thread_audit_uses_only_the_mixed_one_client_share():
+    run = run_ab_text()
+    audit = run.split("audit_threads() {", 1)[1].split("\n}\n", 1)[0]
+    assert "w.worker_sets(w.MIXED_ONE_CLIENT_CORES)" in audit
+    assert "EIGHT_CLIENT_CORES" not in audit
+    assert audit.count('run --share "$one"') == 2
+    plan = next(r for r in claims() if r["out"] == "mixed-plan")
+    assert (plan["cpu"], plan["core_type"]) == ("8", "performance")
+
+
 def test_the_timed_pass_runs_only_queues_that_mixed_balance_passed():
     with open(os.path.join(KIT, "run_ab.sh"), encoding="utf-8") as fh:
         run = fh.read()
@@ -484,17 +494,22 @@ def test_a_data_label_refuses_to_run_where_no_memory_scope_can_be_made(tmp_path)
         assert "data_start || return $?" in arm[: arm.index(";;")], label
 
 
-def test_a_done_marker_counts_for_this_harness_commit_and_the_kept_one_only(tmp_path):
+def test_a_done_marker_counts_only_for_the_harness_and_its_load_commits(tmp_path):
     with open(os.path.join(KIT, "run_ab.sh"), encoding="utf-8") as f:
         fn = re.search(r"^kept\(\) \{.*?^\}\n", f.read(), re.S | re.M).group(0)
     marker = tmp_path / "engine"
-    for text, code in (("new\n", 0), ("earlier\n", 0), ("other\n", 1), ("", 1), (None, 1)):
+    for text, code in (("new\n", 0), ("earlier\n", 0), ("recheck\n", 0), ("other\n", 1), ("", 1), (None, 1)):
         marker.unlink(missing_ok=True)
         if text is not None:
             marker.write_text(text)
-        env = {"PATH": os.environ["PATH"], "MMDB_HARNESS_COMMIT": "new", "LOADS_SHA": "earlier"}
+        env = {
+            "PATH": os.environ["PATH"],
+            "MMDB_HARNESS_COMMIT": "new",
+            "LOADS_SHA": "earlier",
+            "RECHECK_SHA": "recheck",
+        }
         assert subprocess.run(["bash", "-c", fn + f"kept {marker}"], env=env).returncode == code, text
-        env["LOADS_SHA"] = ""  # a kit that keeps nothing
+        env["LOADS_SHA"] = env["RECHECK_SHA"] = ""  # a kit that keeps nothing
         assert subprocess.run(["bash", "-c", fn + f"kept {marker}"], env=env).returncode == (
-            code or int(text == "earlier\n")
+            code or int(text in ("earlier\n", "recheck\n"))
         )

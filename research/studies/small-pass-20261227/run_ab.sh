@@ -15,7 +15,7 @@
 #                     not loaded again when the label is queued again
 #   sample-check      after text-data-rest, once, untimed: SQLite scores the T02 sample and every judged question side by side; the results page needs the file (#857)
 #   answers           after every data label: the SHA-256 of every file of expected answers, to commit beside this kit before the first timed run
-#   audit             the threads each database starts under its CPU quota, on 4 or 6 and on all fast cores (#975); needs all fast cores
+#   audit             each database with the mixed pass quota on four and on all performance cores (#975)
 #   confirm-capped    after all loads, before the first timed step: every load and query check that passed its limit is run ONCE more with all fast cores to itself (confirm_capped.py); CONFIRM_LIST_ONLY=1 prints them and stops
 #   vector-plan       the vector lane's schedule.json and a check that its data files are there
 #   dry-run           each lane's `plan`, then every cell with its estimated hours and memory (dry_run.py); nothing starts
@@ -59,7 +59,13 @@ check_disk() {
 }
 # the cpus of the one-client workers, from the cores of the claim
 worker_cpus() {
-    WORKER_CPUS="$(uv run --no-project python -I "$(EXP)/worker_sets.py")" || return 4
+    WORKER_CPUS="$(uv run --no-project python -I -c 'import sys
+sys.path.insert(0, sys.argv[1])
+import worker_sets as w
+n = w.MIXED_ONE_CLIENT_CORES if sys.argv[2] in ("audit", "mixed-calibrate", "mixed-plan", "mixed-par") else w.ONE_CLIENT_CORES
+layout = w.worker_sets(n)
+print(w.describe(n, *layout), file=sys.stderr)
+print(w.sq.format_cpus(layout[2]))' "$(EXP)" "$OUT")" || return 4
     cpus="${HUMEM_HOST_CPUS:-$WORKER_CPUS}"
 }
 pinned_harness() {
@@ -176,10 +182,10 @@ build_envs() {
     python_note >> "$R/env.txt"
     printf '%s\n' "$MMDB_HARNESS_COMMIT" > "$WORK_ROOT/envs.built"
 }
-# kept <file>: the marker names this harness commit, or the earlier one whose work this kit keeps (LOADS_SHA in config.env)
+# Load markers can come from either of the two preparation commits named in config.env.
 kept() {
     local c; c="$(cat "$1" 2> /dev/null)"
-    [ -n "$c" ] && { [ "$c" = "$MMDB_HARNESS_COMMIT" ] || [ "$c" = "$LOADS_SHA" ]; }
+    [ -n "$c" ] && { [ "$c" = "$MMDB_HARNESS_COMMIT" ] || [ "$c" = "$LOADS_SHA" ] || [ "$c" = "${RECHECK_SHA:-}" ]; }
 }
 # use_envs [built]: the two environments as `envs` left them, checked, never written
 use_envs() {
@@ -403,7 +409,7 @@ confirm_capped() {
     host_note end
     "${CF[@]}" report "$R"
 }
-# the thread audit of the databases (humemai/mmdbbench#975): the same CPU quota on a small and on the whole placement, for the one-client and the several-client share
+# Compare thread pools on a subset and the full set of fast cores at the measured one-client quota.
 audit_threads() {
     pinned_harness || return $?
     local fast A=(nice uv run --no-project python "$(EXP)/audit_cell_cores.py") O="$R/audit.jsonl"
@@ -417,18 +423,14 @@ print(",".join(map(str, out[: int(sys.argv[2])])))' "$fast" "$1"; }
     need_scope || return $?
     rm -f "$O"
     host_note start
-    # the shares of this host's workers: one core for a one-client cell, three for a several-client cell (threads of the cores, 1 or 2 each)
-    local one many c4 c6 shares
-    shares="$(uv run --no-project python -I -c 'import sys
+    local one c4
+    one="$(uv run --no-project python -I -c 'import sys
 sys.path.insert(0, sys.argv[1])
 import worker_sets as w
-print(w.worker_sets(w.ONE_CLIENT_CORES)[1], w.worker_sets(w.EIGHT_CLIENT_CORES)[1])' "$(EXP)")" || return 4
-    read -r one many <<< "$shares"
-    c4="$(small $((2 * one)))" && c6="$(small "$many")" || return 1
+print(w.worker_sets(w.MIXED_ONE_CLIENT_CORES)[1])' "$(EXP)")" || return 4
+    c4="$(small $((2 * one)))" || return 1
     "${A[@]}" run --share "$one" --cpus "$c4" --only "${AUDIT_ONLY:-next}" --no-pull --out "$O" &&
-        "${A[@]}" run --share "$one" --cpus "$fast" --only "${AUDIT_ONLY:-next}" --no-pull --out "$O" &&
-        "${A[@]}" run --share "$many" --cpus "$c6" --only "${AUDIT_ONLY:-next}" --no-pull --out "$O" &&
-        "${A[@]}" run --share "$many" --cpus "$fast" --only "${AUDIT_ONLY:-next}" --no-pull --out "$O" || { host_note end; return 1; }
+        "${A[@]}" run --share "$one" --cpus "$fast" --only "${AUDIT_ONLY:-next}" --no-pull --out "$O" || { host_note end; return 1; }
     host_note end
     "${A[@]}" table "$O" | tee "$R/audit.md"
 }

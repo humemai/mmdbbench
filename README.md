@@ -15,6 +15,8 @@ Agent memory is becoming an important workload. An agent keeps what it learns as
 
 [docs/reproduce-next.md](docs/reproduce-next.md) has the datasets with their checksums and the commands of every lane.
 
+For the small run of 26.12.1, compare the files you generate with the [checksums of the expected answers, parameters, and worksets](research/studies/small-pass-20261227/ANSWERS.sha256). For `golden.json.gz`, hash the uncompressed contents.
+
 ## Lanes
 
 MMDBBench has twelve lanes. A lane is one shape of data and one kind of workload, and engines are compared only inside a lane, never across lanes. An engine appears only in the lanes it is built for.

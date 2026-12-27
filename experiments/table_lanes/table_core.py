@@ -438,6 +438,19 @@ def reopen_after_kill(entry, eng):
     os._exit(OVER_CAP_EXIT)
 
 
+def go_on_in_a_new_process(eng):
+    """End this process of a supervised check: the next one skips what is on file and goes on. For a database that runs in the process, after a check that opened a
+    second one beside it. The memory of a closed copy comes back late or not at all (embedded SurrealDB: 6 GB for each copy of the small cross-model database), so
+    several of them in one process pass a limit that no timed cell, with its one open database, comes near. An operation that falls back to its second form still has
+    three open in one process: 19 GB there, under the 24 GB of a cell."""
+    if not os.environ.get(CAP_SLOT_ENV) or getattr(eng, "klass", "in-process") != "in-process":
+        return
+    eng.close()
+    sys.stdout.flush()
+    sys.stderr.flush()
+    os._exit(OVER_CAP_EXIT)
+
+
 # An untimed step that starts a database (`UNTIMED_STEPS`: the load with its index build, qualify, the checks after a load) in a cgroup of its own, at the
 # memory cap of a timed cell: a served engine's container gets that cap as `--memory`, and this is the same limit for the process of an embedded engine (and
 # for the client of a served one, as in a timed run).

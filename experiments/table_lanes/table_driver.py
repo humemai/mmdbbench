@@ -46,9 +46,16 @@ def _docker_lines(*a):
 
 
 def foreign_containers():
-    """Names of running containers that carry no label of this study."""
-    ours = set(_docker("ps", "-q", "--filter", "label=mmdb.table_lanes=1"))
-    return [c for c in _docker("ps", "-q") if c not in ours]
+    """Read IDs and labels together so a concurrent start cannot look foreign."""
+    rows = _docker_lines("ps", "--format", '{{.ID}}|{{.Label "mmdb.table_lanes"}}|{{.Label "humemops.job"}}')
+    unit = hostjob.job_unit()
+    foreign = []
+    for row in rows:
+        ident, _, labels = row.partition("|")
+        study, _, job = labels.partition("|")
+        if study != "1" or (unit and job != unit):
+            foreign.append(ident)
+    return foreign
 
 
 # Runs this driver has ended. A container a run's docker client created after its cleanup (#370) carries the run's label, so a sweep by these ids finds it;

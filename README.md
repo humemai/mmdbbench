@@ -17,6 +17,8 @@ Agent memory is becoming an important workload. An agent keeps what it learns as
 
 The [26.12.1 checksum list](research/studies/small-pass-20261227/ANSWERS.sha256) records the expected answers, parameters, and workset used for the small run. For `golden.json.gz`, hash the uncompressed contents. A `params.json` checksum can differ even when the answers match. For example, the time series parameters include a hash of the input manifest, which records a local path.
 
+During a mixed pass the driver checks running containers and their labels in one Docker snapshot. The cache helper carries the same study label as the servers. Under Humem Ops the job label must match as well. A foreign container invalidates the attempt.
+
 ## Lanes
 
 Run 26.12.1 uses one client per test. Up to four independent tests share the eight performance cores on EX63. Each client and each database server gets two cores of CPU time. Embedded databases share the client’s quota. This run measures latency and throughput at one client and does not measure how throughput scales with concurrent clients. The [run instructions](research/studies/small-pass-20261227/README.txt) describe the thread audit and memory calibration. See the [EX63 audit findings](docs/decisions.md#two-cores-of-cpu-time-per-worker-for-the-small-mixed-pass-2026-12-27) and the [separate multi-client study proposal](docs/multi-client.md).

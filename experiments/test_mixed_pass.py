@@ -329,18 +329,29 @@ def tl_label():
     return table_engines.LABEL
 
 
-def test_the_driver_does_not_call_a_lifecycle_container_foreign(monkeypatch):
+@pytest.mark.parametrize("unit", ["", "study.service"])
+def test_foreign_check_reads_the_cache_helper_and_servers_in_one_snapshot(monkeypatch, unit):
     import lifecycle_served
+    import pagecache
 
-    ours = ["abc"]
+    monkeypatch.setenv("HUMEMOPS_JOB", unit)
 
-    def fake_docker(*a):
-        if "label=" + lifecycle_served.LABEL in a:
-            return ours
-        return ["abc", "other"]
+    def helper(args, **kw):
+        assert lifecycle_served.LABEL in args and args[args.index(lifecycle_served.LABEL) - 1] == "--label"
+        return type("Response", (), {"stdout": "[]", "returncode": 0})()
 
-    monkeypatch.setattr(driver, "_docker", fake_docker)
-    assert driver.foreign_containers() == ["other"]
+    pagecache.evict_volumes(["test"], run=helper)
+    calls = []
+
+    def snapshot(*args):
+        calls.append(args)
+        assert args[:2] == ("ps", "--format")
+        assert "mmdb.table_lanes" in args[2] and "humemops.job" in args[2]
+        return [f"server|1|{unit}", f"helper|1|{unit}", "other||", "different|1|other.service"]
+
+    monkeypatch.setattr(driver, "_docker_lines", snapshot)
+    assert driver.foreign_containers() == (["other", "different"] if unit else ["other"])
+    assert len(calls) == 1
 
 
 def test_a_wrapper_package_variable_replaces_its_default_in_deps_and_the_start_check(tmp_path, monkeypatch):

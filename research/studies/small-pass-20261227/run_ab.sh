@@ -186,9 +186,14 @@ build_envs() {
     python_note >> "$R/env.txt"
     printf '%s\n' "$MMDB_HARNESS_COMMIT" > "$WORK_ROOT/envs.built"
 }
+# kept <file>: the marker names this harness commit, or the earlier one whose work this kit keeps (LOADS_SHA in config.env)
+kept() {
+    local c; c="$(cat "$1" 2> /dev/null)"
+    [ -n "$c" ] && { [ "$c" = "$MMDB_HARNESS_COMMIT" ] || [ "$c" = "$LOADS_SHA" ]; }
+}
 # use_envs [built]: the two environments as `envs` left them, checked, never written
 use_envs() {
-    [ "${1:-}" = built ] || [ "$(cat "$WORK_ROOT/envs.built" 2> /dev/null)" = "$MMDB_HARNESS_COMMIT" ] || { echo "no environments of this harness commit: run OUT=envs first"; return 4; }
+    [ "${1:-}" = built ] || kept "$WORK_ROOT/envs.built" || { echo "no environments of this harness commit: run OUT=envs first"; return 4; }
     JVM_PY="$WORK_ROOT/env-jvm/.venv/bin/python"; NATIVE_PY="$WORK_ROOT/env-native/.venv/bin/python"
     MX=("$JVM_PY" -I "$(EXP)/mixed_pass.py")
     local jb nb
@@ -362,7 +367,7 @@ engines_of() {
 # once <lane> <name> <command...>: run it unless it has ended in this work folder under this harness commit
 once() {
     local d="$WORK_ROOT/$1/done" n="$2"; shift 2
-    if [ "$(cat "$d/$n" 2> /dev/null)" = "$MMDB_HARNESS_COMMIT" ]; then echo "$n: ended before, not run again"; return 0; fi
+    if kept "$d/$n"; then echo "$n: ended before, not run again"; return 0; fi
     "$@" || return $?
     mkdir -p "$d" && printf '%s\n' "$MMDB_HARNESS_COMMIT" > "$d/$n"
 }
@@ -507,7 +512,7 @@ print(f"TPC-C data: {len(want)} files, {len(bad)} differ from datasets/manifest.
 sys.exit(1 if bad or not want else 0)' "$d/tpcc.json" "$HARNESS/datasets/manifest.json"
 }
 # a data label starts only after the prep of its lane
-prepared() { [ "$(cat "$WORK_ROOT/$1/done/prep" 2> /dev/null)" = "$MMDB_HARNESS_COMMIT" ] || { echo "no prep of lane $1 for this harness commit: run its prep label (graph lanes: graph-inputs) first"; return 4; }; }
+prepared() { kept "$WORK_ROOT/$1/done/prep" || { echo "no prep of lane $1 for this harness commit: run its prep label (graph lanes: graph-inputs) first"; return 4; }; }
 mark_prep() { mkdir -p "$WORK_ROOT/$1/done" && printf '%s\n' "$MMDB_HARNESS_COMMIT" > "$WORK_ROOT/$1/done/prep"; }
 # data_start: what every label that starts a database or writes a work folder needs
 data_start() {
@@ -646,7 +651,8 @@ run() {
         docker info > /dev/null || { echo "docker is not up"; return 4; }
         local t; for t in jq zstd; do command -v "$t" > /dev/null || { echo "$t is missing: graph-inputs needs it"; return 4; }; done
         if [ "$OUT" = setup ]; then
-            check_disk "$MIN_FREE_GB" "$MIN_FREE_DOCKER_GB" || return $?
+            # the room for the whole run is asked for once: a folder that has passed holds loads of this run, and `setup` then only moves the harness
+            [ -e "$WORK_ROOT/.work-root" ] || check_disk "$MIN_FREE_GB" "$MIN_FREE_DOCKER_GB" || return $?
             touch "$WORK_ROOT/.work-root" || return 1 # config.env keeps this folder from here on
         fi
         if [ "${PAR_LOCAL:-0}" != 1 ]; then

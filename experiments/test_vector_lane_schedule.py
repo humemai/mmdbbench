@@ -50,9 +50,9 @@ def test_the_small_size_cells_leave_out_what_the_engine_cannot_express_and_the_l
     assert not any(
         x.endswith("/wiki768") for x in c
     )  # retired from the timed design (#800): inner product is not offered by every database
-    assert "sqlite_vec1/caselaw1536" in c and "sqlite_vec1/sift1m" in c
+    assert "sqlite_vec1/cohere1m" in c and "sqlite_vec1/sift1m" in c
     assert not any(x.endswith("/deep96") for x in c) and not any(x.startswith("tiervec") for x in c)
-    assert "pgvector/sift1m" in c and "arcadedb_native/caselaw1536" in c and "arcadedb_jvm/caselaw1536" in c
+    assert "pgvector/sift1m" in c and "arcadedb_native/cohere1m" in c and "arcadedb_jvm/cohere1m" in c
     assert (
         len(c) == 11 * 4
     )  # eleven arms by two datasets and the two searches within a scope of #899 (sqlite_vec, duckdb_vss, redis, mongodb and ladybugdb left the next pass, #803; the five arms of #788 joined); every arm offers L2 and cosine

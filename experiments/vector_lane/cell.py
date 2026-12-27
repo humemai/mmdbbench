@@ -173,7 +173,8 @@ def _measure_scoped(row, engine, spec, ds, cell, calibrate, calibrate_if_missing
 
     def subset(idx):
         qs, cs = queries[idx], [conds[i] for i in idx]
-        return qs, cs, scoped.Answers(spec.engine_metric, ds.base, qs, values, cs)
+        thresholds = ds.gt_scores[idx] if ds.gt_source == "precomputed-scope" else None
+        return qs, cs, scoped.Answers(spec.engine_metric, ds.base, qs, values, cs, thresholds=thresholds)
 
     def run(qs, cs):
         return run_search_pass(engine, qs, conds=cs)[0]
@@ -291,6 +292,7 @@ def build_cell(
         heap=heap,
         durability=durability,
         path=path,
+        large=spec.size == "large" and not (smoke_base or n_base),
     )
     engine = eng_cls(cfg)
     memory_peak.start_stages(server_names=lambda: [container_of(engine)], served=issubclass(eng_cls, ServedEngine))
@@ -374,7 +376,7 @@ def run_cell(
     store_root=None,
     after=None,
 ):
-    """`after(engine, row, data set)`: called for the unfiltered `caselaw1536` cell with its row complete, while the engine is still open (changes.py, #907)."""
+    """`after(engine, row, data set)`: called for the unfiltered text embedding cell with its row complete, while the engine is still open (changes.py, #907)."""
     extra = dict(extra or {})
     if smoke_base or n_base:
         extra["smoke"] = True
@@ -407,7 +409,13 @@ def run_cell(
         )
         full_ds = ds  # before the queries are split
         if spec.scope:
-            row.update({"n": ds.n_base, "files": ds.files, "gt_source": "bruteforce-scope"})
+            row.update(
+                {
+                    "n": ds.n_base,
+                    "files": ds.files,
+                    "gt_source": ds.gt_source if ds.gt_source == "precomputed-scope" else "bruteforce-scope",
+                }
+            )
         elif eng_cls.exact_scan and not smoke_base and not n_base:
             idx = exact_scan_subset(len(ds.queries), ds_id)
             row["query_subset"] = {
@@ -441,6 +449,7 @@ def run_cell(
             heap=heap,
             durability=durability,
             run_id=run_id,
+            large=spec.size == "large" and not extra.get("smoke"),
             mem_limit_mb=int(os.environ["VECLANE_MEM_LIMIT_MB"]) if os.environ.get("VECLANE_MEM_LIMIT_MB") else None,
         )
         row["container_memory_limit"] = cfg.container_memory() if os.environ.get("VECLANE_MEM_LIMIT_MB") else None
@@ -623,7 +632,12 @@ def run_cell(
                         engine.name
                     )  # read while it runs: the row is written before the close
                 _finish_row(row, sampler)
-                after(engine, row, full_ds)  # the changes between searches: the row above is complete and written
+                # Reserve the same tuning positions even on exact engines (#1068).
+                _, idx = split_queries(len(full_ds.queries))
+                evaluation = dataclasses.replace(
+                    full_ds, queries=full_ds.queries[idx], gt_ids=full_ds.gt_ids[idx], gt_scores=full_ds.gt_scores[idx]
+                )
+                after(engine, row, evaluation)
         finally:  # also when the changes end the process (SIGTERM): the engine is closed
             if engine is not None:
                 try:

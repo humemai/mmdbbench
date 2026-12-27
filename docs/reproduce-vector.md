@@ -1,27 +1,41 @@
-# Reproduce the next run: the vector lane, small size
+# Reproduce the vector comparison
 
-!!! note "Status"
-    This page is for the next run of MMDBBench, which is still a design ([The next design](next-design.md#36-vector-lane)). The rules of the vector lane are pre-registered in [`experiments/vector_lane/PREREG-vector-lane.md`](https://github.com/humemai/mmdbbench/blob/main/experiments/vector_lane/PREREG-vector-lane.md), and the harness is built and tested, but no timed pass has run and no result exists. Nothing here is a measurement.
-
-The harness lives in `experiments/vector_lane/`. It reads the published files exactly, builds one index per engine with the engine's documented defaults, searches at the engine's own smallest breadth that reaches recall@10 of 0.95 against the published ground truth, and writes one row per repetition. A second command runs the permuted whole-host parallel pass over the 44 vector cells only and gives each cell a figure with its A/A control beside it. The pass over all modalities, which includes these cells and gives the mixed-load figure, is the `mixed_pass.py` command of [Reproduce the next run's data](reproduce-next.md).
+The next study uses Cohere Wikipedia and SIFT. To reproduce the Caselaw study, use the [26.12.1 kit](../research/studies/small-pass-20261227/README.txt) and its pinned harness. The [vector registration](../experiments/vector_lane/PREREG-vector-lane.md) records the changes by study.
 
 ## Data
 
-The data are the files of [Reproduce the next run's data](reproduce-next.md): the Caselaw 1,536-dimension prefix of 1,000,000 rows with the published queries and `caselaw_gt_1M`, asked with cosine, and SIFT1M (128 dimensions, 1,000,000 rows), asked with L2. MMDBBench uses no other vector set. Set `MMDB_DATA` to the directory that holds them and check them first.
+Cohere supplies 768-dimensional text embeddings. Use the original vectors and queries. The published answers use inner product, which ranks these vectors differently from cosine. The following command computes cosine similarities for all 5,000 queries against the full prefix, breaking ties by lower row ID. It runs once outside the benchmark and refuses to overwrite an existing answer file. The reader checks the dataset name, row count, and query vectors in each answer file and records its SHA-256. Verify the input hashes before the run.
+
+For the small study, fetch the two datasets and build the cosine answers. SIFT1M comes with L2 answers in the HDF5 file.
 
 ```bash
 export MMDB_DATA=$PWD/mmdb-data
-bash datasets/fetch-small.sh caselaw-1536 sift1m
+bash datasets/fetch-small.sh wiki-cohere-768 sift1m
 cd experiments
 export PYTHONPATH=$PWD
+uv run --no-project --with numpy python -m vector_lane.cosine_answers --data-root "$MMDB_DATA" --dataset cohere1m
+uv run --no-project --with numpy python -m vector_lane.cosine_answers --data-root "$MMDB_DATA" --dataset cohere1m-tenant
+uv run --no-project --with numpy python -m vector_lane.cosine_answers --data-root "$MMDB_DATA" --dataset cohere1m-filtered
 uv run --no-project --with numpy python -m vector_lane check-data --data-root "$MMDB_DATA"
 ```
 
-The Caselaw base prefix is not header-patched: the header says 7,414,023 rows and the file holds 1,000,000. The harness takes the row count from the file size and stops if it is not 1,000,000. `check-data` prints both numbers. It also prints `wiki768: base file missing`, which is expected: that set is no longer used. SIFT1M (`sift1m/sift-128-euclidean.hdf5`) is read from the HDF5 file of ann-benchmarks as shipped, and `check-data` does not look at it. The download script has checked the SHA-256 of both sets.
+For the large study, use the same Cohere query file. Save bytes 0 through 30,720,000,007 (inclusive) of [the original base](https://comp21storage.z5.web.core.windows.net/wiki-cohere-35M/wikipedia_base.bin) as `wiki-cohere-768/wikipedia_base_prefix10M.bin` under the data root. Repeat all three answer commands with `cohere10m`, `cohere10m-tenant`, and `cohere10m-filtered`. Preserve the original eight-byte header. The reader counts rows from the file length.
+
+For BIGANN, save the following files under `bigann-128/` in the same data root. Keep the published squared L2 scores. The reader maps uint8 vectors and the adapters convert them to float32 in batches. SIFT1M is a different sample.
+
+| Source | Local file |
+| --- | --- |
+| [First 1,280,000,008 bytes including header](https://dl.fbaipublicfiles.com/billion-scale-ann-benchmarks/bigann/base.1B.u8bin) | `base_prefix10M.u8bin` |
+| [Queries](https://dl.fbaipublicfiles.com/billion-scale-ann-benchmarks/bigann/query.public.10K.u8bin) | `query.public.10K.u8bin` |
+| [Answers for 10M](https://dl.fbaipublicfiles.com/billion-scale-ann-benchmarks/GT_10M/bigann-10M) | `bigann-10M-gt100` |
+
+Record and verify the input hashes before timing. `check-data` lists binary base sizes, including any absent older datasets. It does not certify the answers. Use `plan --size large` for the large study and a separate output directory for each size. Each needs its own calibration and resource checks.
+
+For the 10M tenant load only, pgvector sets `max_locks_per_transaction=1024` to cover the 10,000 partitions and their indexes. Check the partitioned load and the cost of computing exact filtered answers before timing. Use `"vector_size": "large"` in the run metadata for large vector tables. This selects only the vector inputs and leaves other lanes at their registered sizes.
 
 ## Engines
 
-| Arm | Engine | Metric of the Caselaw cells | Metric of the SIFT cell | Search breadth |
+| Arm | Engine | Metric of the Cohere cells | Metric of the SIFT cell | Search breadth |
 |---|---|---|---|---|
 | `arcadedb_native`, `arcadedb_jvm`, `arcadedb_server`, `arcadedb_server_native` | ArcadeDB, embedded and server, native and JVM build, JVector | `COSINE` | `EUCLIDEAN` | `efSearch` of `vectorNeighbors` |
 | `arangodb` | ArangoDB, vector index | `cosine` | `l2` | `nProbe` |
@@ -37,11 +51,11 @@ Every index uses the engine's defaults ([registration, section 11](https://githu
 
 ## Search within a scope
 
-Two more cells per arm run on the `caselaw1536` files: `caselaw1536-tenant` (top 10 within one of the seeded tenants) and `caselaw1536-filtered` (top 10 with a condition that keeps 1 percent of the rows). The fields are derived from a seed and the exact answers are computed by the harness (`experiments/vector_lane/scoped.py`); nothing more has to be downloaded. Each has its own store. The smoke runs them too. Rules and the form of each engine are in the amendment of 2026-12-22 (#899) of the [registration](https://github.com/humemai/mmdbbench/blob/main/experiments/vector_lane/PREREG-vector-lane.md).
+Two more cells per arm use the Cohere files. The `-tenant` test searches within a seeded tenant. The `-filtered` test uses a condition that keeps 1% of the rows. Each has a separate store. The preparation commands store the exact cutoff and eligible count for each query in `own-answers/`. Only a smoke computes them inside the test.
 
 ## Changes between searches
 
-After the unfiltered `caselaw1536` cell has written its row, one client adds, replaces, and deletes vectors between searches on the same store (`experiments/vector_lane/changes.py`). The row (`changing_top10`) goes to `changes_rows.jsonl` beside `rows.jsonl` (`smoke_changes_rows.jsonl` in a smoke). Rules are in the amendment of 2026-12-22 (#907) of the registration.
+After the unfiltered Cohere cell writes its row, one client adds, replaces, and deletes vectors between searches on the same store. The test cycles through the 4,000 held-out queries and scores against the live rows after each change. The `changing_top10` row goes to `changes_rows.jsonl` beside `rows.jsonl` (`smoke_changes_rows.jsonl` in a smoke).
 
 ## Smoke: 10,000 vectors, seconds
 

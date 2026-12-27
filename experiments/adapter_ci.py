@@ -239,9 +239,9 @@ VECTOR_ARMS = {
     },
 }
 VECTOR_DATASETS = {
-    "bounded": ["caselaw1536", "sift1m"],
-    "strict": ["caselaw1536"],
-}  # caselaw1536 is asked with cosine and sift1m with L2; the strict check cell runs on the main one
+    "bounded": ["cohere1m", "sift1m"],
+    "strict": ["cohere1m"],
+}  # cohere1m is asked with cosine and sift1m with L2; the strict check cell runs on the main one
 # files that every lane shares: the table lanes' harness (the engine base classes, the driver, the oracle helpers) and this file
 SHARED = [
     "experiments/table_lanes/table_*.py",

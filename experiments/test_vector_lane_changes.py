@@ -142,27 +142,30 @@ class FakeWriter:
             del self.e.rows[ident]
 
 
-def run(tmp_path, monkeypatch, left_s=None, writer=FakeWriter, **attrs):
+def run(tmp_path, monkeypatch, left_s=None, writer=FakeWriter, dataset="caselaw1536", **attrs):
     rng = np.random.default_rng(7)
     for name, rows in (("b.bin", rng.normal(size=(2000, 8))), ("q.bin", rng.normal(size=(50, 8)))):
-        rows /= np.linalg.norm(rows, axis=1, keepdims=True)
+        if dataset == "caselaw1536":
+            rows /= np.linalg.norm(rows, axis=1, keepdims=True)
         with open(tmp_path / name, "wb") as f:
             f.write(struct.pack("<II", len(rows), 8))
             f.write(rows.astype("f4").tobytes())
-    spec = dataclasses.replace(datasets.SPECS["caselaw1536"], dim=8, queries="q.bin")
-    monkeypatch.setitem(datasets.SPECS, "caselaw1536", spec)
+    spec = dataclasses.replace(datasets.SPECS[dataset], dim=8, queries="q.bin")
+    monkeypatch.setitem(datasets.SPECS, dataset, spec)
     monkeypatch.setitem(engines.ENGINES, "fake_changes", type("F", (Fake,), attrs))
     monkeypatch.setitem(changes.FORMS, "fake_changes", writer)
     seen = []
 
     def after(engine, row, ds):
         first = dict(row)
+        expected = np.fromfile(tmp_path / "q.bin", dtype="<f4", offset=8).reshape(-1, 8)
+        np.testing.assert_array_equal(ds.queries, expected[np.arange(50) % 5 != 4])
         seen.extend([first, changes.run(engine, row, ds, spec, str(tmp_path), left_s)])
         assert row == first  # the second row leaves the cell's own as it was
 
     row = cell.run_cell(
         "fake_changes",
-        "caselaw1536",
+        dataset,
         1,
         "solo",
         data_root=str(tmp_path),
@@ -177,8 +180,9 @@ def run(tmp_path, monkeypatch, left_s=None, writer=FakeWriter, **attrs):
     return seen
 
 
-def test_the_cell_row_is_complete_before_the_changes_run_on_the_same_engine(tmp_path, monkeypatch):
-    first, second = run(tmp_path, monkeypatch)
+@pytest.mark.parametrize("dataset", ["caselaw1536", "cohere1m", "cohere10m"])
+def test_the_cell_row_is_complete_before_the_changes_run_on_the_same_engine(tmp_path, monkeypatch, dataset):
+    first, second = run(tmp_path, monkeypatch, dataset=dataset)
     assert first["workload"] == cell.WORKLOAD and first["ended_at"] and first["p50_ms"] > 0
     assert second["error"] is None, second["error"]
     assert second["workload"] == "changing_top10" and second["outcome"] == "reached" and second["recall10"] == 1.0
@@ -202,6 +206,18 @@ def test_too_little_of_the_cell_limit_left_says_so_and_does_not_run(tmp_path, mo
     assert second["outcome"] == "not run" and "100 s" in second["reason"] and "ops_run" not in second
 
 
+def test_recheck_remaining_budget_after_preparation(tmp_path, monkeypatch):
+    class Expensive(FakeWriter):
+        def prepare(self):
+            super().prepare()
+            clock = changes.time.monotonic
+            monkeypatch.setattr(changes.time, "monotonic", lambda: clock() + 100)
+
+    _, second = run(tmp_path, monkeypatch, left_s=130, dataset="cohere10m", writer=Expensive)
+    assert second["outcome"] == "not run" and "preparation" in second["reason"]
+    assert "ops_run" not in second
+
+
 def test_a_failure_is_the_second_rows_outcome(tmp_path, monkeypatch):
     class Broken(FakeWriter):
         def add(self, ident, vec):
@@ -221,6 +237,19 @@ def test_the_time_cap_ends_the_list_and_the_row_says_how_many_ran(tmp_path, monk
     _, second = run(tmp_path, monkeypatch)
     assert second["error"] is None, second["error"]
     assert second["ops_run"] == 0 and second["stopped_by"] == "the time cap" and second["recall10"] is None
+
+
+def test_capped_prefix_uses_held_out_queries_and_live_answers(tmp_path, monkeypatch):
+    execute = changes.execute
+
+    def prefix(engine, writer, ops, vectors, queries, cap_s):
+        assert len(queries) == 40
+        return execute(engine, writer, ops[:150], vectors, queries, cap_s)
+
+    monkeypatch.setattr(changes, "execute", prefix)
+    _, second = run(tmp_path, monkeypatch, dataset="cohere1m")
+    assert second["ops_run"] == 150 and second["stopped_by"] == "the time cap"
+    assert second["recall10"] == 1 and second["outcome"] == "reached"
 
 
 def test_writes_that_did_not_take_effect_are_wrong(tmp_path, monkeypatch):

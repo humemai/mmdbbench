@@ -598,3 +598,7 @@ The EX63 thread audit ran 52 probes under a two-core quota, first with two perfo
 ## Proposed CPU allocation for large tests on EX63 (2026-12-27)
 
 [The large study](https://github.com/humemai/mmdbbench/issues/174) would use four cores of CPU time per test and at most two tests at once. This revises the assumption of 2026-12-08 that multiple large tests always run together. On EX63 it also replaces the combined pass, equal quotas, and repeated rounds of small cells described on 2026-12-21. Before timing, register a tolerance for differences between duplicate A/A controls under load ([#174](https://github.com/humemai/mmdbbench/issues/174)). The tolerance is still open. Admit two tests together only if their memory budgets fit and the pilot meets the tolerance. Otherwise admit one test at a time in the same mixed queue. There is no separate solo pass. Check thread pools and measure memory again under the large quota before timing. A comparison between the two sizes would change both CPU allocation and dataset size.
+
+## Cohere Wikipedia and SIFT for the next vector study (2026-12-27)
+
+[Issue #1070](https://github.com/humemai/mmdbbench/issues/1070) supersedes the vector dataset choice of December 26 for future runs. Use 1M and 10M rows each of Cohere Wikipedia (768 dimensions, cosine) and SIFT (128 dimensions, L2). Exact cosine answers for each prefix remove the earlier dependency on inner product. SIFT1M and BIGANN are separate samples. The pinned small study keeps Caselaw and SIFT1M. The cross-model citation join still needs Caselaw.

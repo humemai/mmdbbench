@@ -31,7 +31,7 @@ import bounded_class as bc  # noqa: E402
 import memory_peak  # noqa: E402
 import pagecache  # noqa: E402  the drop of an engine's own files between the build and the queries (T6)
 from . import containers, limits  # noqa: E402
-from .schedule import RUN_CAP_S  # noqa: E402
+from .schedule import LARGE_RUN_CAP_S, RUN_CAP_S  # noqa: E402
 
 PG_IMAGE = "pgvector/pgvector@sha256:c71e395d8274c161cbf7007138594676f3821bcab233632d51183cc996e63c40"  # 1.0.0-pg19
 ARANGO_IMAGE = "arangodb@sha256:93c1d1d36b7e6882f85b9b6fc4c48d2a724f25be4608d54497b481cfdaa56975"  # 3.12.15
@@ -70,7 +70,9 @@ class Config:
         durability=bc.DEFAULT_CLASS,
         path=None,
         mem_limit_mb=None,
+        large=False,
     ):
+        self.large = large
         self.mem_limit_mb = mem_limit_mb  # the hard memory limit of a served engine's container when the queue gives one (never above the cap); the engine's memory settings follow mem_gib
         self.durability = bc.check_class(durability)
         self.path = path  # the file or directory of an in-process engine's store; None: a fresh name under `workdir` (a monolithic run)
@@ -859,6 +861,9 @@ class PgVector(ServedEngine):
             "-c",
             "fsync=on",
         ]  # the class, set explicitly (not left at the image default)
+        if self.cfg.large and getattr(self, "scope", "") == "tenant":
+            # The partitioned load and index must lock 10,000 partitions and their indexes.
+            a += ["-c", "max_locks_per_transaction=1024"]
         return a
 
     def open(self, existing=False):
@@ -1193,6 +1198,10 @@ class Qdrant(ServedEngine):
     UPSERT = 1000
     DATA_DIR = "/qdrant/storage"
 
+    @property
+    def ready_limit(self):
+        return LARGE_RUN_CAP_S if self.cfg.large else RUN_CAP_S
+
     def open(self):
         from qdrant_client import QdrantClient
 
@@ -1239,8 +1248,8 @@ class Qdrant(ServedEngine):
 
         t0 = time.perf_counter()
         wait_until(
-            lambda: self._green(qm), "qdrant collection status green", seconds=RUN_CAP_S
-        )  # no cap below the registered run cap; a direct `cell` run that never gets ready also ends there
+            lambda: self._green(qm), "qdrant collection status green", seconds=self.ready_limit
+        )  # The supervisor applies the limit of the actual size.
         self.index_s = time.perf_counter() - t0
 
     def index_facts(self):
@@ -1304,8 +1313,8 @@ class Qdrant(ServedEngine):
                 raise RuntimeError(
                     f"qdrant {what}: status {c.status} unchanged for {self.STALL_S} s with no optimizer running: {cur}"
                 )
-            if time.time() - t0 > RUN_CAP_S:
-                raise RuntimeError(f"qdrant {what}: not green after {RUN_CAP_S} s: {cur}")
+            if time.time() - t0 > self.ready_limit:
+                raise RuntimeError(f"qdrant {what}: not green after {self.ready_limit} s: {cur}")
             time.sleep(1.0)
 
     def _trigger_optimizers(self):

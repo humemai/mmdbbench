@@ -1,9 +1,9 @@
-"""Readers for the published vector files, exactly as published (PREREG-vector-lane.md section 1).
+"""Read the HDF5 and Big ANN files of the vector lane.
 
-The Big-ANN binary format is two little-endian uint32 (count, dimension) followed by the rows. The two prefix base files of this lane
-are NOT header-patched: the header still says 35,000,000 or 7,414,023 rows and the file holds 1,000,000. The row count therefore comes
-from the file size, never from the header. A ground-truth file is two uint32 (queries, k), then queries x k uint32 ids, then
-queries x k float32 scores in the published convention (smaller is better).
+Big ANN stores two little-endian uint32 values (count, dimension) followed by the rows.
+Prefixes retain the original count. Use file size and element width for the actual count.
+Answer files contain (queries, k), then uint32 ids and float32 scores. Convert the
+Cohere cosine similarities to distances before checking the order.
 """
 
 import dataclasses
@@ -35,6 +35,8 @@ class Spec:
         True  # False: not in the scheduled design (wiki768, #800: inner product is not offered by every database)
     )
     scope: str = ""  # "tenant" or "filtered": the search is within a scope (scoped.py, #899); "" searches everything
+    dtype: str = "<f4"
+    similarities: bool = False
 
 
 SPECS = {
@@ -68,6 +70,40 @@ SPECS = {
             1_000_000,
             5000,
             "small",
+            timed=False,
+        ),
+        *(
+            Spec(
+                f"cohere{m}m",
+                768,
+                "cosine",
+                "cosine",
+                1e-5,
+                "bigann",
+                f"wiki-cohere-768/wikipedia_base_prefix{m}M.bin",
+                "wiki-cohere-768/wikipedia_query.bin",
+                f"own-answers/cohere{m}m.npz",
+                m * 1_000_000,
+                5000,
+                size,
+                similarities=True,
+            )
+            for m, size in ((1, "small"), (10, "large"))
+        ),
+        Spec(
+            "sift10m",
+            128,
+            "l2",
+            "l2sq",
+            1e-3,
+            "bigann",
+            "bigann-128/base_prefix10M.u8bin",
+            "bigann-128/query.public.10K.u8bin",
+            "bigann-128/bigann-10M-gt100",
+            10_000_000,
+            10_000,
+            "large",
+            dtype="u1",
         ),
         Spec(
             "sift1m",
@@ -98,20 +134,18 @@ SPECS = {
             10_000,
             "large",
             hdf5="deep-image-96/deep-image-96-angular.hdf5",
+            timed=False,
         ),
     )
 }
 
-# The two scoped searches (#899): the vectors and queries of `caselaw1536` with one derived field (scoped.py). Their own cells and stores.
-SPECS.update(
-    {
-        s.id: s
-        for s in (
-            dataclasses.replace(SPECS["caselaw1536"], id=f"caselaw1536-{scope}", scope=scope)
-            for scope in ("tenant", "filtered")
-        )
-    }
-)
+# The two scoped searches use the same files but have their own cells and stores.
+for _name in ("caselaw1536", "cohere1m", "cohere10m"):
+    for _scope in ("tenant", "filtered"):
+        _key = f"{_name}-{_scope}"
+        SPECS[_key] = dataclasses.replace(SPECS[_name], id=_key, scope=_scope)
+        if SPECS[_name].similarities:
+            SPECS[_key] = dataclasses.replace(SPECS[_key], gt=f"own-answers/{_key}.npz")
 
 
 class DataError(Exception):
@@ -127,26 +161,26 @@ def read_header(path):
     return int(n), int(d)
 
 
-def rows_in_file(path, dim, strict=True):
+def rows_in_file(path, dim, strict=True, dtype="<f4"):
     """Row count from the file size. `strict` demands a whole number of rows; a partial file (a downloaded part) may pass strict=False."""
     body = os.path.getsize(path) - HEADER_BYTES
-    row = 4 * dim
+    row = np.dtype(dtype).itemsize * dim
     if strict and body % row:
         raise DataError(f"{path}: {body} bytes after the header is not a whole number of {dim}-dimension rows")
     return body // row
 
 
-def open_rows(path, dim, n_rows, strict=True):
+def open_rows(path, dim, n_rows, strict=True, dtype="<f4"):
     """A read-only memory map of the first n_rows rows. The header count is ignored; the dimension must match the header."""
     _n_hdr, d_hdr = read_header(path)
     if d_hdr != dim:
         raise DataError(f"{path}: header dimension {d_hdr}, expected {dim}")
-    have = rows_in_file(path, dim, strict=strict)
+    have = rows_in_file(path, dim, strict=strict, dtype=dtype)
     if strict and have != n_rows:
         raise DataError(f"{path}: file holds {have} rows, the published prefix is {n_rows}")
     if have < n_rows:
         raise DataError(f"{path}: file holds {have} rows, {n_rows} requested")
-    return np.memmap(path, dtype="<f4", mode="r", offset=HEADER_BYTES, shape=(n_rows, dim))
+    return np.memmap(path, dtype=dtype, mode="r", offset=HEADER_BYTES, shape=(n_rows, dim))
 
 
 def read_gt(path, n_queries=None, k=None):
@@ -162,6 +196,8 @@ def read_gt(path, n_queries=None, k=None):
         ids, scores = ids[:n_queries], scores[:n_queries]
     if k is not None:
         ids, scores = ids[:, :k], scores[:, :k]
+    if not np.all(np.isfinite(scores)):
+        raise DataError(f"{path}: non-finite score")
     if not np.all(np.diff(scores, axis=1) >= 0):
         raise DataError(f"{path}: scores are not ascending in every row")
     return ids, scores
@@ -175,7 +211,7 @@ class Dataset:
     gt_ids: np.ndarray
     gt_scores: np.ndarray
     n_base: int
-    gt_source: str  # published, or bruteforce-smoke (smoke only, never a result)
+    gt_source: str  # published, exact-cosine, or bruteforce-smoke (smoke only, never a result)
     files: list  # [{"file", "bytes", "sha256"}] for the run manifest
 
 
@@ -257,31 +293,66 @@ def load_dataset(
     else:
         nb = n_base or spec.n_base
         bpath = smoke_base_file or os.path.join(root, spec.base)
-        base = open_rows(bpath, spec.dim, nb, strict=not smoke)
+        base = open_rows(bpath, spec.dim, nb, strict=not smoke, dtype=spec.dtype)
         qpath = smoke_query_file or os.path.join(root, spec.queries)
-        qn, qd = read_header(qpath)
-        if qd != spec.dim:
-            raise DataError(f"{qpath}: header dimension {qd}, expected {spec.dim}")
-        if nq > rows_in_file(qpath, spec.dim, strict=False):
-            raise DataError(f"{qpath}: {nq} queries requested, the file holds fewer")
-        queries = np.array(
-            open_rows(qpath, spec.dim, rows_in_file(qpath, spec.dim, strict=False), strict=False)[:nq], dtype=np.float32
-        )
+        queries = np.array(open_rows(qpath, spec.dim, nq, strict=False, dtype=spec.dtype), dtype=np.float32)
         files = [] if smoke_base_file else [_file_entry(root, spec.base, manifest)]
         if not smoke_query_file:
             files.append(_file_entry(root, spec.queries, manifest))
         if smoke:
             gt_ids, gt_scores = exact_gt(spec.score_metric, base, queries)
             gt_source = "bruteforce-smoke"
+        elif spec.similarities:
+            from . import scoped, scoring
+
+            gpath = os.path.join(root, spec.gt)
+            with np.load(gpath, allow_pickle=False) as data:
+                if (
+                    data["spec"].item() != spec.id
+                    or data["rows"].item() != nb
+                    or not np.array_equal(data["queries"][:nq], queries)
+                ):
+                    raise DataError(f"{gpath}: wrong cosine reference")
+                if spec.scope:
+                    if data["k"].item() != scoring.K or data["seed"].item() != scoped.SEED:
+                        raise DataError(f"{gpath}: wrong scoped reference")
+                    gt_scores = data["answers"][:nq]
+                    if (
+                        gt_scores.shape != (nq, 2)
+                        or not np.isfinite(gt_scores).all()
+                        or np.any(gt_scores[:, 1] < 1)
+                        or np.any(gt_scores[:, 1] > nb)
+                    ):
+                        raise DataError(f"{gpath}: invalid scoped answers")
+                    gt_ids = np.empty((nq, 0), dtype=np.uint32)
+                    gt_source = "precomputed-scope"
+                else:
+                    gt_ids, scores = data["ids"][:nq], data["scores"][:nq]
+                    if (
+                        gt_ids.shape != (nq, 100)
+                        or gt_ids.dtype != np.dtype("<u4")
+                        or int(gt_ids.max()) >= nb
+                        or scores.shape != gt_ids.shape
+                        or scores.dtype != np.dtype("<f4")
+                        or not np.isfinite(scores).all()
+                        or np.any(np.abs(scores) > 1)
+                        or np.any(np.diff(scores, axis=1) > 0)
+                    ):
+                        raise DataError(f"{gpath}: invalid cosine answers")
+                    gt_scores = 1.0 - scores
+                    gt_source = "exact-cosine"
+            files.append(_file_entry(root, spec.gt, manifest))
         else:
             gpath = os.path.join(root, spec.gt)
             gt_ids, gt_scores = read_gt(gpath, nq)
+            if spec.dtype == "u1" and gt_ids.shape[1] != 100:
+                raise DataError(f"{gpath}: expected top 100 answers")
             files.append(_file_entry(root, spec.gt, manifest))
             if int(gt_ids.max()) >= nb:
                 raise DataError(f"{gpath}: an answer id is outside the {nb}-row base")
             gt_source = "published"
-    if verify_sha:
-        for e in files:
+    for e in files:
+        if verify_sha or (spec.similarities and e["file"] == spec.gt):
             have = sha256_file(os.path.join(root, e["file"]))
             if e["sha256"] and e["sha256"] != have:
                 raise DataError(f"{e['file']}: sha256 {have} differs from the manifest {e['sha256']}")

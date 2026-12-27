@@ -53,7 +53,7 @@ LANES: list[dict] = [
         "slug": "vector",
         "title": "Vector",
         "measures": "Nearest-neighbour search over a whole collection, within one user, and with a filter, and searches while vectors are added, changed, and deleted. Recall is printed beside every latency, because an index can be made fast by returning worse answers.",
-        "data": "Caselaw embeddings and SIFT",
+        "data": "SIFT and text embeddings (Caselaw in 26.12.1, Cohere Wikipedia in the next study)",
         "queries": "logical vector queries, recall against an exact answer",
     },
     {

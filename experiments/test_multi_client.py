@@ -2,6 +2,7 @@
 
 from contextlib import contextmanager
 from pathlib import Path
+import signal
 import sys
 from types import SimpleNamespace
 
@@ -65,16 +66,24 @@ def test_independent_but_private_stores_fail_checkpoint():
     result = pilot.run_trial(connect, "disjoint", initial, streams, expected)
     assert result["connections"] == result["successful"] == 2
     assert not result["ok"]
-    assert any("final snapshot mismatch" in error for error in result["errors"])
+    assert len(result["errors"]) == 2
+    assert all("final snapshot mismatch" in error for error in result["errors"])
 
 
-def test_failed_operation_is_not_retried():
+@pytest.mark.parametrize("kind", ["busy", "socket"])
+def test_failed_operation_is_not_retried(kind):
     class BusyStore:
         def all_rows(self):
             return [("a", {"v": 0})]
 
         def update(self, key, fields):
-            raise RuntimeError("database is locked")
+            if kind == "busy":
+                import sqlean
+
+                exc = sqlean.OperationalError("database is locked")
+                exc.sqlite_errorname = "SQLITE_BUSY"
+                raise exc
+            raise ConnectionError("Redis socket is busy")
 
     @contextmanager
     def connect():
@@ -83,7 +92,8 @@ def test_failed_operation_is_not_retried():
     initial = {"a": {"v": 0}}
     result = pilot.run_trial(connect, "hot", initial, [[("a", {"v": 1}), ("a", {"v": 2})]], {"a": {"v": 2}})
     assert not result["ok"]
-    assert result["attempted"] == result["busy"] == result["failed"] == result["unfinished"] == 1
+    assert result["attempted"] == result["failed"] == result["unfinished"] == 1
+    assert result["busy"] == (kind == "busy")
     assert result["successful"] == 0
 
 
@@ -122,17 +132,17 @@ def test_redis_starts_only_after_ping_and_preserves_a_trial_on_server_exit(tmp_p
     monkeypatch.setattr(pilot.hostjob, "JOB_LABEL", flags)
     calls = []
 
-    def start(args, **kw):
+    def docker(args, **kw):
+        assert kw["start_new_session"]
+        if args[1] == "stop":
+            assert args == ["docker", "stop", calls[0]]
+            return SimpleNamespace(returncode=1, stderr="No such container")
         assert "--cpus=1" not in args
         assert all(arg in args for arg in flags + pilot.hostjob.memory_flags("256m"))
         mount = args[args.index("--mount") + 1]
         assert "src=/tmp/" in mount
-        calls.append("start")
-        return "trial-id"
-
-    def stop(args, **kw):
-        assert args == ["docker", "stop", "trial-id"]
-        return SimpleNamespace(returncode=1, stderr="No such container")
+        calls.append(args[args.index("--name") + 1])
+        assert calls[0].startswith("mmdb-client-")
 
     class Client:
         def __init__(self, unix_socket_path, **kw):
@@ -151,7 +161,7 @@ def test_redis_starts_only_after_ping_and_preserves_a_trial_on_server_exit(tmp_p
             return True
 
         def client_id(self):
-            assert calls == ["start", "ping", "ping"]
+            assert calls[1:] == ["ping", "ping"]
             return 1
 
         def config_get(self, *args):
@@ -159,8 +169,7 @@ def test_redis_starts_only_after_ping_and_preserves_a_trial_on_server_exit(tmp_p
 
     _, engines = pilot.kv_modules()
     monkeypatch.setattr(engines, "wait_persistence_idle", lambda client: None)
-    monkeypatch.setattr(pilot.subprocess, "check_output", start)
-    monkeypatch.setattr(pilot.subprocess, "run", stop)
+    monkeypatch.setattr(pilot.subprocess, "run", docker)
     monkeypatch.setattr(redis, "Redis", Client)
     monkeypatch.setattr(pilot, "plans", lambda clients: [("read", {}, [[]], {})])
     monkeypatch.setattr(pilot, "run_trial", lambda *args: {"errors": ["server exited"], "ok": False})
@@ -168,3 +177,28 @@ def test_redis_starts_only_after_ping_and_preserves_a_trial_on_server_exit(tmp_p
     assert row["errors"] == ["server exited", "docker stop: No such container"]
     assert not row["ok"]
     assert not list(home.iterdir())
+
+
+@pytest.mark.parametrize("sig", [signal.SIGTERM, signal.SIGINT])
+def test_interrupt_during_docker_start_stops_the_named_server(monkeypatch, sig):
+    pytest.importorskip("redis")
+    handlers = {}
+    calls = []
+
+    def docker(args, **kw):
+        if args[1] == "run":
+            calls.append(args[args.index("--name") + 1])
+            handlers[sig](sig, None)
+            calls.append("start returned")
+        else:
+            assert args == ["docker", "stop", calls[0]]
+            calls.append("stopped")
+        return SimpleNamespace(returncode=0)
+
+    monkeypatch.setattr(signal, "signal", handlers.__setitem__)
+    monkeypatch.setattr(pilot.subprocess, "run", docker)
+    monkeypatch.setattr(sys, "argv", ["multi_client.py", "redis", "--clients", "1"])
+    with pytest.raises(SystemExit) as exc:
+        pilot.main()
+    assert exc.value.code == 128 + sig
+    assert calls[1:] == ["start returned", "stopped"]

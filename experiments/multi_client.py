@@ -13,6 +13,7 @@ import sys
 import tempfile
 import threading
 import time
+import uuid
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import hostjob  # noqa: E402
@@ -181,43 +182,45 @@ def redis_store(root, count, cleanup_errors):
     data, engines = kv_modules()
     # A private socket in a new directory. No port, external URL, image pull, or existing database.
     socket = root / "redis.sock"
-    if len(os.fsencode(socket)) > 107 or "," in str(root):
-        raise ValueError("Redis needs a short, comma-free socket path")
     cpu_flags = () if "--cpu-period" in hostjob.JOB_LABEL else ("--cpus=1",)
-    container = subprocess.check_output(
-        [
-            "docker",
-            "run",
-            *hostjob.JOB_LABEL,
-            *hostjob.memory_flags("256m"),
-            *cpu_flags,
-            "--detach",
-            "--rm",
-            "--pull=never",
-            "--network=none",
-            f"--user={os.getuid()}:{os.getgid()}",
-            "--mount",
-            f"type=bind,src={root},dst=/pilot",
-            engines.KVRedis.IMAGE,
-            "redis-server",
-            "--port",
-            "0",
-            "--unixsocket",
-            "/pilot/redis.sock",
-            "--unixsocketperm",
-            "600",
-            "--dir",
-            "/pilot",
-            "--save",
-            "",
-            "--appendonly",
-            "yes",
-            "--appendfsync",
-            "everysec",
-        ],
-        text=True,
-    ).strip()
+    container = f"mmdb-client-{uuid.uuid4().hex}"
+    args = [
+        "docker",
+        "run",
+        *hostjob.JOB_LABEL,
+        *hostjob.memory_flags("256m"),
+        *cpu_flags,
+        "--detach",
+        "--rm",
+        "--name",
+        container,
+        "--pull=never",
+        "--network=none",
+        f"--user={os.getuid()}:{os.getgid()}",
+        "--mount",
+        f"type=bind,src={root},dst=/pilot",
+        "--entrypoint",
+        "redis-server",
+        engines.KVRedis.IMAGE,
+        "--port",
+        "0",
+        "--unixsocket",
+        "/pilot/redis.sock",
+        "--unixsocketperm",
+        "600",
+        "--dir",
+        "/pilot",
+        "--save",
+        "",
+        "--appendonly",
+        "yes",
+        "--appendfsync",
+        "everysec",
+    ]
     try:
+        # A terminal interrupt must reach the driver, not kill Docker mid-request.
+        with engines.tl.term_deferred():
+            subprocess.run(args, check=True, capture_output=True, text=True, start_new_session=True)
         with redis.Redis(
             unix_socket_path=str(socket), retry=Retry(NoBackoff(), 0), socket_timeout=1, socket_connect_timeout=1
         ) as probe:
@@ -248,7 +251,10 @@ def redis_store(root, count, cleanup_errors):
     finally:
         # A server that exited first has already been removed by --rm. Keep the trial record.
         try:
-            stopped = subprocess.run(["docker", "stop", container], capture_output=True, text=True)
+            with engines.tl.term_deferred():
+                stopped = subprocess.run(
+                    ["docker", "stop", container], capture_output=True, text=True, start_new_session=True
+                )
             if stopped.returncode:
                 cleanup_errors.append(f"docker stop: {stopped.stderr.strip()}")
         except OSError as exc:
@@ -301,6 +307,7 @@ def run_trial(connect, mode, initial, streams, expected):
     gate = threading.Lock()
 
     def worker(index):
+        drained = False
         try:
             with connect() as (session, ident):
                 with gate:
@@ -323,8 +330,9 @@ def run_trial(connect, mode, initial, streams, expected):
                             session.update(key, fields)
                         result = "success"
                     except Exception as exc:
-                        reason = str(exc).lower()
-                        result = "busy" if "locked" in reason or "busy" in reason else "error"
+                        result = "error"
+                        if getattr(exc, "sqlite_errorname", "") in ("SQLITE_BUSY", "SQLITE_LOCKED"):
+                            result = "busy"
                         if isinstance(exc, TimeoutError) or type(exc).__name__ == "TimeoutError":
                             result = "timeout"
                         with gate:
@@ -341,10 +349,12 @@ def run_trial(connect, mode, initial, streams, expected):
                     if result != "success":
                         break
                 barrier.wait(timeout=drain_timeout)
+                drained = True
                 if snapshot(session) != expected:
                     raise ValueError("final snapshot mismatch")
         except Exception as exc:
-            barrier.abort()
+            if not drained:
+                barrier.abort()
             with gate:
                 errors.append(f"client {index}: {type(exc).__name__}: {exc}")
 
@@ -380,12 +390,7 @@ def pilot(backend, clients):
         raise ValueError(f"client count must be one of {COUNTS}")
     for mode, initial, streams, expected in plans(clients):
         cleanup_errors = []
-        parent = Path.cwd()
-        if backend == "redis":
-            # Reserve room for the random directory name and socket below the Unix path limit.
-            home = Path.home()
-            parent = home if len(os.fsencode(home)) <= 80 and "," not in str(home) else Path("/tmp")
-        with tempfile.TemporaryDirectory(dir=parent) as temp:
+        with tempfile.TemporaryDirectory(dir="/tmp") as temp:
             with store(Path(temp), len(initial), cleanup_errors) as connect:
                 result = run_trial(connect, mode, initial, streams, expected)
         if cleanup_errors:
@@ -402,6 +407,9 @@ def main():
     if args.command == "matrix":
         print(json.dumps(list(matrix()), indent=2))
         return 0
+    if args.command == "redis":
+        _, engines = kv_modules()
+        engines.tl.install_term_handlers()
     ok = True
     for count in args.clients:
         for result in pilot(args.command, count):

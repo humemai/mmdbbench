@@ -158,8 +158,11 @@ def test_disk_counts_allocated_blocks_not_length(tmp_path):
 
 
 def test_volume_disk_bytes_parses_du_and_fails_soft():
-    ok = subprocess.CompletedProcess([], 0, stdout="2048\t/v\n")
-    assert mp.volume_disk_bytes("v", "img", run=lambda *a, **k: ok) == 2048 * 1024
+    def helper(args, **kw):
+        assert ("--label", "mmdb.table_lanes=1") in zip(args, args[1:])
+        return subprocess.CompletedProcess(args, 0, stdout="2048\t/v\n")
+
+    assert mp.volume_disk_bytes("v", "img", run=helper) == 2048 * 1024
     bad = subprocess.CompletedProcess([], 1, stdout="")
     assert mp.volume_disk_bytes("v", "img", run=lambda *a, **k: bad) is None
 

@@ -337,6 +337,8 @@ def volume_disk_bytes(volume, image, run=subprocess.run, memory="512m", extra=()
                 "run",
                 *JOB_LABEL,
                 "--rm",
+                "--label",
+                "mmdb.table_lanes=1",
                 *memory_flags(memory),
                 *extra,
                 "--entrypoint",

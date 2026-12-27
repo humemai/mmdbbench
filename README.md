@@ -17,7 +17,7 @@ Agent memory is becoming an important workload. An agent keeps what it learns as
 
 The [26.12.1 checksum list](research/studies/small-pass-20261227/ANSWERS.sha256) records the expected answers, parameters, and workset used for the small run. For `golden.json.gz`, hash the uncompressed contents. A `params.json` checksum can differ even when the answers match. For example, the time series parameters include a hash of the input manifest, which records a local path.
 
-During a mixed pass the driver checks running containers and their labels in one Docker snapshot. The cache helper carries the same study label as the servers. Under Humem Ops the job label must match as well. A foreign container invalidates the attempt.
+During a mixed pass the driver checks running containers and their labels in one Docker snapshot. The cache and disk measurement helpers carry the same study label as the servers. Under Humem Ops the job label must match as well. A foreign container invalidates the attempt.
 
 ## Lanes
 

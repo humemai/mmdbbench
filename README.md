@@ -9,13 +9,11 @@ An open, independent benchmark of databases that serve several data models: tabl
 Agent memory is becoming an important workload. An agent keeps what it learns as facts and events (documents and tables), the relations between them (a graph), their meaning (vectors), their words (text), and their time. It asks one database to serve all of these at once, usually in many small collections that change on every turn: a few inserts, then a query right away, with other agents writing next to it. Most benchmarks measure one data model at a time, so the cost of putting them in one engine is not visible. MMDBBench measures multi-model and single-model databases on the same tasks across these models, and it states the settings, versions and hardware of every result.
 
 - **Results:** <https://humem.ai/research/mmdbbench>
-- **Documentation:** in this repository: [methodology and engine settings](docs/methodology.md), [how to reproduce](docs/reproduce-next.md), [how to contribute a correction](docs/contribute.md)
+- **Documentation:** in this repository: [methodology and engine settings](docs/methodology.md), [resource figures and results schema](docs/results-schema.md), [how to reproduce](docs/reproduce-next.md), [how to contribute a correction](docs/contribute.md)
 
 ## Run it yourself
 
 [docs/reproduce-next.md](docs/reproduce-next.md) has the datasets with their checksums and the commands of every lane.
-
-The [results schema](docs/results-schema.md) explains how to read CPU figures. If a server restarts during a timed operation and its counters change identity or reset, the meter withholds the combined CPU figure for that run.
 
 The [26.12.1 checksum list](research/studies/small-pass-20261227/ANSWERS.sha256) records the expected answers, parameters, and workset used for the small run. For `golden.json.gz`, hash the uncompressed contents. A `params.json` checksum can differ even when the answers match. For example, the time series parameters include a hash of the input manifest, which records a local path.
 

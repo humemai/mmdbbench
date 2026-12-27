@@ -628,20 +628,18 @@ def test_a_stand_in_cell_defaults_to_the_stand_in_counts_and_takes_explicit_ones
     assert [(k["n_base"], k["n_queries"]) for k in seen] == [(vm.SMOKE_ROWS, vm.SMOKE_QUERIES), (500, 7), (None, None)]
 
 
-def test_a_mixed_queue_carries_one_spread_rule_of_the_lanes_and_refuses_two(tmp_path):
+def test_a_mixed_queue_defaults_to_three_and_refuses_a_stale_spread_rule(tmp_path):
     a, _ = make_lane(tmp_path, "document", "duckdb", "a", 8, 200.0)
     v = make_vector_lane(tmp_path)
     queue, _ = mp.merge([a, v], cfg(), {"vector": {"sqlite_vec1/sift1m": 1000.0, "humemdb/sift1m": 2000.0}})
-    assert (queue["needed_spread"], queue["spread_limit"]) == (5, 0.05)
+    assert "needed_spread" not in queue and "spread_limit" not in queue
     assert set(queue["needed"].values()) == {3}
     b, _ = make_lane(tmp_path, "table", "sqlite", "b", 6, 300.0)
     b.schedule = dict(b.schedule, needed_spread=7)
     with pytest.raises(sq.QueueError, match="run rules"):
         mp.merge([a, b], cfg())
     c, _ = make_lane(tmp_path, "olap", "sqlite", "c", 6, 300.0)
-    c.schedule = {
-        k: x for k, x in c.schedule.items() if k not in ("needed_spread", "spread_limit")
-    }  # a lane planned at --needed 5
+    c.schedule = dict(c.schedule, needed_spread=5, spread_limit=0.05)
     with pytest.raises(sq.QueueError, match="run rules"):
         mp.merge([a, c], cfg())
 

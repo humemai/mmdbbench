@@ -618,7 +618,7 @@ def merge(lanes, cfg, learned=None, seed=None, tries=sq.TRIES, exclude=(), part=
     refuse_mixed_parts(cells, cfg, part)
     if len(rules) > 1:
         raise sq.QueueError(
-            f"the lanes' schedules have different run rules {sorted(rules)}; plan them with the same --needed, --needed-spread and --spread-limit"
+            f"the lanes' schedules have different run rules {sorted(rules)}; regenerate the schedules with the same --needed"
         )
     queue = sq.build_queue(
         cells,
@@ -700,7 +700,12 @@ def balance_report(queue, top=3):
     left_out = ", ".join(f"{m} {untimed.count(m)}" for m in sorted(set(untimed)))
     lines.append(
         f"  estimate: {hours:.1f} worker-hours at the queued runs, about {hours / queue['n_workers']:.1f} h on {queue['n_workers']} workers "
-        f"(a cell that spreads adds 2 runs); {len(untimed)} cells have no wall time and are not counted"
+        + (
+            "before any replacements or historical spread top-ups"
+            if queue.get("needed_spread")
+            else "before any replacements"
+        )
+        + f"; {len(untimed)} cells have no wall time and are not counted"
         + (f" ({left_out})" if untimed else "")
         + (
             f"; {len(queue['searched_walls'])} vector cells are timed by their calibration run, which also searches for the operating point, "

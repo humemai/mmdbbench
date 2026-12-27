@@ -1057,6 +1057,18 @@ def test_the_payload_marks_the_best_cells(built):
         for column in scores:
             assert table["directions"][column] == "up" and "best" not in rows[database][column], column
     assert "marked together" in payload["method"][4] and "scores are never bold" in payload["method"][4]
+    assert "study schedule" in payload["method"][4]
+
+
+def test_repetition_note_reads_the_saved_queue(tmp_path):
+    queue = tmp_path / "queue" / "queue_mixed.json"
+    queue.parent.mkdir()
+    fixed = {"needed": {"a": 3, "aa": 3}}
+    queue.write_text(json.dumps(fixed))
+    assert "three valid runs" in rp.repetition_note(tmp_path)
+    for older in (dict(fixed, needed_spread=5, spread_limit=0.05), {"needed": {"a": 5}}):
+        queue.write_text(json.dumps(older))
+        assert "three valid runs" not in rp.repetition_note(tmp_path)
 
 
 def test_the_page_says_what_a_latency_holds_and_who_runs_it(built, tmp_path, monkeypatch):

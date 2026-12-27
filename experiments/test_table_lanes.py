@@ -268,7 +268,7 @@ def test_schedule_holds_what_the_shared_queue_is_built_from(n, seed):
     assert aa["copy"] == aa["cell"] + core.AA_SUFFIX and aa["cell"] in s["needed"] and aa["copy"] in s["needed"]
     assert (
         set(s["needed"].values()) == {3} and len(s["needed"]) == n + 1
-    )  # every cell needs 3 valid runs (5 for a cell whose first 3 spread, #689), the control cell is queued twice
+    )  # every cell needs 3 valid runs, the control cell is queued twice
     assert s["cells"][aa["cell"]]["wall"] == min(
         c["wall"] for k, c in s["cells"].items() if not k.endswith(core.AA_SUFFIX)
     )  # the cheapest cell
@@ -2701,9 +2701,9 @@ def test_no_tracked_shell_script_removes_a_container_without_its_anonymous_volum
     assert not bad, bad
 
 
-def test_the_table_schedule_carries_the_run_rule_and_needed_5_has_none():
+def test_the_table_schedule_defaults_to_three_without_adaptive_repetitions():
     s = core.build_schedule(_stats(10))
-    assert set(s["needed"].values()) == {3} and (s["needed_spread"], s["spread_limit"]) == (5, 0.05)
+    assert set(s["needed"].values()) == {3} and "needed_spread" not in s and "spread_limit" not in s
     old = core.build_schedule(_stats(10), needed=5)
     assert set(old["needed"].values()) == {5} and "needed_spread" not in old and core.schedule_check(old) == []
     assert (
@@ -2745,13 +2745,18 @@ def test_the_analysis_reads_the_saved_rule_and_an_old_schedule_as_before():
     assert not analyze.verdicts(q03[:0] + rows + q03[:5], None, old)["cells"][cell]["short"]
 
 
-def test_plan_refuses_a_nonpositive_needed_and_a_spread_below_it():
+def test_plan_only_accepts_a_positive_fixed_count():
     import argparse as ap
 
-    for kw in ({"needed": 0}, {"needed": 3, "needed_spread": 2}, {"spread_limit": -0.1}):
-        with pytest.raises(SystemExit, match="--"):
-            core.sq.needed_kwargs(ap.Namespace(**dict({"needed": 3, "needed_spread": 5, "spread_limit": 0.05}, **kw)))
-    assert core.sq.needed_kwargs(ap.Namespace(needed=5, needed_spread=5, spread_limit=0.05))["needed"] == 5
+    parser = ap.ArgumentParser()
+    core.sq.add_needed_args(parser)
+    assert core.sq.needed_kwargs(parser.parse_args([])) == {"needed": 3}
+    assert core.sq.needed_kwargs(parser.parse_args(["--needed", "5"])) == {"needed": 5}
+    with pytest.raises(SystemExit, match="--needed"):
+        core.sq.needed_kwargs(parser.parse_args(["--needed", "0"]))
+    for args in (["--spread-limit", "0.05"], ["--needed-spread", "5"]):
+        with pytest.raises(SystemExit):
+            parser.parse_args(args)
 
 
 def test_child_python_per_backend(tmp_path):

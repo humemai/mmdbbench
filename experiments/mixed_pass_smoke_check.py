@@ -22,13 +22,8 @@ def main(w):
     for what in ("short", "broken", "stopped"):  # `dropped` is the spare runs the queue did not need
         if res.get(what):
             problems.append(f"the pass ended with {what}: {res[what]}")
-    if (queue.get("needed_spread"), queue.get("spread_limit")) != (
-        5,
-        0.05,
-    ):  # the lanes' plans without flags carry the default rule (#689)
-        problems.append(
-            f"the queue has no default spread rule: {queue.get('needed_spread')}, {queue.get('spread_limit')}"
-        )
+    if set(queue["needed"].values()) != {3} or "needed_spread" in queue or "spread_limit" in queue:
+        problems.append("expected three valid runs per cell without a spread rule")
     if queue["problems"]:
         problems.append(f"queue problems: {queue['problems'][:3]}")
     pass_ids = set()
@@ -38,9 +33,7 @@ def main(w):
         if not keys or not aa:
             problems.append(f"{lane}: {len(keys)} cells and {len(aa)} A/A copies in the queue")
         for k in keys:  # every cell and every A/A copy got its valid runs
-            if (
-                res["valid"].get(k, 0) < queue["needed"][k]
-            ):  # a cell the spread rule raised is held to its 5 by `short` above
+            if res["valid"].get(k, 0) != queue["needed"][k]:
                 problems.append(f"{k}: {res['valid'].get(k, 0)} valid runs of {queue['needed'][k]}")
         rows = [r for r in rows_of(os.path.join(w, folder, "rows.jsonl")) if r.get("mode") == "parallel"]
         mixed = [r for r in rows if r.get("mixed_pass")]

@@ -1,6 +1,6 @@
 """The parallel whole-host study of the vector lane, fixed by script from a seed before any run (PREREG-vector-lane.md section 12).
 
-There are no solo or anchor runs. The study is the shared queue of experiments/shared_queue.py (humemai/mmdbbench#378): 3 valid runs are needed per cell (5 when the first 3 spread by more than 5 percent, #689), and one A/A control (a cell run against a second copy of itself) is part of the same permutation.
+There are no solo or anchor runs. The study is the shared queue of experiments/shared_queue.py (humemai/mmdbbench#378): 3 valid runs are needed per cell, and one A/A control (a cell run against a second copy of itself) is part of the same permutation.
 """
 
 import os
@@ -11,9 +11,7 @@ import shared_queue as sq  # noqa: E402
 
 SEED = 20261203
 NEEDED = sq.NEEDED
-NEEDED_SPREAD = (
-    sq.NEEDED_SPREAD
-)  # a cell whose first NEEDED valid runs spread by more than SPREAD_LIMIT gets this many (#689)
+NEEDED_SPREAD = sq.NEEDED_SPREAD
 SPREAD_LIMIT = sq.SPREAD_LIMIT
 # The limits of a cell are the shared ones, enforced from outside the cell by `cmd_cell` (`limits.py`): 3,600 s for the load with its index build and 3,600 s for the whole cell at the
 # small size, apart from each other (#881, #866). `RUN_CAP_S` is only the last resort of this driver, for a run that outlived its own supervisor: the whole-cell limit plus the

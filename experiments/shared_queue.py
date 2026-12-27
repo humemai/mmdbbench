@@ -12,10 +12,9 @@ The rules (issue #378, design decided with the owner on 2026-12-06):
   of its need (`cgroup_prefix`), so one under-declared cell cannot take its neighbours' memory (that run is invalid and is repeated).
 * Order: a seeded balanced shuffle. `build_queue` draws many seeded shuffles and keeps the one with the lowest neighbour-balance score. Two runs of
   one cell never run at once: the queue builder minimises the predicted conflicts and the runner never starts a cell that is already running.
-* Runs: every cell is queued `needed + spares` times (3 + 1 by default); the spare runs are a second block at the end. The runner stops starting
-  runs when every cell has `needed` valid runs and drops what is left. A spare also replaces any run that is invalid for another reason. While some
-  cell still lacks runs, the next run in the queue starts even when its own cell is complete (`extra: true` in the log), because a spare that
-  replaces an invalid run needs neighbours to be valid; a cell with more valid runs than it needs is analysed by its first `needed` valid runs in finish order, or its first `NEEDED_SPREAD` when those spread (`runs_used`, #731). A cell whose first `needed` valid runs spread by more than `SPREAD_LIMIT` needs `NEEDED_SPREAD` (top-up blocks add them, #689).
+* Runs: three valid repetitions per cell and independently per A/A copy. A spare is a possible replacement for an invalid
+  attempt. A completed cell never starts again as filler. Keep all valid variability. Historical schedules can explicitly carry
+  the spread rule from #689. Their recorded targets still govern replay and analysis.
 * Top-up (owner decision 2026-12-08, the pass is not capped at the 6 queued): when the queue is used up and a cell still lacks valid runs, the runner
   appends a block: one run per short cell, and nothing else (no filler runs; humemai/mmdbbench#378, #587). The block is ordered by the same seeded shuffle
   and `neighbour_score` (seed from the base seed and the block number). Blocks repeat until every cell is complete. Workers may idle in such a block;
@@ -49,8 +48,8 @@ import time
 import hostjob
 
 
-NEEDED = 3  # valid runs per cell (humemai/mmdbbench#689)
-NEEDED_SPREAD = 5  # valid runs of a cell whose first NEEDED valid runs spread by more than SPREAD_LIMIT
+NEEDED = 3  # valid runs per cell (humemai/mmdbbench#1081)
+NEEDED_SPREAD = None  # fixed count unless replaying the earlier rule (#689)
 SPREAD_LIMIT = 0.05  # largest over smallest figure of those runs, minus 1
 SPARE_SHARE = 0.2  # spare runs queued per cell: ceil(needed * SPARE_SHARE), at least 1 (3 needed gives 4 queued)
 TRIES = 300  # seeded shuffles drawn by `build_queue`
@@ -273,7 +272,11 @@ def rule_of_holder(holder):
 def runs_owed(figures, holder=None):
     """The valid runs a cell owes, read from the figures of the runs it has and the rule saved in `holder` (a schedule or queue): `needed_spread` once its first `needed` runs spread by more than the limit, else `needed`. No holder is the rule of a run before #689 (5)."""
     needed, needed_spread, spread_limit = rule_of_holder(holder)
-    return needed_spread if len(figures) >= needed and spread_over(figures[:needed], spread_limit) else needed
+    return (
+        needed_spread
+        if needed_spread > needed and len(figures) >= needed and spread_over(figures[:needed], spread_limit)
+        else needed
+    )
 
 
 def aa_min_runs(holder):
@@ -282,45 +285,27 @@ def aa_min_runs(holder):
 
 
 def add_needed_args(parser):
-    """The three numbers of the run rule on a `plan` command: they go into the schedule, and a pass reads them from there."""
+    """New plans use a fixed count. Only saved schedules can carry the historical spread rule."""
     parser.add_argument(
         "--needed", type=int, default=NEEDED, help="plan: valid runs every cell needs (default %(default)s)"
-    )
-    parser.add_argument(
-        "--needed-spread",
-        type=int,
-        default=NEEDED_SPREAD,
-        help="plan: valid runs of a cell whose first --needed runs spread by more than --spread-limit (default %(default)s; not above --needed means no top-up for spread, e.g. --needed 5)",
-    )
-    parser.add_argument(
-        "--spread-limit",
-        type=float,
-        default=SPREAD_LIMIT,
-        help="plan: largest over smallest figure minus 1 (default %(default)s)",
     )
 
 
 def needed_kwargs(a):
-    """`build_schedule` keywords from the arguments of `add_needed_args`."""
-    out = {
-        "needed": getattr(a, "needed", NEEDED),
-        "needed_spread": getattr(a, "needed_spread", NEEDED_SPREAD),
-        "spread_limit": getattr(a, "spread_limit", SPREAD_LIMIT),
-    }
-    if out["needed"] < 1:
-        raise SystemExit(f"--needed must be at least 1, got {out['needed']}")
-    if out["needed_spread"] < out["needed"]:
-        raise SystemExit(
-            f"--needed-spread must be at least --needed ({out['needed']}), got {out['needed_spread']}; give the same number for no top-up"
-        )
-    if out["spread_limit"] < 0:
-        raise SystemExit(f"--spread-limit must not be negative, got {out['spread_limit']}")
-    return out
+    """Fixed run count for a new plan."""
+    needed = getattr(a, "needed", NEEDED)
+    if needed < 1:
+        raise SystemExit(f"--needed must be at least 1, got {needed}")
+    return {"needed": needed}
 
 
 def rule_of(needed, needed_spread, spread_limit):
-    """The schedule keys of the rule: empty when a spread cell would get no more runs than any other (a schedule without them is the rule of a run before #689)."""
-    return {"needed_spread": needed_spread, "spread_limit": spread_limit} if needed_spread > needed else {}
+    """The schedule keys of the rule: empty when a spread cell would get no more runs than any other (fixed count)."""
+    return (
+        {"needed_spread": needed_spread, "spread_limit": spread_limit}
+        if needed_spread is not None and needed_spread > needed
+        else {}
+    )
 
 
 def spares_for(needed):
@@ -721,7 +706,7 @@ def run_queue(
         log(f"queue: top-up block {k}: {len(jobs)} run(s) of {short_cells}")
 
     def prune():
-        for j in [j for j in pending if not active(j["cell"])]:
+        for j in [j for j in pending if not active(j["cell"]) or valid[j["cell"]] >= needed[j["cell"]]]:
             pending.remove(j)
             dropped_extra.append(j["job"])
 

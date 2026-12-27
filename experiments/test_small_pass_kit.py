@@ -475,3 +475,19 @@ def test_a_data_label_refuses_to_run_where_no_memory_scope_can_be_made(tmp_path)
     for label in ("graph-inputs)", "sample-check)"):
         arm = text[text.index("\n    " + label) :]
         assert "data_start || return $?" in arm[: arm.index(";;")], label
+
+
+def test_a_done_marker_counts_for_this_harness_commit_and_the_kept_one_only(tmp_path):
+    with open(os.path.join(KIT, "run_ab.sh"), encoding="utf-8") as f:
+        fn = re.search(r"^kept\(\) \{.*?^\}\n", f.read(), re.S | re.M).group(0)
+    marker = tmp_path / "engine"
+    for text, code in (("new\n", 0), ("earlier\n", 0), ("other\n", 1), ("", 1), (None, 1)):
+        marker.unlink(missing_ok=True)
+        if text is not None:
+            marker.write_text(text)
+        env = {"PATH": os.environ["PATH"], "MMDB_HARNESS_COMMIT": "new", "LOADS_SHA": "earlier"}
+        assert subprocess.run(["bash", "-c", fn + f"kept {marker}"], env=env).returncode == code, text
+        env["LOADS_SHA"] = ""  # a kit that keeps nothing
+        assert subprocess.run(["bash", "-c", fn + f"kept {marker}"], env=env).returncode == (
+            code or int(text == "earlier\n")
+        )

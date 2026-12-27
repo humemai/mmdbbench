@@ -195,8 +195,8 @@ for be in "${targets[@]}"; do
     # cross-model stack's server (BUGS F133, DECISIONS #117). Both halves
     # pinned by digest inside the Dockerfile.
     # composed_image.py names it after the files it is built from.
-    echo "=== $(python3 -I composed_image.py build) (Dockerfile.composed)"
-    python3 -I composed_image.py >/dev/null && echo "  ok"
+    _tag="$(python3 -I composed_image.py build)" # a failed build ends the script here (set -e)
+    echo "=== $_tag (Dockerfile.composed)"; echo "  ok"
     continue
   fi
   if [ "$be" = "mongo-search" ]; then

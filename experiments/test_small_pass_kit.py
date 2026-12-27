@@ -294,7 +294,7 @@ def test_the_native_arms_are_named_per_lane_and_lifecycle_has_all_four_arcadedb_
     assert int(c["SMOKE_TIMEOUT_S"]) > 0
 
 
-def test_dry_run_caps_old_key_value_rows_at_the_timed_limit(tmp_path):
+def test_dry_run_caps_old_key_value_rows_at_the_timed_limit(tmp_path, capsys):
     import importlib.util
     import json
 
@@ -324,6 +324,8 @@ def test_dry_run_caps_old_key_value_rows_at_the_timed_limit(tmp_path):
     (work / "schedule.json").write_text(json.dumps({"peaks_mb": dict.fromkeys(needed, 2048), "needed": needed}))
     out = tmp_path / "cells.tsv"
     assert dr.main([HERE, str(out), f"kv={work}", "--old", f"kv={old}"]) == 0
+    report = capsys.readouterr().out
+    assert "0.3 at the scheduled counts" in report and "if every cell needed 5" not in report
     assert len(out.read_text().splitlines()) == 2
     assert out.read_text().splitlines()[1].split("\t")[1] == cell
     line = out.read_text().splitlines()[1].split("\t")
@@ -461,7 +463,12 @@ def test_fixed_sample_guard_rejects_stale_queues_before_balance_and_timing(tmp_p
     assert "$VEC_DIR/schedule.json" not in run and 'plan --needed 3 --out "$VEC_DIR/schedule-three.json"' in run
     assert "extra=(--needed 3 " in run
     queue = tmp_path / "queue.json"
-    good = {"needed": {"a": 3, "aa": 3}}
+    import argparse
+    import shared_queue as sq
+
+    parser = argparse.ArgumentParser()
+    sq.add_needed_args(parser)
+    good = sq.build_queue(["a", "aa"], 1, tries=1, **sq.needed_kwargs(parser.parse_args(["--needed", "3"])))
     for q in (good, dict(good, needed_spread=5, spread_limit=0.05), {"needed": {"a": 3, "aa": 5}}, {"needed": {}}):
         queue.write_text(json.dumps(q))
         p = subprocess.run(["bash", "-c", fn + 'fixed_three "$1"', "sh", str(queue)], capture_output=True, text=True)

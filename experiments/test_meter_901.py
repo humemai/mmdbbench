@@ -214,14 +214,14 @@ def _burn(seconds):
 
 
 class _FakeEngine:
-    """Point reads cost nothing; the aggregates of `state()` (before and after the timed loop) burn 0.15 s of CPU each, like a scan of a big table."""
+    """Point reads cost nothing; the aggregates of `state()` (before and after the timed loop) burn 1 s of CPU each, like a scan of a big table."""
 
     ph = "?"
 
     def fetch(self, sql, params=()):
         if "WHERE o_orderkey" in sql:
             return [(1,)]
-        _burn(0.15)
+        _burn(1.0)
         return [(1.0, 1.0, 1.0)]
 
 
@@ -234,9 +234,10 @@ def test_run_oltp_counts_only_the_timed_loop_not_the_state_scans_around_it():
         row = tc.run_oltp(_FakeEngine(), {"workload": "point_read"}, {"point_read": ([1, 2], list(range(3, 203)))}, {})
         f = m.cpu_fields()
         assert row["ops"] == 200
-        assert f["cpu_window_s"] < 0.05  # the 0.3 s of the two scans is before and after the marks
-        assert f["cpu_ms_per_op"] < 0.25
-        assert f["cpu_window_wall_s"] < 0.1
+        # each scan is 1 s, before and after the marks: one of them inside would pass the limit, a slow machine (0.09 s seen in CI) does not
+        assert f["cpu_window_s"] < 0.5
+        assert f["cpu_ms_per_op"] == pytest.approx(f["cpu_window_s"] * 1000 / 200, rel=0.01)
+        assert f["cpu_window_wall_s"] < 0.9
     finally:
         m.stop()
         mp.METER = None

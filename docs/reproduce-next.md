@@ -241,7 +241,7 @@ DSS_PATH=../.. ./dbgen -v -f -s 1
 #### YCSB 0.17.0 (key-value lane)
 
 - Size: small.
-- Used for: key-value lane, small size: 1,000,000 records. Run 26.12.1 uses workloads A to F with one client.
+- Used for: key-value lane, small size: 1,000,000 records, workloads A to F. Run 26.12.1 uses one client.
 - How: download the release; YCSB generates its records at run time, so there are no data files and no seed.
 - Licence: Apache-2.0.
 

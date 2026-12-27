@@ -52,6 +52,18 @@ def test_embedded_shared_store(tmp_path, monkeypatch, backend):
     assert not list(tmp_path.iterdir())
 
 
+@pytest.mark.parametrize("option", ["root", "PGHOSTADDR", "PGSERVICE", "PGREQUIREAUTH", "PGTARGETSESSIONATTRS"])
+def test_postgres_rejects_incompatible_connection_settings(tmp_path, monkeypatch, option):
+    monkeypatch.setitem(sys.modules, "psycopg", SimpleNamespace())
+    monkeypatch.setattr(pilot.os, "getuid", lambda: 0 if option == "root" else 1000)
+    for key in ("PGHOSTADDR", "PGSERVICE", "PGREQUIREAUTH", "PGTARGETSESSIONATTRS"):
+        monkeypatch.delenv(key, raising=False)
+    if option != "root":
+        monkeypatch.setenv(option, "external")
+    with pytest.raises(RuntimeError, match=option), pilot.postgres_store(tmp_path, 1, []):
+        pytest.fail("invalid PostgreSQL setup reached the workload")
+
+
 @pytest.mark.skipif(os.environ.get("MMDB_TEST_PRIVATE_PG") != "1", reason="requires the local PostgreSQL image")
 def test_postgres_independent_sessions_and_blocked_write():
     mode, initial, streams, expected = list(pilot.plans(4))[-1]

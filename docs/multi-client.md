@@ -59,7 +59,7 @@ A client issues one logical request, waits for its outcome, and then sends the n
 
 ## Untimed correctness pilot
 
-Run these commands from the repository root. The matrix reads the lane registries and the small-pass roster. Each pilot prints one JSON record per workload and client count. The pilots keep their tiny, untimed fixtures in private temporary directories under `/tmp`. Setup failures stop the pilot before a trial record is available. The Redis and PostgreSQL pilots need a local Docker daemon without user namespace remapping and the images pinned by `KVRedis.IMAGE` and `KVPostgres.IMAGE`. Both use private Unix sockets. Unset `PGHOSTADDR` and `PGSERVICE` before the PostgreSQL pilot.
+Run these commands from the repository root. The matrix reads the lane registries and the small-pass roster. Each pilot prints one JSON record per workload and client count. The pilots keep their tiny, untimed fixtures in private temporary directories under `/tmp`. Setup failures stop the pilot before a trial record is available. The Redis and PostgreSQL pilots need a local Docker daemon without user namespace remapping and the images pinned by `KVRedis.IMAGE` and `KVPostgres.IMAGE`. Both use private Unix sockets. Run the PostgreSQL pilot as a non-root user with `PGHOSTADDR`, `PGSERVICE`, `PGREQUIREAUTH`, and `PGTARGETSESSIONATTRS` unset.
 
 ```sh
 uv run --no-project --with numpy==2.5.5 python -I experiments/multi_client.py matrix

@@ -335,8 +335,11 @@ def postgres_store(root, count, cleanup_errors):
                     raise RuntimeError(f"unexpected PostgreSQL {name}")
             yield engines.PGSession(cx), cx.info.backend_pid
 
-    if os.environ.get("PGHOSTADDR") or os.environ.get("PGSERVICE"):
-        raise RuntimeError("unset PGHOSTADDR and PGSERVICE for the private socket pilot")
+    if os.getuid() == 0:
+        raise RuntimeError("run the private PostgreSQL pilot as a non-root user")
+    for option in ("PGHOSTADDR", "PGSERVICE", "PGREQUIREAUTH", "PGTARGETSESSIONATTRS"):
+        if os.environ.get(option):
+            raise RuntimeError(f"unset {option} for the private socket pilot")
     with private_server(root, args, cleanup_errors):
         # Wait only for startup. Never retry a workload operation.
         limit = time.monotonic() + 30

@@ -6,7 +6,8 @@ The class is the `durability` argument of `humemdb.connect` (`relaxed` is WAL wi
 
 The vector step is the documented index form in SQL, `ORDER BY vector_distance(v, ?, 'cosine') LIMIT k` over a `CREATE VECTOR INDEX` (cosine) on `vectors`: approximate (DiskANN), so its recall is measured against the exact top-K.
 The index takes no search effort. The lane's vectors are unit vectors, so cosine and the inner product rank them alike; ArangoDB, SurrealDB, ArcadeDB, Neo4j and MongoDB use another metric than the inner product here on the same ground.
-The filtered step (CM02) and CM11 rank the rows that pass by the same function without the index, so they are exact. CM01 to CM04 and CM12 stay one statement each.
+The filtered step (CM02) is the documented join form (docs/cypher.md, "Joins in a nearest-rows search"), which the index answers too: approximate, so its recall is measured against the
+exact top-10 of the rows that pass, and the exact form runs when it is under the floor. CM11 ranks by definition exactly, without the index. CM01 to CM04 and CM12 stay one statement each.
 """
 
 import os
@@ -33,7 +34,8 @@ class CmHumemDB(cm.CmBase, th.HumemDBEngine):
     IP = "(1.0 - vector_distance(v.v, ?, 'cosine'))"  # the cosine similarity; unit vectors, so the order of the inner product
     EFFORT_NA = "approximate (DiskANN), and neither `vector_distance` in SQL nor `CREATE VECTOR INDEX` takes a search effort; recall is checked against the floor only"
     EFFORT_EXACT = False
-    EFFORT_EXACT_OPS = ("CM02",)  # the filtered step
+    CM02_EXACT = "cm02_exact"
+    _exact = False  # `cm02_exact`: the filtered step ranked by two sort keys, a form that no index answers (docs/cypher.md, "pgvector operators")
     INDEX = "ix_vectors_v"
 
     def qv(self, q):
@@ -41,22 +43,30 @@ class CmHumemDB(cm.CmBase, th.HumemDBEngine):
 
     def index_plan(self):
         return super().index_plan()[:2] + [
-            f"vectors: primary key on id and a vector index (`{self.INDEX}`, cosine, the engine's defaults), searched for the steps with no filter; the filtered step is exact"
+            f"vectors: primary key on id and a vector index (`{self.INDEX}`, cosine, the engine's defaults), searched for every step but CM11, whose ranking is exact; a B-tree on the year for the filter"
         ]
 
     def top_sql(self, filt, k=cm.K):
-        if filt:
+        if self._exact:
             return super().top_sql(filt, k)
+        join = f"JOIN records r ON r.id = v.id WHERE r.year BETWEEN {self.ph} AND {self.ph} " if filt else ""
         # ranked by the bare distance, which is the form the index answers
         return (
             f"SELECT id, 1.0 - distance AS s FROM (SELECT v.id AS id, vector_distance(v.v, {self.ph}, 'cosine') AS distance FROM vectors v "
-            f"ORDER BY distance LIMIT {k})"
+            f"{join}ORDER BY distance LIMIT {k})"
         )
 
+    def cm02_exact(self, b):
+        self._exact = True
+        try:
+            return self.cm01(b, filt=True)
+        finally:
+            self._exact = False
+
     def index_plans(self):
-        """{operation: the lines of `EXPLAIN QUERY PLAN`} of the whole statement of every operation with an unfiltered vector step. The operations
+        """{operation: the lines of `EXPLAIN QUERY PLAN`} of the whole statement of every operation whose vector step asks the index. The operations
         build the statements themselves; `fetch` explains them in place of running them. CM07 runs the step alone, inside its transaction."""
-        plans, binding = {}, {"q": [1.0] * int(self.dim), "year_min": 0}
+        plans, binding = {}, {"q": [1.0] * int(self.dim), "year_min": 0, "year": [0, 9999]}
 
         def explain(op):
             def fetch(sql, params=()):
@@ -66,7 +76,7 @@ class CmHumemDB(cm.CmBase, th.HumemDBEngine):
             return fetch
 
         try:
-            for op in ("cm01", "cm03", "cm04", "cm12"):
+            for op in ("cm01", "cm02", "cm03", "cm04", "cm12"):
                 self.fetch = explain(op.upper())
                 getattr(self, op)(binding)
             explain("CM07")(self.top_sql(False), self.top_params(binding, False))
@@ -75,7 +85,7 @@ class CmHumemDB(cm.CmBase, th.HumemDBEngine):
         return plans
 
     def check_plan(self):
-        """Every unfiltered step asks the vector index, or the load ends: a change of a statement or of the engine must not turn it into an exact scan in silence."""
+        """Every one of these steps asks the vector index, or the load ends: a change of a statement or of the engine must not turn it into an exact scan in silence."""
         for op, lines in self.index_plans().items():
             if not any("humemdb_vector_search" in line for line in lines):
                 raise RuntimeError(f"the vector step of {op} does not use the index {self.INDEX}: {lines}")

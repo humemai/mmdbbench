@@ -10,7 +10,7 @@ ladder of its own against the exact top-100 (recall@100, the same floor), withou
 
 The record of an operation (`forms_<engine>.json`, `forms[op]["effort"]`, and on every timed row as `effort`):
 
-    mode        "ladder" (searched), "follows" (CM07 takes the value of CM01, its vector step), "exact" (the engine searches exactly: no ladder), "no_knob" (approximate, no
+    mode        "ladder" (searched; for CM07 with the read form of CM01, its vector step, on the bindings of CM07), "exact" (the engine searches exactly: no ladder), "no_knob" (approximate, no
                 documented effort setting), "exact_form" (this operation's vector step is the exact form on an engine that has a knob elsewhere)
     knob        the setting's name
     floor       the recall floor
@@ -67,7 +67,9 @@ class EffortMixin:
     EFFORT_IS_CANDIDATES = True  # the knob is the length of a candidate list, so no rung under the answer's k is tried
     EFFORT_NA = ""
     EFFORT_OPS = ()
-    EFFORT_FOLLOWS = {"CM07": "CM01"}  # the write operation whose vector step is the read operation's
+    EFFORT_STEP_OF = {
+        "CM07": "CM01"
+    }  # a write operation: its effort is chosen with the read operation that is its vector step, on its own bindings
     effort = None
 
     def effort_ladder(self):
@@ -122,12 +124,10 @@ def judge_passes(passes, floor=None):
 def describe(eng, op):
     """The record of an operation that has no ladder, or None when the engine has a ladder for it."""
     knob = getattr(eng, "EFFORT_KNOB", None)
-    if op in getattr(eng, "EFFORT_EXACT_OPS", ()):
-        return {"mode": "exact_form", "knob": knob, "note": "the vector step of this operation is the exact form"}
     if getattr(eng, "EFFORT_NA", "") and knob is None:
         mode = "exact" if getattr(eng, "EFFORT_EXACT", True) else "no_knob"
         return {"mode": mode, "knob": None, "note": eng.EFFORT_NA}
-    if op in getattr(eng, "EFFORT_OPS", ()) or op in getattr(eng, "EFFORT_FOLLOWS", {}):
+    if op in getattr(eng, "EFFORT_OPS", ()) or op in getattr(eng, "EFFORT_STEP_OF", {}):
         return None
     return {"mode": "exact_form", "knob": knob, "note": "the vector step of this operation is the exact form"}
 
@@ -228,46 +228,8 @@ def qualify_effort(eng, op, forms, params, golden):
     d = describe(eng, op)
     if d is not None:
         return d
-    follows = getattr(eng, "EFFORT_FOLLOWS", {}).get(op)
-    if follows and op not in eng.EFFORT_OPS:
-        prior = forms.get(follows)
-        if prior is None:
-            return None
-        src = prior.get("effort") or {}
-        if (
-            src.get("mode") != "ladder"
-        ):  # no rung to follow: the default effort has no recall floor, so it is never taken instead
-            lost = "out of memory" in (src.get("outcome"), prior.get("outcome"))
-            return {
-                "mode": "error",
-                "knob": eng.EFFORT_KNOB,
-                "from": follows,
-                "outcome": "out of memory" if lost else "error",
-                "error": f"no search effort from {follows}: {src.get('error') or prior.get('error') or prior.get('outcome')}"[
-                    :300
-                ],
-            }
-        rec = {
-            **{
-                k: src[k]
-                for k in (
-                    "knob",
-                    "floor",
-                    "chosen",
-                    "reached",
-                    "best_recall",
-                    "rule",
-                    "chosen_recall_mean",
-                    "chosen_recall_min",
-                )
-                if k in src
-            },
-            "mode": "follows",
-            "from": follows,
-        }
-        rec["readback"] = eng.set_effort(rec["chosen"])
-        return rec
-    rec = choose(eng, op, forms_of(eng, op)[0], params, golden)
+    step = op if op in eng.EFFORT_OPS else eng.EFFORT_STEP_OF[op]
+    rec = choose(eng, op, forms_of(eng, step)[0], params, golden)
     exact = getattr(eng, "CM02_EXACT", None)
     if op == "CM02" and rec.get("mode") == "ladder" and not rec["reached"] and exact and hasattr(eng, exact):
         # the one rule of CM02 (#883): the documented filtered index form with the ladder, and the exact form when no rung reaches the floor; the record says which one runs
@@ -285,12 +247,12 @@ def needs_effort(eng, op):
     return (
         bool(getattr(eng, "EFFORT_KNOB", None))
         and op in VECTOR_OPS
-        and (op in eng.EFFORT_OPS or op in eng.EFFORT_FOLLOWS)
+        and (op in eng.EFFORT_OPS or op in eng.EFFORT_STEP_OF)
     )
 
 
 def apply(eng, rec):
     """Set the recorded effort on an engine opened for a timed cell; returns the value the engine reports (None when nothing is set)."""
-    if not rec or rec.get("mode") not in ("ladder", "follows"):
+    if not rec or rec.get("mode") != "ladder":
         return None
     return eng.set_effort(rec["chosen"])

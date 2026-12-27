@@ -78,17 +78,6 @@ def item(lane, kind, name, key, source, first):
     }
 
 
-def followers(lane, forms, key):
-    """The cross-model operations that never ran because `key`, whose search effort they take, was stopped (CM07 takes CM01's)."""
-    if lane != "cross_model":
-        return []
-    return [
-        k
-        for k, e in forms.items()
-        if (e.get("effort") or {}).get("from") == key and (e.get("effort") or {}).get("mode") == "error"
-    ]
-
-
 def find(root):
     """(items, lines about records with another outcome)."""
     items, other = [], []
@@ -106,8 +95,6 @@ def find(root):
             for key, entry in forms.items():
                 if entry.get("outcome") == OVER or over_forms(entry):
                     items.append(item(lane, "query", name, key, path, outcome_of(entry)))
-                    for k in followers(lane, forms, key):
-                        items.append(item(lane, "query", name, k, path, f"not run: it takes the effort of {key}"))
         for path in sorted(glob.glob(os.path.join(work, "check_over_cap_*.json"))):
             rec = read(path)
             if rec.get("outcome", OVER) == OVER:

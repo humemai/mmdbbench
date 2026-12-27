@@ -328,7 +328,7 @@ def test_the_reference_engine_answers_every_operation(tmp_path, root, prepared):
 
 
 def test_humemdb_explains_the_statements_that_the_cells_run(monkeypatch):
-    """Each operation with an unfiltered vector step is explained as a whole, and one that reads every vector ends the load."""
+    """Each operation whose vector step asks the index is explained as a whole, and one that reads every vector ends the load."""
     cls = ce.ENGINES["humemdb"]
     e = object.__new__(cls)
     e.dim, asked = 3, []
@@ -344,7 +344,7 @@ def test_humemdb_explains_the_statements_that_the_cells_run(monkeypatch):
 
     e.cx = Connection(["SCAN humemdb_vector_search VIRTUAL TABLE INDEX 7:"])
     e.check_plan()
-    assert [sql.startswith("EXPLAIN QUERY PLAN WITH top AS") for sql in asked] == [True] * 4 + [False]
+    assert [sql.startswith("EXPLAIN QUERY PLAN WITH top AS") for sql in asked] == [True] * 5 + [False]
     assert asked[-1] == f"EXPLAIN QUERY PLAN {e.top_sql(False)}"  # CM07
     assert sum(f"LIMIT {ce.data.CM12_K})" in sql for sql in asked) == 1
     assert "fetch" not in vars(e)
@@ -940,36 +940,32 @@ def test_a_step_that_raises_is_recorded_as_an_error_not_a_recall(prepared):
     assert rec["mode"] == "error" and "cm03" in rec["error"] and eff.apply(e, rec) is None
 
 
-def test_the_effort_of_cm07_follows_cm01_and_an_exact_engine_skips_the_ladder(prepared):
+def test_cm07_chooses_its_effort_on_its_own_bindings_and_an_exact_engine_skips_the_ladder(prepared):
     params, golden, _ = prepared
-    e = _Ladder(golden, params, lambda ef, i: 0, [50])
-    f = {
-        "CM01": {
-            "effort": {
-                "mode": "ladder",
-                "knob": "ef",
-                "floor": 0.95,
-                "chosen": 200,
-                "reached": True,
-                "best_recall": 1.0,
-            }
-        }
-    }
+
+    class OwnBindings(_Ladder):
+        FORMS = {}
+
+        def cm01(self, b):
+            own = params["CM07"].index(b)
+            ex = list(golden["CM07"][own]["exact"])
+            return {"seeds": ex if self.effort >= 200 else [-1, *ex[1:]], "rows": []}
+
+    e = OwnBindings(golden, params, None, [50, 200, 400])
+    f = {"CM01": {"effort": {"mode": "ladder", "knob": "ef", "chosen": 50, "reached": True}}}
     r = eff.qualify_effort(e, "CM07", f, params, golden)
-    assert (
-        r["mode"] == "follows"
-        and r["from"] == "CM01"
-        and r["chosen"] == 200
-        and e.effort == 200
-        and r["readback"] == 200
-    )
+    assert r["mode"] == "ladder" and r["chosen"] == r["readback"] == e.effort == 200 and r["reached"]
+    assert [s["bindings"] for s in r["steps"]] == [len(params["CM07"])] * 2
     assert eff.qualify_effort(e, "CM06", f, params, golden) is None  # no vector step
     for name, mode, word in (("sqlite", "exact", "exact"), ("humemdb", "no_knob", "approximate")):
         cls = ce.ENGINES[name]
         r = eff.qualify_effort(object.__new__(cls), "CM01", {}, params, golden)
         assert r["mode"] == mode and word in r["note"] and eff.apply(object.__new__(cls), r) is None
-    r = eff.qualify_effort(object.__new__(ce.ENGINES["humemdb"]), "CM02", {}, params, golden)
-    assert r["mode"] == "exact_form" and "exact" in r["note"]  # the filtered step
+    hdb = object.__new__(ce.ENGINES["humemdb"])
+    assert "ORDER BY distance LIMIT" in hdb.top_sql(True) and "r.year BETWEEN" in hdb.top_sql(True)
+    hdb.cm01 = lambda b, filt: {"seeds": [hdb.top_sql(filt)]}
+    assert "ORDER BY s DESC, v.id ASC" in hdb.cm02_exact({})["seeds"][0]  # two sort keys: no index answers it
+    assert not hdb._exact and hdb.CM02_EXACT == "cm02_exact"
 
 
 def test_the_ladder_rungs_are_the_dense_lanes_beam_values_continued_upward():
@@ -1128,7 +1124,6 @@ def test_the_verdict_script_reads_the_recorded_steps_under_the_mean(tmp_path, ca
                 "steps": _steps((100, 0.5, 0.9), (1000, 0.8, 0.94)),
             },
         },
-        "CM07": {"form": "txn", "outcome": "answered", "effort": {"mode": "follows", "from": "CM01", "chosen": 400}},
         "CM06": {"form": "one", "outcome": "answered"},
     }
     f = tmp_path / "forms_pg.json"
@@ -1137,7 +1132,6 @@ def test_the_verdict_script_reads_the_recorded_steps_under_the_mean(tmp_path, ca
     assert rows["CM01"]["effort"] == 100 and rows["CM01"]["verdict"] == "answered" and rows["CM01"]["worst"] == 0.8
     assert rows["CM01"]["was"] == {"effort": 400, "reached": True}
     assert rows["CM02"]["verdict"] == "not reached" and rows["CM02"]["effort"] == 1000 and rows["CM02"]["mean"] == 0.94
-    assert rows["CM07"]["effort"] == 100 and "mean" not in rows["CM07"] and rows["CM07"]["verdict"] == "effort of CM01"
     assert rows["CM06"]["verdict"] == "no vector step"
     assert cv.main([str(f)]) == 0
     out = capsys.readouterr().out

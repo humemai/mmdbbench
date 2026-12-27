@@ -52,7 +52,7 @@ RULES (nothing below changes after the first timed row)
 9. Two Python environments. The wheels `arcadedb` (native) and `arcadedb-jvm` install the same module and cannot share an environment. Label `envs` builds one persistent environment per wheel; the driver and every other cell run in the JVM one, and `MMDB_CHILD_PYTHON` starts the cells of the embedded native arms in the native one. `envs` asserts the engine behind each.
 10. Every cell starts from its own copy of its store, after the settle step, with a restart and a drop of the database's own files from the page cache. The instrument `2026-12` stays off.
 11. Every store is loaded by this kit at its own harness commit. No store, peak, calibration row, or vector schedule of an earlier work folder is used.
-12. Pins are exact: every image by digest, every package by version, every input file by SHA-256. Every database runs at its latest release that its lane works with (docs/decisions.md, experiments/pin_freshness.py). SQLite runs the version inside HumemDB. The HumemDB version of this kit is 0.8.0, the one of the pinned harness commit; in the harness it is one setting, experiments/humemdb.env, so a later run of the HumemDB cells changes that line and HARNESS_SHA.
+12. Pins are exact: every image by digest, every package by version, every input file by SHA-256. Every database runs at its latest release that its lane works with (docs/decisions.md, experiments/pin_freshness.py). SQLite runs the version inside HumemDB. The HumemDB version of this kit is 0.8.1, the one of the pinned harness commit; in the harness it is one setting, experiments/humemdb.env, so a later run of the HumemDB cells changes that line and HARNESS_SHA.
 13. Thread pools: the label `audit` reads the threads every database starts under its CPU quota on a small and on the whole placement, before any timed step. A database that sizes a pool from the machine gets the setting from the harness.
 14. A smoke asserts scored rows above 0 for every engine (label `smoke`). A smoke is never a result and carries no timing.
 15. The timed part takes at most 48 hours on the machine. When the dry run or the balance says more, tests or versions are cut before the first timed row; the pass does not get longer. The ArcadeDB native server is the first version to drop.
@@ -62,7 +62,7 @@ RULES (nothing below changes after the first timed row)
 ORDER AND CLAIMS
 claims.tsv has one claim per label, with its cores, memory, estimated hours, and the labels that must have ended before it. The Worker starts `bash ./run_ab.sh` with OUT=<label>; first `sha256sum -c SHA256SUMS`.
 The steps, in order:
-  1. setup, pull (only when setup says an image is missing), envs, smoke
+  1. setup, pull (only when setup says an image is missing), envs; then smoke, which may run beside the untimed steps 2 to 5 and must have passed before mixed-calibrate
   2. graph-inputs, and the prep labels table, document, text, and cross_model
   3. the data labels, which can run side by side: one per lane, and one per engine group for the long lanes. An engine that has ended in a label is not loaded again when the label is queued again.
   4. sample-check (after text-data-rest; hours long), answers (after the data labels; commit ANSWERS.sha256)

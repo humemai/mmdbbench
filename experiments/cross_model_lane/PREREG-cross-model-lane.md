@@ -191,7 +191,7 @@ Every container of a served engine, in a timed cell and in an untimed step, has 
 
 Where an earlier section says otherwise, it describes an earlier pass.
 
-- **Databases.** ArcadeDB 26.12.1 (Python wheels 26.12.1.post1) in four versions, ArangoDB 3.12.15, SurrealDB server 4.1.4 and embedded (Python SDK 3.0.0), and HumemDB 0.8.0. References: PostgreSQL 19.0 with pgvector 1.0.0 and one stack of Qdrant 1.21.0, Neo4j 2026.11.0, and SQLite 3.55.0. No other class named above runs.
+- **Databases.** ArcadeDB 26.12.1 (Python wheels 26.12.1.post1) in four versions, ArangoDB 3.12.15, SurrealDB server 4.1.4 and embedded (Python SDK 3.0.0), and HumemDB 0.8.1. References: PostgreSQL 19.0 with pgvector 1.0.0 and one stack of Qdrant 1.21.0, Neo4j 2026.11.0, and SQLite 3.55.0. No other class named above runs.
 - **Cores.** No run is pinned to cores of its own. Every run is placed on all performance cores, with a CPU quota (with a period of 10 milliseconds): 2 CPUs for a one-client cell (six side by side on the benchmark host). This replaces the pinned workers and cpusets named above.
 - **Runs.** One mixed pass over all lanes, permuted, with no solo pass. A cell gets 3 valid runs, or 5 when the first 3 differ by more than 5 percent. The figure of a cell is the median of those runs, printed with the smallest and the largest one. The run counts per side named above (5 or 20) are not used.
 - **Comparing two figures.** Rule B1 of `docs/preregistration-draft.md`: the ranges do not overlap and the ratio is at least 1.3. The shared rules are in `docs/methodology.md`.
@@ -207,3 +207,11 @@ Why: a program mostly adds new content, and the exact copy was only a short way 
 The pin moves from HumemDB 0.7.0 to 0.8.0, which has a graph index for vectors (DiskANN). The load now creates it on the case vectors (`CREATE VECTOR INDEX`, cosine, the defaults), inside the load clock and in the `index` stage. The steps that rank all vectors (CM01, CM03, CM04, CM12) use its documented SQL form, `ORDER BY vector_distance(v, ?, 'cosine') LIMIT k`, so they are approximate, and their recall is checked against the exact answer like that of the other approximate indexes. The index takes no search effort, so none is calibrated. The load ends with an error if the engine's plan does not use the index. The steps that rank a filtered set (CM02, CM11) use the same function without the index and stay exact.
 
 This replaces the exact scan by `vec1_cos_distance`, a function that 0.8.0 does not have.
+
+## Amendment of 2026-12-26: HumemDB 0.8.1 answers the filtered step from its index (Refs #794; added before any timed run of the next pass)
+
+The pin moves from HumemDB 0.8.0 to 0.8.1, whose vector index also answers a nearest-rows search over a join. CM02 uses that documented form (`FROM vectors v JOIN records r ON r.id = v.id WHERE r.year BETWEEN ? AND ? ORDER BY vector_distance(...) LIMIT 10`), so it is approximate. It follows the rule for an index form without an effort setting: the form runs once on every binding, and stays when the mean recall reaches 0.95; else the exact form runs. The load also checks that the plan of CM02 uses the index. CM11 ranks exactly by definition and does not change.
+
+## Amendment of 2026-12-27: CM07 chooses its search effort on its own bindings (Refs #794; added before any timed run of the next pass)
+
+CM07 took the effort that CM01 had chosen on other queries, but its recall was judged on its own. With 20 bindings per operation, an effort that reaches 0.95 for CM01 can stay just under it for CM07, by the choice of queries alone, and then CM07 shows no speed. CM07 now follows the rule of every other operation: the smallest rung of the ladder whose mean recall over the bindings of the operation reaches 0.95. The rungs are tried with the read form of CM01, which is the vector step of CM07, on the bindings of CM07; nothing is written. The same holds for every engine with a search effort.

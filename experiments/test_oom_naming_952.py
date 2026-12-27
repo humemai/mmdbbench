@@ -219,7 +219,9 @@ def _check(lane, mod, eng, monkeypatch):
     q = "G01"
     monkeypatch.setattr(mod, "forms_of", lambda *a: ["run", "g"])
     monkeypatch.setattr(mod, "call", lambda e, form, *a: e.run())
-    return mod.qualify_query(eng, q, {q: [{}, {}, {}]}, {q: [[], [], []]}, ok, 60)
+    # the graph check notes the state of the server through `track`, as `graph_cli` does before each form; the other lanes arm the query themselves
+    track = lambda form, tried: form and core.arm_kills([eng.cname])  # noqa: E731
+    return mod.qualify_query(eng, q, {q: [{}, {}, {}]}, {q: [[], [], []]}, ok, 60, track=track)
 
 
 @pytest.mark.parametrize("lane", ["document", "time series", "graph"])

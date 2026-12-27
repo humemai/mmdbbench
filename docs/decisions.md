@@ -374,6 +374,7 @@ The owner decided on 2026-12-21 how the two sizes are run. Work for the project 
 
 - Every cell of both sizes runs on the same number of cores, set per host; memory decides how many cells run at once.
 - The large cells are queued first, and the small cells fill the free workers for the whole pass, so cells of both sizes run beside each other from the start to the end.
+
 The fixed sample size in [#1081](https://github.com/humemai/mmdbbench/issues/1081) supersedes both repetition rules below.
 
 - The large size keeps C5: 3 valid repetitions, 5 when the first 3 spread by more than 5 percent.

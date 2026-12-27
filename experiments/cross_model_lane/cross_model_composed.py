@@ -1,7 +1,7 @@
 """The composed stack of the cross-model lane (design 3.10, "Composed stacks"; humemai/mmdbbench#335): products that each hold one model, wired together by glue code in the
 client. Nothing spans the products: no shared transaction, no shared log, no cross-product recovery. This is what the lane prices, so the class says `glue` for every cross-model cell.
 
-  composed_qdrant_neo4j_sqlite    Qdrant (vectors) + Neo4j (graph) served in ONE container (`Dockerfile.composed`, `dbbench:composed`, both digests pinned in the file, so one cgroup
+  composed_qdrant_neo4j_sqlite    Qdrant (vectors) + Neo4j (graph) served in ONE container (`Dockerfile.composed`, `composed_image.py`, both digests pinned in the file, so one cgroup
                                   caps, pins and measures both halves), SQLite (records) in the client process.
 
 THE GLUE IS WRITTEN ONCE (this file's `CmComposed`): the operations CM01 to CM10 are composed from the three small store interfaces below, and a stack differs only in which
@@ -36,6 +36,7 @@ for p_ in (HERE, GL, os.path.dirname(HERE)):
     if p_ not in sys.path:
         sys.path.insert(0, p_)
 
+import composed_image  # noqa: E402
 import memory_peak  # noqa: E402
 import cross_model_data as data  # noqa: E402
 import cross_model_effort as ceff  # noqa: E402
@@ -661,12 +662,12 @@ class CmComposed(ceff.EffortMixin, tl.Engine):
 
 
 class CmComposedServed(CmComposed):
-    """Qdrant + Neo4j in one container (the built image `dbbench:composed`) and SQLite in the client process. The container's data folders are two volumes, cloned for each run."""
+    """Qdrant + Neo4j in one container (the image of `composed_image.py`) and SQLite in the client process. The container's data folders are two volumes, cloned for each run."""
 
     name = "composed_qdrant_neo4j_sqlite"
     PACKAGES = ("qdrant_client", "neo4j")
-    LOCAL_IMAGE = "dbbench:composed"
-    BUILD = ("dbbench:composed", "experiments/Dockerfile.composed")
+    LOCAL_IMAGE = composed_image.tag()  # it changes with the pins, so an older build is never used
+    BUILD = (LOCAL_IMAGE, "experiments/Dockerfile.composed")
     MODELS = {"vector": "separate product (Qdrant)", "graph": "separate product (Neo4j)", "record": "table row"}
     VECTOR_INDEX = "Qdrant at the server's index defaults (m 16, `indexing_effort` medium, `indexing_algorithm` auto: PiPNN for segments of 30,000 points or more, read back into the build row), dot distance, a payload index on year"
     GRAPH_INDEX = "Neo4j unique constraint on Paper.id"
@@ -899,7 +900,7 @@ class CmComposedServed(CmComposed):
         return (
             None
             if r.returncode == 0
-            else f"the image {cls.LOCAL_IMAGE} is not present (docker build -t {cls.LOCAL_IMAGE} -f experiments/Dockerfile.composed experiments)"
+            else f"the image {cls.LOCAL_IMAGE} is not present (build it: python -I experiments/composed_image.py build)"
         )
 
 

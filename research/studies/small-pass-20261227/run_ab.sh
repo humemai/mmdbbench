@@ -7,6 +7,7 @@
 #   pull              pull a pinned image that is missing, by digest
 #   envs              build the two Python environments, the driver one (arcadedb-jvm) and the native one (arcadedb), and assert the engine behind each. Only this label writes them
 #   smoke             every lane and suite at the smallest scale for every engine, TPC-C with one warehouse; smoke_check.py asserts scored rows for EVERY engine
+#   smoke-vector      the vector lane of `smoke` again, after a smoke that failed there; the rows of the other lanes stay, and smoke_check.py asserts all of them
 #   graph-inputs      check the LDBC and LSQB archives against datasets/manifest.json, unpack them, and make and check the four graph data roots
 #   <lane>-prep       table, document, text, cross_model: the lane's inputs, check and prepare, once, before its data labels (table: also DuckDB, the reference of the other
 #                     engines' ratio and average columns, and the TPC-C data)
@@ -182,6 +183,7 @@ build_envs() {
     make_env jvm "${DEPS[@]}" > /dev/null || return 1
     make_env native "${NDEPS[@]}" > /dev/null || return 1
     use_envs built || return 1
+    python_note >> "$R/env.txt"
     printf '%s\n' "$MMDB_HARNESS_COMMIT" > "$WORK_ROOT/envs.built"
 }
 # use_envs [built]: the two environments as `envs` left them, checked, never written
@@ -632,6 +634,7 @@ smoke() {
             want "$l" || continue
             echo "== adapter smoke $l $b"
             py="$JVM_PY"; case ",$(native_names "$l")," in *",$b,"*) py="$NATIVE_PY" ;; esac # the native embedded arm starts in the native environment
+            [ "$l" != vector ] || export UV_PYTHON="$VEC_PYTHON" # the last lane of the smoke
             timeout "$SMOKE_TIMEOUT_S" "$py" -I "$E/adapter_ci.py" run --lane "$l" --backend "$b" --work "$S/adapter/$l-$b" --cpus "${SMOKE_CPUS:-0-1}" || { echo "SMOKE $l $b FAILED (exit $?; 124 is the time limit of ${SMOKE_TIMEOUT_S} s)"; return 1; }
         done
     done
@@ -672,6 +675,9 @@ run() {
     envs) pinned_harness || return $?; build_envs ;;
     audit) audit_threads ;;
     smoke) smoke ;;
+    smoke-vector) # the vector lane is the last one and a smoke stops at its first failure: a smoke that failed there has passed every other lane
+        case "$(tail -n 2 "$HERE/results/smoke/run.log" | tr '\n' '|')" in "SMOKE vector "*" FAILED "*"|FINAL FAIL smoke "*) ;; *) echo "the last smoke did not fail at the vector lane: run OUT=smoke"; return 4 ;; esac
+        SMOKE_ONLY=vector; smoke ;;
     dry-run)
         pinned_harness || return $?
         need_shape; use_envs || return $?
@@ -708,6 +714,7 @@ run() {
     mixed-calibrate | mixed-plan | mixed-balance | mixed-par | mixed-par-clients)
         pinned_harness || return $?
         need_shape; use_envs || return $?
+        export UV_PYTHON="$VEC_PYTHON" # read only by `uv run`, which starts the vector cells: the cells of the other lanes start with the Python of the two environments
         lane_specs
         local l B=(--work "$WORK_ROOT/queue" --budget-gb "$QUEUE_BUDGET_GB" --margin-mb "$QUEUE_MARGIN_MB" --pass-id "$PASS_ID")
         local P=("${B[@]}") C=("${B[@]}" --part clients)
@@ -754,6 +761,11 @@ cpu_note() {
     printf 'cpu %s\n' "$(awk -F': ' '/^model name/ {print $2; exit}' /proc/cpuinfo)"
     printf 'cpu_instructions %s\n' "$(awk '/^flags/ {for (i = 3; i <= NF; i++) if ($i ~ /^(sse4_2|fma|f16c|avx|avx2|avx_vnni|avx512.*|avx10.*|amx_.*)$/) printf "%s ", $i; exit}' /proc/cpuinfo)"
     printf 'kernel %s\n' "$(uname -r)"
+    [ "$OUT" = envs ] || python_note # `envs` writes it when they are built
+}
+python_note() {
+    local p; for p in jvm native; do [ ! -x "$WORK_ROOT/env-$p/.venv/bin/python" ] || printf 'python_env_%s %s\n' "$p" "$("$WORK_ROOT/env-$p/.venv/bin/python" -V)"; done
+    printf 'python_vector_cells %s\n' "$VEC_PYTHON"
 }
 { printf 'started %s\nhost %s\nlabel %s\nHARNESS_SHA %s PASS_ID %s\n' "$(date -Is)" "$(hostname)" "$OUT" "${HARNESS_SHA}" "$PASS_ID"; cpu_note; } >> "$R/env.txt"
 set +e

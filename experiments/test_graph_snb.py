@@ -115,6 +115,31 @@ def test_an_in_process_engine_replays_the_stand_in(root, tmp_path, name, module)
     }
 
 
+def test_the_surrealdb_text_of_ic1_walks_more_ids_than_array_concat_can_join():
+    """`array::concat` fails above 1 MiB, and the third hop of SF1 is longer than that. Person 0 knows 1, who knows 150 people, who know 150 people each."""
+    surrealdb = pytest.importorskip("surrealdb")
+    rid = surrealdb.RecordID
+    db = surrealdb.Surreal("mem://")
+    db.use("t", "t")
+    db.query("DEFINE TABLE person SCHEMALESS; DEFINE TABLE KNOWS TYPE RELATION SCHEMALESS").execute()
+    people = [
+        {"id": k, "key": k, "firstName": "Ada" if k in (1, 2, 200, 201) else "Bo", "lastName": f"L{k:04d}"}
+        for k in range(400)
+    ]
+    db.query("INSERT INTO person $r RETURN NONE", {"r": people}).execute()
+    pairs = [(0, 1)] + [(1, k) for k in range(2, 152)] + [(k, m) for k in range(2, 152) for m in range(200, 350)]
+    for i in range(0, len(pairs), 5000):
+        rows = [{"in": rid("person", x), "out": rid("person", y)} for x, y in pairs[i : i + 5000]]
+        db.query("INSERT RELATION INTO KNOWS $r RETURN NONE", {"r": rows}).execute()
+    third_hop = "(SELECT VALUE out FROM KNOWS WHERE in != person:0)"
+    with pytest.raises(Exception, match="1048576"):  # the limit is still there: without it this test proves nothing
+        db.query(f"RETURN array::len(array::concat({third_hop}, []))").execute()
+    text = snb.own_text("surrealdb", "IC1", "surql")[0]
+    out = db.query(text, {"p": rid("person", 0), "firstName": "Ada"}).execute()
+    got = [(r["friendId"], r["distanceFromPerson"]) for r in (out[-1] if isinstance(out[-1], list) else out)]
+    assert got == [(1, 1), (2, 2), (200, 3), (201, 3)]
+
+
 def test_timed_reads_name_only_loaded_data(root, tmp_path):
     ops = list(sd.ops(root))
     new = {x for o in ops if o["q"] in ("INS1", "INS6", "INS7") for x in sd.new_ids(o["q"], o["p"])}

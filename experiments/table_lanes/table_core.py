@@ -1706,8 +1706,7 @@ def assign_classes(stats):
 
 
 def runs_per_side(cell_id):
-    """Valid runs a cell has in the solo pass and at most in the parallel one: 5 (the mixed-load figure of the first 5, PREREG-vector-lane.md section 12 and #378).
-    A parallel schedule asks fewer (`build_schedule`: 3, and 5 for a cell whose first 3 spread, #689)."""
+    """Solo target. Parallel studies read the target from their saved schedule (three by default)."""
     return N_RUNS
 
 
@@ -1859,7 +1858,7 @@ def build_schedule(
 
     The parallel pass is one shared queue (shared_queue.py, #378): the queue itself is built by `parallel` from this schedule and the workers config,
     which has no default. This holds what the queue is built from: every cell with its class, its wall time and its peak memory (`rss`, in MiB; see
-    `peak_source`), the runs it needs (`needed`, 3 by default, and `needed_spread` for a cell whose first runs spread by more than `spread_limit`, #689), the cells that stay solo because they have no peak, and the A/A control: one queued cell is queued a second
+    `peak_source`), the runs it needs (`needed`, 3 by default), the cells that stay solo because they have no peak, and the A/A control: one queued cell is queued a second
     time under the id of its copy (`aa`), permuted with the others. There are no anchors and no solo reference."""
     classes = assign_classes(stats)
     cells = [{"id": s["id"], "class": classes[s["id"]], "wall": s["wall"]} for s in stats]

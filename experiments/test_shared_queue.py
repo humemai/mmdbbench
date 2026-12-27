@@ -784,7 +784,7 @@ def test_a_cell_with_two_memory_limited_consumers_is_charged_twice_against_the_b
     assert sq.split_by_peak(cells, {"a": 200, "b": 950, "c": 100}, c)[1].keys() == {"b"}  # the need itself, unweighted
 
 
-# ---------------------------------------------------------------- 3 valid runs, 5 when the first 3 spread (#689)
+# Fixed counts and compatibility with archived schedules (#689).
 
 
 def drive_figures(c, q, figure, have=None, have_figures=None):
@@ -815,13 +815,34 @@ def data_runs(out, cell):
 
 
 def rule_queue(cells=CELLS, seed=4):
-    return sq.build_queue(cells, 3, needed=sq.NEEDED, needed_spread=sq.NEEDED_SPREAD, seed=seed, tries=10)
+    return sq.build_queue(cells, 3, needed=sq.NEEDED, seed=seed, tries=10)
 
 
-def test_the_defaults_are_3_runs_5_for_a_spread_over_5_percent():
-    assert (sq.NEEDED, sq.NEEDED_SPREAD, sq.SPREAD_LIMIT) == (3, 5, 0.05)
+def test_wide_spread_does_not_change_repetitions_or_launch_filler():
+    q = rule_queue(CELLS + ["c00~aa"])
+    out = drive_figures(cfg(3), q, lambda c, r: 1.0 if r == 1 else 2.0)
+    assert set(out["valid"].values()) == {3}
+    assert not out["topups"] and not any(r["extra"] for r in out["records"])
+    assert sq.runs_used([1.0, 9.0, 1.2, 1.1], float, q) == [1.0, 9.0, 1.2]
+
+
+def test_restart_after_partial_completion_retains_all_valid_variability():
+    have = dict.fromkeys(CELLS, 3)
+    have["c05"] = 2
+    figs = {c: [1.0, 4.0, 2.0][:n] for c, n in have.items()}
+    out = drive_figures(cfg(3), rule_queue(), lambda c, r: 12.0, have=have, have_figures=figs)
+    assert [r["cell"] for r in out["records"]] == ["c05"]
+    assert set(out["valid"].values()) == {3}
+
+
+def legacy_queue(cells=CELLS):
+    return sq.build_queue(cells, 3, needed=3, needed_spread=5, seed=4, tries=10)
+
+
+def test_fixed_default_and_saved_historical_rules():
+    assert sq.NEEDED == 3 and sq.NEEDED_SPREAD is None
     assert sq.spread_of([1.0, 1.04, 1.02]) == pytest.approx(0.04) and sq.spread_of([1.0]) is None
-    rule = {"needed": 3, "needed_spread": 5, "spread_limit": 0.05}  # the rule a plan without flags saves
+    rule = {"needed": 3, "needed_spread": 5, "spread_limit": 0.05}  # archived #689 rule
     assert (
         sq.runs_owed([1.0, 1.0, 1.06], rule) == 5
         and sq.runs_owed([1.0, 1.0, 1.05], rule) == 3
@@ -843,20 +864,20 @@ def test_a_steady_cell_stops_at_3():
 
 
 def test_a_cell_with_10_percent_spread_in_its_first_3_gets_5():
-    out = drive_figures(cfg(3), rule_queue(), lambda c, r: 1.1 if (c, r) == ("c03", 3) else 1.0)
+    out = drive_figures(cfg(3), legacy_queue(), lambda c, r: 1.1 if (c, r) == ("c03", 3) else 1.0)
     assert out["short"] == {} and out["needed"]["c03"] == 5
     assert len(data_runs(out, "c03")) == 5
     assert all(len(data_runs(out, c)) == 3 for c in CELLS if c != "c03")
 
 
 def test_the_spread_of_the_first_3_decides_not_a_later_one():
-    out = drive_figures(cfg(3), rule_queue(), lambda c, r: 1.5 if r == 4 else 1.0)
+    out = drive_figures(cfg(3), legacy_queue(), lambda c, r: 1.5 if r == 4 else 1.0)
     assert set(out["needed"].values()) == {3}
 
 
 def test_an_aa_copy_follows_the_same_rule_apart_from_its_cell():
     cells = CELLS + ["c00~aa"]
-    out = drive_figures(cfg(3), rule_queue(cells), lambda c, r: 1.1 if (c, r) == ("c00~aa", 2) else 1.0)
+    out = drive_figures(cfg(3), legacy_queue(cells), lambda c, r: 1.1 if (c, r) == ("c00~aa", 2) else 1.0)
     assert out["needed"]["c00~aa"] == 5 and out["needed"]["c00"] == 3
     assert len(data_runs(out, "c00~aa")) == 5 and len(data_runs(out, "c00")) == 3
 
@@ -865,7 +886,7 @@ def test_a_restart_reads_the_figures_of_the_runs_on_disk():
     have = {c: 3 for c in CELLS}
     figs = {c: [1.0, 1.0, 1.0] for c in CELLS}
     figs["c05"] = [1.0, 1.2, 1.0]
-    out = drive_figures(cfg(3), rule_queue(), lambda c, r: 1.0, have=have, have_figures=figs)
+    out = drive_figures(cfg(3), legacy_queue(), lambda c, r: 1.0, have=have, have_figures=figs)
     assert out["needed"]["c05"] == 5 and out["short"] == {} and out["valid"]["c05"] >= 5
     assert [c for c, n in out["needed"].items() if n == 5] == ["c05"]
 

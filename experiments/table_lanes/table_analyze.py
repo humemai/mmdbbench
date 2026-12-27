@@ -134,7 +134,7 @@ def verdicts(rows, classes=None, rule=None):
     """The mixed-load figure per cell and the A/A control of the parallel pass (PREREG-vector-lane.md sections 6 and 12, the same code: `vector_lane.verdict`).
 
     EVERY scheduled cell is in the result (#878), with its outcome and the count of its runs per outcome (`outcomes`). A cell is read from its first finished
-    runs in finish order (3, or 5 when the first 3 spread by more than 5 percent: `sq.runs_used`). A run that answered has a figure. A run that finished without one (over
+    runs in finish order (three by default, using the saved rule for earlier studies, `sq.runs_used`). A run that answered has a figure. A run that finished without one (over
     its limit, not finished, out of memory, cannot express, or a wrong answer) is censored: when one of the runs that are used
     is such a run the cell shows that outcome and no figure, and the spread rule does not apply. A cell whose runs were invalid for their own reason `MAX_OWN_INVALID`
     times is broken. ONE wrong run of a cell or of its copy makes it `wrong`, and `right_before_wrong` counts the runs that answered before it. A cell the pass did not run (`static` rows, or no run at all) shows
@@ -179,9 +179,7 @@ def verdicts(rows, classes=None, rule=None):
         if key.endswith(core.AA_SUFFIX):
             continue
         rs, bad = runs.get(key, []), own.get(key, [])
-        first = sq.runs_used(
-            rs, run_figure_of, rule
-        )  # 3 runs, 5 when the first 3 spread; no schedule is the rule before #689 (5)
+        first = sq.runs_used(rs, run_figure_of, rule)  # saved schedule, or five for a study before #689 without one
         owed = sq.runs_owed([run_figure_of(r) for r in rs], rule)
         failed = sum(r.get("failed_transactions") or 0 for r in rs)  # TPC-C: transactions that never went through
         flagged = [r for r in first if r.get("window_flag")]  # a lifecycle run that answered and carries a flag (#915)
@@ -249,8 +247,7 @@ def verdicts(rows, classes=None, rule=None):
                 ],  # a restart reuses a queue job (#733)
                 "short": len(rs) < owed
                 and not censor
-                and wrong_at
-                is None,  # 3 runs, 5 when the first 3 spread (#689); a cell settled by a run over its limit is not short (#878)
+                and wrong_at is None,  # a cell settled by a run over its limit is not short (#878)
             }
         )
         if wrong_at is not None:

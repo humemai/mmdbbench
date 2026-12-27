@@ -700,7 +700,7 @@ def balance_report(queue, top=3):
     left_out = ", ".join(f"{m} {untimed.count(m)}" for m in sorted(set(untimed)))
     lines.append(
         f"  estimate: {hours:.1f} worker-hours at the queued runs, about {hours / queue['n_workers']:.1f} h on {queue['n_workers']} workers "
-        f"(a cell that spreads adds 2 runs); {len(untimed)} cells have no wall time and are not counted"
+        f"before any replacements; {len(untimed)} cells have no wall time and are not counted"
         + (f" ({left_out})" if untimed else "")
         + (
             f"; {len(queue['searched_walls'])} vector cells are timed by their calibration run, which also searches for the operating point, "

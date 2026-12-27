@@ -268,7 +268,7 @@ def test_schedule_holds_what_the_shared_queue_is_built_from(n, seed):
     assert aa["copy"] == aa["cell"] + core.AA_SUFFIX and aa["cell"] in s["needed"] and aa["copy"] in s["needed"]
     assert (
         set(s["needed"].values()) == {3} and len(s["needed"]) == n + 1
-    )  # every cell needs 3 valid runs (5 for a cell whose first 3 spread, #689), the control cell is queued twice
+    )  # every cell needs 3 valid runs, the control cell is queued twice
     assert s["cells"][aa["cell"]]["wall"] == min(
         c["wall"] for k, c in s["cells"].items() if not k.endswith(core.AA_SUFFIX)
     )  # the cheapest cell
@@ -2701,9 +2701,9 @@ def test_no_tracked_shell_script_removes_a_container_without_its_anonymous_volum
     assert not bad, bad
 
 
-def test_the_table_schedule_carries_the_run_rule_and_needed_5_has_none():
+def test_the_table_schedule_defaults_to_three_without_adaptive_repetitions():
     s = core.build_schedule(_stats(10))
-    assert set(s["needed"].values()) == {3} and (s["needed_spread"], s["spread_limit"]) == (5, 0.05)
+    assert set(s["needed"].values()) == {3} and "needed_spread" not in s and "spread_limit" not in s
     old = core.build_schedule(_stats(10), needed=5)
     assert set(old["needed"].values()) == {5} and "needed_spread" not in old and core.schedule_check(old) == []
     assert (

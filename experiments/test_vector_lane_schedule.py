@@ -15,8 +15,8 @@ def test_schedule_has_the_control_and_the_registered_counts(n):
     assert schedule.check_schedule(s)
     assert (
         s["needed"] == 3
-        and s["needed_spread"] == 5
-        and s["spread_limit"] == 0.05
+        and "needed_spread" not in s
+        and "spread_limit" not in s
         and s["run_cap_s"] == 3730
         and "solo" not in s
         and "anchors" not in s
@@ -61,9 +61,9 @@ def test_the_small_size_cells_leave_out_what_the_engine_cannot_express_and_the_l
     assert schedule.check_schedule(s) and len(schedule.queue_cells(s)) == 45
 
 
-def test_the_schedule_carries_the_run_rule_and_needed_5_has_none():
+def test_the_schedule_defaults_to_three_without_adaptive_repetitions():
     s = schedule.build_schedule(cells(6))
-    assert (s["needed"], s["needed_spread"], s["spread_limit"]) == (3, 5, 0.05)
+    assert s["needed"] == 3 and "needed_spread" not in s and "spread_limit" not in s
     old = schedule.build_schedule(cells(6), needed=5)  # a kit that keeps 5 runs
     assert old["needed"] == 5 and "needed_spread" not in old and schedule.check_schedule(old)
 
@@ -77,8 +77,6 @@ def test_the_vector_lane_queue_honours_the_rule():
         schedule.queue_cells(s),
         3,
         needed=s["needed"],
-        needed_spread=s["needed_spread"],
-        spread_limit=s["spread_limit"],
         seed=1,
         tries=5,
     )
@@ -100,5 +98,5 @@ def test_the_vector_lane_queue_honours_the_rule():
         poll_s=0.01,
         log=lambda *_: None,
     )
-    assert out["needed"][spread_cell] == 5 and sum(1 for n in out["needed"].values() if n == 5) == 1
+    assert set(out["needed"].values()) == set(out["valid"].values()) == {3}
     assert out["short"] == {}

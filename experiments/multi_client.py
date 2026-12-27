@@ -61,7 +61,7 @@ WORKLOADS = {
 }
 COUNTS = (1, 2, 4)
 DEADLINE = 5
-PILOT = ("sqlite", "humemdb", "redis", "postgresql")
+PILOT = ("sqlite", "humemdb", "redis", "postgresql", "surrealdb_embedded")
 READ_ONLY = {"OLAP", "LSQB", "SNB BI"}
 
 
@@ -169,6 +169,36 @@ def embedded_store(root, count, backend):
             session.close()
 
     yield connect
+
+
+@contextmanager
+def surreal_store(root, count):
+    from surrealdb import Surreal
+    import surreal_common
+
+    data, engines = kv_modules()
+
+    class Client(engines.SurrealSession):
+        # The lane retries transaction conflicts. Here each failed request must be visible.
+        def _q(self, sql, vars=None):
+            return self.cx.query(sql, vars).execute()[-1]
+
+        def close(self):
+            # The outer context owns the handle for the lifetime of every worker.
+            pass
+
+    url = surreal_common.with_sync(f"surrealkv://{root / 'surrealkv'}", "bounded")
+    with Surreal(url) as cx:
+        cx.use(engines.SURREAL_NS, engines.SURREAL_DB)
+        loader = Client(cx)
+        for _, key, values in data.iter_records(count):
+            loader.insert(key, dict(zip(data.FIELDS, values)))
+
+        @contextmanager
+        def connect():
+            yield Client(cx), id(cx)
+
+        yield connect
 
 
 def wait_for_redis(client):
@@ -397,7 +427,7 @@ def plans(clients):
         yield mode, initial, streams, expected
 
 
-def run_trial(connect, mode, initial, streams, expected):
+def run_trial(connect, mode, initial, streams, expected, *, shared_handle=False):
     clients = len(streams)
     barrier = threading.Barrier(clients, timeout=5 * DEADLINE)
     drain_timeout = DEADLINE * (1 + max(map(len, streams)))
@@ -414,7 +444,9 @@ def run_trial(connect, mode, initial, streams, expected):
         try:
             with connect() as (session, ident):
                 with gate:
-                    if ident in identities:
+                    if shared_handle and identities and ident not in identities:
+                        raise ValueError("clients expected one shared handle")
+                    if not shared_handle and ident in identities:
                         raise ValueError("clients share a connection")
                     identities.add(ident)
                 if snapshot(session) != initial:
@@ -516,12 +548,15 @@ def pilot(backend, clients):
         try:
             with tempfile.TemporaryDirectory(dir="/tmp") as temp:
                 servers = {"redis": redis_store, "postgresql": postgres_store}
-                if backend in servers:
+                shared = backend == "surrealdb_embedded"
+                if shared:
+                    store = surreal_store(Path(temp), len(initial))
+                elif backend in servers:
                     store = servers[backend](Path(temp), len(initial), cleanup_errors)
                 else:
                     store = embedded_store(Path(temp), len(initial), backend)
                 with store as connect:
-                    result = run_trial(connect, mode, initial, streams, expected)
+                    result = run_trial(connect, mode, initial, streams, expected, shared_handle=shared)
         except BaseException as exc:
             if isinstance(exc, subprocess.CalledProcessError) and exc.stderr:
                 exc.add_note(str(exc.stderr).strip())
@@ -531,7 +566,8 @@ def pilot(backend, clients):
         if cleanup_errors:
             result["errors"].extend(cleanup_errors)
             result["ok"] = False
-        yield {"backend": backend, "client_model": "one thread per connection", "deadline_s": DEADLINE, **result}
+        model = "threads sharing one SDK handle" if shared else "one thread per connection"
+        yield {"backend": backend, "client_model": model, "deadline_s": DEADLINE, **result}
 
 
 def main():

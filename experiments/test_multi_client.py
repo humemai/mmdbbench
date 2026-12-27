@@ -22,7 +22,7 @@ def test_matrix_matches_kit_deployments():
         var = "SNB_BACKENDS" if lane.startswith("graph_snb") else kit.LANE_VAR[roster]
         assert {r["backend"] for r in rows if r["lane"] == lane} == set(config[var].split(","))
     assert {r["deployment"] for r in rows} == {"embedded", "server", "stack"}
-    assert {r["backend"] for r in rows if r["pilot"] != "unverified"} == {"sqlite", "redis"}
+    assert {r["backend"] for r in rows if r["pilot"] != "unverified"} == {"sqlite", "humemdb", "redis"}
     assert all(r["adapter"] == "missing" for r in rows if r["suite"] == "OLAP")
     assert all("threads" in r["client_model"] for r in rows if r["lane"] == "kv" and r["backend"] == "arcadedb")
     assert all("processes" in r["client_model"] for r in rows if r["lane"] == "kv" and r["backend"] == "redis")
@@ -33,14 +33,17 @@ def test_matrix_matches_kit_deployments():
     assert repeat and all(r["inapplicable"] == "writes" and "G10" not in r["missing_concurrent_path"] for r in repeat)
 
 
-def test_sqlite_shared_store(tmp_path, monkeypatch):
+@pytest.mark.parametrize("backend", ["sqlite", "humemdb"])
+def test_embedded_shared_store(tmp_path, monkeypatch, backend):
+    if backend == "humemdb":
+        pytest.importorskip("humemdb")
     monkeypatch.chdir(tmp_path)
     for count in pilot.COUNTS:
-        rows = list(pilot.pilot("sqlite", count))
+        rows = list(pilot.pilot(backend, count))
         assert [row["mode"] for row in rows] == ["read", "disjoint", "hot"]
         for row in rows:
             assert row["ok"], row
-            assert row["connections"] == count
+            assert row["connections"] == row["final_snapshots_verified"] == count
             assert row["planned"] == row["attempted"] == row["successful"] == 16 * count
             assert 1 <= row["peak_in_flight"] <= count
     assert not list(tmp_path.iterdir())
@@ -72,8 +75,11 @@ def test_independent_but_private_stores_fail_checkpoint():
     assert all("final snapshot mismatch" in error for error in result["errors"])
 
 
-@pytest.mark.parametrize("kind", ["busy", "socket"])
+@pytest.mark.parametrize("kind", ["busy", "humemdb", "socket"])
 def test_failed_operation_is_not_retried(kind):
+    if kind == "humemdb":
+        humemdb = pytest.importorskip("humemdb")
+
     class BusyStore:
         def all_rows(self):
             return [("a", {"v": 0})]
@@ -85,6 +91,8 @@ def test_failed_operation_is_not_retried(kind):
                 exc = sqlean.OperationalError("database is locked")
                 exc.sqlite_errorname = "SQLITE_BUSY_SNAPSHOT"
                 raise exc
+            if kind == "humemdb":
+                raise humemdb.OperationalError("SQLite: database is locked")
             raise ConnectionError("Redis socket is busy")
 
     @contextmanager
@@ -95,7 +103,7 @@ def test_failed_operation_is_not_retried(kind):
     result = pilot.run_trial(connect, "hot", initial, [[("a", {"v": 1}), ("a", {"v": 2})]], {"a": {"v": 2}})
     assert not result["ok"]
     assert result["attempted"] == result["failed"] == result["unfinished"] == 1
-    assert result["busy"] == (kind == "busy")
+    assert result["busy"] == (kind in ("busy", "humemdb"))
     assert result["final_snapshots_verified"] == 0
     assert len(result["errors"]) == 1
     assert result["successful"] == 0

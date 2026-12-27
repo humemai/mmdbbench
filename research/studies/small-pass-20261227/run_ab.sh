@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# The small-size run of MMDBBench (humemai/mmdbbench#794, #993): ONE shared queue over every lane and suite (experiments/mixed_pass.py), every cell until it has 3 valid runs
-# (5 when the first 3 spread over 5 percent). The rules are in README.txt, the claims in claims.tsv. The Worker starts it as `bash ./run_ab.sh` with OUT=<label>, one claim per label.
+# The small-size run of MMDBBench (humemai/mmdbbench#794, #993): ONE shared queue over every lane and suite (experiments/mixed_pass.py), every cell until it has 3 valid runs.
+# The rules are in README.txt, the claims in claims.tsv. The Worker starts it as `bash ./run_ab.sh` with OUT=<label>, one claim per label.
 # The workers follow from the cores of the claim (experiments/worker_sets.py). The memory budget follows from the host's memory (config.env, QUEUE_BUDGET_GB).
 # Labels:
 #   setup             clone the harness at HARNESS_SHA (detached), check disk, docker and every pinned image by digest
@@ -17,7 +17,7 @@
 #   answers           after every data label: the SHA-256 of every file of expected answers, to commit beside this kit before the first timed run
 #   audit             each database with the mixed pass quota on two and on all performance cores (#975)
 #   confirm-capped    after all loads, before the first timed step: every load and query check that passed its limit is run ONCE more with all fast cores to itself (confirm_capped.py); CONFIRM_LIST_ONLY=1 prints them and stops
-#   vector-plan       the vector lane's schedule.json and a check that its data files are there
+#   vector-plan       the vector lane's schedule-three.json and a check that its data files are there
 #   dry-run           each lane's `plan`, then every cell with its estimated hours and memory (dry_run.py); nothing starts
 #   mixed-calibrate   each lane's `plan` (peak fallback, first calibration cap), then `mixed_pass.py calibrate`: the cells without a peak, once each, never as data
 #   mixed-plan        the merged queue, written, nothing timed
@@ -143,6 +143,17 @@ lane_def() {
     *) echo "no lane '$1'" >&2; return 2 ;;
     esac
 }
+fixed_three() {
+    uv run --no-project python -I - "$1" <<'PY'
+import json
+import sys
+
+with open(sys.argv[1]) as f:
+    q = json.load(f)
+if set(q["needed"].values()) != {3} or "needed_spread" in q or "spread_limit" in q:
+    sys.exit("expected three valid runs per cell without a spread rule, run mixed-calibrate and mixed-plan again")
+PY
+}
 # the timed pass runs only the queues `mixed-balance` passed: it wrote their hashes, and `mixed-plan` after it changes them
 balance_passed() {
     sha256sum --quiet -c "$WORK_ROOT/queue/balance.passed" > /dev/null 2>&1 || { echo "mixed-balance did not pass these queues: run mixed-plan and mixed-balance first"; return 1; }
@@ -152,7 +163,7 @@ lane_specs() { # LANE_ARGS: --lane <spec> for every lane of the pass
     local l
     for l in $LANES; do
         if [ "$l" = vector ]; then
-            LANE_ARGS+=(--lane "vector=$(EXP)/vector_lane/__main__.py run-plan --schedule $VEC_DIR/schedule.json --out-dir $VEC_DIR/run --data-root $MMDB_DATA --workdir $VEC_DIR/work --phase queue --run-name $RUN --arcadedb $ARCADEDB_VERSION")
+            LANE_ARGS+=(--lane "vector=$(EXP)/vector_lane/__main__.py run-plan --schedule $VEC_DIR/schedule-three.json --out-dir $VEC_DIR/run --data-root $MMDB_DATA --workdir $VEC_DIR/work --phase queue --run-name $RUN --arcadedb $ARCADEDB_VERSION")
         else
             lane_def "$l"; LANE_ARGS+=(--lane "$l=$CLI parallel $ARGS")
         fi
@@ -202,7 +213,7 @@ use_envs() {
 }
 lane_plan() {
     lane_def "$1"
-    local w extra=(--peak-fallback-gb "$FALLBACK_GB")
+    local w extra=(--needed 3 --peak-fallback-gb "$FALLBACK_GB")
     case " $FIRST_CAP_LANES " in *" $1 "*) extra+=(--calibration-first-gb "$QUEUE_CALIBRATION_FIRST_GB") ;; esac
     mapfile -t w < <(uv run --no-project python -I "$(EXP)/mixed_pass.py" deps --lane "$1=$CLI parallel $ARGS") || return $?
     echo "plan $1 (${extra[*]})"
@@ -681,7 +692,7 @@ run() {
         local l pairs=() oldargs=() vec=()
         for l in $LANES; do [ "$l" = vector ] && continue; lane_plan "$l" || return $?; done
         for l in $LANES; do [ "$l" = vector ] && continue; lane_def "$l"; pairs+=("$l=$WORKF"); done
-        [ -e "$VEC_DIR/schedule.json" ] && vec=(--vector "$VEC_DIR/schedule.json")
+        [ -e "$VEC_DIR/schedule-three.json" ] && vec=(--vector "$VEC_DIR/schedule-three.json")
         # the stopped run's rows, read only, for the hours of the estimate: outside WORK_ROOT, never data
         for l in table document kv; do
             [ -e "$OLD_ROWS_ROOT/$l/work/rows.jsonl" ] || { echo "no old rows $OLD_ROWS_ROOT/$l/work/rows.jsonl: the dry run would give no hours"; return 4; }
@@ -705,8 +716,8 @@ run() {
         [ -e "$MMDB_DATA/manifest.json" ] || { echo "no vector data $MMDB_DATA"; return 4; }
         printf '%s  %s\n' "$SIFT1M_SHA256" "$MMDB_DATA/sift1m/sift-128-euclidean.hdf5" | sha256sum --quiet -c - || { echo "the SIFT1M file is missing or differs from datasets/manifest.json"; return 4; }
         mkdir -p "$VEC_DIR/run" "$VEC_DIR/work"
-        [ ! -e "$VEC_DIR/schedule.json" ] || { echo "$VEC_DIR/schedule.json exists: never overwritten"; return 4; }
-        (cd "$(EXP)" && uv run --no-project --with numpy python -I -c 'import sys; sys.path.insert(0, "."); from vector_lane.__main__ import main; sys.exit(main(sys.argv[1:]))' plan --out "$VEC_DIR/schedule.json")
+        [ ! -e "$VEC_DIR/schedule-three.json" ] || { echo "$VEC_DIR/schedule-three.json exists: never overwritten"; return 4; }
+        (cd "$(EXP)" && uv run --no-project --with numpy python -I -c 'import sys; sys.path.insert(0, "."); from vector_lane.__main__ import main; sys.exit(main(sys.argv[1:]))' plan --needed 3 --out "$VEC_DIR/schedule-three.json")
         ;;
     mixed-calibrate | mixed-plan | mixed-balance | mixed-par)
         pinned_harness || return $?
@@ -715,7 +726,7 @@ run() {
         lane_specs
         local l P=(--work "$WORK_ROOT/queue" --budget-gb "$QUEUE_BUDGET_GB" --margin-mb "$QUEUE_MARGIN_MB" --pass-id "$PASS_ID")
         mkdir -p "$WORK_ROOT/queue"
-        [ -e "$VEC_DIR/schedule.json" ] || { echo "no vector schedule: run OUT=vector-plan first"; return 4; }
+        [ -e "$VEC_DIR/schedule-three.json" ] || { echo "no vector schedule: run OUT=vector-plan first"; return 4; }
         case "$OUT" in
         mixed-calibrate) for l in $LANES; do [ "$l" = vector ] || lane_plan "$l" || return $?; done
             # The lane planners support several client counts. Select one client before measuring any peaks.
@@ -727,10 +738,12 @@ run() {
         mixed-balance) local Q="$WORK_ROOT/queue"
             cmp -s "$Q/queue_mixed.json" "$Q/queue_mixed.balanced.json" || { echo "run mixed-plan again before mixed-balance"; return 4; }
             rm -f "$Q/balance.passed" || return 1
+            fixed_three "$Q/queue_mixed.balanced.json" || return 4
             "${MX[@]}" balance --work "$Q" --part one || return $?
             sha256sum "$Q/queue_mixed.balanced.json" > "$Q/balance.passed" || return 1 ;;
         mixed-par)
             balance_passed || return 4
+            fixed_three "$WORK_ROOT/queue/queue_mixed.balanced.json" || return 4
             [ -e "$WORK_ROOT/queue/queue_mixed.balanced.json" ] || { echo "no checked queue: run mixed-calibrate, mixed-plan and mixed-balance first"; return 4; }
             "${MX[@]}" plan "${P[@]}" --part one "${LANE_ARGS[@]}" || return $?
             cmp -s "$WORK_ROOT/queue/queue_mixed.json" "$WORK_ROOT/queue/queue_mixed.balanced.json" || { echo "the queue differs from the one mixed-balance reported on"; return 4; }

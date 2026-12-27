@@ -251,3 +251,5 @@ Where an earlier section says otherwise, it describes an earlier pass.
 ## Amendment of 2026-12-27 for the EX63 small pass (Refs #794, #1063, #1064, #1066)
 
 For run 26.12.1, this amendment replaces the earlier client and worker counts before calibration and timing. Each test uses one client, whether the database runs in the client process or on a server. Up to four tests share the eight performance cores. Each client has a CPU quota of two cores. An embedded engine shares that allowance. A separate database server gets its own two-core allowance. The [run kit](../../research/studies/small-pass-20261227/README.txt) specifies the memory limits and the thread checks.
+
+Before timing, [#1081](https://github.com/humemai/mmdbbench/issues/1081) supersedes all earlier repetition counts and spread triggers for this pass. Each cell and its A/A copy independently target three valid runs. Replace attempts invalidated by documented interference. Keep valid variability and report the median and range. Existing correctness and failure rules still apply.

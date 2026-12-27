@@ -5,7 +5,7 @@
 Reads what the lanes' own `plan` wrote (WORK/schedule.json: the cells, the runs each needs, the cap) and peaks.json (learned or reused peaks), never the stores. Per cell:
   memory   ceil(1.2 x learned peak) in MiB, never above the cap, when the cell has a peak; else the cap (it is calibrated first, at the first cap, by the pass)
   wall     the median `wall_s` of the valid calibration rows of the same cell in the stopped run's rows (--old), basis `cell`; else the median of its lane, basis `lane`; else of every lane, basis `all`
-  hours    runs needed (3, 5 when spread) x wall
+  hours    three valid runs times the wall time of one run
   part     `one` for this pass. The lane schedules can also contain multi-client workloads, which this kit skips.
 Key-value: the old rows were made before the 2 minute limit (#792), so a row of the key-value lane has its timed part (`total_s` of the row) cut to the registered `TIMED_LIMIT_S` of the harness's `key_value_cells.py`
   before its wall time is used: wall = wall_s - max(0, total_s - limit). The cap applies to every old key-value row, the printed line says how many rows it changed and the hours it took off. A row with no `total_s` is used as it is.

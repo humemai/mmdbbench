@@ -452,6 +452,24 @@ def test_thread_audit_uses_only_the_mixed_one_client_share():
     assert (plan["cpu"], plan["core_type"]) == ("8", "performance")
 
 
+def test_fixed_sample_guard_rejects_stale_queues_before_balance_and_timing(tmp_path):
+    run = run_ab_text()
+    fn = re.search(r"^fixed_three\(\) \{.*?^\}\n", run, re.S | re.M).group(0)
+    for label, action in (("mixed-balance", "balance"), ("mixed-par", "parallel")):
+        arm = run.split("\n        " + label + ")", 1)[1].split(";;", 1)[0]
+        assert arm.index("fixed_three ") < arm.index('"${MX[@]}" ' + action)
+    assert "$VEC_DIR/schedule.json" not in run and 'plan --needed 3 --out "$VEC_DIR/schedule-three.json"' in run
+    assert "extra=(--needed 3 " in run
+    queue = tmp_path / "queue.json"
+    good = {"needed": {"a": 3, "aa": 3}}
+    for q in (good, dict(good, needed_spread=5, spread_limit=0.05), {"needed": {"a": 3, "aa": 5}}, {"needed": {}}):
+        queue.write_text(json.dumps(q))
+        p = subprocess.run(["bash", "-c", fn + 'fixed_three "$1"', "sh", str(queue)], capture_output=True, text=True)
+        assert (p.returncode == 0) == (q == good), p.stderr
+        if q != good:
+            assert "three valid runs" in p.stderr
+
+
 def test_the_timed_pass_runs_only_queues_that_mixed_balance_passed():
     with open(os.path.join(KIT, "run_ab.sh"), encoding="utf-8") as fh:
         run = fh.read()

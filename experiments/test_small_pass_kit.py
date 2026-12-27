@@ -454,6 +454,21 @@ def test_thread_audit_uses_only_the_mixed_one_client_share():
     assert (plan["cpu"], plan["core_type"]) == ("8", "performance")
 
 
+def test_dry_run_needs_the_new_vector_schedule(tmp_path):
+    run = run_ab_text()
+    fn = re.search(r"^require_vector_plan\(\) \{.*?^\}\n", run, re.S | re.M).group(0)
+    arm = run.split("\n    dry-run)\n", 1)[1].split(";;", 1)[0]
+    assert arm.index("require_vector_plan || return") < arm.index(' --vector "$VEC_DIR/schedule-three.json"')
+    (tmp_path / "schedule.json").write_text("{}")
+    script = fn + 'VEC_DIR="$1"; require_vector_plan'
+    for expected in (4, 0):
+        p = subprocess.run(["bash", "-c", script, "sh", str(tmp_path)], capture_output=True, text=True)
+        assert p.returncode == expected
+        if expected:
+            assert "OUT=vector-plan" in p.stdout
+            (tmp_path / "schedule-three.json").write_text("{}")
+
+
 def test_fixed_sample_guard_rejects_stale_queues_before_balance_and_timing(tmp_path):
     run = run_ab_text()
     fn = re.search(r"^fixed_three\(\) \{.*?^\}\n", run, re.S | re.M).group(0)

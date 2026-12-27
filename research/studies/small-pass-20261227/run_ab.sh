@@ -143,6 +143,9 @@ lane_def() {
     *) echo "no lane '$1'" >&2; return 2 ;;
     esac
 }
+require_vector_plan() {
+    [ -f "$VEC_DIR/schedule-three.json" ] || { echo "no fixed-three vector schedule: run OUT=vector-plan first"; return 4; }
+}
 fixed_three() {
     uv run --no-project python -I - "$1" <<'PY'
 import json
@@ -689,16 +692,16 @@ run() {
     dry-run)
         pinned_harness || return $?
         need_shape; use_envs || return $?
-        local l pairs=() oldargs=() vec=()
+        require_vector_plan || return $?
+        local l pairs=() oldargs=()
         for l in $LANES; do [ "$l" = vector ] && continue; lane_plan "$l" || return $?; done
         for l in $LANES; do [ "$l" = vector ] && continue; lane_def "$l"; pairs+=("$l=$WORKF"); done
-        [ -e "$VEC_DIR/schedule-three.json" ] && vec=(--vector "$VEC_DIR/schedule-three.json")
         # the stopped run's rows, read only, for the hours of the estimate: outside WORK_ROOT, never data
         for l in table document kv; do
             [ -e "$OLD_ROWS_ROOT/$l/work/rows.jsonl" ] || { echo "no old rows $OLD_ROWS_ROOT/$l/work/rows.jsonl: the dry run would give no hours"; return 4; }
             oldargs+=(--old "$l=$OLD_ROWS_ROOT/$l/work/rows.jsonl")
         done
-        uv run --no-project --with numpy python -I "$HERE/dry_run.py" "$(EXP)" "$R/cells.tsv" "$(IFS=,; echo "${pairs[*]}")" "${oldargs[@]}" "${vec[@]}"
+        uv run --no-project --with numpy python -I "$HERE/dry_run.py" "$(EXP)" "$R/cells.tsv" "$(IFS=,; echo "${pairs[*]}")" "${oldargs[@]}" --vector "$VEC_DIR/schedule-three.json"
         ;;
     graph-inputs) data_start || return $?; graph_inputs ;;
     table-prep | document-prep | text-prep | cross_model-prep) prep_label "${OUT%-prep}" ;;
@@ -726,7 +729,7 @@ run() {
         lane_specs
         local l P=(--work "$WORK_ROOT/queue" --budget-gb "$QUEUE_BUDGET_GB" --margin-mb "$QUEUE_MARGIN_MB" --pass-id "$PASS_ID")
         mkdir -p "$WORK_ROOT/queue"
-        [ -e "$VEC_DIR/schedule-three.json" ] || { echo "no vector schedule: run OUT=vector-plan first"; return 4; }
+        require_vector_plan || return $?
         case "$OUT" in
         mixed-calibrate) for l in $LANES; do [ "$l" = vector ] || lane_plan "$l" || return $?; done
             # The lane planners support several client counts. Select one client before measuring any peaks.

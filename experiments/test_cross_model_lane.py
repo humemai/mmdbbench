@@ -1144,3 +1144,47 @@ def test_a_form_check_that_failed_on_recall_alone_is_flagged_for_a_new_form_chec
     assert cv.verdict("CM01", {**rec, "effort": {"mode": "ladder", "steps": _steps((100, 0.9, 0.99))}}, 0.95)[
         "form_check"
     ]
+
+
+def test_the_check_has_a_process_for_each_write_operation_and_removes_only_its_own_copies(
+    tmp_path, root, lanes, monkeypatch
+):
+    """A database in the process keeps the memory of a closed copy (embedded SurrealDB: 6 GB each), so five open databases in one check passed the 24 GB of a cell."""
+    a = types.SimpleNamespace(
+        work=str(tmp_path / "work"), backend="sqlite", data_root=root, cpus="0", mem_gb=1, durability=bc.BOUNDED
+    )
+    assert cross_model_cli.cmd_prepare(a) == 0
+    ce.CmSQLite(cpus="0", mem_gb=1, durability=bc.BOUNDED).load(root, os.path.join(a.work, "store", "sqlite"))
+    beside = tmp_path / "work" / "run" / "another_engine"  # its check runs at the same time in the same work folder
+    beside.mkdir(parents=True)
+    opened = tmp_path / "opened"
+
+    class Noted(ce.CmSQLite):
+        def open(self, store, run_dir, writable):
+            with open(opened, "a") as f:
+                f.write(f"{os.getpid()} {writable} {os.path.basename(run_dir)}\n")
+            super().open(store, run_dir, writable)
+
+    armed = core.arm_query
+
+    def arm_query(op, *args, **kw):
+        assert op not in cc.OPS or grader_of[0]._corpus is not None, f"{op} would read the corpus under its deadline"
+        return armed(op, *args, **kw)
+
+    grader_of, init = [None], cc.Grader.__init__
+
+    def noted_grader(self, *args, **kw):
+        init(self, *args, **kw)
+        grader_of[0] = grader_of[0] or self
+
+    monkeypatch.setattr(cc.Grader, "__init__", noted_grader)
+    monkeypatch.setattr(core, "arm_query", arm_query)
+    monkeypatch.setitem(cross_model_cli.ENGINES, "sqlite", Noted)
+    monkeypatch.setattr(cross_model_cli, "durability_record", lambda a: ({}, True))
+    assert cross_model_cli.cmd_qualify(a) == 0
+    with open(os.path.join(a.work, "forms_sqlite.json")) as f:
+        forms = json.load(f)
+    assert {op: forms[op]["outcome"] for op in cc.OPS + [cc.TRIAL]} == dict.fromkeys(cc.OPS + [cc.TRIAL], "answered")
+    writers = [line.split() for line in opened.read_text().splitlines() if " True " in line]
+    assert len(writers) == len(cc.WRITES) + 1 == len({pid for pid, *_ in writers})  # CM10 is the last one
+    assert beside.exists() and not (beside.parent / "sqlite").exists()

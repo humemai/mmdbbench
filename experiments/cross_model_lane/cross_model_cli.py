@@ -235,10 +235,10 @@ def durability_record(a, commits=300):
             [bc.BOUNDED, bc.STRICT],
             lambda cls: make_engine(a.backend, a, cls),
             lambda eng, run_dir: open_or_close(eng, p(a.work, "store", a.backend), run_dir, False),
-            lambda cls: p(a.work, "run", f"readback-{a.backend}-{cls}"),
+            lambda cls: p(runs_of(a), f"readback-{cls}"),
         )
     for cls in [bc.BOUNDED] + ([bc.STRICT] if bc.has_check_cell(key) else []):
-        run = p(a.work, "run", f"dur-{a.backend}-{cls}")
+        run = p(runs_of(a), f"dur-{cls}")
         e = make_engine(a.backend, a, cls)
         if getattr(ENGINES[a.backend], "klass", "") == "served":
             open_or_close(
@@ -293,6 +293,11 @@ def durability_record(a, commits=300):
     return out, ok_all
 
 
+def runs_of(a):
+    """The folder of the working copies of one engine's check: its own, because the checks of several engines can run at once in one work folder."""
+    return p(a.work, "run", a.backend)
+
+
 def cmd_qualify(a):
     """The untimed check, under the cap of one query (`core.CAP_S`) that a second process enforces: a query that is over it is on file as `over cap` and the check goes on with the next. An engine whose load passed its limit has nothing to check."""
     name = a.backend
@@ -313,7 +318,9 @@ def _qualify_body(a):
     grader = cc.Grader(a.data_root, params, golden)
     store = p(a.work, "store", a.backend)
     eng = make_engine(a.backend, a)
-    run_dir = p(a.work, "run", "qualify-" + a.backend)
+    runs = runs_of(a)
+    shutil.rmtree(runs, ignore_errors=True)  # what an ended process of this check left
+    run_dir = p(runs, "qualify")
     core.open_loaded(eng, lambda: eng.open(store, run_dir, False), a.work, a.backend)
     ok, bad = eng.settings_ok()
     if not ok:
@@ -329,7 +336,7 @@ def _qualify_body(a):
     def open_writable():
         counter[0] += 1
         e = make_engine(a.backend, a)
-        open_or_close(e, store, p(a.work, "run", f"qualify-{a.backend}-w{counter[0]}"), True)
+        open_or_close(e, store, p(runs, f"qualify-w{counter[0]}"), True)
         e.dim = params["dim"]
         ceff.apply(e, cur_effort[0])
         return e
@@ -341,6 +348,7 @@ def _qualify_body(a):
             or forms[op].get("outcome") in ("over cap", "out of memory")
         ):  # a form file from before the effort ladder is qualified again
             continue
+        _ = grader.corpus  # read now, once per process: else its first query would read it inside its time limit
         # the search effort first (recall only, untimed), then the form check at the chosen effort
         cur_effort[0] = ceff.qualify_effort(eng, op, forms, params, golden)
         if cur_effort[0] and cur_effort[0].get("mode") == "ladder":
@@ -402,6 +410,8 @@ def _qualify_body(a):
             forms[op].get("tried", [])[:-1] if forms[op]["outcome"] == "rewrite" else []
         ):  # the forms that were tried first and not accepted, with what the engine answered
             print("   tried", t_.get("form"), t_.get("status"), (t_.get("error") or t_.get("note") or "")[:300])
+        if op in cc.WRITES:
+            core.go_on_in_a_new_process(eng)
     state = eng.state_digests()
     if (
         hasattr(eng, "clock") and hasattr(eng.clock, "inside")
@@ -418,7 +428,7 @@ def _qualify_body(a):
 
         def trial_engine():
             e = make_engine(a.backend, a)
-            open_or_close(e, store, p(a.work, "run", f"qualify-{a.backend}-trial"), True)
+            open_or_close(e, store, p(runs, "qualify-trial"), True)
             return e
 
         forms[cc.TRIAL] = cc.qualify_trial(trial_engine, params)
@@ -430,7 +440,7 @@ def _qualify_body(a):
     print(a.backend, "loaded state: equal to the manifest" if equal else "LOADED STATE DIFFERS FROM THE MANIFEST")
     dur, dur_ok = durability_record(a)
     json.dump(dur, open(p(a.work, f"durability_{a.backend}.json"), "w"), indent=1, default=str)
-    shutil.rmtree(p(a.work, "run"), ignore_errors=True)
+    shutil.rmtree(runs, ignore_errors=True)
     return 0 if equal and dur_ok else 1
 
 

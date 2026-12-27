@@ -15,7 +15,7 @@
 #                     not loaded again when the label is queued again
 #   sample-check      after text-data-rest, once, untimed: SQLite scores the T02 sample and every judged question side by side; the results page needs the file (#857)
 #   answers           after every data label: the SHA-256 of every file of expected answers, to commit beside this kit before the first timed run
-#   audit             each database with the mixed pass quota on four and on all performance cores (#975)
+#   audit             each database with the mixed pass quota on two and on all performance cores (#975)
 #   confirm-capped    after all loads, before the first timed step: every load and query check that passed its limit is run ONCE more with all fast cores to itself (confirm_capped.py); CONFIRM_LIST_ONLY=1 prints them and stops
 #   vector-plan       the vector lane's schedule.json and a check that its data files are there
 #   dry-run           each lane's `plan`, then every cell with its estimated hours and memory (dry_run.py); nothing starts
@@ -414,22 +414,21 @@ audit_threads() {
     pinned_harness || return $?
     local fast A=(nice uv run --no-project python "$(EXP)/audit_cell_cores.py") O="$R/audit.jsonl"
     fast="$(uv run --no-project python -I "$HERE/confirm_capped.py" fast-cores)" || return 4
-    small() { uv run --no-project python -I -c 'import sys
-out = []
-for part in sys.argv[1].split(","):
-    a, _, b = part.partition("-")
-    out += range(int(a), int(b or a) + 1)
-print(",".join(map(str, out[: int(sys.argv[2])])))' "$fast" "$1"; }
+    local one subset shape
+    shape="$(uv run --no-project python -I -c 'import sys
+sys.path.insert(0, sys.argv[1])
+import worker_sets as w
+from audit_cell_cores import THREAD_TOLERANCE
+share = w.worker_sets(w.MIXED_ONE_CLIENT_CORES)[1]
+cpus = w.sq.parse_cpus(sys.argv[2])
+if len(cpus) - share <= THREAD_TOLERANCE:
+    sys.exit("too few fast CPUs to distinguish host-sized pools at the audit tolerance")
+print(share, ",".join(map(str, cpus[:share])))' "$(EXP)" "$fast")" || return 4
+    read -r one subset <<< "$shape"
     need_scope || return $?
     rm -f "$O"
     host_note start
-    local one c4
-    one="$(uv run --no-project python -I -c 'import sys
-sys.path.insert(0, sys.argv[1])
-import worker_sets as w
-print(w.worker_sets(w.MIXED_ONE_CLIENT_CORES)[1])' "$(EXP)")" || return 4
-    c4="$(small $((2 * one)))" || return 1
-    "${A[@]}" run --share "$one" --cpus "$c4" --only "${AUDIT_ONLY:-next}" --no-pull --out "$O" &&
+    "${A[@]}" run --share "$one" --cpus "$subset" --only "${AUDIT_ONLY:-next}" --no-pull --out "$O" &&
         "${A[@]}" run --share "$one" --cpus "$fast" --only "${AUDIT_ONLY:-next}" --no-pull --out "$O" || { host_note end; return 1; }
     host_note end
     "${A[@]}" table "$O" | tee "$R/audit.md"

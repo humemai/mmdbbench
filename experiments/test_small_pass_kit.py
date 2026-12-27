@@ -445,6 +445,8 @@ def test_thread_audit_uses_only_the_mixed_one_client_share():
     audit = run.split("audit_threads() {", 1)[1].split("\n}\n", 1)[0]
     assert "w.worker_sets(w.MIXED_ONE_CLIENT_CORES)" in audit
     assert "EIGHT_CLIENT_CORES" not in audit
+    assert "len(cpus) - share <= THREAD_TOLERANCE" in audit
+    assert "cpus[:share]" in audit
     assert audit.count('run --share "$one"') == 2
     plan = next(r for r in claims() if r["out"] == "mixed-plan")
     assert (plan["cpu"], plan["core_type"]) == ("8", "performance")

@@ -1038,6 +1038,7 @@ def test_the_payload_marks_the_best_cells(built):
         for column in scores:
             assert table["directions"][column] == "up" and "best" not in rows[database][column], column
     assert "marked together" in payload["method"][4] and "scores are never bold" in payload["method"][4]
+    assert "three valid runs" in payload["method"][4] and "does not add runs" in payload["method"][4]
 
 
 def test_the_page_says_what_a_latency_holds_and_who_runs_it(built, tmp_path, monkeypatch):

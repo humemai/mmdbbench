@@ -299,7 +299,7 @@ def add_needed_args(parser):
         "--spread-limit",
         type=float,
         default=SPREAD_LIMIT,
-        help="plan: largest over smallest figure minus 1 (default %(default)s)",
+        help="historical adaptive plans only: largest over smallest figure minus 1 (default %(default)s)",
     )
 
 
@@ -318,6 +318,8 @@ def needed_kwargs(a):
         )
     if out["spread_limit"] < 0:
         raise SystemExit(f"--spread-limit must not be negative, got {out['spread_limit']}")
+    if out["spread_limit"] != SPREAD_LIMIT and (out["needed_spread"] or 0) <= out["needed"]:
+        raise SystemExit("--spread-limit requires a historical --needed-spread above --needed")
     return out
 
 

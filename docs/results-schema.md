@@ -66,7 +66,7 @@ A lane's verdict (`verdicts.json`, and `verdict.json` for the vector lane) has o
 | `<metric>.median`, `.min`, `.max` | over the counted runs: the figure the page prints and its range |
 | `<metric>.geomean`, `.sd_log` | the geometric mean and the spread of the log, for the statistics (the A/A control, the run index) |
 | `outcome` | `answered`, or why the cell has no speed |
-| `spread_over_limit` | the first 3 counted runs spread past the limit, the rule that asks for 5 |
+| `spread_over_limit` | diagnostic for variability among counted runs. Only historical adaptive schedules used this flag to request more runs |
 | `resources` | median, minimum, and maximum over the counted runs of `mem_owned_mib`, `cpu_window_s`, and, for a built vector store, `disk_bytes`, where the rows hold them |
 | `recall10` (vector) | minimum, mean, median, and maximum of the measured recall |
 | `loads` (top level, not vector) | per store, the `build_s` (load with the index build), `index_s`, and `store_bytes` of its `load.json`: one load, not repeated |

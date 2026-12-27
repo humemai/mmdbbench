@@ -2748,7 +2748,12 @@ def test_the_analysis_reads_the_saved_rule_and_an_old_schedule_as_before():
 def test_plan_refuses_a_nonpositive_needed_and_a_spread_below_it():
     import argparse as ap
 
-    for kw in ({"needed": 0}, {"needed": 3, "needed_spread": 2}, {"spread_limit": -0.1}):
+    for kw in (
+        {"needed": 0},
+        {"needed": 3, "needed_spread": 2},
+        {"spread_limit": -0.1},
+        {"needed_spread": None, "spread_limit": 0.1},
+    ):
         with pytest.raises(SystemExit, match="--"):
             core.sq.needed_kwargs(ap.Namespace(**dict({"needed": 3, "needed_spread": 5, "spread_limit": 0.05}, **kw)))
     assert core.sq.needed_kwargs(ap.Namespace(needed=5, needed_spread=5, spread_limit=0.05))["needed"] == 5

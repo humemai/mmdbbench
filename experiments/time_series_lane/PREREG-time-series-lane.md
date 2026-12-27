@@ -283,3 +283,7 @@ The load: one `COPY` per table, each its own commit. The sentence "the load itse
 Why: HumemDB contains SQLite and DuckDB and chooses between them for each read, so both are shown beside it at the versions it contains.
 
 What stays: every other engine, the data, the bindings, the expected answers, and the two engines that must agree on them.
+
+## Amendment of 2026-12-27 for the EX63 small pass (Refs #794, #1063, #1064, #1066)
+
+For run 26.12.1, this amendment replaces the earlier client and worker counts before calibration and timing. Each test uses one client, whether the database runs in the client process or on a server. Up to four tests share the eight performance cores. Each client has a CPU quota of two cores. An embedded engine shares that allowance. A separate database server gets its own two-core allowance. The [run kit](../../research/studies/small-pass-20261227/README.txt) specifies the memory limits and the thread checks.

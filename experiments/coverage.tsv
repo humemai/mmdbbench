@@ -60,8 +60,8 @@ several clients at once	key-value	yes	key_value_lane/key_value_cells.py	1 and 8 
 several clients at once	table OLTP	yes	table_lanes/table_cells.py	8 clients: read by key; read, change, and write back
 several clients at once	document OLTP	yes	document_lanes/document_cells.py	8 clients: read by key; change by key
 several clients at once	text search	yes	text_search_lane/text_search_cells.py	8 clients: any of the words of a question
-several clients at once	graph OLTP, vector, time series, cross-model, lifecycle	no	page
-several clients at once	table OLAP, document OLAP, graph OLAP	na		one analytical query at a time uses all cores of the run
+several clients at once	vector	part	#1065	ArcadeDB only in the separate vector crash study (Study B)
+several clients at once	table OLAP, document OLAP, graph OLTP, graph OLAP, time series, cross-model, lifecycle	no	#1065
 searches while the data changes	key-value	yes	key_value_lane/key_value_cells.py	workloads A, B, D, E, and F
 searches while the data changes	vector	yes	vector_lane/changes.py
 searches while the data changes	text search	no	page

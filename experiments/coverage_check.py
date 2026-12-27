@@ -121,7 +121,9 @@ def page(rows):
     out = [
         "# What is tested, and what is not",
         "",
-        "Each column is a part of the benchmark, each row a kind of work that people expect of a database. A dash means that the work does not apply. This page is made from [`coverage.tsv`](https://github.com/humemai/mmdbbench/blob/main/experiments/coverage.tsv), which names the file behind every yes; a check in CI keeps the two the same.",
+        "Each column describes a part of the benchmark. A yes means the harness implements the workload. A dash means it does not apply. The [coverage list](https://github.com/humemai/mmdbbench/blob/main/experiments/coverage.tsv) names the source file behind each yes.",
+        "",
+        "**Run 26.12.1 uses one client per test in every column.** The harness also supports concurrent clients for some workloads. They are excluded from this run. [#1065](https://github.com/humemai/mmdbbench/issues/1065) tracks a separate comparison across data models.",
         "",
         "| | " + " | ".join(PARTS) + " |",
         "|---|" + "---|" * len(PARTS),

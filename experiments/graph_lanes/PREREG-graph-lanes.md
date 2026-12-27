@@ -220,3 +220,7 @@ The rule is unchanged: the published text first, a rewrite only where the engine
 The official IC13 returns no row for two people without a path, where the definition says -1. The client answers -1 then, for every engine that runs that text (Neo4j, ArcadeDB, and HumemDB), as it does for MongoDB.
 
 What stays a rewrite, each for what 0.7.0 refuses: IC10 (a pattern predicate on an element of a list; the birthday now comes from `datetime()`), IC14 (`allShortestPaths()`, returning a path), INS1 (`CALL { }`, and a value from a nested list; the list properties are now written in the `CREATE`), INS7 (a relationship end on two tables; the tags are now in the first statement), BI1 (a label predicate in a `WITH`), BI4 and BI16 (`CALL { }`), BI8 (pattern comprehension), BI10 (`apoc`), and BI13 (a collected list of nodes that is unwound and read later).
+
+## Amendment of 2026-12-27 for the EX63 small pass (Refs #794, #1063, #1064, #1066)
+
+For run 26.12.1, this amendment replaces the earlier client and worker counts before calibration and timing. Each test uses one client, whether the database runs in the client process or on a server. Up to four tests share the eight performance cores. Each client has a CPU quota of two cores. An embedded engine shares that allowance. A separate database server gets its own two-core allowance. The [run kit](../../research/studies/small-pass-20261227/README.txt) specifies the memory limits and the thread checks.

@@ -1,6 +1,8 @@
 # What is tested, and what is not
 
-Each column is a part of the benchmark, each row a kind of work that people expect of a database. A dash means that the work does not apply. This page is made from [`coverage.tsv`](https://github.com/humemai/mmdbbench/blob/main/experiments/coverage.tsv), which names the file behind every yes; a check in CI keeps the two the same.
+Each column describes a part of the benchmark. A yes means the harness implements the workload. A dash means it does not apply. The [coverage list](https://github.com/humemai/mmdbbench/blob/main/experiments/coverage.tsv) names the source file behind each yes.
+
+**Run 26.12.1 uses one client per test in every column.** The harness also supports concurrent clients for some workloads. They are excluded from this run. [#1065](https://github.com/humemai/mmdbbench/issues/1065) tracks a separate comparison across data models.
 
 | | table OLTP | table OLAP | document OLTP | document OLAP | graph OLTP | graph OLAP | vector | text search | time series | key-value | cross-model | lifecycle |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
@@ -10,7 +12,7 @@ Each column is a part of the benchmark, each row a kind of work that people expe
 | change | yes | - | yes | - | yes | - | yes | yes | - | yes | yes | yes |
 | delete | yes | - | yes | - | yes | - | yes | yes | - | - | yes | yes |
 | search with a filter, or within one user | yes | yes | yes | yes | yes | yes | yes | yes | yes | - | yes | yes |
-| several clients at once | yes | - | yes | - | no | - | no | yes | no | yes | no | no |
+| several clients at once | yes | no | yes | no | no | no | partly | yes | no | yes | no | no |
 | searches while the data changes | no | - | no | - | no | - | yes | no | no | yes | no | no |
 | undo a transaction | yes | - | no | - | no | - | - | - | - | - | no | no |
 | lost writes after a killed process | partly | - | partly | - | partly | - | partly | partly | partly | partly | partly | yes |
@@ -27,7 +29,8 @@ Each column is a part of the benchmark, each row a kind of work that people expe
 
 | Work | Where it is missing | Plan |
 |---|---|---|
-| several clients at once | graph OLTP, vector, time series, cross-model, lifecycle | none |
+| several clients at once: ArcadeDB only in the separate vector crash study (Study B) | vector | [#1065](https://github.com/humemai/mmdbbench/issues/1065) |
+| several clients at once | table OLAP, document OLAP, graph OLTP, graph OLAP, time series, cross-model, lifecycle | [#1065](https://github.com/humemai/mmdbbench/issues/1065) |
 | searches while the data changes | text search | none |
 | searches while the data changes | table OLTP, document OLTP, graph OLTP | none |
 | searches while the data changes | time series, cross-model, lifecycle | none |
@@ -55,7 +58,6 @@ Each column is a part of the benchmark, each row a kind of work that people expe
 | delete | key-value | YCSB has no delete |
 | delete | table OLAP, document OLAP, graph OLAP | the analytical lanes only read; their writes are in the OLTP lane of the model |
 | search with a filter, or within one user | key-value | a key-value read is by key |
-| several clients at once | table OLAP, document OLAP, graph OLAP | one analytical query at a time uses all cores of the run |
 | searches while the data changes | table OLAP, document OLAP, graph OLAP | the analytical lanes only read; their writes are in the OLTP lane of the model |
 | undo a transaction | vector, text search, time series, key-value | single writes only |
 | undo a transaction | table OLAP, document OLAP, graph OLAP | the analytical lanes only read; their writes are in the OLTP lane of the model |

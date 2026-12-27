@@ -337,9 +337,11 @@ def postgres_store(root, count, cleanup_errors):
 
     if os.getuid() == 0:
         raise RuntimeError("run the private PostgreSQL pilot as a non-root user")
-    for option in psycopg.pq.Conninfo.get_defaults():
-        if option.envvar and option.envvar.decode() in os.environ:
-            raise RuntimeError(f"unset {option.envvar.decode()} for the private socket pilot")
+    # libpq also reads three startup settings outside the connection option table.
+    names = {opt.envvar.decode() for opt in psycopg.pq.Conninfo.get_defaults() if opt.envvar}
+    inherited = sorted((names | {"PGTZ", "PGDATESTYLE", "PGGEQO"}).intersection(os.environ))
+    if inherited:
+        raise RuntimeError(f"unset {', '.join(inherited)} for the private socket pilot")
     with private_server(root, args, cleanup_errors):
         # Wait only for startup. Never retry a workload operation.
         limit = time.monotonic() + 30

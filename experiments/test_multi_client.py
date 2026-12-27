@@ -52,9 +52,16 @@ def test_embedded_shared_store(tmp_path, monkeypatch, backend):
     assert not list(tmp_path.iterdir())
 
 
-@pytest.mark.parametrize("option", ["root", "PGHOSTADDR", "PGSERVICE", "PGCLIENTENCODING", "PGTARGETSESSIONATTRS"])
+@pytest.mark.parametrize(
+    "option",
+    ["root", "PGHOSTADDR", "PGSERVICE", "PGCLIENTENCODING", "PGTARGETSESSIONATTRS", "PGTZ", "PGDATESTYLE", "PGGEQO"],
+)
 def test_postgres_rejects_incompatible_connection_settings(tmp_path, monkeypatch, option):
-    defaults = [SimpleNamespace(envvar=None), SimpleNamespace(envvar=option.encode())]
+    defaults = [SimpleNamespace(envvar=None)]
+    if option not in {"PGTZ", "PGDATESTYLE", "PGGEQO"}:
+        defaults.append(SimpleNamespace(envvar=option.encode()))
+    for name in ("PGTZ", "PGDATESTYLE", "PGGEQO"):
+        monkeypatch.delenv(name, raising=False)
     pq = SimpleNamespace(Conninfo=SimpleNamespace(get_defaults=lambda: defaults))
     monkeypatch.setitem(sys.modules, "psycopg", SimpleNamespace(pq=pq))
     monkeypatch.setattr(pilot.os, "getuid", lambda: 0 if option == "root" else 1000)

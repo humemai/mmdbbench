@@ -374,7 +374,7 @@ def run_cell(
     store_root=None,
     after=None,
 ):
-    """`after(engine, row, data set)`: called for the unfiltered `caselaw1536` cell with its row complete, while the engine is still open (changes.py, #907)."""
+    """`after(engine, row, data set)`: called for the unfiltered text embedding cell with its row complete, while the engine is still open (changes.py, #907)."""
     extra = dict(extra or {})
     if smoke_base or n_base:
         extra["smoke"] = True
@@ -623,7 +623,12 @@ def run_cell(
                         engine.name
                     )  # read while it runs: the row is written before the close
                 _finish_row(row, sampler)
-                after(engine, row, full_ds)  # the changes between searches: the row above is complete and written
+                # Reserve the same tuning positions even on exact engines (#1068).
+                _, idx = split_queries(len(full_ds.queries))
+                evaluation = dataclasses.replace(
+                    full_ds, queries=full_ds.queries[idx], gt_ids=full_ds.gt_ids[idx], gt_scores=full_ds.gt_scores[idx]
+                )
+                after(engine, row, evaluation)
         finally:  # also when the changes end the process (SIGTERM): the engine is closed
             if engine is not None:
                 try:

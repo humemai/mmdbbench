@@ -19,6 +19,18 @@ SPREAD_LIMIT = sq.SPREAD_LIMIT
 # small size, apart from each other (#881, #866). `RUN_CAP_S` is only the last resort of this driver, for a run that outlived its own supervisor: the whole-cell limit plus the
 # supervisor's grace and the stop wait of `stop_group`. It is never the limit of a cell, and a run it stops is `over the limit` like any other.
 RUN_CAP_S = 3600 + 10 + 120
+LARGE_RUN_CAP_S = 36_000 + 10 + 120
+
+
+def run_cap(cells):
+    from .datasets import SPECS
+
+    sizes = {SPECS[ds].size for cid in cells if (ds := split_cell(cid)[1]) in SPECS}
+    if len(sizes) > 1:
+        raise ValueError("the vector schedule mixes sizes")
+    return LARGE_RUN_CAP_S if "large" in sizes else RUN_CAP_S
+
+
 CONTROL_CELL = "sqlite_vec1/sift1m"  # the A/A control: this cell and its copy `CONTROL_CELL@aa` are two cells of the queue that run the same arm and dataset
 CONTROL_SUFFIX = "@aa"
 
@@ -35,7 +47,7 @@ def build_schedule(
         "cells": cells,
         "control": {"cell": control, "copy": control + CONTROL_SUFFIX},
         "needed": needed,
-        "run_cap_s": RUN_CAP_S,
+        "run_cap_s": run_cap(cells),
         **sq.rule_of(needed, needed_spread, spread_limit),
     }
 
@@ -47,7 +59,7 @@ def check_schedule(s):
         and s["control"]["copy"] == s["control"]["cell"] + CONTROL_SUFFIX
         and s["control"]["copy"] not in s["cells"]
     )
-    assert s["run_cap_s"] == RUN_CAP_S and s["needed"] >= 1
+    assert s["run_cap_s"] == run_cap(s["cells"]) and s["needed"] >= 1
     return True
 
 
@@ -71,7 +83,11 @@ def split_cell(cid):
 
 
 def small_cells(arms_support):
-    """The cells of the small size: every (arm, dataset) with size small where the arm offers the dataset's metric.
+    return cells_for_size(arms_support, "small")
+
+
+def cells_for_size(arms_support, size):
+    """Every arm offering the metric for a scheduled dataset of this size.
 
     `arms_support` is {arm: set of metrics}. tiervec is not scheduled.
     """
@@ -80,7 +96,7 @@ def small_cells(arms_support):
     out = []
     for arm, metrics in sorted(arms_support.items()):
         for ds, spec in sorted(SPECS.items()):
-            if spec.size == "small" and spec.timed and spec.engine_metric in metrics:
+            if spec.size == size and spec.timed and spec.engine_metric in metrics:
                 out.append(cell_id(arm, ds))
     return out
 
@@ -94,6 +110,7 @@ __all__ = [
     "cell_id",
     "split_cell",
     "small_cells",
+    "cells_for_size",
     "NEEDED",
     "NEEDED_SPREAD",
     "SPREAD_LIMIT",

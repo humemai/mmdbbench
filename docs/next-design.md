@@ -45,7 +45,7 @@ The table describes the full design. The [26.12.1 kit](../research/studies/small
 | Document OLAP | filtered scans, range, nested and array filters, group and aggregate; time to answer | the same OpenAlex subset | D08 to D19 |
 | Graph OLTP | point reads, short multi-hop reads, inserts, concurrent clients; latency and throughput | LDBC SNB at SF1 / SF10 | LDBC SNB Interactive v1 (IC, IS, INS), whole ([3.5](#35-graph-lanes)) |
 | Graph OLAP | multi-hop and pattern queries over the whole graph; time to answer | LDBC SNB BI and LSQB at SF1 / SF10 | LDBC SNB BI and LSQB, whole ([3.5](#35-graph-lanes)) |
-| Vector | nearest-neighbour search, with and without filters | Caselaw (1,536 dimensions, cosine), 1M and 7.4M; SIFT (128 dimensions, L2), 1M and 10M | logical vector queries and the shared manifest of [tiervec#338](https://github.com/humemai/tiervec/issues/338) |
+| Vector | nearest-neighbour search, with and without filters | Cohere Wikipedia (768 dimensions, cosine), 1M and 10M; SIFT (128 dimensions, L2), 1M and 10M | logical vector queries and the shared manifest of [tiervec#338](https://github.com/humemai/tiervec/issues/338) |
 | Text search | BM25 retrieval, Boolean classes and hybrid; relevance and latency | BEIR NQ (small, scored) and HotpotQA (large, scored); Cohere Wikipedia text (2023-11 English release, first 1,000,000 passages), unscored | BEIR queries; classes from search benchmarks and framework code ([3.7](#37-text-search-lane)) |
 | Time series | ingest and queries over host metrics; time to answer | TSBS `devops`, 100 hosts / a larger `--scale` bounded by memory | the 15 TSBS `devops` query types, whole, and appends of the next time steps, one transaction per step ([3.8](#38-time-series-lane)) |
 | Key-value | point get, update, insert, scan and read-modify-write; latency and throughput | YCSB records, 1,000,000 / a larger count bounded by memory | YCSB workloads A to F, whole ([3.9](#39-key-value-lane)) |
@@ -100,15 +100,16 @@ Non-commercial data is credited and downloaded from the source, never re-hosted 
 |---|---|---|
 | OpenAlex works (document lanes) | a seeded subset by `SHA-256(seed + id)` rank; records kept as published | new data: no published benchmark file exists to compare with. The id list and file hashes are published |
 | TPC-H | the official TPC-H tools 3.0.1: `dbgen` 3.0.1, unmodified (built from a copy of the kit with `gcc -std=gnu89 -fcommon`; no source patch, and the output keeps its trailing `\ | ` delimiter). Checked: row counts, the 22 reference answers, the reference data lines and the reference update-set lines ([3.1](#31-table-oltp)) | TPC's own generator code as published. At SF1 its output is byte for byte equal to the 2.17.3 output of the `gregrahn/tpch-kit` we used before (SHA-256 of all eight tables), so data generated with either kit is the same |
-| Caselaw vectors, 1,536 dimensions | the published single-vector set, exactly: the first 1,000,000 base rows with `caselaw_gt_1M` for small, the whole 7,414,023 with `caselaw_gt` for large, the published queries. The cross-model and lifecycle lanes take the first 3,000,000 rows as their large size, our own derivation, labelled | published files and published ground truth exactly where they exist (decided on #118, 2026-12-02). No published 3M file exists. The attributes of the source (date, court) are used as they are |
+| Cohere Wikipedia, 768 dimensions | first 1M or 10M rows in file order | exhaustive cosine answers for each prefix |
+| Caselaw, 1,536 dimensions | keep the source order for the case metadata and citations | used by the cross-model study and the earlier vector study |
 | Seeded permutation of the rows (optional extra arm) | the same sizes drawn through one seeded permutation, stored with its checksum, reported apart and labelled | not the headline: it is a dataset that nobody else has measured, and it breaks the prefix property that the published files rely on. It only checks for row-order effects |
 | Null handling in the equality rule | absent and `null` are equal in every compared answer ([3.3](#33-document-oltp)) | a rule of comparison, not a change to the data: engines differ in what they store and return, and CrateDB returns explicit nulls |
-| Filter attributes of the SIFT vectors | synthetic attributes, labelled synthetic | the SIFT files carry no attributes. Caselaw's real attributes are never replaced |
+| Cohere filter attributes | seeded tenants and a seeded rank field for the 1% filter | synthetic, with exact answers over eligible rows |
 | SIFT vectors, 128 dimensions | small: SIFT1M as ann-benchmarks publishes it, all 10,000 queries and its ground truth. Large: the first 10,000,000 rows of BIGANN (SIFT1B), its 10,000 queries and the published ground truth for that prefix | published files and answers exactly. The two sizes are two sets of the same makers: BIGANN's descriptors come from another SIFT program, so SIFT1M is not its first million rows. No small figure is compared with a large one |
 | BEIR NQ and HotpotQA (text lane) | the published zips, unmodified: the corpus, every test query and the qrels, no subset | published files exactly; the md5 of the BEIR README is recorded beside our SHA-256 ([3.7](#37-text-search-lane)) |
 | Cohere Wikipedia text (text lane) | the first 1,000,000 passages of the English configuration of `CohereLabs/wikipedia-2023-11-embed-multilingual-v3` (text and title, nothing else added) | unscored; only the text is used, never the embeddings ([3.7](#37-text-search-lane)) |
 | Text query lists (Boolean classes) | derived by one seeded program under an engine-independent tokenizer, by a rule fixed before any engine runs | no published list exists. Labelled as ours |
-| Caselaw and CourtListener graph (cross-model lane) | the first 1,000,000 and 3,000,000 cases of the vector lane's order, with the citation edges that have both ends inside ([3.10](#310-cross-model-lane)) | a seeded random subset has almost no edges, and a prefix keeps the vectors, the order and the published answers of the vector lane. The files are used as published |
+| Caselaw and CourtListener graph (cross-model lane) | the first 1,000,000 and 3,000,000 cases of Caselaw file order, with the citation edges that have both ends inside ([3.10](#310-cross-model-lane)) | a seeded random subset has almost no edges, and a prefix keeps the vectors, the order and the published answers of the vector lane. The files are used as published |
 | TSBS | the official generator at a pinned commit with its full command line and a stated seed, and the standard `devops` queries | no deviation. The query text we write for engines without a TSBS target is published |
 | YCSB | release 0.17.0, workloads A to F with their mixes and distributions, the default field count and size | no deviation |
 | Lifecycle data | the Caselaw prefixes of the shared manifest with their real attributes; the churn schedule is seeded and published | the 10 : 2 : 1 mix is `designed` and says so |
@@ -316,29 +317,16 @@ Evidence: `survey` for the ranking of rows 1 to 4; `measured` only for the read 
 
 ### 3.6 Vector lane
 
-**Datasets.** Two datasets, each with a small and a large size ([decision](decisions.md#the-vector-lane-has-two-datasets-each-small-and-large-2026-12-26)). Together they cover the two distances that every database on the list offers. One manifest holds the published file URLs, sizes and checksums, and the published ground truth files.
+The [next vector study](reproduce-vector.md) uses two datasets at both sizes. The registered 26.12.1 study keeps its original Caselaw and SIFT1M inputs. Caselaw also supplies the cases for the CourtListener join.
 
-| Size | Caselaw, 1,536 dimensions, cosine | SIFT, 128 dimensions, L2 |
+| Size | Cohere Wikipedia, 768 dimensions, cosine | SIFT, 128 dimensions, L2 |
 |---|---|---|
-| small | the first 1,000,000 vectors, 6.14 GB | SIFT1M, 1,000,000 vectors, 0.51 GB |
-| large | the whole set, 7,414,023 vectors, 45.55 GB | the first 10,000,000 vectors of BIGANN, 5.12 GB as 32-bit floats (1.28 GB as published, in bytes) |
+| Small | First 1,000,000 rows | SIFT1M |
+| Large | First 10,000,000 rows | First 10,000,000 rows of BIGANN |
 
-|  | Caselaw single-vector set | SIFT |
-|---|---|---|
-| Source | US court cases (COLD Cases), embedded with OpenAI `text-embedding-3-small`. The multi-vector file is not used: its published answers are Chamfer distances per document, not per vector | image descriptors of the TEXMEX corpus ([source](http://corpus-texmex.irisa.fr/)); BIGANN is also a set of Big-ANN |
-| Licence | source text CC0 1.0; embeddings and auxiliary files CDLA-Permissive-2.0 | *to verify before the large run* |
-| Queries and answers | 89,812 published queries; the small size takes the first 5,000 as its pool, and the [rules of the lane](https://github.com/humemai/mmdbbench/blob/main/experiments/vector_lane/PREREG-vector-lane.md) say which of them a cell times. Published answers: the 100 nearest by squared L2, for the first 1,000,000 rows and for all rows. For vectors of unit length these are the cosine answers too | 10,000 queries in each set; the 100 nearest or more by L2, published for SIFT1M and for the first 10,000,000 rows of BIGANN |
-| Weak points | one domain; the set keeps the single-chunk documents only; its description says 1,532 dimensions while the file headers say 1,536; unit length is verified on the first 1,000,000 rows and on all queries. It must be verified on the other rows before the large run uses the published answers for cosine | old image descriptors, not text embeddings, with few dimensions; no attributes; the small and the large set are not nested |
+Cohere uses the same 5,000 queries at each size. Compute the nearest 100 rows by cosine against every row in that prefix. The published inner-product answers rank the rows differently. For SIFT use the published 10,000 queries and answers for each size. SIFT1M and BIGANN are distinct samples. Compare engines within the same dataset, size, and resource budget.
 
-The rules (decided on #118): the SHA-256 of every source file is recorded at download, and published files and their published ground truth are used exactly, never replaced by a subset of ours. A script downloads the files, checks every hash, and fails on any difference ([Reproduce the next run's data](reproduce-next.md)). A seeded random permutation of the rows is an optional extra, labelled, reported apart, and never the headline.
-
-The large Caselaw set is 45.55 GB before any index, so with an index it may not fit in the memory of a 64 GB host for every database. That is reported as it comes.
-
-**Filters.** For Caselaw, Big-ANN publishes filtered answers (`caselaw_gt_filtered`, with `_1M` and `_100K`), the query filters and per-vector metadata for the same sizes as the unfiltered answers (only the file sizes are read so far, not the content). We use them exactly at the small and large sizes. For every synthetic attribute we compute filtered exact answers ourselves, per size and per filter, with one brute-force tool, and publish the filter list with its checksum. Three kinds of attribute:
-
-- **Real, correlated (Caselaw).** Each vector takes its document's `date_filed`, `court_jurisdiction`, `court_type` and `court_full_name`. These filters correlate with the embedding, which is the hard and realistic case. We use Big-ANN's filters and answers as they are, and add the zero-match case: an empty result is a correct answer.
-- **Controlled selectivity, synthetic, labelled (both sets).** `share_key` is a seeded hash of the row id (SHA-256 of the seed and the id, read as a number in [0, 1)), uniform and uncorrelated with content and with the row order, so allowed shares of 0.5, 0.1, 0.01 and 0.001 are a range on it and nested prefixes keep the shares up to sampling noise.
-- **Tenant.** Caselaw's `court_full_name`, a real skewed grouping, for Caselaw. For SIFT a seeded Zipf assignment to a stated number of tenants, labelled synthetic.
+For each Cohere search within a tenant or a 1% filter, compute the exact top ten over eligible rows. Both fields are synthetic. Store the file hashes and check the licence of each source before distributing any files.
 
 **Queries.** All run at k=10, the median of the memory frameworks (frameworks default to anywhere from 1 to 100). The recall target is 0.95 for every engine, and each engine searches at its own smallest breadth that reaches it, from fixed numbers and never from one engine's results (#239).
 
@@ -351,15 +339,13 @@ The large Caselaw set is 45.55 GB before any index, so with an index it may not 
 | 5 | insert a batch while queries run | every framework's add path; Big-ANN streaming | code |
 | 6 | delete, then search again | four of five frameworks delete | code |
 | 7 | fetch by id after search | cross-model class in 3 of 5 frameworks | code |
-| 8 | the same cells at 128 and at 1,536 dimensions | ann-benchmarks and VectorDBBench cases | designed |
+| 8 | the same cells at 128 and at 768 dimensions | ann-benchmarks and VectorDBBench cases | designed |
 
 Evidence: `code` for rows 1 to 7; `designed` for row 8. No production study of filter share, selectivity, k or write rates exists. Row 4 needs text, which the vector files do not carry, so it runs in the text lane (T08, [3.7](#37-text-search-lane)) and in the cross-model lane as CM05, and not here.
 
 **Who runs what.** Dense-vector engines and multi-model engines run their native search; the filter form is the engine's own. **Cannot run.** A recall below the target is `not reached`, printed with the best recall reached, and is not shown as a fast time.
 
-Amendment of 2026-12-22 (Refs #899; no timed run has used the change yet): the next pass runs workloads 2 and 3 as `tenant_top10` and `filtered_top10`, on the Caselaw vectors at 1,536 dimensions only, with one selectivity (1 percent). The tenant and the filter field are synthetic and seeded for both (about 1,000 log-normal tenants), not `court_full_name`, `share_key` as a hash in [0, 1), or the published filtered answers. Each workload has its own store, so the unfiltered cells are loaded as before. An engine that does not reach recall@10 of 0.95 at any effort runs its exact search within the scope, and the row says so. Rules and the form of each engine: `experiments/vector_lane/PREREG-vector-lane.md`.
-
-Amendment of 2026-12-22 (Refs #907; no timed run has used the change yet): the unfiltered `caselaw1536` cell is followed, on the same store, by `changing_top10`: 10,000 adds, 10,000 replacements, 5,000 deletes, and 5,000 searches by one client, at most 300 s, the same list at every size. Rules in the registration of the lane.
+The harness runs the tenant and filter tests on Cohere in separate stores. After the unfiltered Cohere test, one client adds, replaces, deletes, and searches on the same store. The secondary row uses only held-out searches and scores each against the rows live at that point. See the [vector rules](../experiments/vector_lane/PREREG-vector-lane.md) for the operation counts and time limits.
 
 ### 3.7 Text search lane
 
@@ -521,11 +507,11 @@ One table per engine and operation shows three things: the form (`one`, `txn`, `
 |---|---|
 | Records | the metadata of the single-vector set (`caselaw_base_metadata.jsonl`: case id, `date_filed`, the court fields), source text CC0 |
 | Relations | the CourtListener citation map of 2026-09-30, opinion cites opinion (public domain mark), mapped to cases through the opinion ids of COLD Cases (CC0) |
-| Vectors | the Caselaw vectors, 1,536 dimensions ([3.6](#36-vector-lane)); CDLA-Permissive-2.0 |
+| Vectors | the Caselaw vectors, 1,536 dimensions; CDLA-Permissive-2.0 |
 | Join | 7,405,493 of 7,414,023 cases (99.9%) have an opinion id; the citation map has 78,404,647 edges, of which 22,214,919 are unique case-to-case edges inside the set |
 | Weak points | one domain (US case law); the graph is sparse in the first prefixes (table below); the citation map is opinion-level and a case may have several opinions, so an edge is kept once per pair of cases; the vectors embed the case text and carry no title |
 
-The nodes are the cases in the order of the vector lane, so the sizes are nested prefixes: small is the first 1,000,000 cases (6.14 GB of fp32 vectors, the published files) and large the first 3,000,000 (18.43 GB, our own derivation, byte range `0-18432000007` of the base file). The whole 7,414,023 cases (45.55 GB) are not used here. An edge is a citation with both ends inside the prefix, a self loop or a repeated pair kept once. The rule is the prefix; the numeric criterion of the draft (open point 13) is answered by this choice, since no subset is searched for. The edge files and their SHA-256 are in `datasets/manifest.json` (entry `caselaw-courtlistener-join`):
+The nodes are the cases in Caselaw file order, so the sizes are nested prefixes: small is the first 1,000,000 cases (6.14 GB of fp32 vectors, the published files) and large the first 3,000,000 (18.43 GB, our own derivation, byte range `0-18432000007` of the base file). The whole 7,414,023 cases (45.55 GB) are not used here. An edge is a citation with both ends inside the prefix, a self loop or a repeated pair kept once. The rule is the prefix; the numeric criterion of the draft (open point 13) is answered by this choice, since no subset is searched for. The edge files and their SHA-256 are in `datasets/manifest.json` (entry `caselaw-courtlistener-join`):
 
 | Prefix | Case-to-case edges | Nodes with an edge | Nodes with an outgoing edge | Median out-degree (nodes with one) |
 |---|---:|---:|---:|---:|
@@ -593,7 +579,7 @@ Evidence: `code` for the pattern of every operation except CM07 and the check of
 
 The lane shows what a long-lived store costs and what survives a failure. A long-lived store is changed all the time: records are added, rewritten (A-Mem updates as delete plus add), deleted and expired (the LangGraph store has a sweep). Five things are measured: growth, maintenance, clean restart, recovery after `kill -9`, and durability.
 
-**Dataset.** No new data. The Caselaw vectors of the shared manifest ([3.6](#36-vector-lane)) with their real attributes (`date_filed`, `court_full_name`, `court_jurisdiction`, `court_type` and the case id), as nested prefixes: small 1,000,000 vectors (6.14 GB at 1,536 dimensions, fp32) and large 3,000,000 (18.43 GB; the 3 million prefix is our own derivation). Ten million would be 61 GB, over the memory bound, and is parked. The same bytes serve the vector lane and tiervec. Whether OpenAI's terms and the CDLA licence allow the vectors to be used this way is *to verify before the run*, as it is for the vector lane.
+**Dataset.** No new data. The Caselaw vectors of the shared manifest with their real attributes (`date_filed`, `court_full_name`, `court_jurisdiction`, `court_type` and the case id), as nested prefixes: small 1,000,000 vectors (6.14 GB at 1,536 dimensions, fp32) and large 3,000,000 (18.43 GB; the 3 million prefix is our own derivation). Ten million would be 61 GB, over the memory bound, and is parked. The same bytes serve the vector lane and tiervec. Whether OpenAI's terms and the CDLA licence allow the vectors to be used this way is *to verify before the run*, as it is for the vector lane.
 
 There is no graph in these data, so the lane runs on record, vector and secondary index. An engine without a vector model runs the non-vector phases (growth of the records, maintenance, restart, kill and recovery) and shows `does not apply` for the vector parts.
 
@@ -670,7 +656,7 @@ The newer lanes map onto the same classes. In YCSB, read, update, insert and sca
 - OpenAlex: the release (`2026-10-14` for the first run), the CourtListener citation map (`2026-09-30`) and the COLD Cases revision of the manifest.
 - TPC-H: the SHA-256 of the official kit zip and the `dbgen` version (3.0.1).
 - LDBC and LSQB: the data set and the commits of the generator, the parameters and the queries.
-- Vector files (Caselaw, SIFT1M, BIGANN): the file hashes of the published files.
+- Vector files (Cohere Wikipedia, Caselaw, SIFT1M, BIGANN): the file hashes of the published files.
 - BEIR: the version and the md5 of each file.
 - TSBS and YCSB: the tool versions (the TSBS commit and its seed, and the YCSB release).
 
@@ -954,8 +940,8 @@ Where a cell rests only on a count and no documented or readable setting, the no
 
 Run 26.12.1 covers the small datasets on EX63. The [multi-client proposal](multi-client.md) is a separate study. The [graph registration](../experiments/graph_lanes/PREREG-graph-lanes.md) refers to an earlier version of this section that deferred large datasets to a new host. The separate EX63 proposal in [section 5](#5-runs) revises that assumption without adding large tests to the registered small study.
 
-- **Everything at the large size.** TPC-H SF10, OpenAlex at the large size, LDBC and LSQB SF10, and the published large vector sizes (7,414,023 Caselaw vectors and 10,000,000 SIFT vectors), BEIR HotpotQA and the Cohere text at 10,000,000 rows, the large TSBS and YCSB sizes, the large cross-model corpus, and the 3,000,000-vector lifecycle run. Small sizes run first.
-- **CPU and memory.** Follow the [large-size plan](#5-runs). Verify the store, indexes, and working memory fit for each engine. In particular, the large Caselaw vectors occupy 45.55 GB before indexing. Keep the memory cap the same for every engine in the comparison. Record any operation that exceeds it.
+- **Everything at the large size.** TPC-H SF10, OpenAlex at the large size, LDBC and LSQB SF10, and 10,000,000 vectors each for Cohere and BIGANN, BEIR HotpotQA and the Cohere text at 10,000,000 rows, the large TSBS and YCSB sizes, the large cross-model corpus, and the 3,000,000-vector lifecycle run. Small sizes run first.
+- **CPU and memory.** Follow the [large-size plan](#5-runs). Verify the store, indexes, and working memory fit for each engine. In particular, the large Cohere vectors occupy 30.72 GB before indexing. Keep the memory cap the same for every engine in the comparison. Record any operation that exceeds it.
 - **The durability class at the large size.** Every write cell runs in the one `bounded` class and every initial load uses the bulk-load path ([3.0](#30-what-every-lane-shares)); the `strict` check cells stay at the small size.
 - **Old rows stay history** with the old host named and are not compared with the new rows.
 - **The PostgreSQL-style SQL work** for ArcadeDB is a decision for its maintainers; if it lands, its join cells join a later run.
@@ -971,7 +957,7 @@ Run 26.12.1 covers the small datasets on EX63. The [multi-client proposal](multi
 | OpenAlex releases change, the host publishes no content hashes, and a release may be withdrawn | one release is pinned and recorded in the manifest like an engine version, our own hashes are the only integrity record, and the derived subset is CC0 and archived with its checksum ([5](#5-runs)) |
 | Record size on the real subset is unknown (the slice read averages 6,285 bytes, the snapshot suggests about 12 KB) | sizes freeze after a measurement, before any engine runs |
 | Evidence is thin for documents, graphs and vectors (`code`, `survey` and `designed`) | every query table carries its evidence line, and no row is shown as a measured share unless it is `measured` |
-| Caselaw is one domain, and SIFT is not text | disclosed under the table; no mixing of sets |
+| Cohere covers Wikipedia, and SIFT is not text | disclosed under the table; no mixing of sets |
 | TPC and LDBC terms | TPC results are labelled not comparable to TPC Benchmark Results, and generated TPC data is not re-hosted; LDBC data is under the LDBC Data set licence, which does not license the words "LDBC benchmark" for results, so each graph lane carries "This is not an LDBC Benchmark" and the data is downloaded from the source and never re-hosted |
 | A parallel verdict may be UNDECIDED for many cells | reported as such; a cell whose A/A pair differs by more than its bound is labelled |
 | Engines we maintain (ArcadeDB, HumemDB) | the draft's rules: every setup published, no extra time to fix our own engines, tagged releases only, rows published whatever they show, a difference needs non-overlapping runs and a ratio of at least 1.3 |
@@ -1011,7 +997,7 @@ Every item below is a statement above that we could not check. The cells and siz
 6. That `type` is present in every work, that no integer above 2^53 occurs, and how each engine stores and returns explicit nulls, inside arrays too.
 7. That no database benchmark is built on OpenAlex (our search was not exhaustive).
 8. Resolved on 2026-12-07: the LDBC SNB and LSQB node and edge counts at SF1 and SF10 are counted from the pinned files by `experiments/tools/check_snb_counts.py` and repeated weekly; the SF1 counts of this section are reproduced (the 10,621,686 are the rows of the 14 merged-form tables, the 10,847,972 of the DuckDB load differ by the second insert of the `knows` edges and the four tables folded into node columns). Open: the graph kit for SNB Interactive and BI does not exist yet.
-9. Cohere Wikipedia vectors. Resolved on 2026-12-26: they are not used ([3.6](#36-vector-lane)).
+9. Cohere Wikipedia uses cosine answers computed separately for each prefix ([3.6](#36-vector-lane)).
 10. Caselaw: unit length beyond the small prefix (the 1,000,000 base rows and all 89,812 queries are within 1.5e-7 of 1), the order of the base rows, whether near-ties occur in the published answers, and no host checksum. Resolved on 2026-12-02: the stored scores of 300 queries recompute to within 1e-7 for `caselaw_gt_100K` and `caselaw_gt_1M`, with no repeated id in any row; the 1,532 in the description is a typo (the file headers say 1,536), and the published per-vector answers belong to the 7,414,023-vector single-vector set, not to the 9,533,846-vector file, whose published answers are Chamfer distances per document.
 11. Every K and D cell that is left in the document matrix: Couchbase, Elasticsearch, DynamoDB and Cosmos DB, and the K cells left for PostgreSQL, DuckDB and SQLite, plus the SQLite transaction cell (the check was inconclusive) and the DynamoDB count cell. MongoDB, SurrealDB, CrateDB and ArangoDB were run on their pinned versions, so their cells and their pins are no longer in this list.
 12. Whether the statements ArcadeDB could not run on the snapshot (document updates and nested indexes, listed under the study table) are intended for the released 26.12.1.

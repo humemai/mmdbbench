@@ -1,6 +1,6 @@
 """The two scoped searches of the vector lane (humemai/mmdbbench#899): top 10 within one tenant (`tenant_top10`), and top 10 with a condition that keeps 1 percent of the rows (`filtered_top10`).
 
-Both run on the vectors and queries of `caselaw1536`, unchanged. Each is its own cell and its own store (`caselaw1536-tenant`, `caselaw1536-filtered`), so the store of the
+Both run on the vectors and queries of `cohere1m` or `cohere10m`, unchanged. Each is its own cell and its own store (`cohere1m-tenant`, `cohere1m-filtered`), so the store of the
 unfiltered search gets no extra column or index and its load time and size stay as they were (PREREG-vector-lane.md, amendment of 2026-12-22 for #899).
 
 The one field each store has is derived from a seed, never from the vectors (labelled synthetic), by SHA-256, so it does not depend on a library's random generator:

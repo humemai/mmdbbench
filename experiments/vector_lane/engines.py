@@ -31,7 +31,7 @@ import bounded_class as bc  # noqa: E402
 import memory_peak  # noqa: E402
 import pagecache  # noqa: E402  the drop of an engine's own files between the build and the queries (T6)
 from . import containers, limits  # noqa: E402
-from .schedule import RUN_CAP_S  # noqa: E402
+from .schedule import LARGE_RUN_CAP_S  # noqa: E402
 
 PG_IMAGE = "pgvector/pgvector@sha256:c71e395d8274c161cbf7007138594676f3821bcab233632d51183cc996e63c40"  # 1.0.0-pg19
 ARANGO_IMAGE = "arangodb@sha256:93c1d1d36b7e6882f85b9b6fc4c48d2a724f25be4608d54497b481cfdaa56975"  # 3.12.15
@@ -1239,8 +1239,8 @@ class Qdrant(ServedEngine):
 
         t0 = time.perf_counter()
         wait_until(
-            lambda: self._green(qm), "qdrant collection status green", seconds=RUN_CAP_S
-        )  # no cap below the registered run cap; a direct `cell` run that never gets ready also ends there
+            lambda: self._green(qm), "qdrant collection status green", seconds=LARGE_RUN_CAP_S
+        )  # The supervisor applies the limit of the actual size.
         self.index_s = time.perf_counter() - t0
 
     def index_facts(self):
@@ -1304,8 +1304,8 @@ class Qdrant(ServedEngine):
                 raise RuntimeError(
                     f"qdrant {what}: status {c.status} unchanged for {self.STALL_S} s with no optimizer running: {cur}"
                 )
-            if time.time() - t0 > RUN_CAP_S:
-                raise RuntimeError(f"qdrant {what}: not green after {RUN_CAP_S} s: {cur}")
+            if time.time() - t0 > LARGE_RUN_CAP_S:
+                raise RuntimeError(f"qdrant {what}: not green after {LARGE_RUN_CAP_S} s: {cur}")
             time.sleep(1.0)
 
     def _trigger_optimizers(self):

@@ -75,7 +75,9 @@ def read_rows(path):
 
 
 def cmd_plan(a):
-    s = schedule.build_schedule(schedule.small_cells(engines.support_table()), seed=a.seed, **sq.needed_kwargs(a))
+    cells = schedule.cells_for_size(engines.support_table(), a.size)
+    control = schedule.CONTROL_CELL if a.size == "small" else "sqlite_vec1/sift10m"
+    s = schedule.build_schedule(cells, control=control, seed=a.seed, **sq.needed_kwargs(a))
     schedule.check_schedule(s)
     with open(a.out, "w", encoding="utf-8") as f:
         json.dump(s, f, indent=1)
@@ -92,7 +94,7 @@ def cmd_check_data(a):
             if not os.path.exists(p):
                 print(f"{ds_id}: base file missing")
                 continue
-            n = datasets.rows_in_file(p, spec.dim)
+            n = datasets.rows_in_file(p, spec.dim, dtype=spec.dtype)
             hdr = datasets.read_header(p)[0]
             print(
                 f"{ds_id}: base {n} rows from the file size (header says {hdr}); expected {spec.n_base}: {'ok' if n == spec.n_base else 'MISMATCH'}"
@@ -399,7 +401,7 @@ def cmd_build(a):
             continue
         argv = build_argv(arm, ds, extra, spec)
         # the build is a child process of this one: under the shared load cap (#866) it is ended from outside as a process group, its partial store removed and
-        # its container swept; the dataset's own size picks the figure (the lane's datasets are small today)
+        # its container swept; the dataset's own size picks the figure
         rc |= (
             limits.build_supervised(
                 a.workdir,
@@ -1018,15 +1020,17 @@ def cmd_make_smoke_data(a):
             continue
         for rel, n, part in ((spec.base, SMOKE_ROWS, "parts_base"), (spec.queries, SMOKE_QUERIES, "parts_query")):
             x = centers[rng.integers(0, SMOKE_CENTERS, n)] + 0.3 * rng.normal(size=(n, spec.dim)).astype(np.float32)
-            if (
-                spec.engine_metric in ("ip", "cosine")
-            ):  # inner-product and cosine embeddings are published unit length (Cohere, caselaw), and an engine that offers only the unit-length form of the distance needs it
+            if spec.dtype == "u1":
+                x = np.clip(np.rint(128 + 24 * x), 0, 255)
+            elif spec.similarities:
+                x *= 0.5 if part == "parts_base" else 0.03
+            elif spec.engine_metric in ("ip", "cosine"):
                 x /= np.linalg.norm(x, axis=1, keepdims=True)
             path = os.path.join(a.data_root, os.path.dirname(rel), part, "part000")
             os.makedirs(os.path.dirname(path), exist_ok=True)
             with open(path, "wb") as f:
                 f.write(np.array([n, spec.dim], dtype="<u4").tobytes())
-                f.write(x.astype("<f4").tobytes())
+                f.write(x.astype(spec.dtype).tobytes())
             print(f"{path}: {n} x {spec.dim}")
     return 0
 
@@ -1101,6 +1105,7 @@ def parser():
     p = argparse.ArgumentParser(prog="vector_lane")
     sub = p.add_subparsers(dest="cmd", required=True)
     s = sub.add_parser("plan")
+    s.add_argument("--size", choices=("small", "large"), default="small")
     sq.add_needed_args(s)
     s.add_argument("--out", required=True)
     s.add_argument("--seed", type=int, default=schedule.SEED)
@@ -1223,16 +1228,14 @@ def parser():
     s.add_argument("--out-dir", required=True)
     s.add_argument("--arms", nargs="*")
     s.add_argument("--cpus")
-    s.add_argument(
-        "--datasets", nargs="+", default=["caselaw1536", "sift1m", "caselaw1536-tenant", "caselaw1536-filtered"]
-    )
+    s.add_argument("--datasets", nargs="+", default=["cohere1m", "sift1m", "cohere1m-tenant", "cohere1m-filtered"])
     s.add_argument("--n-base", type=int, default=10_000)
     s.add_argument("--n-queries", type=int, default=100)
     s.add_argument("--durability", choices=engines.bc.CLASSES, default=engines.bc.DEFAULT_CLASS)
     s.set_defaults(f=cmd_smoke)
     s = sub.add_parser("make-smoke-data")
     s.add_argument("--data-root", required=True)
-    s.add_argument("--datasets", nargs="+", default=["caselaw1536", "sift1m"])
+    s.add_argument("--datasets", nargs="+", default=["cohere1m", "sift1m"])
     s.set_defaults(f=cmd_make_smoke_data)
     return p
 

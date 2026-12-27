@@ -1,10 +1,10 @@
-"""`changing_top10` (humemai/mmdbbench#907): one client adds, replaces, and deletes vectors between searches, on the store that the unfiltered `caselaw1536` cell has
+"""`changing_top10` (humemai/mmdbbench#907): one client adds, replaces, and deletes vectors between searches, on the store that the unfiltered text embedding cell has
 just loaded and searched. No second load. The cell's own row is written before this starts; this is a second row in its own file (`changes_rows.jsonl`), so nothing
 that reads the runs of the lane reads it as a run of the cell.
 
 One list of operations, the same for every database (seeded): 10,000 adds, 10,000 replaces, 5,000 deletes, 5,000 searches, mixed. It ends early after `CAP_S`, and
 the row says how many ran. The list does not grow with the data set: only the loaded store does. New and replacing vectors are the real rows of the base file after
-the loaded ones where the file has them; else (the published `caselaw1536` prefix ends at 1,000,000) a seeded perturbation of a loaded row, of unit length. Each
+the loaded ones where the file has them, otherwise a seeded perturbation of a loaded row. Each
 database writes in the form its vendor documents (`FORMS`), one operation per request or transaction, in the class the cell runs in; what it maintains by itself stays
 on, and nothing is run by hand. The answers are scored after the clock against the rows that were live at that search.
 """
@@ -22,7 +22,7 @@ from . import containers, datasets, limits, scoring
 from .engines import container_of
 
 WORKLOAD = "changing_top10"
-DATASET = "caselaw1536"
+DATASETS = {"cohere1m", "cohere10m", "caselaw1536"}
 SEED = 907
 COUNTS = {"add": 10_000, "replace": 10_000, "delete": 5_000, "search": 5_000}
 CAP_S = 300  # the timed operations of one run
@@ -41,8 +41,8 @@ LINE = (  # what a run prints of its second row
 
 
 def wanted(spec, row):
-    """The unfiltered `caselaw1536` cell, when its search gave answers (the effort it chose is the one the changes are searched with)."""
-    return spec.id == DATASET and row.get("outcome") in ("reached", "not reached")
+    """The unfiltered text embedding cell, when its search gave answers (the effort it chose is the one the changes are searched with)."""
+    return spec.id in DATASETS and row.get("outcome") in ("reached", "not reached")
 
 
 def make_ops(n, n_queries, counts=COUNTS, seed=SEED):
@@ -78,7 +78,7 @@ def make_ops(n, n_queries, counts=COUNTS, seed=SEED):
     return ops, np.array(sources, dtype=np.int64)
 
 
-def new_vectors(base, sources, after=None, seed=SEED):
+def new_vectors(base, sources, after=None, seed=SEED, *, keep_length=False):
     """(vectors, where they are from). `after`: real rows that were not loaded, used when there are enough of them."""
     m = len(sources)
     if after is not None and len(after) >= m:
@@ -89,8 +89,16 @@ def new_vectors(base, sources, after=None, seed=SEED):
     order = np.argsort(sources)  # read the mapped base in file order
     out = np.empty_like(noise)
     out[order] = np.asarray(base[sources[order]], dtype=np.float32)
+    if keep_length:
+        lengths = np.linalg.norm(out, axis=1, keepdims=True)
+        if not np.all(lengths > 0):
+            raise ValueError("cosine requires nonzero source rows")
+        out /= lengths
     out += noise
     out /= np.linalg.norm(out, axis=1, keepdims=True)
+    if keep_length:
+        out *= lengths
+        return out, f"a seeded angular perturbation (noise {NOISE} on the unit direction, source length restored)"
     return out, f"a seeded perturbation (noise of length {NOISE}, then unit length) of a loaded row"
 
 
@@ -299,14 +307,20 @@ def execute(engine, writer, ops, vectors, queries, cap_s, k=scoring.K):
     return secs, answers, done
 
 
-def score(base, queries, gt_ids, gt_scores, ops, vectors, answers, tol, k=scoring.K):
-    """(recall of each search, deleted rows returned, rows live at the end) by squared L2 (the published scores of the data set), against the rows that were live
-    when the search ran. The published top 100 of a query, less the rows changed by then, gives the best loaded rows; new vectors are scored here."""
+def score(base, queries, gt_ids, gt_scores, ops, vectors, answers, tol, k=scoring.K, *, metric="l2sq"):
+    """(recall of each search, deleted rows returned, rows live at the end) by the reference metric, against the rows that were live
+    when the search ran. The reference top 100 of a query, less the rows changed by then, gives the best loaded rows; new vectors are scored here."""
     n = len(base)
     changed = {}  # id -> number of its new vector, or None: deleted
     alive = np.zeros(len(vectors), dtype=bool)
     where = [i for i, (kind, _, _) in enumerate(ops) if kind == "search"][: len(answers)]
-    norms = np.einsum("ij,ij->i", vectors, vectors)
+    if metric == "cosine":
+        directions = vectors.astype(np.float64)
+        directions /= np.maximum(np.linalg.norm(directions, axis=1, keepdims=True), 1e-300)
+    elif metric == "l2sq":
+        norms = np.einsum("ij,ij->i", vectors, vectors)
+    else:
+        raise ValueError(f"unsupported update metric {metric}")
     recalls, dead, live = [], 0, n
     block, at = None, 0
     for kind, ident, ref in ops:
@@ -323,12 +337,17 @@ def score(base, queries, gt_ids, gt_scores, ops, vectors, answers, tol, k=scorin
             break
         if at % SCORE_BLOCK == 0:
             qs = np.stack([queries[ops[i][2]] for i in where[at : at + SCORE_BLOCK]]).astype(np.float32)
-            block = norms[None, :] + np.einsum("ij,ij->i", qs, qs)[:, None] - 2.0 * (qs @ vectors.T)
+            if metric == "cosine":
+                qs = qs.astype(np.float64)
+                qs /= np.maximum(np.linalg.norm(qs, axis=1, keepdims=True), 1e-300)
+                block = 1.0 - qs @ directions.T
+            else:
+                block = norms[None, :] + np.einsum("ij,ij->i", qs, qs)[:, None] - 2.0 * (qs @ vectors.T)
         q = queries[ref]
         best = [s for i, s in zip(gt_ids[ref], gt_scores[ref]) if int(i) not in changed][:k]
         if len(best) < k:  # so much of the published top 100 has changed that the loaded rows are scanned
             all_scores = np.concatenate(
-                [scoring.exact_scores_matrix("l2sq", np.asarray(base[s : s + 20_000]), q) for s in range(0, n, 20_000)]
+                [scoring.exact_scores_matrix(metric, np.asarray(base[s : s + 20_000]), q) for s in range(0, n, 20_000)]
             )
             all_scores[[i for i in changed if i < n]] = np.inf
             best = list(np.sort(all_scores)[:k])
@@ -346,7 +365,7 @@ def score(base, queries, gt_ids, gt_scores, ops, vectors, answers, tol, k=scorin
                 rows.append(vectors[new] if v in changed else base[v])
         hits = 0
         if rows and want:
-            hits = int(np.sum(scoring.exact_scores_matrix("l2sq", np.stack(rows), q) <= best[want - 1] + tol))
+            hits = int(np.sum(scoring.exact_scores_matrix(metric, np.stack(rows), q) <= best[want - 1] + tol))
         recalls.append(min(hits, want) / want if want else 1.0)
         at += 1
     return recalls, dead, live
@@ -355,7 +374,9 @@ def score(base, queries, gt_ids, gt_scores, ops, vectors, answers, tol, k=scorin
 def _fill(out, engine, ds, spec, data_root, smoke, cap_s):
     counts = {k: c // SMOKE_DIVISOR for k, c in COUNTS.items()} if smoke else COUNTS
     ops, sources = make_ops(ds.n_base, len(ds.queries), counts)
-    vectors, source = new_vectors(ds.base, sources, rows_after(spec, data_root, ds, len(sources)))
+    vectors, source = new_vectors(
+        ds.base, sources, rows_after(spec, data_root, ds, len(sources)), keep_length=spec.similarities
+    )
     writer = FORMS[engine.arm](engine)
     t0 = time.perf_counter()
     writer.prepare()
@@ -363,6 +384,8 @@ def _fill(out, engine, ds, spec, data_root, smoke, cap_s):
         {
             "prepare_s": time.perf_counter() - t0,
             "new_vectors": source,
+            "evaluation_queries": len(ds.queries),
+            "score_metric": spec.score_metric,
             "ops_planned": len(ops),
             "op_cap_s": cap_s,
             "write_form_doc": (writer.__doc__ or "").strip(),
@@ -385,7 +408,9 @@ def _fill(out, engine, ds, spec, data_root, smoke, cap_s):
     for kind, values in secs.items():
         s = scoring.latency_summary(values)
         out.update({f"{kind}_ops": len(values), f"{kind}_p50_ms": s["p50_ms"], f"{kind}_p99_ms": s["p99_ms"]})
-    recalls, dead, live = score(ds.base, ds.queries, ds.gt_ids, ds.gt_scores, ops[:done], vectors, answers, spec.tol)
+    recalls, dead, live = score(
+        ds.base, ds.queries, ds.gt_ids, ds.gt_scores, ops[:done], vectors, answers, spec.tol, metric=spec.score_metric
+    )
     fifth = max(1, len(recalls) // 5)
     rec = float(np.mean(recalls)) if recalls else None
     out.update(
@@ -403,7 +428,7 @@ def _fill(out, engine, ds, spec, data_root, smoke, cap_s):
 
 
 def run(engine, row, ds, spec, data_root, left_s=None):
-    """The second row of a cell. `row`: the cell's own row, already written; `ds`: the data set with all its queries; `left_s`: seconds left of the cell's limit.
+    """The second row of a cell. `row`: the cell's own row, already written; `ds`: the data set with held-out queries; `left_s`: seconds left of the cell's limit.
     A failure is this row's outcome and never the cell's."""
     smoke = row.get("scale") == "smoke"
     cap_s = SMOKE_CAP_S if smoke else CAP_S

@@ -142,27 +142,30 @@ class FakeWriter:
             del self.e.rows[ident]
 
 
-def run(tmp_path, monkeypatch, left_s=None, writer=FakeWriter, **attrs):
+def run(tmp_path, monkeypatch, left_s=None, writer=FakeWriter, dataset="caselaw1536", **attrs):
     rng = np.random.default_rng(7)
     for name, rows in (("b.bin", rng.normal(size=(2000, 8))), ("q.bin", rng.normal(size=(50, 8)))):
-        rows /= np.linalg.norm(rows, axis=1, keepdims=True)
+        if dataset == "caselaw1536":
+            rows /= np.linalg.norm(rows, axis=1, keepdims=True)
         with open(tmp_path / name, "wb") as f:
             f.write(struct.pack("<II", len(rows), 8))
             f.write(rows.astype("f4").tobytes())
-    spec = dataclasses.replace(datasets.SPECS["caselaw1536"], dim=8, queries="q.bin")
-    monkeypatch.setitem(datasets.SPECS, "caselaw1536", spec)
+    spec = dataclasses.replace(datasets.SPECS[dataset], dim=8, queries="q.bin")
+    monkeypatch.setitem(datasets.SPECS, dataset, spec)
     monkeypatch.setitem(engines.ENGINES, "fake_changes", type("F", (Fake,), attrs))
     monkeypatch.setitem(changes.FORMS, "fake_changes", writer)
     seen = []
 
     def after(engine, row, ds):
         first = dict(row)
+        expected = np.fromfile(tmp_path / "q.bin", dtype="<f4", offset=8).reshape(-1, 8)
+        np.testing.assert_array_equal(ds.queries, expected[np.arange(50) % 5 != 4])
         seen.extend([first, changes.run(engine, row, ds, spec, str(tmp_path), left_s)])
         assert row == first  # the second row leaves the cell's own as it was
 
     row = cell.run_cell(
         "fake_changes",
-        "caselaw1536",
+        dataset,
         1,
         "solo",
         data_root=str(tmp_path),
@@ -177,8 +180,9 @@ def run(tmp_path, monkeypatch, left_s=None, writer=FakeWriter, **attrs):
     return seen
 
 
-def test_the_cell_row_is_complete_before_the_changes_run_on_the_same_engine(tmp_path, monkeypatch):
-    first, second = run(tmp_path, monkeypatch)
+@pytest.mark.parametrize("dataset", ["caselaw1536", "cohere1m", "cohere10m"])
+def test_the_cell_row_is_complete_before_the_changes_run_on_the_same_engine(tmp_path, monkeypatch, dataset):
+    first, second = run(tmp_path, monkeypatch, dataset=dataset)
     assert first["workload"] == cell.WORKLOAD and first["ended_at"] and first["p50_ms"] > 0
     assert second["error"] is None, second["error"]
     assert second["workload"] == "changing_top10" and second["outcome"] == "reached" and second["recall10"] == 1.0

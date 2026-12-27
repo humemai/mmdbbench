@@ -175,7 +175,7 @@ def test_the_vector_lane_list_matches_the_kit():
 def test_judge_vector_fails_low_recall_a_wrong_class_and_a_read_back_that_failed():
     ok = {
         "backend": "qdrant",
-        "dataset": "caselaw1536",
+        "dataset": "cohere1m",
         "outcome": "reached",
         "recall10": 0.97,
         "gt_source": "bruteforce-smoke",

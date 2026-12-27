@@ -589,13 +589,13 @@ def test_qdrant_index_build_wait_has_no_cap_below_the_run_cap(monkeypatch):
     """The build wait must not end a run before the registered run cap does (#576)."""
     import sys
     import types
-    from vector_lane.schedule import RUN_CAP_S
+    from vector_lane.schedule import LARGE_RUN_CAP_S
 
     monkeypatch.setitem(sys.modules, "qdrant_client", types.SimpleNamespace(models=types.SimpleNamespace()))
     waits = []
     monkeypatch.setattr(engines, "wait_until", lambda fn, what, seconds=120: waits.append((what, seconds)))
     engines.Qdrant.__new__(engines.Qdrant).build_index()
-    assert [w for w in waits if "green" in w[0]] and all(sec == RUN_CAP_S for _, sec in waits)
+    assert [w for w in waits if "green" in w[0]] and all(sec == LARGE_RUN_CAP_S for _, sec in waits)
 
 
 def test_arangodb_is_pinned_expresses_every_metric_and_sets_waitforsync_by_class():

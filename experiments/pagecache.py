@@ -30,6 +30,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 
 _libc = ctypes.CDLL(ctypes.util.find_library("c"), use_errno=True)
 # ctypes defaults to a 32-bit int return, which TRUNCATES the 64-bit pointer
@@ -189,6 +190,30 @@ def _files(root):
     return sorted(out)
 
 
+# The kernel can hold a page for a moment itself (writeback that just ended, reclaim or compaction on a busy host), also when no process uses the file, and then it does not drop it:
+# 2 of 16,133 pages of a stopped PostgreSQL stayed on 2026-12-27. So the files with pages left are dropped again, a few times; what is still there after that is refused as before.
+DROP_RETRIES = 5
+DROP_RETRY_S = 0.1
+
+
+def _drop_file(p):
+    """Flush and drop one file. (pages before, pages after, pages in all, bytes)"""
+    try:
+        fd = os.open(p, os.O_RDONLY)
+    except OSError as e:
+        raise RuntimeError(f"cannot open {p} to drop it: {e}") from e
+    try:
+        os.fsync(fd)  # the dirty pages of THIS file; DONTNEED declines to drop them
+        before, total = resident_pages(p)
+        os.posix_fadvise(fd, 0, 0, os.POSIX_FADV_DONTNEED)
+        after, _ = resident_pages(p)
+        return before, after, total, os.fstat(fd).st_size
+    except OSError as e:
+        raise RuntimeError(f"cannot read the residency of {p}: {e}") from e
+    finally:
+        os.close(fd)
+
+
 def evict(root, verify=True, tolerance_pages=0):
     """Drop `root` (a file or a directory tree) from the page cache, and prove it.
 
@@ -199,25 +224,19 @@ def evict(root, verify=True, tolerance_pages=0):
     """
     kind = check_placement(root)
     paths = _files(root)
-    before = after = total = total_bytes = 0
+    before = total = total_bytes = 0
+    left = {}  # file: its pages that stayed
     for p in paths:
-        try:
-            fd = os.open(p, os.O_RDONLY)
-        except OSError as e:
-            raise RuntimeError(f"cannot open {p} to drop it: {e}") from e
-        try:
-            os.fsync(fd)  # the dirty pages of THIS file; DONTNEED declines to drop them
-            r, n = resident_pages(p)
-            before += r
-            total += n
-            os.posix_fadvise(fd, 0, 0, os.POSIX_FADV_DONTNEED)
-            total_bytes += os.fstat(fd).st_size
-            r2, _ = resident_pages(p)
-            after += r2
-        except OSError as e:
-            raise RuntimeError(f"cannot read the residency of {p}: {e}") from e
-        finally:
-            os.close(fd)
+        b, a, n, size = _drop_file(p)
+        before, total, total_bytes = before + b, total + n, total_bytes + size
+        if a:
+            left[p] = a
+    for _ in range(DROP_RETRIES if verify else 0):
+        if sum(left.values()) <= tolerance_pages:
+            break
+        time.sleep(DROP_RETRY_S)
+        left = {p: a for p in left if (a := _drop_file(p)[1])}
+    after = sum(left.values())
     if verify and after > tolerance_pages:
         raise RuntimeError(
             f"{after} pages of {root} survived eviction (was {before}). "

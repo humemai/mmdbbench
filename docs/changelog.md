@@ -84,6 +84,8 @@ Vector lane limits and effort, 2026-12-22 ([#881](https://github.com/humemai/mmd
 
 Both sizes in one run, 2026-12-21 ([#174](https://github.com/humemai/mmdbbench/issues/174)): a published run puts the small and the large size in one permuted pass with the same cores per cell, and the small cells repeat in whole rounds while the large cells run. Work for the project itself runs the small size only.
 
+The [EX63 proposal of 2026-12-27](decisions.md#proposed-cpu-allocation-for-large-tests-on-ex63-2026-12-27) separates the sizes and assigns a different CPU quota to each. Run 26.12.1 covers the small datasets only.
+
 Large size limits, 2026-12-21 ([#174](https://github.com/humemai/mmdbbench/issues/174)): the load with its index build and the whole cell have 36,000 s each at the large size, ten times the small limits, and one query keeps 300 s.
 
 Time limits from outside, 2026-12-21 ([#866](https://github.com/humemai/mmdbbench/issues/866)): every lane's cell runs under a limit of 3,600 s at the small size, enforced from outside the process, and the vector lane's store build and the untimed checks have the load limit. A hung engine can no longer hold the host.

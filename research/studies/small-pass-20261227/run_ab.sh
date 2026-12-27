@@ -555,7 +555,8 @@ data_label() { # $1: lane, $2: group (empty: every engine)
     ts) mkdir -p "$TS_WORK" "$TS_DATA"
         build_tsbs || return 1
         lane_env ts sqlite || return 1
-        for ph in inputs check; do "${X[@]}" TSBS_GEN="$TSBS_GEN_BIN" TS_ADOPT="$TS_ADOPT" TS_ADOPT_RECORD="$TS_ADOPT_RECORD" TS_TSBS_COMMIT="$TS_TSBS_COMMIT" OUT="$ph" bash "$(EXP)/time_series_lane/run_ab.sh" || return 1; done
+        # from the data folder: the TSBS generator reads any `config.*` of its working folder as its own settings, and this kit's folder has a config.env
+        for ph in inputs check; do (cd "$TS_DATA" && "${X[@]}" TSBS_GEN="$TSBS_GEN_BIN" TS_ADOPT="$TS_ADOPT" TS_ADOPT_RECORD="$TS_ADOPT_RECORD" TS_TSBS_COMMIT="$TS_TSBS_COMMIT" OUT="$ph" bash "$(EXP)/time_series_lane/run_ab.sh") || return 1; done
         ls "$TS_DATA"/append/*.lp.gz > /dev/null || return 1 # the `append` cell's readings (#908)
         # the two independent engines that must agree come first (#815); SQLite is in the roster too and is named once
         list="$TS_REAL_CHECK"; local b; for b in ${TS_BACKENDS//,/ }; do case ",$list," in *",$b,"*) ;; *) list="$list,$b" ;; esac; done ;;

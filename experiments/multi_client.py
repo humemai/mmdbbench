@@ -109,6 +109,9 @@ def matrix():
             cls = registry[backend]
             for suite, reads, writes, missing in WORKLOADS[lane]:
                 candidate = bool(reads or writes)
+                view_repeat = lane == "graph" and backend.endswith("_nogav") and suite == "OLTP"
+                if view_repeat:
+                    missing = "G01-G05 point reads"
                 yield {
                     "lane": lane,
                     "suite": suite,
@@ -119,7 +122,7 @@ def matrix():
                     "concurrent_reads": reads,
                     "concurrent_writes": writes,
                     "missing_concurrent_path": missing,
-                    "inapplicable": "writes" if suite in READ_ONLY else "",
+                    "inapplicable": "writes" if suite in READ_ONLY or view_repeat else "",
                     "client_model": client_model(lane, cls) if candidate else "unverified",
                     "restriction": restriction(lane, backend, candidate),
                     "pilot": "read, disjoint update, hot row update"
@@ -150,7 +153,7 @@ def sqlite_store(root, count, cleanup_errors):
             session.cx.execute(f"PRAGMA busy_timeout={DEADLINE * 1000}")
             if session.cx.execute("PRAGMA journal_mode").fetchone()[0] != "wal":
                 raise RuntimeError("expected WAL")
-            yield session, id(session.cx)
+            yield session, session.cx
         finally:
             session.close()
 
@@ -331,7 +334,7 @@ def run_trial(connect, mode, initial, streams, expected):
                         result = "success"
                     except Exception as exc:
                         result = "error"
-                        if getattr(exc, "sqlite_errorname", "") in ("SQLITE_BUSY", "SQLITE_LOCKED"):
+                        if (getattr(exc, "sqlite_errorname", "") or "").startswith(("SQLITE_BUSY", "SQLITE_LOCKED")):
                             result = "busy"
                         if isinstance(exc, TimeoutError) or type(exc).__name__ == "TimeoutError":
                             result = "timeout"
@@ -390,9 +393,16 @@ def pilot(backend, clients):
         raise ValueError(f"client count must be one of {COUNTS}")
     for mode, initial, streams, expected in plans(clients):
         cleanup_errors = []
-        with tempfile.TemporaryDirectory(dir="/tmp") as temp:
-            with store(Path(temp), len(initial), cleanup_errors) as connect:
-                result = run_trial(connect, mode, initial, streams, expected)
+        try:
+            with tempfile.TemporaryDirectory(dir="/tmp") as temp:
+                with store(Path(temp), len(initial), cleanup_errors) as connect:
+                    result = run_trial(connect, mode, initial, streams, expected)
+        except BaseException as exc:
+            if isinstance(exc, subprocess.CalledProcessError) and exc.stderr:
+                exc.add_note(str(exc.stderr).strip())
+            for error in cleanup_errors:
+                exc.add_note(error)
+            raise
         if cleanup_errors:
             result["errors"].extend(cleanup_errors)
             result["ok"] = False

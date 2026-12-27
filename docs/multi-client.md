@@ -59,7 +59,7 @@ A client issues one logical request, waits for its outcome, and then sends the n
 
 ## Untimed correctness pilot
 
-Run these commands from the repository root. The matrix reads the lane registries and the small-pass roster. Each pilot prints one JSON record per workload and client count. Both pilots keep their tiny, untimed fixtures in private temporary directories under `/tmp`. Redis needs Docker and the local image pinned by `KVRedis.IMAGE`.
+Run these commands from the repository root. The matrix reads the lane registries and the small-pass roster. Each pilot prints one JSON record per workload and client count. Both pilots keep their tiny, untimed fixtures in private temporary directories under `/tmp`. Setup failures stop the pilot before a trial record is available. The Redis pilot needs a local Docker daemon without user namespace remapping and the local image pinned by `KVRedis.IMAGE`.
 
 ```sh
 uv run --no-project --with numpy==2.5.5 python -I experiments/multi_client.py matrix

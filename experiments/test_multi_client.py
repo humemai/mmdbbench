@@ -29,6 +29,8 @@ def test_matrix_matches_kit_deployments():
     writers = [r for r in rows if r["backend"] == "humemdb" and r["concurrent_writes"]]
     assert {r["lane"] for r in writers} == {"table", "document", "kv"}
     assert all(r["restriction"] == "one writer at a time" for r in writers)
+    repeat = [r for r in rows if r["backend"].endswith("_nogav") and r["suite"] == "OLTP"]
+    assert repeat and all(r["inapplicable"] == "writes" and "G10" not in r["missing_concurrent_path"] for r in repeat)
 
 
 def test_sqlite_shared_store(tmp_path, monkeypatch):
@@ -81,7 +83,7 @@ def test_failed_operation_is_not_retried(kind):
                 import sqlean
 
                 exc = sqlean.OperationalError("database is locked")
-                exc.sqlite_errorname = "SQLITE_BUSY"
+                exc.sqlite_errorname = "SQLITE_BUSY_SNAPSHOT"
                 raise exc
             raise ConnectionError("Redis socket is busy")
 

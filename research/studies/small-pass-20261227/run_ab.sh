@@ -183,6 +183,7 @@ build_envs() {
     make_env jvm "${DEPS[@]}" > /dev/null || return 1
     make_env native "${NDEPS[@]}" > /dev/null || return 1
     use_envs built || return 1
+    python_note >> "$R/env.txt"
     printf '%s\n' "$MMDB_HARNESS_COMMIT" > "$WORK_ROOT/envs.built"
 }
 # use_envs [built]: the two environments as `envs` left them, checked, never written
@@ -674,7 +675,9 @@ run() {
     envs) pinned_harness || return $?; build_envs ;;
     audit) audit_threads ;;
     smoke) smoke ;;
-    smoke-vector) SMOKE_ONLY=vector; smoke ;;
+    smoke-vector) # the vector lane is the last one and a smoke stops at its first failure: a smoke that failed there has passed every other lane
+        case "$(grep -E '^SMOKE .* FAILED' "$HERE/results/smoke/run.log" | tail -n 1)" in "SMOKE vector "*) ;; *) echo "the last smoke did not fail at the vector lane: run OUT=smoke"; return 4 ;; esac
+        SMOKE_ONLY=vector; smoke ;;
     dry-run)
         pinned_harness || return $?
         need_shape; use_envs || return $?
@@ -758,6 +761,9 @@ cpu_note() {
     printf 'cpu %s\n' "$(awk -F': ' '/^model name/ {print $2; exit}' /proc/cpuinfo)"
     printf 'cpu_instructions %s\n' "$(awk '/^flags/ {for (i = 3; i <= NF; i++) if ($i ~ /^(sse4_2|fma|f16c|avx|avx2|avx_vnni|avx512.*|avx10.*|amx_.*)$/) printf "%s ", $i; exit}' /proc/cpuinfo)"
     printf 'kernel %s\n' "$(uname -r)"
+    [ "$OUT" = envs ] || python_note # `envs` writes it when they are built
+}
+python_note() {
     local p; for p in jvm native; do [ ! -x "$WORK_ROOT/env-$p/.venv/bin/python" ] || printf 'python_env_%s %s\n' "$p" "$("$WORK_ROOT/env-$p/.venv/bin/python" -V)"; done
     printf 'python_vector_cells %s\n' "$VEC_PYTHON"
 }

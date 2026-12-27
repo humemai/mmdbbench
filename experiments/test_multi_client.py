@@ -96,6 +96,8 @@ def test_failed_operation_is_not_retried(kind):
     assert not result["ok"]
     assert result["attempted"] == result["failed"] == result["unfinished"] == 1
     assert result["busy"] == (kind == "busy")
+    assert result["final_snapshots_verified"] == 0
+    assert len(result["errors"]) == 1
     assert result["successful"] == 0
 
 
@@ -118,8 +120,9 @@ def test_drain_barrier_allows_a_whole_stream_of_on_time_requests(monkeypatch):
 
     result = pilot.run_trial(connect, "read", initial, [[("a", initial["a"])] * 16], initial)
     assert result["ok"]
-    assert waits[0] == pilot.DEADLINE
+    assert waits[0] >= 3 * pilot.DEADLINE
     assert waits[1] >= 16 * pilot.DEADLINE
+    assert result["final_snapshots_verified"] == 1
 
 
 def test_redis_starts_only_after_ping_and_preserves_a_trial_on_server_exit(tmp_path, monkeypatch):
@@ -176,7 +179,7 @@ def test_redis_starts_only_after_ping_and_preserves_a_trial_on_server_exit(tmp_p
     monkeypatch.setattr(pilot, "plans", lambda clients: [("read", {}, [[]], {})])
     monkeypatch.setattr(pilot, "run_trial", lambda *args: {"errors": ["server exited"], "ok": False})
     row = next(pilot.pilot("redis", 1))
-    assert row["errors"] == ["server exited", "docker stop: No such container"]
+    assert row["errors"] == ["server exited", f"docker stop {calls[0]}: No such container"]
     assert not row["ok"]
     assert not list(home.iterdir())
 

@@ -253,15 +253,15 @@ def redis_store(root, count, cleanup_errors):
         yield connect
     finally:
         # A server that exited first has already been removed by --rm. Keep the trial record.
-        try:
-            with engines.tl.term_deferred():
+        with engines.tl.term_deferred():
+            try:
                 stopped = subprocess.run(
                     ["docker", "stop", container], capture_output=True, text=True, start_new_session=True
                 )
-            if stopped.returncode:
-                cleanup_errors.append(f"docker stop: {stopped.stderr.strip()}")
-        except OSError as exc:
-            cleanup_errors.append(f"docker stop: {exc}")
+                if stopped.returncode:
+                    cleanup_errors.append(f"docker stop {container}: {stopped.stderr.strip()}")
+            except OSError as exc:
+                cleanup_errors.append(f"docker stop {container}: {exc}")
 
 
 def snapshot(session):
@@ -301,8 +301,10 @@ def plans(clients):
 
 def run_trial(connect, mode, initial, streams, expected):
     clients = len(streams)
-    barrier = threading.Barrier(clients, timeout=DEADLINE)
+    barrier = threading.Barrier(clients, timeout=5 * DEADLINE)
     drain_timeout = DEADLINE * (1 + max(map(len, streams)))
+    planned = sum(map(len, streams))
+    checked = []
     identities = set()
     events = []
     errors = []
@@ -353,8 +355,12 @@ def run_trial(connect, mode, initial, streams, expected):
                         break
                 barrier.wait(timeout=drain_timeout)
                 drained = True
-                if snapshot(session) != expected:
-                    raise ValueError("final snapshot mismatch")
+                # A failed write may have committed. Only compare with the full plan on success.
+                if outcomes["success"] == planned:
+                    if snapshot(session) != expected:
+                        raise ValueError("final snapshot mismatch")
+                    with gate:
+                        checked.append(index)
         except Exception as exc:
             if not drained:
                 barrier.abort()
@@ -368,8 +374,8 @@ def run_trial(connect, mode, initial, streams, expected):
         active += event
         peak = max(active, peak)
     attempted = len(events) // 2
-    planned = sum(map(len, streams))
     return {
+        "final_snapshots_verified": len(checked),
         "mode": mode,
         "clients": clients,
         "connections": len(identities),
@@ -401,7 +407,7 @@ def pilot(backend, clients):
             if isinstance(exc, subprocess.CalledProcessError) and exc.stderr:
                 exc.add_note(str(exc.stderr).strip())
             for error in cleanup_errors:
-                exc.add_note(error)
+                print(error, file=sys.stderr, flush=True)
             raise
         if cleanup_errors:
             result["errors"].extend(cleanup_errors)
@@ -417,9 +423,8 @@ def main():
     if args.command == "matrix":
         print(json.dumps(list(matrix()), indent=2))
         return 0
-    if args.command == "redis":
-        _, engines = kv_modules()
-        engines.tl.install_term_handlers()
+    _, engines = kv_modules()
+    engines.tl.install_term_handlers()
     ok = True
     for count in args.clients:
         for result in pilot(args.command, count):

@@ -80,6 +80,36 @@ def test_a_file_held_mapped_stays_and_is_refused(d):
     assert pagecache.evict(p)["pages_after"] == 0  # after the unmap it goes
 
 
+def test_a_page_the_kernel_holds_for_a_moment_is_dropped_on_a_later_try(d, monkeypatch):
+    p = os.path.join(d, "f")
+    _write(p, sync=True)
+    _warm(p)
+    real, calls = os.posix_fadvise, []
+
+    def first_two_do_nothing(*a):
+        calls.append(a)
+        if len(calls) > 2:
+            real(*a)
+
+    monkeypatch.setattr(pagecache, "DROP_RETRY_S", 0)
+    monkeypatch.setattr(os, "posix_fadvise", first_two_do_nothing)
+    info = pagecache.evict(p)
+    assert info["pages_before"] > 0 and info["pages_after"] == 0
+    assert len(calls) >= 3  # a busy host can need one more
+
+
+def test_a_drop_that_never_works_is_refused_after_the_last_try(d, monkeypatch):
+    p = os.path.join(d, "f")
+    _write(p, sync=True)
+    _warm(p)
+    calls = []
+    monkeypatch.setattr(pagecache, "DROP_RETRY_S", 0)
+    monkeypatch.setattr(os, "posix_fadvise", lambda *a: calls.append(a))
+    with pytest.raises(RuntimeError, match="survived eviction"):
+        pagecache.evict(p)
+    assert len(calls) == 1 + pagecache.DROP_RETRIES
+
+
 def test_tolerance_is_a_small_explicit_allowance(d):
     p = os.path.join(d, "f")
     _write(p, mib=1, sync=True)

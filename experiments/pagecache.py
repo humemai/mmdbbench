@@ -282,7 +282,17 @@ def evict_volumes(volumes, image=None, binds=(), verify=True, tolerance_pages=0,
     """
     image = image or HELPER_IMAGE
     mounts = [f"{v}:/v/{i}:ro" for i, v in enumerate(list(volumes) + list(binds))]
-    args = ["docker", "run", "--rm", *_hostjob().JOB_LABEL, *_hostjob().memory_flags("256m"), "--entrypoint", "python3"]
+    args = [
+        "docker",
+        "run",
+        "--rm",
+        "--label",
+        "mmdb.table_lanes=1",
+        *_hostjob().JOB_LABEL,
+        *_hostjob().memory_flags("256m"),
+        "--entrypoint",
+        "python3",
+    ]
     for m in mounts:
         args += ["-v", m]
     args += ["-v", f"{os.path.abspath(__file__)}:/pc/pagecache.py:ro", image, "/pc/pagecache.py", "--json"]

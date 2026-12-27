@@ -329,18 +329,26 @@ def tl_label():
     return table_engines.LABEL
 
 
-def test_the_driver_does_not_call_a_lifecycle_container_foreign(monkeypatch):
+@pytest.mark.parametrize("unit", ["", "study.service"])
+def test_foreign_check_reads_the_cache_helper_and_servers_in_one_snapshot(monkeypatch, unit):
     import lifecycle_served
 
-    ours = ["abc"]
+    assert lifecycle_served.LABEL == tl_label()
+    monkeypatch.setenv("HUMEMOPS_JOB", unit)
+    calls = []
 
-    def fake_docker(*a):
-        if "label=" + lifecycle_served.LABEL in a:
-            return ours
-        return ["abc", "other"]
+    def snapshot(*args):
+        calls.append(args)
+        assert args[:2] == ("ps", "--format")
+        if unit:
+            assert "humemops.job" in args[2]
+            return [f"server|{unit}", f"helper|{unit}", "other|", "different|other.service"]
+        assert "mmdb.table_lanes" in args[2]
+        return ["server|1", "helper|1", "other|"]
 
-    monkeypatch.setattr(driver, "_docker", fake_docker)
-    assert driver.foreign_containers() == ["other"]
+    monkeypatch.setattr(driver, "_docker_lines", snapshot)
+    assert driver.foreign_containers() == (["other", "different"] if unit else ["other"])
+    assert len(calls) == 1
 
 
 def test_a_wrapper_package_variable_replaces_its_default_in_deps_and_the_start_check(tmp_path, monkeypatch):

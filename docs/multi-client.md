@@ -4,7 +4,7 @@ Design proposal for [#1065](https://github.com/humemai/mmdbbench/issues/1065). T
 
 ## Which databases to test
 
-Start with every deployment in the [small study configuration](../research/studies/small-pass-20261227/config.env). Run each workload below on each listed deployment for its model. Keep the four ArcadeDB builds separate (embedded JVM, embedded native, server JVM, and server native), and both SurrealDB deployments separate. The common group is these six deployments plus HumemDB. A listed deployment is a candidate, not a claim that every operation works.
+Start with every deployment in the [small study configuration](../research/studies/small-pass-20261227/config.env). Run each workload below on each listed deployment for its model. Keep the four ArcadeDB builds separate (embedded JVM, embedded native, server JVM, and server native), and both SurrealDB deployments separate. The common group includes these six deployments, ArangoDB, and HumemDB. A listed deployment is a candidate, not a claim that every operation works.
 
 | Model | Candidates | Workloads |
 | --- | --- | --- |

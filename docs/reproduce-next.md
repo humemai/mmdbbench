@@ -632,6 +632,8 @@ The next small pass is one kit, `research/studies/small-pass-20261227`. It runs 
 
 The sections below run one lane by itself. Each lane's `run_ab.sh` still has a `solo` step (one cell at a time), which the next small pass does not use. The workers follow from your machine: one per physical core of one kind, from the cores in `HUMEM_HOST_CPUS` or, without it, the cores the process may run on (`experiments/worker_sets.py`, which prints the sets and the idle cpus). `plan` and `parallel` also need `--budget-gb` (memory for all cells together), and `--margin-mb` (added to each cell's memory need). With no solo figures, `plan` also needs `--peak-fallback-gb`, the memory limit of a cell whose peak is not known yet. The values in the examples are placeholders for a small machine.
 
+The following examples exercise individual lanes with their own settings. For the one-client run of 26.12.1, follow [the small pass kit](#the-next-small-pass), which selects `--part one` across lanes. The standalone document and text examples also exercise eight-client workloads.
+
 ## Table lanes: harness and smoke
 
 ### table_lanes: the table lanes, small size, mixed pass
@@ -706,7 +708,7 @@ uv run python -I experiments/table_lanes/openalex/oa_cli.py flatten --subset "$S
 
 ## Document lanes: harness and smoke
 
-The harness of document OLTP and document OLAP (D01 to D21 of [The next design](next-design.md)) is `experiments/document_lanes`, and its rules are fixed in `experiments/document_lanes/PREREG-document-lanes.md` before any timed run. It shares the driver, schedule, and verdict code of the table lanes. Run 26.12.1 uses only the one-client variants of D01 and D04a. Every write cell runs in the durability class `bounded`, with the setting read back onto the row, and D02 also runs once at `strict` as the check cell.
+The harness of document OLTP and document OLAP (D01 to D21 of [The next design](next-design.md)) is `experiments/document_lanes`, and its rules are fixed in `experiments/document_lanes/PREREG-document-lanes.md` before any timed run. It shares the driver, schedule, and verdict code of the table lanes. The standalone example includes D01 and D04a at both one and eight clients. Every write cell runs in the durability class `bounded`, with the setting read back onto the row, and D02 also runs once at `strict` as the check cell.
 
 The data is the published OpenAlex works: the 500,000 works of the small size are loaded, and the works of the next 12,000 ranks are the insert set. `make-inputs` takes the small size (`--small`), a folder of works that holds those ranks (`--pool`, the large size here), and the ranked id list. It loads exactly the `--k` works with the lowest ranks: a small file that holds only those is linked, and one that holds others too is copied without them. It then extracts the insert set, stops if either count is off, and writes `inputs.json` with the SHA-256 of every file. `check-data` stops on a difference. Fetch both sizes first (`fetch-small.sh openalex-works` and `fetch-large.sh openalex-works-large`).
 
@@ -722,9 +724,9 @@ for b in sqlite humemdb; do                                     # the in-process
   "${DL[@]}" capabilities --data-root $ROOT --work $W --backend $b     # untimed: works or cannot, with the statement
 done
 Q=(--backends sqlite,humemdb --budget-gb 16 --margin-mb 256)
-"${DL[@]}" plan --data-root $ROOT --work $W --run-name 26.12.1 "${Q[@]}" --peak-fallback-gb 8
-"${DL[@]}" parallel --data-root $ROOT --work $W --run-name 26.12.1 "${Q[@]}"
-"${DL[@]}" analyze --data-root $ROOT --work $W --run-name 26.12.1
+"${DL[@]}" plan --data-root $ROOT --work $W --run-name document-example "${Q[@]}" --peak-fallback-gb 8
+"${DL[@]}" parallel --data-root $ROOT --work $W --run-name document-example "${Q[@]}"
+"${DL[@]}" analyze --data-root $ROOT --work $W --run-name document-example
 ```
 
 `prepare` draws a read binding only from values that match at least 20 works (a D07a predicate matches 10 to 30 works), counts the works every binding matches apart from the draw, writes the counts into `params.json` as `match_counts`, and stops when one is outside its rule. The smoke profiles scale the floor to their small pools. `experiments/document_lanes/run_ab.sh` runs the same steps as one claim per phase for a host's Worker. The smoke runs every step on a tiny data root and prints one line per cell and engine from the rows it wrote (it is never a result of the study): `"${DL[@]}" smoke --work $HOME/build-scratch/document_lanes-smoke` uses synthetic works, and `--pool DIR --profile micro` takes a data root that holds `load/` and `insert/`. `--parallel` also plans and runs the parallel pass. CI has an adapter smoke job for each database (`experiments/adapter_ci.py matrix`).
@@ -796,7 +798,7 @@ LDBC SNB BI (BI1 to BI20) is off by default in the same way, as a suite of the O
 
 ## Key-value lane: harness and smoke
 
-The harness of the key-value lane (YCSB 0.17.0 workloads, section 3.9 of [The next design](next-design.md)) is `experiments/key_value_lane`, and its rules are fixed in `experiments/key_value_lane/PREREG-key-value-lane.md` before any timed run. It shares the driver, schedule, and verdict code of the table lanes. A cell is a workload at a client count and, for the workloads that write, the class `bounded`. Run 26.12.1 uses workloads A to F at one client, and a timed run ends after 120 s or 1,000,000 operations, whichever comes first. Workload A at one client also runs once at `strict`, the check cell. For other studies, 8 or 32 clients are options (`--clients`), and `--workloads` picks a subset of the six. The databases are those of [the next small pass](#the-next-small-pass), each with the durability class set explicitly and read back onto the row; `sync-check` counts the sync calls of a class against its commits.
+The harness of the key-value lane (YCSB 0.17.0 workloads, section 3.9 of [The next design](next-design.md)) is `experiments/key_value_lane`, and its rules are fixed in `experiments/key_value_lane/PREREG-key-value-lane.md` before any timed run. It shares the driver, schedule, and verdict code of the table lanes. A cell is a workload at a client count and, for the workloads that write, the class `bounded`. Run 26.12.1 uses workloads A to F at one client, and a timed run ends after 120 s or 1,000,000 operations, whichever comes first. Workload A at one client also runs once at `strict`, the check cell. The standalone default is `--clients 1,8`. The example selects `--clients 1`, and `--workloads` picks a subset of the six. The databases are those of [the next small pass](#the-next-small-pass), each with the durability class set explicitly and read back onto the row; `sync-check` counts the sync calls of a class against its commits.
 
 YCSB 0.17.0 has no seed, so the harness generates the request stream of each workload once by the rules of the 0.17.0 sources, writes it as a trace file with a SHA-256, and every engine replays that file. The values follow the `dataintegrity=true` template of YCSB, and every read, scan, and the final table are checked against it outside the clock. There are no data files to download.
 
@@ -813,9 +815,9 @@ for b in sqlite humemdb; do                                # the in-process engi
   for d in bounded strict; do $KV sync-check --data-root $ROOT --work $W --backend $b --durability $d; done   # untimed: sync calls against commits (in-process engines)
 done
 Q=(--backends sqlite,humemdb --budget-gb 16 --margin-mb 256)
-$KV plan --data-root $ROOT --work $W --run-name 26.12.1 "${Q[@]}" --peak-fallback-gb 8
-$KV parallel --data-root $ROOT --work $W --run-name 26.12.1 "${Q[@]}"
-$KV analyze --data-root $ROOT --work $W --run-name 26.12.1
+$KV plan --data-root $ROOT --work $W --run-name kv-example --clients 1 "${Q[@]}" --peak-fallback-gb 8
+$KV parallel --data-root $ROOT --work $W --run-name kv-example --clients 1 "${Q[@]}"
+$KV analyze --data-root $ROOT --work $W --run-name kv-example --clients 1
 ```
 
 `experiments/key_value_lane/run_ab.sh` runs the same steps as one claim per phase for a host's Worker. The wheels `arcadedb` (native) and `arcadedb-jvm` install the same module and cannot share an environment, so `KV_ARCADE_PACKAGE` names the one the wrapper uses (its default is the native one). The smoke runs every step on a tiny data root and prints one line per cell and engine from the rows it wrote (it is never a result of the study): `$KV smoke --work $HOME/build-scratch/key_value_lane-smoke` uses the `smoke` profile, and `--parallel` also plans and runs the parallel pass.
@@ -866,9 +868,9 @@ for b in sqlite humemdb; do for c in aligned vendor; do      # the in-process en
   $TX qualify --data-root $ROOT --work $W --backend $b --dataset nq --config $c   # untimed: the form of each class
 done; done
 Q=(--backends sqlite,humemdb --budget-gb 16 --margin-mb 256)
-$TX plan --data-root $ROOT --work $W --run-name 26.12.1 "${Q[@]}" --peak-fallback-gb 8
-$TX parallel --data-root $ROOT --work $W --run-name 26.12.1 "${Q[@]}"
-$TX analyze --data-root $ROOT --work $W --run-name 26.12.1
+$TX plan --data-root $ROOT --work $W --run-name text-example "${Q[@]}" --peak-fallback-gb 8
+$TX parallel --data-root $ROOT --work $W --run-name text-example "${Q[@]}"
+$TX analyze --data-root $ROOT --work $W --run-name text-example
 ```
 
 `experiments/text_search_lane/run_ab.sh` runs the same steps as one claim per phase for a host's Worker. The smoke runs every step on a tiny synthetic BEIR-shaped data root and prints one line per cell and engine from the rows it wrote (it is never a result of the study): `$TX smoke --work $HOME/build-scratch/text_search_lane-smoke`, and `--parallel` also plans and runs the parallel pass.

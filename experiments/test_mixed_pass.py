@@ -71,6 +71,20 @@ def cfg(n=3, budget_gb=56, margin=100):
     return sq.QueueConfig(n, 2, f"0-{2 * n - 1}", int(budget_gb * 1024), margin)
 
 
+def test_one_client_plan_shares_all_eight_performance_cores_between_four_workers(tmp_path, monkeypatch):
+    from test_worker_sets import fake_host
+
+    fake_host(monkeypatch, tmp_path, [(c,) for c in range(20)], {"cpu_core": "0-7", "cpu_atom": "8-19"})
+    lane, _ = make_lane(tmp_path, "table", "sqlite", "b", 8, 300.0)
+    monkeypatch.setattr(mp, "load_lane", lambda _: lane)
+    args = ["plan", "--work", str(tmp_path), "--lane", "table=stub", "--budget-gb", "57", "--margin-mb", "1024"]
+    assert mp.main(args + ["--part", "one"]) == 0
+    queue = json.loads((tmp_path / "queue_mixed.json").read_text())
+    config = queue["config"]
+    assert queue["n_workers"] == config["slots"] == 4
+    assert config["placement"] == "0-7" and config["share"] == 2
+
+
 def test_every_cell_of_every_lane_is_planned_the_same_number_of_times_with_a_copy_per_modality(tmp_path):
     a, _ = make_lane(tmp_path, "document", "duckdb", "a", 8, 200.0)
     b, _ = make_lane(tmp_path, "table", "sqlite", "b", 6, 300.0)

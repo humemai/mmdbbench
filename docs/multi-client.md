@@ -41,6 +41,8 @@ Use the same datasets, query forms, and correctness checks as the [lane definiti
 
 Load, index creation, startup, restart, and recovery happen once per store. Time them separately. A recovery test can interrupt concurrent writers, but restart time is a property of the store. A stack uses one logical client per end-to-end request stream, including all calls to its components. Count a completed request once.
 
+For vectors, first reproduce the [single-client stream](streaming-vector.md). Report concurrent tests separately and compute exact answers at a committed snapshot shared by all clients.
+
 ## What counts as one client
 
 A client issues one logical request, waits for its outcome, and then sends the next. Use a start barrier and independent connections to **one shared store**. Prepare the connections before the measurement window. Instrument the driver to confirm overlapping requests and flag a saturated driver.

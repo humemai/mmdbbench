@@ -15,6 +15,8 @@ Agent memory is becoming an important workload. An agent keeps what it learns as
 
 [docs/reproduce-next.md](docs/reproduce-next.md) has the datasets with their checksums and the commands of every lane.
 
+The [results schema](docs/results-schema.md) explains how to read CPU figures. If a server restarts during a timed operation and its counters change identity or reset, the meter withholds the combined CPU figure for that run.
+
 The [26.12.1 checksum list](research/studies/small-pass-20261227/ANSWERS.sha256) records the expected answers, parameters, and workset used for the small run. For `golden.json.gz`, hash the uncompressed contents. A `params.json` checksum can differ even when the answers match. For example, the time series parameters include a hash of the input manifest, which records a local path.
 
 ## Lanes

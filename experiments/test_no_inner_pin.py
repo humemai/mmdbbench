@@ -233,6 +233,37 @@ def _usage(d, usec):
     (d / "cpu.stat").write_text(f"usage_usec {usec}\nnr_periods 1\nnr_throttled 0\nthrottled_usec 0\n")
 
 
+@pytest.mark.parametrize("change", ["different container", "same path", "counter regression", "missing", "malformed"])
+def test_bad_server_window_drops_the_aggregate_even_after_a_good_window(tmp_path, change):
+    m, client, server = _meter(tmp_path)
+    _usage(client, 0)
+    _usage(server, 3000000)
+    m.add_container("second")
+    other = server.with_name("second")
+    _usage(other, 0)
+    m.mark("start")
+    m.mark("end", 1)
+    assert m.cpu_fields()["cpu_window_server_s"] == 0
+    m.mark("start")
+    _usage(other, 10000000)  # its increase can mask the first server's reset
+    if change == "different container":
+        m.cids[0] = "replacement"
+        _usage(server.with_name("replacement"), 4000000)
+    elif change == "same path":
+        server.rename(server.with_name("previous"))
+        _usage(server, 4000000)
+    elif change == "counter regression":
+        _usage(server, 1000000)
+    elif change == "missing":
+        (server / "cpu.stat").unlink()
+    else:
+        (server / "cpu.stat").write_text("usage_usec ?\n")
+    m.mark("end", 1)
+    assert set(m.cpu_fields()) == {"cpu_window_client_s", "cpu_window_wall_s", "cpu_source"}
+    row = m.stop()
+    assert row["cpu_cores_used_mean"] is None and row["cpu_nr_periods"] is None
+
+
 @pytest.mark.parametrize("server_readable", [True, False])
 def test_cores_used_is_client_and_server_over_the_wall_and_none_when_unreadable(tmp_path, monkeypatch, server_readable):
     m, client, server = _meter(tmp_path)
@@ -374,7 +405,7 @@ def test_every_arangodb_start_of_the_pass_has_omp_num_threads_equal_to_the_share
         import types
 
         monkeypatch.setitem(sys.modules, "arango", types.SimpleNamespace(ArangoClient=None))
-        import table_engines  # noqa: F401  the ArangoDB modules and this one import each other
+        __import__("table_engines")  # load first because the ArangoDB modules and this one import each other
 
         mod = __import__(lane)
         cls = {

@@ -807,6 +807,36 @@ def test_fixed_pass_refuses_a_figure_from_the_wrong_number_of_runs(single_client
         rp.build_payload(root, run)
 
 
+def test_fixed_pass_keeps_recall_but_no_partial_speed(single_client_pass):
+    root, run, _ = single_client_pass
+    path = root / "vector/run/verdict.json"
+    verdict = json.loads(path.read_text())
+    cell = verdict["cells"]["arangodb/sift1m"]
+    cell["recall10"].update(min=0.94, median=0.97, runs_with_a_speed=2)
+    cell["outcomes_of_runs_used"] = ["answered", "not reached"]
+    path.write_text(json.dumps(verdict))
+    payload = rp.build_payload(root, run)
+    _, rows = cells_of(payload, "vector-sift1m")
+    assert rows["ArangoDB server"]["queries/s"] == {"text": "not reached"}
+    assert rows["ArangoDB server"][rp.RECALL_MIN]["median"] == 0.94
+    _, rows = cells_of(payload, "vector-overview-server")
+    assert all(
+        m["ArangoDB server"] == {"text": "not reached"}
+        for k, m in rows.items()
+        if k.startswith("sift1m, ") and "recall" not in k
+    )
+
+
+def test_fixed_pass_checks_the_control_copy_too(single_client_pass):
+    root, run, _ = single_client_pass
+    path = root / "vector/run/verdict.json"
+    verdict = json.loads(path.read_text())
+    verdict["cells"]["sqlite_vec1/sift1m@aa"].update(n_valid=2, runs_used=["a", "b"])
+    path.write_text(json.dumps(verdict))
+    with pytest.raises(rp.PayloadError, match="sqlite_vec1/sift1m@aa needs three valid runs"):
+        rp.build_payload(root, run)
+
+
 def test_fixed_pass_checks_visible_recall_and_preserves_failures():
     cell = {"outcome": "not reached", "runs_used": ["a", "b"], "n_valid": 2, "recall10": {"median": 0.8}}
     with pytest.raises(rp.PayloadError, match="vector: arm needs three valid runs"):

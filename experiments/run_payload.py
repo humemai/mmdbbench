@@ -848,6 +848,7 @@ def kit_tables(kit, verdict, source, *, one_client=False):
                 if cell.get("n_valid") or cell.get("n_own_invalid") or cell.get("runs_used") or cell.get("wrong_run"):
                     raise PayloadError(f"{kit}: unexpected multi-client result in a one-client pass: {cid}")
                 del registered[cid]
+        check_counted_runs(kit, verdict)  # includes the registered A/A control copy
     over = verdict.get("loads_over_cap", [])
     missing = []
     for cid, cell in registered.items():
@@ -1104,12 +1105,14 @@ def _title(slug):
 def vector_tables(verdict, versions, source, *, scale="small", legacy=False):
     """((tables, blocks) of the vector lane, missing cell ids)."""
     from vector_lane import schedule
+    from vector_lane.verdict import RECALL_FLOOR
 
     registered = registered_vector_cells(scale, legacy)
     found = {c: v for c, v in verdict.get("cells", {}).items() if not c.endswith(schedule.CONTROL_SUFFIX)}
     changes = {c: v for c, v in verdict.get("changes", {}).items() if not c.endswith(schedule.CONTROL_SUFFIX)}
     check_cells("vector", [*found, *changes], registered)
     if legacy:
+        check_counted_runs("vector", verdict)
         changes = {}  # #1068: this secondary stream reused tuning queries. Retain the raw verdict only.
     missing = [f"vector: {cid}" for cid in registered if cid not in found]
     if missing:
@@ -1151,17 +1154,26 @@ def vector_tables(verdict, versions, source, *, scale="small", legacy=False):
             cell = found[cid]
             outcome = cell["outcome"]
             word = None if outcome in FIGURES else outcome
-            engines[name] = (cell, word)
+            speed_word = word
+            if legacy and not word:
+                # The run index also requires a timed load. A prebuilt store can have three
+                # valid speeds and no index, so use the same recall test as metric_value.
+                lowest = (cell.get("recall10") or {}).get("min")
+                if "not reached" in cell.get("outcomes_of_runs_used", []) or (
+                    lowest is not None and lowest < RECALL_FLOOR
+                ):
+                    speed_word = "not reached"
+            engines[name] = (cell, speed_word)
 
             def row(row_label, group):
-                stats = {} if word else figure_stats("vector", cid, cell)
+                stats = {} if speed_word else figure_stats("vector", cid, cell)
                 if (
-                    outcome == "not reached"
+                    speed_word == "not reached"
                 ):  # a run under the recall floor has no speed; its recall is still a fact (#881)
                     stats = {k: v for k, v in figure_stats("vector", cid, cell).items() if k.startswith("recall")}
                 e = entry(label, name, deployment, cid, versions, group, stats, row_label=row_label)
                 e["runs"] = runs_stat(cell)
-                return e, word
+                return e, speed_word
 
             if in_main_table(label) or is_arcadedb(label):
                 load = (
@@ -1330,8 +1342,6 @@ def build_payload(results, run):
         rel = f"{folder}/work/verdicts.json"
         absent = []
         verdict = read_json(results / rel, absent)
-        if name == "26.12.1":
-            check_counted_runs(kit, verdict)
         tables, lost = kit_tables(kit, verdict, rel, one_client=name == "26.12.1")
         if lane == "text_search":
             notes = sample_check_notes(results, verdict, absent)
@@ -1348,8 +1358,6 @@ def build_payload(results, run):
     absent = []
     rel = "vector/run/verdict.json"
     verdict = read_json(results / rel, absent)
-    if name == "26.12.1":
-        check_counted_runs("vector", verdict)
     all_versions["vector"] = vector_versions(results / "vector/run/rows.jsonl", absent)
     by_slug["vector"], lost = vector_tables(
         verdict, all_versions["vector"], rel, scale=run.get("vector_size", "small"), legacy=name == "26.12.1"

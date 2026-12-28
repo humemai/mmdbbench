@@ -805,8 +805,11 @@ def run_oltp(eng, cell, ws, row):
 # ---------------------------------------------------------------- one run
 
 
-def execute(cell, eng, store, run_dir, forms, queries, ws, answers_dir, ref_dir, claim_cpus, emit):
-    """Run one table cell once. `emit(row)` receives the finished row (also called by the watchdog with an over-cap row)."""
+def execute(
+    cell, eng, store, run_dir, forms, queries, ws, answers_dir, ref_dir, claim_cpus, emit, *, shared_group=None
+):
+    """Run one table cell once. `emit(row)` receives the finished row (also called by the watchdog with an over-cap row).
+    Pass the verified parent path as shared_group only when the driver runs directly in that group."""
     emit = hostjob.emit_with_cell_fields(emit, None)  # the cell's cores and CPU quota on every row (mmdbbench#754)
 
     def body(row, on_cap):
@@ -836,10 +839,12 @@ def execute(cell, eng, store, run_dir, forms, queries, ws, answers_dir, ref_dir,
 
     if tpcc.is_tpcc(cell["workload"]):
         eng.schema = tpcc.SCHEMA  # an engine that reads its collections or tables from the schema opens the TPC-C ones
-    return run_limited(cell, eng, store, run_dir, claim_cpus, emit, is_write(cell), body)
+    return run_limited(cell, eng, store, run_dir, claim_cpus, emit, is_write(cell), body, shared_group=shared_group)
 
 
-def run_limited(cell, eng, store, run_dir, claim_cpus, emit, writable, body, harness=None, cold_start=True):
+def run_limited(
+    cell, eng, store, run_dir, claim_cpus, emit, writable, body, harness=None, cold_start=True, *, shared_group=None
+):
     """`run_envelope` under the limit of a whole cell, the same for every lane and every engine (mmdbbench#866). The deadline goes into the cap file when the cell's
     child starts, so engine open and container start are inside it, and the driver, a process that opens no engine, ends the run when it is past. A cell that
     comes back after the deadline but inside the driver's grace period is recorded as over its limit as well. No figure for the size (#174): no limit."""
@@ -851,18 +856,32 @@ def run_limited(cell, eng, store, run_dir, claim_cpus, emit, writable, body, har
                 row.update(core.over_limit_fields(limit))
             return emit(row, hard)
 
-        return run_envelope(cell, eng, store, run_dir, claim_cpus, emit_checked, writable, body, harness, cold_start)
+        return run_envelope(
+            cell,
+            eng,
+            store,
+            run_dir,
+            claim_cpus,
+            emit_checked,
+            writable,
+            body,
+            harness,
+            cold_start,
+            shared_group=shared_group,
+        )
 
 
-def run_envelope(cell, eng, store, run_dir, claim_cpus, emit, writable, body, harness=None, cold_start=True):
+def run_envelope(
+    cell, eng, store, run_dir, claim_cpus, emit, writable, body, harness=None, cold_start=True, *, shared_group=None
+):
     """The part of a run every lane family shares: covariates, open, settings read-back, the cell's own `body(row, on_cap)`, errors as results, stats,
     close and the row. `body` fills `row` (outcome, metrics, exec_t0) and may call `on_cap(now)` for the watchdog. Used by the other lanes too.
 
     `cold_start` (rule T6): the engine's own files leave the page cache between the load and the engine's start, the outcome goes on the row as
     `cache_drop_*`, and a cell whose drop failed runs no queries (outcome `cache drop failed`). The lifecycle lane has its own cold reopen and passes False."""
     row = dict(cell)
-    meter = (
-        memory_peak.start_meter()
+    meter = memory_peak.start_meter(
+        shared_group=shared_group
     )  # one reading of the client scope and of the server's container per second, from here to the close (#901)
     row.update(
         {
@@ -958,6 +977,11 @@ def run_envelope(cell, eng, store, run_dir, claim_cpus, emit, writable, body, ha
     )  # a timed execution that raised left before its lane's own stop: keep what was counted
     row.update(meter.stop())  # the last sample, before the engine closes
     row.update(meter.cpu_fields())  # the timed parts the lane marked, none when it marked none
+    # An exception can interrupt an open window. Preserve the engine's own failure for
+    # correctness and OOM decisions, even when that leaves no usable CPU measurement.
+    # Pending TPC-C checks must still run. The driver applies the meter error after the verdict.
+    if "cpu_meter_error" in row and (meter.external_server or row.get("outcome") in ("answered", "rewrite")):
+        row.update(outcome="error", valid=False, invalid_reason=row["cpu_meter_error"])
     try:
         row.update(eng.run_stats())
     except Exception:

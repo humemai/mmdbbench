@@ -377,3 +377,197 @@ def test_shared_cpu_window_rejects_bad_endpoints(tmp_path, fault):
             else:
                 (counters.parent / "memory.max").write_text("max\n")
     assert not delta
+
+
+def _shared_meter(root):
+    return mp.Meter(proc_root=str(root / "proc"), cgroup_root=str(root / "cg"), shared_group="/")
+
+
+def test_shared_meter_counts_only_marked_deltas_including_short_calls(tmp_path, monkeypatch):
+    counters = _shared_group(tmp_path)
+    meter = _shared_meter(tmp_path)
+    clock = iter([0, 0.001, 1, 1.001])
+    monkeypatch.setattr(mp.time, "perf_counter", lambda: next(clock))
+    monkeypatch.setattr(mp, "cpu_self_s", lambda: pytest.fail("unexpected process clock"))
+    text = counters.read_text()
+    for before, after in [(10, 15), (5000, 5010)]:
+        counters.write_text(text.replace("usage_usec 10", f"usage_usec {before}"))
+        meter.mark("start")
+        counters.write_text(text.replace("usage_usec 10", f"usage_usec {after}"))
+        meter.mark("end", 1)
+    fields = meter.cpu_fields()
+    assert fields["cpu_window_s"] == pytest.approx(0.000015)
+    assert fields["cpu_window_wall_s"] == pytest.approx(0.002)
+    assert fields["cpu_ms_per_op"] == pytest.approx(0.0075)
+
+
+def test_shared_meter_cannot_read_only_a_limited_driver_subgroup(tmp_path):
+    _shared_group(tmp_path)
+    _fake_cg(tmp_path, "driver.scope", 1, 0, 0, mx="2147483648")
+    (tmp_path / "proc/self/cgroup").write_text("0::/driver.scope\n")
+    with pytest.raises(ValueError, match="directly"):
+        _shared_meter(tmp_path)
+
+
+def test_shared_meter_rejects_an_unlimited_group_or_an_external_container(tmp_path):
+    counters = _shared_group(tmp_path)
+    meter = _shared_meter(tmp_path)
+    with pytest.raises(ValueError, match="separate container"):
+        meter.add_container("server")
+    with pytest.raises(ValueError, match="separate container"):
+        meter.add_container_name("server")
+    assert "separate container" in meter.cpu_fields()["cpu_meter_error"]
+    (counters.parent / "memory.max").write_text("max\n")
+    with pytest.raises(ValueError, match="limited cgroup"):
+        _shared_meter(tmp_path)
+
+
+@pytest.mark.parametrize("fault", ["start", "end", "decrease", "replaced", "unfinished", "nested", "unpaired"])
+def test_failed_shared_window_discards_earlier_totals(tmp_path, fault):
+    counters = _shared_group(tmp_path)
+    meter = _shared_meter(tmp_path)
+    meter.mark("start")
+    text = counters.read_text().replace("usage_usec 10", "usage_usec 25")
+    counters.write_text(text)
+    meter.mark("end", 1)
+    if fault == "start":
+        counters.write_text("usage_usec 40\n")
+    if fault == "replaced":
+        counters.rename(counters.with_suffix(".old"))
+        counters.write_text(text)
+    if fault != "unpaired":
+        meter.mark("start")
+    if fault == "nested":
+        meter.mark("start")
+    if fault == "end":
+        counters.unlink()
+    if fault == "decrease":
+        counters.write_text(text.replace("nr_periods 5", "nr_periods 4"))
+    if fault != "unfinished":
+        meter.mark("end", 1)
+        counters.write_text(text)
+        meter.mark("start")
+        meter.mark("end", 1)
+    fields = meter.cpu_fields()
+    assert fields["cpu_meter_error"]
+    assert fields.keys() == {"cpu_source", "cpu_meter_error"}
+    stopped = meter.stop()
+    assert stopped["cpu_cores_used_mean"] is None
+    assert all(stopped[k] is None for k in mp.QUOTA_KEYS)
+
+
+@pytest.mark.parametrize("fault", [None, "lost", "external", "wrong", "memory", "pending-pass", "pending-fail"])
+def test_shared_table_query_reports_one_total_or_rejects_the_row(tmp_path, monkeypatch, fault):
+    monkeypatch.syspath_prepend(os.path.join(os.path.dirname(__file__), "table_lanes"))
+    import smoke_check
+    import table_cells as tc
+
+    counters = _shared_group(tmp_path)
+    monkeypatch.setattr(mp, "METER", None)
+    start = mp.start_meter
+    monkeypatch.setattr(
+        mp, "start_meter", lambda **kw: start(proc_root=str(tmp_path / "proc"), cgroup_root=str(tmp_path / "cg"), **kw)
+    )
+    monkeypatch.setattr(mp, "cpu_self_s", lambda: pytest.fail("shared CPU must not use a process clock"))
+    monkeypatch.setattr(tc.tpch, "apply_form", lambda stmts, form: stmts)
+    monkeypatch.setattr(tc, "reference", lambda *args: ([["ok"]], "fixture"))
+    monkeypatch.setattr(tc, "full_reference", lambda *args: None)
+
+    class Engine(tc.engines.Engine):
+        klass = "served"
+        calls = 0
+        cname = "outside" if fault == "external" else None
+
+        def open(self, *args):
+            tc.pagecache.DROPS.evict("fixture", tmp_path)
+
+        def version(self):
+            return "test"
+
+        def script(self, stmts):
+            self.calls += 1
+            if self.calls == 1:
+                # The cold query and its CPU are outside the timed windows.
+                counters.write_text("usage_usec 10000\nnr_periods 20\nnr_throttled 2\nthrottled_usec 8\n")
+            elif fault == "lost" and self.calls == 3:
+                counters.write_text("usage_usec 10500\n")
+            else:
+                counters.write_text(
+                    f"usage_usec {10000 + 250 * (self.calls - 1)}\nnr_periods {19 + self.calls}\n"
+                    f"nr_throttled {1 + self.calls}\nthrottled_usec {8 + 7 * (self.calls - 1)}\n"
+                )
+            return [("ok",)]
+
+    def deferred(eng, cell, ws, row):
+        mp.window_mark("start")
+        counters.write_text("usage_usec 10500\n")
+        mp.window_mark("end", 1)
+        return {"pending_check": {"transactions": 1}}
+
+    def interrupted(*args, **kwargs):
+        mp.window_mark("start")
+        if fault == "wrong":
+            raise tc.client_runner.WrongAnswer("missing record")
+        raise MemoryError("allocation failed")
+
+    if fault in ("wrong", "memory"):
+        monkeypatch.setattr(tc, "run_olap", interrupted)
+    cell = {"lane": tc.LANE_OLAP, "backend": "stub", "workload": "q01", "durability_class": "-"}
+    if fault in ("pending-pass", "pending-fail"):
+        cell.update(lane=tc.LANE_OLTP, workload="tpcc")
+        monkeypatch.setattr(tc, "run_oltp", deferred)
+
+    rows = []
+    row = tc.execute(
+        cell,
+        Engine(),
+        None,
+        str(tmp_path),
+        {"q01": {"form": "suite"}},
+        {1: {"stmts": ["select 1"]}},
+        None,
+        None,
+        None,
+        "0",
+        lambda row, hard: rows.append(row),
+        shared_group="/",
+    )
+    assert rows == [row]
+    assert row["cpu_source"] == "shared_cgroup", row.get("error")
+    assert "cpu_window_client_s" not in row and "cpu_window_server_s" not in row
+    faults = smoke_check.problems(rows, [cell], lambda r: r["workload"])
+    if fault in ("wrong", "memory"):
+        assert row["cpu_meter_error"] == "unfinished shared CPU window"
+        assert "cpu_window_s" not in row and "invalid_reason" not in row
+        if fault == "wrong":
+            assert row["valid"] and row["outcome"] == "wrong" and not row["answer_ok"]
+            assert not faults
+            assert not smoke_check.servers_not_measured([{**row, "outcome": "cannot express"}])
+        else:
+            assert row["outcome"] == "error" and "allocation failed" in row["error"]
+    elif fault in ("pending-pass", "pending-fail"):
+        import table_driver as driver
+
+        assert row["outcome"] == "not checked" and row["pending_check"]
+        check = object.__new__(driver.Run)
+        check.check_result = {"answer_ok": fault == "pending-pass"}
+        check._apply_check(row)
+        assert "pending_check" not in row
+        if fault == "pending-pass":
+            assert not row["valid"] and row["outcome"] == "error"
+            assert driver.judge(row, {}) == row["cpu_meter_error"]
+        else:
+            assert row["valid"] and row["outcome"] == "wrong" and driver.judge(row, {}) is None
+    elif fault:
+        assert row["outcome"] == "error" and not row["valid"]
+        assert row["cpu_meter_error"] == row["invalid_reason"]
+        assert "cpu_window_s" not in row and faults
+    else:
+        assert row["outcome"] == "answered" and row["valid"] and not faults
+        assert row["cpu_window_s"] == pytest.approx(row["iters"] * 0.00025)
+        assert row["cpu_ms_per_op"] == pytest.approx(0.25)
+        assert row["cores_used"] == row["cpu_cores_used_mean"] == row["cpu_window_s"] / row["cpu_window_wall_s"]
+        assert row["cpu_nr_periods"] == row["cpu_nr_throttled"] == row["iters"]
+        assert row["cpu_throttled_ms"] == pytest.approx(0.007 * row["iters"])
+        assert row["mem_owned_mib"] == 10
+        assert smoke_check.servers_not_measured([{**row, "cpu_window_server_s": 0}])

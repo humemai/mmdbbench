@@ -284,6 +284,8 @@ class Run:
         else:
             row.pop("error", None)
             row.update(res, outcome="answered" if res["answer_ok"] else "wrong")
+            if res["answer_ok"] and row.get("cpu_meter_error"):
+                row.update(outcome="error", valid=False, invalid_reason=row["cpu_meter_error"])
 
     def end_if_over_cap(self):
         """End the child when one execution is past its cap plus `core.CAP_GRACE_S` and the child has not ended it: the cap in the child is a timer thread that an

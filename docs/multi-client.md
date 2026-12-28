@@ -93,6 +93,40 @@ This is a standalone diagnostic. The current Docker launches can give the driver
 4. Count successful operations completed per second and report p50, p95, and p99 end-to-end latency by operation, with sample counts. Include wait time. Report attempted, successful, failed, and unfinished requests separately, including requests still outstanding at the window boundary. Drain them for the correctness check. Suppress performance figures for incorrect results.
 5. Use the same seeded order as the single-client study. Collect three valid repetitions per cell at each client count, including the baseline. Replace attempts invalidated by documented interference. Keep the full observed range. Compare each count with its own one-client baseline. Report memory, CPU time, and quota throttling alongside throughput. Publish the exact client model, limits, and coverage exceptions with the results.
 
+## Concurrent workload coverage
+
+Each row counts deployments in one suite of the [small study](../research/studies/small-pass-20261227/config.env). A database can appear in several rows. **Any concurrent path** means the harness can issue at least one operation in that suite from multiple clients. **Pilot** counts deployments with a repeatable, untimed correctness check in this repository. Neither column counts passed queries or qualified deployments.
+
+| Lane | Suite | Deployments | Any concurrent path | Pilot |
+| --- | --- | ---: | ---: | ---: |
+| `table` | OLTP | 7 | 7 | 1 |
+| `table` | OLAP | 7 | 0 | 0 |
+| `document` | OLTP | 11 | 11 | 1 |
+| `document` | OLAP | 11 | 0 | 0 |
+| `kv` | YCSB | 10 | 10 | 4 |
+| `lifecycle` | steady state | 10 | 0 | 0 |
+| `ts` | time series | 11 | 0 | 0 |
+| `text` | search | 10 | 10 | 0 |
+| `graph` | OLTP | 11 | 0 | 0 |
+| `graph` | OLAP | 11 | 0 | 0 |
+| `graph_lsqb` | LSQB | 11 | 0 | 0 |
+| `graph_snb` | SNB interactive | 10 | 0 | 0 |
+| `graph_snb_bi` | SNB BI | 10 | 0 | 0 |
+| `cross_model` | linked | 10 | 0 | 0 |
+| `vector` | vector | 11 | 0 | 0 |
+| Total | | 151 | 38 | 6 |
+
+For example, the SQLite table pilot exercises point reads and read-modify-write transactions. It cannot establish that concurrent analytical queries return the right answers. The [TPC-H prototype and acceptance checks](https://github.com/humemai/mmdbbench/issues/1138) track that work separately. The HumemDB HTTP and PostgreSQL key-value pilots run outside this roster.
+
+Regenerate the table from the repository root with the first command. The second prints each deployment’s operations, restrictions, and missing paths. Update the table when the inventory changes. The test in [test_multi_client.py](../experiments/test_multi_client.py) compares it with the generated rows.
+
+```sh
+uv run --no-project --with numpy==2.5.5 python -I experiments/multi_client.py coverage
+uv run --no-project --with numpy==2.5.5 python -I experiments/multi_client.py matrix
+```
+
+Follow [concurrent workloads](https://github.com/humemai/mmdbbench/issues/1065), [HumemDB server qualification](https://github.com/humemai/mmdbbench/issues/1102), and [shared resource limits](https://github.com/humemai/mmdbbench/issues/1112) separately. A concurrent adapter still needs correct answers, verified total limits, and a matched one-client baseline before timing.
+
 ## Untimed correctness pilot
 
 Run these commands from the repository root. The matrix reads the lane registries and the small-pass roster. Each pilot prints one JSON record per workload and client count. The pilots keep their tiny, untimed fixtures in private temporary directories under `/tmp`. Setup failures stop the pilot before a trial record is available. The Redis and PostgreSQL pilots need a local Docker daemon without user namespace remapping and the images pinned by `KVRedis.IMAGE` and `KVPostgres.IMAGE`. Both use private Unix sockets. Run the PostgreSQL pilot as a non-root user with libpq connection variables unset. The pilot refuses inherited connection options, even empty ones, before starting the private server.

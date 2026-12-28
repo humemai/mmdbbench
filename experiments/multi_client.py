@@ -139,6 +139,26 @@ def matrix():
                 }
 
 
+def coverage():
+    """Summarize available operations by suite, without counting local experiments or qualifications."""
+    suites = {}
+    total = Counter()
+    for row in matrix():
+        counts = suites.setdefault((row["lane"], row["suite"]), Counter())
+        counts["deployments"] += 1
+        counts["paths"] += row["adapter"] == "path present"
+        counts["pilots"] += row["pilot"] != "unverified"
+    lines = [
+        "| Lane | Suite | Deployments | Any concurrent path | Pilot |",
+        "| --- | --- | ---: | ---: | ---: |",
+    ]
+    for (lane, suite), counts in suites.items():
+        total.update(counts)
+        lines.append(f"| `{lane}` | {suite} | {counts['deployments']} | {counts['paths']} | {counts['pilots']} |")
+    lines.append(f"| Total | | {total['deployments']} | {total['paths']} | {total['pilots']} |")
+    return "\n".join(lines)
+
+
 def kv_modules():
     small_pass.registry("key_value")
     import key_value_data as data
@@ -738,9 +758,12 @@ def pilot(backend, clients, *, cell=None):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=("matrix", *PILOT))
+    parser.add_argument("command", choices=("matrix", "coverage", *PILOT))
     parser.add_argument("--clients", type=int, choices=COUNTS, nargs="+", default=COUNTS)
     args = parser.parse_args()
+    if args.command == "coverage":
+        print(coverage())
+        return 0
     if args.command == "matrix":
         print(json.dumps(list(matrix()), indent=2))
         return 0

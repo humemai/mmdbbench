@@ -68,6 +68,20 @@ common=(--n "$n" --seed 3 --metric "$metric" --queries "$queries"
 
 Validate the [truth headers](https://github.com/humemai/streaming-vector-bench/blob/9dae2df157ba6e02f3f6c6ef98dccc354614b80f/driver/src/truth.rs) including the mix, seed, size, query ranges, pool length, and checkpoints. Hash inputs, derived pools, and both answer files per workload, including `.tune`. Regenerate tuning files at the destination if the absolute pool path changes. A longer input changes the fingerprint even when its prefix matches.
 
+## Check a matched 1M run
+
+Use the [protocol check](../experiments/check_paired_vector.py) on each 1M answer file before starting the driver. Supply `cohere` or `sift`, the mix, and the path to the scoring answers. Keep the corresponding `.tune` file beside it. After each attempt that produced a JSON record, repeat the check with `--result` pointing to that single record.
+
+```bash
+set -euo pipefail
+uv run --no-project python experiments/check_paired_vector.py sift window "$out/window.truth"
+uv run --no-project python experiments/check_paired_vector.py sift window "$out/window.truth" --result "$result"
+```
+
+The check compares the answer headers and lengths with the frozen settings. It checks the driver's recorded truth header, pacing, absence of a per-operation cutoff, worker request, initial timing count, and presence of scheduled and call p99. For example, 300 operations per second or a 30-second cutoff rejects the record. A scheduled p99 above 100 ms is a workload failure under the scoring rule. Keep that attempt even when its settings pass this check.
+
+The driver verifies input fingerprints against the actual data. Check file hashes separately. A settings check cannot establish which binary ran, validate the resource limits, or qualify a deployment. Preserve crashes and incomplete records for adjudication. This check is specific to the single-client 1M stream.
+
 ## Preparing the 10M extension
 
 The database starts with 10M live IDs. Use one full source prefix per dataset, starting at row zero for each independent workload. Every add and update consumes a fresh input. The window needs an additional derived row for each blend. Convert BIGANN bytes to float32. Preserve original headers and verify byte ranges before combining source files.

@@ -259,12 +259,34 @@ def test_a_5xx_after_the_retries_is_the_host_being_down_and_a_4xx_is_a_failure(m
     assert [n for n, _ in rep.failures] == ["a"]
 
 
+def test_short_hash_timeout_reports_a_stalled_file_and_preserves_the_large_job(monkeypatch, capsys):
+    waits, timeouts = [], []
+    monkeypatch.setattr(V, "NET", V.NET.copy())
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
+    monkeypatch.setattr(V, "load_manifest", lambda: {"datasets": [{"id": "ds", "files": [blob_entry("http://x")]}]})
+    monkeypatch.setattr(V.time, "sleep", waits.append)
+
+    def stall(req, timeout):
+        timeouts.append(timeout)
+        raise TimeoutError
+
+    monkeypatch.setattr(V.urllib.request, "urlopen", stall)
+    args = ["--network-errors", "warn", "hash", "--max-bytes", "100000000"]
+    assert V.main([*args, "--short-timeout"]) == 0
+    assert len(timeouts) > 1 and sum(timeouts) + sum(waits) < 6 * 60
+    assert "WARN ds/blob.txt" in capsys.readouterr().out
+    timeouts.clear()
+    assert V.main(args) == 0
+    assert set(timeouts) == {300}
+
+
 def test_a_content_or_protocol_failure_is_fatal_even_with_network_errors_warn(monkeypatch):
     monkeypatch.setattr(V.time, "sleep", lambda s: None)
     monkeypatch.setitem(V.NET, "warn", True)
     f = {"path": "ds/x.bin", "kind": "range", "range": "0-9", "url": "http://x/x.bin", "bytes": 10, "sha256": "0" * 64}
 
-    def not_206(url, rng=None):
+    def not_206(url, rng=None, timeout=300):
         raise RuntimeError("the host answered 200 to a range request, not 206")
 
     monkeypatch.setattr(V, "stream_hash", not_206)
@@ -295,7 +317,7 @@ def test_a_network_failure_is_a_warning_with_network_errors_warn(monkeypatch, ex
     monkeypatch.setitem(V.NET, "warn", True)
     f = {"path": "ds/x.bin", "kind": "download", "url": "http://x/x.bin", "bytes": 10, "sha256": "0" * 64}
 
-    def boom(url, rng=None):
+    def boom(url, rng=None, timeout=300):
         raise exc
 
     monkeypatch.setattr(V, "stream_hash", boom)

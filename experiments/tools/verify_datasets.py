@@ -309,11 +309,11 @@ def cmd_layout(args):
     return rep.finish("Vector layout")
 
 
-def stream_hash(url, rng=None):
+def stream_hash(url, rng=None, timeout=300):
     """Download once (the byte range `rng` of the file, as `0-N`, when given); return (bytes, sha256 hex, md5 hex, reply), where `reply` is
     (status, content type, the first 200 bytes of the body) for `error_reply`."""
     sha, md5, n = hashlib.sha256(), hashlib.md5(), 0  # noqa: S324 - md5 only compares with the host's own checksum
-    with opener(url, headers={"Range": f"bytes={rng}"} if rng else None, timeout=300) as r:
+    with opener(url, headers={"Range": f"bytes={rng}"} if rng else None, timeout=timeout) as r:
         status, ctype, head = r.status, r.headers.get("Content-Type", ""), b""
         if not 200 <= status < 300:
             head = r.read(200)
@@ -357,11 +357,13 @@ def error_reply(f, n, reply):
     )
 
 
-def check_hash(rep, f):
+def check_hash(rep, f, timeout=300):
     name = f["path"]
+    if NET["warn"]:
+        print(f"hashing {name}", flush=True)
     for attempt in range(3):
         try:
-            n, sha, md5, reply = stream_hash(f["url"], f.get("range"))
+            n, sha, md5, reply = stream_hash(f["url"], f.get("range"), timeout=timeout)
             why = error_reply(f, n, reply)
             if why:
                 raise ErrorReply(why)
@@ -401,7 +403,7 @@ def cmd_hash(args):
     print(f"hashing {len(files)} files, {total / 1e6:.1f} MB", flush=True)
     t = time.time()
     with cf.ThreadPoolExecutor(WORKERS) as ex:
-        list(ex.map(lambda f: check_hash(rep, f), files))
+        list(ex.map(lambda f: check_hash(rep, f, args.timeout), files))
     print(f"took {time.time() - t:.0f} s", flush=True)
     return rep.finish(f"Whole files hashed ({len(files)} files, {total / 1e6:.0f} MB)")
 
@@ -696,6 +698,14 @@ def main(argv=None):
     sub.add_parser("layout").set_defaults(fn=cmd_layout)
     h = sub.add_parser("hash")
     h.add_argument("--max-bytes", type=int, required=True)
+    h.add_argument(
+        "--short-timeout",
+        dest="timeout",
+        action="store_const",
+        const=30,
+        default=300,
+        help="allow 30 seconds per socket operation instead of 300 for the six-minute CI hash step",
+    )
     h.add_argument("--min-bytes", type=int, default=0)
     h.add_argument(
         "--ranges",

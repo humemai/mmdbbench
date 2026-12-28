@@ -78,7 +78,7 @@ jobs:
       - name: Files up to 100 MB, downloaded and hashed in full
         if: ${{ !cancelled() }}
         timeout-minutes: 6
-        run: $VERIFY --network-errors "$NETERR" hash --max-bytes 100000000
+        run: $VERIFY --network-errors "$NETERR" hash --max-bytes 100000000 --short-timeout
 
       - name: Hugging Face dataset against its pin, id lists hashed
         if: ${{ !cancelled() }}

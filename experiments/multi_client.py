@@ -3,7 +3,7 @@
 import argparse
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import ExitStack, closing, contextmanager
+from contextlib import ExitStack, closing, contextmanager, nullcontext
 import json
 import os
 from pathlib import Path
@@ -700,7 +700,10 @@ def pilot(backend, clients, *, cell=None):
                     with store as connect:
                         if cell and backend not in servers and backend != "humemdb_http":
                             cell.check(None)
-                        result = run_trial(connect, mode, initial, streams, expected, shared_handle=shared)
+                        with cell.cpu_window() if cell else nullcontext() as cpu:
+                            result = run_trial(connect, mode, initial, streams, expected, shared_handle=shared)
+                        if cell:
+                            result["shared_cpu"] = cpu
                     if backend == "humemdb_http":
                         result["restart_verified"] = False
                         if result["ok"]:

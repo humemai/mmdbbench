@@ -34,7 +34,7 @@ For equal-budget comparisons, the driver, all clients, and every service must sh
 Run 26.12.1 uses one client per test. Up to four independent tests share the eight performance cores on EX63. Each client and each database server gets two cores of CPU time. Embedded databases share the client’s quota. This run measures latency and throughput at one client and does not measure how throughput scales with concurrent clients. The [run instructions](research/studies/small-pass-20261227/README.txt) describe the thread audit and memory calibration. See the [EX63 audit findings](docs/decisions.md#two-cores-of-cpu-time-per-worker-for-the-small-mixed-pass-2026-12-27) and the [separate multi-client study proposal](docs/multi-client.md).
 
 The [multi-client pilot](docs/multi-client.md#untimed-correctness-pilot) checks key-value reads and updates with one, two, and four clients, including separate HumemDB embedded and HTTP trials. The HTTP trial also verifies the store after a clean server restart.
-The [single-container pilot](docs/multi-client.md#single-container-key-value-pilot) checks the combined CPU and memory limit on the host before exercising each store. Both pilots are untimed.
+The [single-container pilot](docs/multi-client.md#single-container-key-value-pilot) checks the combined CPU and memory limit on the host before exercising each store. It reads CPU usage once for the whole group, including short requests. Both pilots are untimed.
 
 For new runs, each JVM database gets the [same maximum heap at the same memory budget](docs/methodology.md#jvm-heap-policy-for-new-runs). The JVM chooses its starting size except on Elasticsearch, which requires equal initial and maximum heaps. The memory figures include costs outside the heap.
 

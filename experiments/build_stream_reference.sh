@@ -7,10 +7,14 @@ if [[ $# != 2 || $2 == - ]]; then
     printf '%s\n' "Usage: bash $0 SVB_CLONE NEW_DIRECTORY" >&2
     exit 2
 fi
-rev=d046872e36a8a79c8cf125d98b21d08c60701ac8
+export RUSTUP_TOOLCHAIN=1.101.0
+rev=9dae2df157ba6e02f3f6c6ef98dccc354614b80f
 mkdir -- "$2"
 git -C "$1" archive "$rev" driver | tar -xf - -C "$2"
+cp -- "$(dirname -- "$0")/streaming_vector/trace_counts.rs" "$2/trace_counts.rs"
 cd -- "$2"
+rustc --edition 2024 -O --crate-name vector_stream --crate-type lib driver/stream-common/src/lib.rs -o libvector_stream.rlib
+rustc --edition 2024 -O trace_counts.rs --extern vector_stream=libvector_stream.rlib -o trace-counts
 uv run --no-project python - <<'PY'
 from pathlib import Path
 

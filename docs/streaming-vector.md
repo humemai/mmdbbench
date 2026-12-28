@@ -1,84 +1,90 @@
 # Sustained vector updates in databases
 
-[Study #895](https://github.com/humemai/mmdbbench/issues/895) asks whether a database can keep up with the same stream as an embedded search library. This is the protocol for a future database test. The [short mixed test](reproduce-vector.md#changes-between-searches) and the [registered 26.12.1 study](../research/studies/small-pass-20261227/README.txt) keep their own rules.
+[Study #895](https://github.com/humemai/mmdbbench/issues/895) asks which databases can sustain an ordered stream of searches and writes while returning the correct live rows. Use the [paired SVB protocol at `bc4ca891`](https://github.com/humemai/streaming-vector-bench/blob/bc4ca8912239d2560fc3d565ef389d217f448554/docs/paired.md) and its [separately pinned driver at `9dae2df1`](https://github.com/humemai/streaming-vector-bench/blob/9dae2df157ba6e02f3f6c6ef98dccc354614b80f/driver/src/driver.rs). The kit revision alone does not select that driver. Record both revisions, the database adapter revision, settings, and binary hashes. Exclude all earlier pilots, pools, answers, and decisions about passing or failing, including earlier 500/s attempts.
 
-Cite Taewoon Kim, [Streaming Vector Bench, release 26.12.0](https://doi.org/10.5281/zenodo.25678801), for the original Cohere study.
-
-Use the fresh [SVB study #900](https://github.com/humemai/streaming-vector-bench/issues/900) for the two-dataset comparison. It starts both workloads from fresh builds on performance cores under [#907](https://github.com/humemai/streaming-vector-bench/pull/907). Exclude the earlier split-core pilot and the release runs. The [paired guide at `9bbf7327`](https://github.com/humemai/streaming-vector-bench/blob/9bbf73277240fb2927e40c6502fc571342f9d583/docs/paired.md) pins the method proposed in [#910](https://github.com/humemai/streaming-vector-bench/pull/910). The library adapters come from `52bb8df2`, `1e8c63a4`, and `0702dc71`.
+Cite [Streaming Vector Bench 26.12.0](https://doi.org/10.5281/zenodo.25678801) for the original Cohere study. The [short mixed test](reproduce-vector.md#changes-between-searches) and [registered 26.12.1 study](../research/studies/small-pass-20261227/README.txt) retain their own rules.
 
 ## The common test
 
-Start each test with a fresh index over 1M rows. Use one client, no filter, and the original float32 inputs. Run both tests on Cohere Wikipedia (768 dimensions, cosine) and BIGANN SIFT (128 dimensions, squared L2). Compare within each dataset. SIFT1M has different inputs.
+Start each workload with a fresh index over one million rows. Use one client, no filter, and the original float32 inputs. Run both workloads on Cohere Wikipedia (768 dimensions, cosine) and BIGANN SIFT (128 dimensions, squared L2). SIFT1M has different inputs. Compare within a dataset, size, workload, and deployment class. Label the database API, durability, and index maintenance policy. Include commits and network round trips. Mark unsupported operations explicitly.
 
-| Test | Operations | Rows read from pool | Checkpoints including the load |
-| --- | ---: | ---: | ---: |
-| Write-heavy | 939,920 | 1,669,009 | 11 |
-| Sliding window | 1,500,000 | 1,694,933 | 13 |
+| Driver mix | Search | Add | Same-ID update | Delete |
+| --- | ---: | ---: | ---: | ---: |
+| `growth` | 20% | 40% | 20% | 20% |
+| `window` | 20% | 30% | 20% | 30% |
 
-Use the [common driver at `e36b2fee`](https://github.com/humemai/streaming-vector-bench/blob/e36b2fee0974f78d297cd7dff72723a460eaec65/driver/src/driver.rs) from [#908](https://github.com/humemai/streaming-vector-bench/pull/908) for operation order, IDs, query selection, pacing, and scoring. Record the driver and adapter revisions separately. The driver subtracts the baseline once from total RSS at peak and end. Implement database calls behind its adapter interface. Keep commits, index maintenance, and any network round trips in the measured path. A database that cannot implement an operation with the required semantics gets a capability note.
+These are synthetic targets for the whole trace, including burst deletes. The kit uses `write` and `aging` as labels with `KIT_MATCHED=1`. Pass `growth` and `window` to the driver, including `--mix window` when generating the pool. The legacy driver mix names produce different traces.
 
-- After each build, tune on query rows 500 through 1,499. Choose the lowest effort reaching recall@10 of 0.97, using the driver's fallback if none qualifies. Record the grid, achieved recall, vector precision, and rescoring. Freeze effort through the stream.
-- Score query rows 3,000 through 3,999 at the upstream checkpoints. Use the remaining rows among the first 5,000 queries for stream searches. Verify acknowledged changes against the expected live IDs before using the exact answers. Record stale, deleted, duplicate, and missing hits separately.
-- Pass `--rate 300 --threads 2` for both tests. The driver's write-heavy default is 200 operations per second. Count searches in the total and preserve backlog. Recall checkpoints pause the schedule. Time the sliding window's unpaced delete burst separately. Report call time and time from scheduled arrival to completion. Stop when a paced operation finishes more than 30 seconds late. Keep the failed attempt.
-- Use three valid repetitions per test. Replace only documented interference. Show completion for both tests and identify incomplete pairs. SVB requires all six completions for its paired table. Keep the MMDBBench failure record and aggregation rules separate.
+Growth replaces a random live vector with a fresh vector and deletes random live IDs. Stop generating the trace at the first multiple of ten where updates plus deletes reach a quarter of the initial rows plus adds plus updates. This models obsolete versions without cleanup. The window expires the oldest IDs first. Each update moves a random live vector 10% to 30% toward a fresh vector without changing its place in the queue. Halfway through, delete the oldest tenth in a separate unpaced burst. Score the first refill and continue through one full turnover, ending at a multiple of ten with the original live count restored.
+
+## Search and scoring
+
+- Use seed 3. Tune after each build on zero-based query rows 500 through 1,499. Choose the lowest tested effort reaching recall@10 of 0.97, following the driver's refinement and fallback. Freeze effort and record the grid, achieved recall, vector precision, and rescoring.
+- Warm up with query rows 3,000 through 3,999. Time each of those 1,000 queries once on the next pass for initial p99 and use the same answers for initial recall. The remaining rows among the first 5,000 supply stream searches. At each checkpoint, verify the acknowledged live IDs and versions before comparing with the exact top ten. Count stale, deleted, repeated, and missing hits separately.
+- Use `--rate 500 --threads 2 --search-p99-limit-us 100000`. Schedule one mixed operation every 2 ms, preserving backlog. Pause the schedule for checkpoints and the delete burst. Report call latency and scheduled arrival through completion separately. Only scheduled stream search p99 must be at most 100 ms. Recall guides tuning. There is no separate lag or slowest-operation cutoff.
+- For N planned searches, stop on the first irreversible miss, when the number strictly above 100 ms reaches N minus the zero-based rank `round(0.99 × (N − 1))`, rounding ties up. A slow prefix can recover.
+- Require three valid repetitions of each workload for that deployment, dataset, and size. Replace only documented infrastructure exclusions. Check interference before counting an early stop. A crash, hitting the assigned memory limit, or returning a repeated, invalid, or deleted ID in the stream is a failure. Stop that pair on its first valid failure, retain the attempt, and mark remaining labels skipped. Only publish paired performance when all six pass. Show the median and range for each workload. Apply this rule only to this paired study.
 
 ## Generate the reference files
 
-Use a fresh directory, Bash, and a local SVB clone at `$svb`. The generator at `d046872e` uses the same pool, query, and truth code as the common driver. Extract only the pinned source. Prepare the [Cohere files](https://github.com/humemai/streaming-vector-bench/blob/d046872e36a8a79c8cf125d98b21d08c60701ac8/docs/method.md#get-the-vectors) or use [the SIFT converter](https://github.com/humemai/streaming-vector-bench/blob/d046872e36a8a79c8cf125d98b21d08c60701ac8/kit/sift.py) on the original 10M prefix and public queries.
+From the MMDBBench root, use Bash, Rust 1.101.0, a local SVB clone in `svb`, and a fresh directory name in `build`. The [offline build](../experiments/build_stream_reference.sh) uses the driver's exact block search for scoring as well as tuning. It preserves ascending ID order and avoids copying all live vectors at once. The ID map and mapped input still use memory. Keep this executable separate from the unmodified timing driver.
 
 ```bash
-set -eo pipefail
-rev=d046872e36a8a79c8cf125d98b21d08c60701ac8
-git -C "$svb" archive "$rev" driver kit | tar -xf -
-cargo build --locked --release --manifest-path driver/Cargo.toml
+set -euo pipefail
+bash experiments/build_stream_reference.sh "$svb" "$build"
+"$build/trace-counts" > "$build/counts.tsv"
 ```
 
-Set `base` and `queries` to the corresponding float32 files. Set `metric=cos` for Cohere or `metric=l2` for SIFT. Choose a new directory name in `out` for each dataset. The write-heavy generator derives the operation count from the dead-row fraction. The sliding window starts at row zero of its own derived pool.
+The [counter](../experiments/streaming_vector/trace_counts.rs) replays the pinned crate without vectors. It checks the [paired settings](https://github.com/humemai/streaming-vector-bench/blob/bc4ca8912239d2560fc3d565ef389d217f448554/kit/paired.py) at 100K and 1M before deriving 10M. The 100K case is an upstream control only. Refill counts operations after the burst. The stop column counts searches strictly over budget.
+
+| Size | Mix | Operations | Searches | Stop | Refill |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 1M | growth | 999,380 | 198,973 | 1,991 | N/A |
+| 1M | window | 3,333,280 | 666,343 | 6,664 | 233,934 |
+| 10M | growth | 9,999,290 | 1,999,541 | 19,996 | N/A |
+| 10M | window | 33,334,980 | 6,665,283 | 66,654 | 2,335,309 |
+
+Use the original 10M float32 prefix for the 1M test, starting at row 5,000,000. Set `base` and `queries` to the corresponding files, `metric` to `cos` or `l2`, `n` to `1000000`, and `out` to a new directory per dataset and size. The 10M extension uses a longer base from row zero.
 
 ```bash
-set -eu
-d=driver/target/release/streaming-bench
-mkdir "$out"
-common=(--n 1000000 --seed 3 --metric "$metric" --queries "$queries"
+set -euo pipefail
+case "$n" in
+    1000000) first=5000000 ;;
+    10000000) first=0 ;;
+    *) exit 2 ;;
+esac
+d="$build/reference-generator"
+read -r ops settle < <(awk -v n="$n" '$1 == n && $2 == "window" {print $3, $8}' "$build/counts.tsv")
+mkdir -- "$out"
+common=(--n "$n" --seed 3 --metric "$metric" --queries "$queries"
         --first-tune-query 500 --tune-queries 1000
         --first-scored-query 3000 --scored-queries 1000)
-"$d" gen "${common[@]}" --mix write --pool "$base" --first-row 5000000 \
-    --out "$out/write.truth"
-"$d" aging-pool --pool "$base" --out "$out/aging.bin" --first-row 5000000 \
-    --n 1000000 --ops 1500000 --settle-ops 65000 --seed 3
-"$d" gen "${common[@]}" --mix aging --pool "$out/aging.bin" --first-row 0 \
-    --ops 1500000 --settle-ops 65000 --out "$out/aging.truth"
+"$d" gen "${common[@]}" --mix growth --pool "$base" --first-row "$first" --out "$out/growth.truth"
+"$d" aging-pool --mix window --pool "$base" --out "$out/window.bin" --first-row "$first" \
+    --n "$n" --ops "$ops" --settle-ops "$settle" --seed 3
+"$d" gen "${common[@]}" --mix window --pool "$out/window.bin" --first-row 0 \
+    --ops "$ops" --settle-ops "$settle" --out "$out/window.truth"
 ```
 
-Before timing, compare the [truth headers](https://github.com/humemai/streaming-vector-bench/blob/d046872e36a8a79c8cf125d98b21d08c60701ac8/driver/src/truth.rs) with the [paired settings](https://github.com/humemai/streaming-vector-bench/blob/9bbf73277240fb2927e40c6502fc571342f9d583/kit/paired.py) and the table above. Save SHA-256 hashes of the inputs, the derived pool, and the answer files, including the `.tune` files. The upstream fingerprints sample rows and include file length. The tuning header also records the absolute pool path. Regenerate the tuning files at the destination if the path changes. A longer source with an identical prefix changes the fingerprint. Keep the original 10M prefix for this test.
+Validate the [truth headers](https://github.com/humemai/streaming-vector-bench/blob/9dae2df157ba6e02f3f6c6ef98dccc354614b80f/driver/src/truth.rs) including the mix, seed, size, query ranges, pool length, and checkpoints. Hash inputs, derived pools, and both answer files per workload, including `.tune`. Regenerate tuning files at the destination if the absolute pool path changes. A longer input changes the fingerprint even when its prefix matches.
 
 ## Preparing the 10M extension
 
-The database starts with 10 million live IDs in each workload. The sliding window replaces old IDs and updates existing ones. The write-heavy workload can grow beyond its initial size. Both use the same source prefix starting at row zero. These are separate preparations from the 1M comparison.
+The database starts with 10M live IDs. Use one full source prefix per dataset, starting at row zero for each independent workload. Every add and update consumes a fresh input. The window needs an additional derived row for each blend. Convert BIGANN bytes to float32. Preserve original headers and verify byte ranges before combining source files.
 
-| Workload at seed 3 | Operations | Initial rows | Inserts | Update inputs | Source rows |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| Sliding window | 15,000,000 | 10,000,000 | 5,684,385 | 631,000 | 16,315,385 |
-| Write-heavy | 9,374,370 | 10,000,000 | 4,166,672 | 2,501,204 | 16,667,876 |
+| Size | Mix | Adds | Updates | Deletes | Source rows | Pool rows |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 1M | growth | 400,402 | 199,608 | 200,397 | 1,600,010 | 1,600,010 |
+| 1M | window | 1,000,001 | 666,935 | 1,000,001 | 2,666,936 | 3,333,871 |
+| 10M | growth | 3,999,533 | 2,001,315 | 1,998,901 | 16,000,848 | 16,000,848 |
+| 10M | window | 10,000,001 | 6,669,695 | 10,000,001 | 26,669,696 | 33,339,391 |
 
-The sliding-window generator appends 631,000 blended vectors to the ordered inputs, for 16,946,385 rows in its derived file. The write-heavy trace peaks at 12,500,907 live IDs. Keep the original downloads intact and use at least 16,667,876 source rows for each dataset. Convert BIGANN SIFT bytes to float32 before using the driver.
+The larger source requirement determines the prefix for each dataset. Do not reuse the former partial window or scale the 1M operation count. The window reorders the source for drift, so its initial answers also need regeneration.
 
-The scoring step would otherwise copy every live vector into a single buffer. The [offline build script](../experiments/build_stream_reference.sh) uses the pinned driver's exact tuning search for scoring as well. It reads blocks of 1,000 live rows in ascending ID order, preserving distance arithmetic and tie order. The ID map and the mapped input still use memory. The script builds in a new directory and leaves the timing driver unchanged.
+## Resources and database extensions
 
-From the MMDBBench root, run `bash experiments/build_stream_reference.sh "$svb" "$build"` with a local SVB clone and a new build path. In the generation commands above, set `d="$build/reference-generator"`, use a fresh output directory, and change both occurrences of `--n` to `10000000`. Set every `--first-row` to `0`. Use `--ops 15000000 --settle-ops 650000` for both sliding-window commands. Keep the tuning and scoring query ranges separate and unchanged.
+SVB shares the eight performance cores on EX63 across at most four two-CPU jobs. The library comparison uses 8 GiB per whole job at 100K and 22 GiB at 1M for both workloads. The respective JVM ceilings are 2 and 12 GiB with `-Xms` unset. Keep the two-worker request where supported, leave internal pools at defaults, and disclose exceptions. SVB uses 200 ms of CPU time per 100 ms period. MMDBBench uses 20 ms per 10 ms period for small tests. The period can affect latency.
 
-## Resources
+For databases, use the [database heap policy](methodology.md#jvm-heap-policy-for-new-runs) and record actual flags, native memory, and the whole deployment limit. Verify one shared CPU and memory budget for client and services before an equal-budget comparison. The [key-value pilot](multi-client.md#single-container-key-value-pilot) checks this for its own deployments only. Check placement, quota, throttling, swap, simultaneous memory, and disk growth. Calibrate concurrency on the target host with solo and overlapping controls. Do not transfer library admission limits or compare absolute latency across different budgets.
 
-Both workloads share all eight performance cores on EX63 (CPUs 0–7). Give each adapter a two-worker request where supported. Leave internal pools at their defaults and record exceptions. Use one scheduler across datasets and workloads, with at most four two-CPU jobs and fewer as memory requires. Keep attempts for the same engine, dataset, and size separate.
-
-SVB gives the whole job 200 ms of CPU time per 100 ms period. MMDBBench uses 20 ms per 10 ms period. Both quotas allow bursts across the full mask. Check effective affinity, `cpu.max`, memory and swap limits, and changes in `cpu.stat` for each scope. Retain throttling within quota. The different periods can affect latency.
-
-At 1M, SVB caps the whole job at 20 GiB for write-heavy and 22 GiB for sliding window, with swap disabled. Its Lucene and JVector bridges use `-Xmx12g -XX:ActiveProcessorCount=2 -XX:+UseG1GC` with `-Xms` unset. Record each database's JVM settings separately. Include native memory and runtime overhead in the job budget.
-
-MMDBBench follows the [paired study](https://github.com/humemai/streaming-vector-bench/blob/cbd305c313481763d05acec2782c59f6d50a1470/docs/paired.md) in matching the heap ceiling across JVM engines within a comparison. Use the [MMDBBench cell budget](methodology.md#jvm-heap-policy-for-new-runs) for database deployments. The numerical SVB ceilings belong to its library runs. Report any difference in total budgets and initial heaps alongside the results.
-
-An embedded database shares the client scope. The [current MMDBBench harness](methodology.md#memory-and-cores) gives the client and each server separate quotas. Count every scope against admission and report the limits, simultaneous memory peak, and durability. A served run with separate two-CPU quotas can use more CPU than one SVB job. Compare timings within each study.
-
-## Database extensions
-
-Report 10M live rows, filters, and [multiple clients](multi-client.md) separately. At 10M reserve additional source rows for inserts and same-ID updates. With filters, compute exact neighbours only among eligible rows. With concurrent writers, use a defined committed snapshot at each checkpoint. Neither case can reuse the unfiltered single-client answers without verifying the eligible live set and vector versions.
+Report 10M, filters, and [multiple clients](multi-client.md) separately. For filters, compute exact neighbors among eligible IDs. Concurrent writers require an explicit committed snapshot at each checkpoint. Preserve separate visibility checks for updates and deletes.

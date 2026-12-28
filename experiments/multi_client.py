@@ -148,7 +148,7 @@ def kv_modules():
 
 
 def _http_error(stderr, token):
-    return stderr.decode("utf-8", "replace").replace(token, "[redacted]").strip()[:500]
+    return stderr.decode("utf-8", "replace").replace(token, "[redacted]").strip()[-500:]
 
 
 def _ready_url(stderr, token):
@@ -160,14 +160,23 @@ def _ready_url(stderr, token):
         while b"\n" not in line:
             left = deadline - time.monotonic()
             if left <= 0 or not selector.select(left):
-                raise TimeoutError("HumemDB did not announce a listening address")
+                raise TimeoutError(f"HumemDB did not announce a listening address ({_http_error(line, token)})")
             chunk = os.read(stderr.fileno(), 4096)
-            if not chunk or len(line) > 8192:
+            if not chunk:
                 raise RuntimeError(f"HumemDB failed to announce a listening address ({_http_error(line, token)})")
             line += chunk
-    match = re.fullmatch(rb"humemdb serve: .+ on (http://127\.0\.0\.1:[0-9]+)", line.split(b"\n", 1)[0])
-    if not match:
-        raise RuntimeError(f"unexpected HumemDB startup line ({_http_error(line, token)})")
+            if len(line) > 8192 and b"\n" not in line:
+                raise RuntimeError(f"oversized HumemDB startup line ({_http_error(line, token)})")
+        match = re.fullmatch(rb"humemdb serve: .+ on (http://127\.0\.0\.1:[0-9]+)", line.split(b"\n", 1)[0])
+        if not match:
+            # A traceback may arrive in pieces. Keep its tail and bound both the wait and retained bytes.
+            until = time.monotonic() + 0.5
+            while (remaining := until - time.monotonic()) > 0 and selector.select(remaining):
+                chunk = os.read(stderr.fileno(), 4096)
+                if not chunk:
+                    break
+                line = (line + chunk)[-8192:]
+            raise RuntimeError(f"unexpected HumemDB startup line ({_http_error(line, token)})")
     return match[1].decode("ascii")
 
 
@@ -178,10 +187,10 @@ def _stop_http(server, tl, token, pending):
                 server.terminate()
             try:
                 _, errors = server.communicate(timeout=10)
-            except subprocess.TimeoutExpired:
+            except subprocess.TimeoutExpired as exc:
                 server.kill()
-                server.communicate()
-                raise
+                _, errors = server.communicate()
+                raise TimeoutError(f"HumemDB shutdown timed out ({_http_error(errors, token)})") from exc
             if server.returncode:
                 raise RuntimeError(f"HumemDB exited with code {server.returncode} ({_http_error(errors, token)})")
     except Exception as exc:

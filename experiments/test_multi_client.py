@@ -77,8 +77,9 @@ def test_shared_store(tmp_path, monkeypatch, backend):
 def test_http_startup_refuses_unexpected_endpoint():
     read, write = os.pipe()
     with os.fdopen(read, "rb") as output, os.fdopen(write, "wb") as writer:
+        writer.write(b"x" * 800 + b"\n")
         writer.write(b"humemdb serve: file on http://example.org:8080 hidden-token\n")
-        writer.flush()
+        writer.close()
         with pytest.raises(RuntimeError, match="unexpected HumemDB") as err:
             pilot._ready_url(output, "hidden-token")
         assert "hidden-token" not in str(err.value) and "example.org" in str(err.value)

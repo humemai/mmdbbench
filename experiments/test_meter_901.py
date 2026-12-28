@@ -1,10 +1,12 @@
 """One meaning for memory, disk and CPU for every kind of database (humemai/mmdbbench#901): small programs of each kind, in sizes that CI can run."""
 
+from concurrent.futures import ThreadPoolExecutor
 import mmap
 import os
 import shutil
 import subprocess
 import sys
+import threading
 import time
 
 import pytest
@@ -98,6 +100,44 @@ def _fake_cg(root, rel, anon, file, shmem, usec=0, mx="max"):
     (d / "memory.max").write_text(mx + "\n")
     (d / "cpu.stat").write_text(f"usage_usec {usec}\n")
     return d
+
+
+@pytest.mark.parametrize("served", [False, True])
+def test_setup_sample_finishing_after_reset_stays_out_of_the_cell(tmp_path, monkeypatch, served):
+    proc = tmp_path / "proc" / "self"
+    proc.mkdir(parents=True)
+    (proc / "cgroup").write_text("0::/user.slice/run-1.scope\n")
+    client = "user.slice/run-1.scope"
+    _fake_cg(tmp_path, client, 400, 800, 0, mx="2147483648")
+    meter = mp.Meter(proc_root=str(tmp_path / "proc"), cgroup_root=str(tmp_path / "cg"))
+    if served:
+        _fake_cg(tmp_path, "system.slice/docker-abc.scope", 50, 30, 0)
+        meter.add_container("abc")
+    meter.sample()  # a completed setup reading
+    read_now = meter.read_now
+    ready, resume = threading.Event(), threading.Event()
+
+    def hold_first_read():
+        value = read_now()
+        if not ready.is_set():
+            ready.set()
+            assert resume.wait(5)
+        return value
+
+    monkeypatch.setattr(meter, "read_now", hold_first_read)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        pending = pool.submit(meter.sample)
+        try:
+            assert ready.wait(5)
+            _fake_cg(tmp_path, client, 10, 20, 0, mx="2147483648")
+            meter.reset()
+        finally:
+            resume.set()
+        pending.result()
+    row = meter.stop()
+    assert row["mem_owned_mib"] == (60 if served else 10)
+    assert row["mem_file_mib"] == (50 if served else 20)
+    assert row["mem_sampler_samples"] == 2  # reset and stop
 
 
 def test_client_and_container_are_added_at_the_same_tick_and_shmem_is_owned(tmp_path):

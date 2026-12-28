@@ -1,0 +1,137 @@
+"""Read the live cgroup v2 budget for the process roots of one test, from the host."""
+
+import argparse
+import json
+from pathlib import Path
+import re
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import hostjob
+
+
+def _group(raw):
+    if not raw.startswith("/") or raw.startswith("//") or ".." in Path(raw).parts or str(Path(raw)) != raw:
+        raise ValueError(f"invalid host cgroup {raw!r}")
+    return Path(raw)
+
+
+def _member(proc, pid):
+    base = proc / str(pid)
+    # The command name in stat can contain spaces and closing parentheses.
+    stat = (base / "stat").read_text(errors="surrogateescape").rsplit(")", 1)[-1].split()
+    if len(stat) < 20 or stat[0] in ("X", "Z"):
+        raise ValueError(f"PID {pid} is not live")
+    groups = (base / "cgroup").read_bytes().decode(errors="surrogateescape").split("\n")
+    (group,) = (line[3:] for line in groups if line.startswith("0::"))
+    fields = (base / "status").read_bytes().decode(errors="surrogateescape").split("\n")
+    (tgid,) = (int(line.split(":", 1)[1]) for line in fields if line.startswith("Tgid:"))
+    if tgid != pid:
+        raise ValueError(f"PID {pid} is a thread of process {tgid}")
+    (mask,) = (line.split(":", 1)[1].strip() for line in fields if line.startswith("Cpus_allowed_list:"))
+    return {"pid": pid, "start_ticks": int(stat[19]), "group": str(_group(group)), "cpus": mask}
+
+
+def _cpus(mask):
+    result = set()
+    for part in mask.split(","):
+        if not re.fullmatch(r"[0-9]{1,6}(-[0-9]{1,6})?", part):
+            raise ValueError(f"invalid CPU list {mask!r}")
+        lo, _, hi = part.partition("-")
+        if int(lo) > int(hi or lo):
+            raise ValueError(f"invalid CPU range {part!r}")
+        result.update(range(int(lo), int(hi or lo) + 1))
+    return result
+
+
+def _limits(root, group, *, child=False):
+    directory = root / group.relative_to("/")
+    # A descendant can inherit the cell limits without having its own controller files.
+    enabled = (directory.parent / "cgroup.subtree_control").read_text().split() if child else ["cpu", "memory"]
+    directory.stat()
+    return {
+        key: (directory / key).read_text().strip()
+        for key in ("cpu.max", "memory.max", "memory.high")
+        if key.partition(".")[0] in enabled
+    }
+
+
+def check(args, proc=Path("/proc"), root=Path("/sys/fs/cgroup")):
+    """Return evidence only on success. Never infer the budget from the observed limits."""
+    parent = _group(args.parent)
+    if not re.fullmatch(r"mmdb-[\w.-]+\.(scope|slice)", parent.name):
+        raise ValueError("expected a dedicated mmdb-*.scope or mmdb-*.slice")
+    if len(args.client) != args.clients or len(args.server) != args.servers:
+        raise ValueError("missing or extra client or server processes")
+    pids = args.client + args.server
+    if len(set(pids)) != len(pids) or min(pids) <= 0 or args.clients < 1:
+        raise ValueError("expected distinct positive PIDs and at least one client")
+    mask = _cpus(args.cpus)
+    if not 0 < args.cores <= len(mask) or args.memory_mib <= 0:
+        raise ValueError("invalid CPU or memory budget")
+    members = [_member(proc, pid) for pid in pids]
+    others = set(parent.parents) - {Path("/")}
+    for member in members:
+        group = Path(member["group"])
+        if not group.is_relative_to(parent):
+            raise ValueError(f"PID {member['pid']} in {group} is outside {parent}")
+        if _cpus(member["cpus"]) != mask:
+            raise ValueError(f"PID {member['pid']} has CPU mask {member['cpus']}, expected {args.cpus}")
+        while group != parent:
+            others.add(group)
+            group = group.parent
+
+    period = hostjob.CPU_PERIOD_US
+    memory = args.memory_mib * 2**20
+    limits = _limits(root, parent)
+    for key in ("memory.swap.max", "memory.swap.current"):
+        limits[key] = (root / parent.relative_to("/") / key).read_text().strip()
+    expected = {
+        "cpu.max": f"{args.cores * period} {period}",
+        "memory.max": str(memory),
+        "memory.swap.max": "0",
+        "memory.swap.current": "0",
+    }
+    for key, value in expected.items():
+        if limits[key] != value:
+            raise ValueError(f"{parent}/{key} is {limits[key]!r}, expected {value!r}")
+    for group in sorted(others):
+        other = _limits(root, group, child=group.is_relative_to(parent))
+        quota, interval = other.get("cpu.max", "max 1").split()
+        if int(interval) <= 0 or (quota != "max" and int(quota) < args.cores * int(interval)):
+            raise ValueError(f"tighter cpu.max in {group}")
+        for key in ("memory.max", "memory.high"):
+            if other.get(key, "max") != "max" and int(other[key]) < memory:
+                raise ValueError(f"tighter {key} in {group}")
+    if limits["memory.high"] != "max" and int(limits["memory.high"]) < memory:
+        raise ValueError(f"tighter memory.high in {parent}")
+    if members != [_member(proc, pid) for pid in pids]:
+        raise ValueError("process identity, membership, or placement changed during the check")
+    return {
+        "parent": args.parent,
+        "limits": limits,
+        "clients": members[: args.clients],
+        "servers": members[args.clients :],
+    }
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--parent", required=True, help="dedicated scope or slice path from the cgroup root")
+    parser.add_argument("--cpus", required=True, help="common CPU list, e.g. 0-7")
+    for option in ("cores", "memory-mib", "clients", "servers"):
+        parser.add_argument("--" + option, required=True, type=int)
+    parser.add_argument("--client", action="append", type=int, required=True, help="one host PID per client process")
+    parser.add_argument("--server", action="append", type=int, default=[], help="one host PID per service process")
+    args = parser.parse_args(argv)
+    try:
+        evidence = check(args)
+    except (OSError, ValueError) as exc:
+        print(json.dumps({"ok": False, "error": str(exc)}))
+        return 1
+    print(json.dumps({"ok": True, **evidence}))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

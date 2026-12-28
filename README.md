@@ -27,6 +27,8 @@ During a mixed pass the driver checks running containers and their labels in one
 
 The [memory figures](docs/results-schema.md) add the client and server readings at each sample before taking the peak. Readings that start during setup are excluded even if they finish during the test. The scheduler uses a separate, conservative estimate for admission.
 
+For equal-budget comparisons, the driver, all clients, and every service must share one CPU quota and one memory ceiling. The [live budget check](docs/multi-client.md#one-budget-for-the-whole-test) detects separate Docker allowances. Existing runs retain their original limits.
+
 ## Lanes
 
 Run 26.12.1 uses one client per test. Up to four independent tests share the eight performance cores on EX63. Each client and each database server gets two cores of CPU time. Embedded databases share the client’s quota. This run measures latency and throughput at one client and does not measure how throughput scales with concurrent clients. The [run instructions](research/studies/small-pass-20261227/README.txt) describe the thread audit and memory calibration. See the [EX63 audit findings](docs/decisions.md#two-cores-of-cpu-time-per-worker-for-the-small-mixed-pass-2026-12-27) and the [separate multi-client study proposal](docs/multi-client.md).

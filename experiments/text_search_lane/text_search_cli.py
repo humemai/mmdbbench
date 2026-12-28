@@ -41,6 +41,7 @@ import text_search_engines as te  # noqa: E402
 import table_analyze as analyze  # noqa: E402
 import table_core as core  # noqa: E402
 import table_driver as driver  # noqa: E402
+import vendor_memory  # noqa: E402
 
 EXP = os.path.dirname(HERE)
 if EXP not in sys.path:
@@ -807,6 +808,7 @@ def mkctx(a):
         "work": a.work,
         "data_root": a.data_root,
         "mem_gb": a.mem_gb,
+        "memory_floor": lambda backend: vendor_memory.neo4j_admission_mb(backend, a.mem_gb),
         "nice": a.nice,
         "solo_cpus": a.solo_cpus,
         "queue": {"budget_gb": a.budget_gb, "margin_mb": a.margin_mb},

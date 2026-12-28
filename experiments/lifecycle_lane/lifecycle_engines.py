@@ -1986,15 +1986,17 @@ class Neo4jLife(_BoltOps, ServedLife):
     def container(cls, durability, mem_gb):
         require_class(durability)
         g = mem_gb or 2
+        heap, cache, _ = vendor_memory.neo4j_memory(g, quarter_cache=True)
         return {
+            "memory_floor_mb": vendor_memory.neo4j_admission_mb(cls.key, g, lifecycle=True),
             "image": cls.IMAGE,
             "port": 7687,
             "mount": "/data",
             "host_user": True,
             "env": {
                 "NEO4J_AUTH": "none",
-                "NEO4J_server_memory_heap_max__size": vendor_memory.jvm_heap(g),
-                "NEO4J_server_memory_pagecache_size": f"{int(g * 1024 * 0.25)}m",
+                "NEO4J_server_memory_heap_max__size": heap,
+                "NEO4J_server_memory_pagecache_size": cache,
             },
             "args": [],
         }

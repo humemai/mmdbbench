@@ -30,6 +30,15 @@ def test_common_heap_and_recommended_page_cache_fit_all_registered_caps():
         assert vm.neo4j_floor_mib(heap, cache) <= budget * 1024
 
 
+def test_queue_reserves_the_container_floor_for_the_actual_deployment():
+    assert vm.neo4j_admission_mb("neo4j", 24) == (12 + 10 + 1) * 1024
+    assert vm.neo4j_admission_mb("neo4j", 24, lifecycle=True) == (12 + 6 + 1) * 1024
+    assert vm.neo4j_admission_mb("neo4j", 2) == 2 * 1024
+    assert vm.neo4j_admission_mb("composed_qdrant_neo4j_sqlite", 24) == 24 * 1024
+    assert vm.neo4j_memory(24, quarter_cache=True)[:2] == ("12g", "6144m")
+    assert vm.neo4j_admission_mb("sqlite", 24) == 0
+
+
 def test_table_covers_every_cap_of_the_file():
     assert set(vm.NEO4J_MEMORY) == set(FILE["caps"])
 

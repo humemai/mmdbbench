@@ -763,6 +763,14 @@ def test_cypher_parameters_follow_the_bindings(prepared):
         assert set(bolt.cypher_params(q, params[q][0])) == names, q
 
 
+def test_queue_reserves_the_neo4j_startup_floor_before_calibration():
+    from unittest.mock import Mock
+
+    ctx = graph_cli.mkctx(Mock(mem_gb=24))
+    assert ctx["memory_floor"]("neo4j") == bolt.GraphNeo4j(mem_gb=24).memory_floor_mb()
+    assert ctx["memory_floor"]("arangodb") == 0
+
+
 def test_neo4j_uses_the_common_heap_and_preserves_the_page_cache():
     neo = bolt.GraphNeo4j(mem_gb=24)
     assert neo.memory()[:2] == ("12g", "10g")

@@ -251,6 +251,7 @@ SHARED = [
     "experiments/arcadedb_build.py",
     "experiments/arcadedb_embedded.py",
     "experiments/arcadedb_server.py",
+    "experiments/vendor_memory.py",
     "experiments/net_retry.py",
     ".github/workflows/adapter-smoke.yml",
 ]

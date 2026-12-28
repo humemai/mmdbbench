@@ -138,7 +138,7 @@ def test_the_composed_container_has_a_floor_without_a_graph_class_in_its_bases()
 
     e = object.__new__(comp.CmComposedServed)
     e.mem_gb = 24
-    assert e.memory_floor_mb() == (12 + 10 + 1) * 1024  # common heap, vendor page cache, native allowance
+    assert e.memory_floor_mb() == 24 * 1024  # reserve the full container for both Qdrant and Neo4j
 
 
 def test_arcadedb_cm02_is_vectorneighbors_with_the_where_option():

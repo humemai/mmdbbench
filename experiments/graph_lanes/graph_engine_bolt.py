@@ -383,11 +383,7 @@ class GraphNeo4j(writes.CypherWrites, GraphBolt):
     FORMS = {**GraphBolt.FORMS, "G03": ["cypher_shortest", "cypher"]}
 
     def memory(self):
-        heap = vendor_memory.jvm_heap(self.mem_gb)
-        key = f"{int(self.mem_gb)}g"
-        if self.mem_gb == int(self.mem_gb) and key in vendor_memory.NEO4J_MEMORY:
-            return heap, vendor_memory.NEO4J_MEMORY[key][1], "common heap, vendor page cache"
-        return heap, f"{int(self.mem_gb * 256)}m", "common heap, fallback page cache at 25 percent"
+        return vendor_memory.neo4j_memory(self.mem_gb)
 
     def memory_floor_mb(self):
         """Neo4j refuses to start when heap + page cache do not fit its container, so the container is never smaller than heap + page cache + the JVM's native memory
@@ -448,7 +444,7 @@ class GraphNeo4j(writes.CypherWrites, GraphBolt):
                     "--label",
                     tl.RUN_LABEL,
                     *hostjob.container_cpu_flags(self.cpus),
-                    *tl.memory_flags(tl.docker_memory(self.mem_gb)),
+                    *tl.memory_flags(self.container_memory(tl.docker_memory(self.mem_gb))),
                     "-e",
                     "NEO4J_AUTH=none",
                     "-e",

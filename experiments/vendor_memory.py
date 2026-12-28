@@ -77,6 +77,26 @@ def neo4j_floor_mib(heap, cache):
     return int(round((_gib(heap) + _gib(cache)) * 1024)) + NEO4J_NATIVE_MIB
 
 
+def neo4j_memory(mem_gb, *, quarter_cache=False):
+    """Keep the vendor cache for standalone servers and a quarter for lifecycle and shared deployments."""
+    heap = jvm_heap(mem_gb)
+    key = f"{int(mem_gb)}g"
+    if not quarter_cache and mem_gb == int(mem_gb) and key in NEO4J_MEMORY:
+        return heap, NEO4J_MEMORY[key][1], "common heap, vendor page cache"
+    source = "quarter page cache" if quarter_cache else "fallback page cache at 25 percent"
+    return heap, f"{int(mem_gb * 256)}m", f"common heap, {source}"
+
+
+def neo4j_admission_mb(backend, mem_gb, *, lifecycle=False):
+    """Minimum to charge before launching the container. Never reserve above the registered cap."""
+    if backend == "composed_qdrant_neo4j_sqlite":
+        return int(mem_gb * 1024)  # Qdrant shares the container. No learned shrink for this stack.
+    if backend != "neo4j":
+        return 0
+    heap, cache, _ = neo4j_memory(mem_gb, quarter_cache=lifecycle)
+    return min(int(mem_gb * 1024), neo4j_floor_mib(heap, cache))
+
+
 def is_memory_start_error(text):
     """True when `text` (an error of a row) is an engine's refusal to start because its own memory settings do not fit its container."""
     return any(t in str(text or "") for t in MEMORY_START_ERRORS)

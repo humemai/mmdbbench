@@ -197,6 +197,9 @@ def _http_server(filename):
     token = secrets.token_hex(32)
     env = {k: v for k, v in os.environ.items() if not k.startswith("HUMEMDB_")}
     cmd = [sys.executable, "-I", "-m", "humemdb", "serve", str(filename), "--listen", "127.0.0.1:0"]
+    # A killed driver cannot run cleanup. Check for an earlier exit after installing the parent-death signal.
+    parent_check = 'test "$PPID" = "$1" && shift && exec "$@"'
+    cmd = ["setpriv", "--pdeathsig", "KILL", "--", "sh", "-c", parent_check, "check-parent", str(os.getpid()), *cmd]
     _, engines = kv_modules()
     with ExitStack() as stack:
         with engines.tl.term_deferred():
@@ -680,6 +683,7 @@ def pilot(backend, clients):
                     # Keep completed operations and any worker errors even if shutdown or restart failed.
                     result["restart_verified"] = False
                     cleanup_errors.append(f"HTTP shutdown or restart: {type(exc).__name__}: {exc}")
+                    cleanup_errors.extend(getattr(exc, "__notes__", ()))
         except BaseException as exc:
             if isinstance(exc, subprocess.CalledProcessError) and exc.stderr:
                 exc.add_note(str(exc.stderr).strip())

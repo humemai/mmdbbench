@@ -124,7 +124,9 @@ def test_http_shutdown_failure_keeps_the_trial_and_continues(monkeypatch):
     def failed_shutdown(filename):
         with original(filename) as connect:
             yield connect
-        raise RuntimeError("shutdown failed")
+        error = RuntimeError("shutdown failed")
+        error.add_note("server diagnostic")
+        raise error
 
     monkeypatch.setattr(pilot, "http_sessions", failed_shutdown)
     rows = list(pilot.pilot("humemdb_http", 1))
@@ -133,6 +135,7 @@ def test_http_shutdown_failure_keeps_the_trial_and_continues(monkeypatch):
         assert row["successful"] == row["planned"]
         assert not row["ok"] and not row["restart_verified"]
         assert "shutdown failed" in row["errors"][0]
+        assert "server diagnostic" in row["errors"]
 
 
 @pytest.mark.parametrize(

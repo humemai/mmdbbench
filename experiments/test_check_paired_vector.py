@@ -13,9 +13,10 @@ def write_file(path, magic, fields, checkpoints):
     path.write_bytes(magic + len(head).to_bytes(4, "little") + head + bytes(40_000 * checkpoints))
 
 
-def inputs(tmp_path, mix="window", *, large=False, **changes):
+def inputs(tmp_path, mix="window", *, large=False, dataset="sift", pool=None, **changes):
     path = tmp_path / "answers"
-    common = dict(n=1_000_000, k=10, dim=128, metric="l2", first_tune_query=500, tune_queries=1000)
+    metric, dim = ("l2", 128) if dataset == "sift" else ("cosine", 768)
+    common = dict(n=1_000_000, k=10, dim=dim, metric=metric, first_tune_query=500, tune_queries=1000)
     if large:
         common["n"] = 10_000_000
     if large and mix == "window":
@@ -45,7 +46,11 @@ def inputs(tmp_path, mix="window", *, large=False, **changes):
     truth.update(changes)
     write_file(path, b"BKT2", truth, checkpoints)
     pool_rows = rows if mix == "window" else (26_669_696 if large else 10_000_000)
-    tune = dict(**common, first_row=first, version=1, pool_mark=mark, queries_mark=mark, pool_bytes=8 + 512 * pool_rows)
+    tune = dict(
+        **common, first_row=first, version=1, pool_mark=mark, queries_mark=mark, pool_bytes=8 + dim * 4 * pool_rows
+    )
+    if pool is not None:
+        tune.update(pool=str(pool.resolve()), pool_bytes=pool.stat().st_size)
     write_file(Path(f"{path}.tune"), b"BKTU", tune, 1)
     return path
 
@@ -72,6 +77,60 @@ def test_large_rejects_the_partial_window_and_wrong_source_size(tmp_path):
     tune.write_bytes(data.replace(old, str(8 + 512 * 26_669_695).encode()))
     with pytest.raises(ValueError, match="pool_bytes"):
         check_inputs(path, "sift", "growth", size="10m")
+
+
+def growth_file(tmp_path, rows, dim, declared):
+    pool = tmp_path / "vectors.bin"
+    with pool.open("wb") as file:
+        file.write(declared.to_bytes(4, "little") + dim.to_bytes(4, "little"))
+        file.truncate(8 + rows * dim * 4)  # sparse fixture, no vector payload
+    return pool
+
+
+@pytest.mark.parametrize(
+    "dataset,rows,dim,declared",
+    [
+        ("sift", 26_669_696, 128, 26_669_696),
+        ("sift", 30_000_000, 128, 30_000_000),
+        ("cohere", 30_000_000, 768, 35_000_000),
+        ("cohere", 35_000_000, 768, 35_000_000),
+    ],
+)
+def test_large_growth_physical_pool(tmp_path, dataset, rows, dim, declared):
+    pool = growth_file(tmp_path, rows, dim, declared)
+    alias = tmp_path / "alias"
+    alias.symlink_to(pool)
+    path = inputs(tmp_path, "growth", large=True, dataset=dataset, pool=pool)
+    truth = check_inputs(path, dataset, "growth", size="10m", growth_pool=alias)
+    assert truth["n"] == 10_000_000 and truth["rows"] == 16_000_848
+    if rows == 26_669_696:
+        check_inputs(path, dataset, "growth", size="10m")
+    else:
+        with pytest.raises(ValueError, match="pool_bytes"):
+            check_inputs(path, dataset, "growth", size="10m")
+    other = pool.rename(tmp_path / "other.bin")
+    with pytest.raises(ValueError, match="pool: expected"):
+        check_inputs(path, dataset, "growth", size="10m", growth_pool=other)
+
+
+def test_large_growth_rejects_mismatched_pool(tmp_path):
+    pool = growth_file(tmp_path, 35_000_000, 768, 35_000_000)
+    path = inputs(tmp_path, "growth", large=True, dataset="cohere", pool=pool)
+    for rows, declared, error in [
+        (30_000_000, 35_000_000, "pool_bytes"),
+        (35_000_000, 30_000_000, "header"),
+        (29_999_999, 35_000_000, "length"),
+    ]:
+        growth_file(tmp_path, rows, 768, declared)
+        with pytest.raises(ValueError, match=error):
+            check_inputs(path, "cohere", "growth", size="10m", growth_pool=pool)
+
+
+@pytest.mark.parametrize("size,mix", [("1m", "growth"), ("10m", "window")])
+def test_growth_pool_cannot_change_other_workloads(tmp_path, size, mix):
+    path = inputs(tmp_path, mix, large=size == "10m")
+    with pytest.raises(ValueError, match="10M growth"):
+        check_inputs(path, "sift", mix, size=size, growth_pool=path)
 
 
 def result(truth):

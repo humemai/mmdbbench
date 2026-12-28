@@ -84,7 +84,9 @@ The driver verifies input fingerprints against the actual data. Check file hashe
 
 ## Preparing the 10M extension
 
-The database starts with 10M live IDs. Use one full source prefix per dataset, starting at row zero for each independent workload. Every add and update consumes a fresh input. The window needs an additional derived row for each blend. Convert BIGANN bytes to float32. Preserve original headers and verify byte ranges before combining source files.
+Reserve the first **30M source rows** of both BIGANN SIFT and Cohere Wikipedia. Each workload starts independently at row zero with **10M live IDs**. An add or update consumes a fresh input. A blended update also creates a row in the derived window pool. The spare source rows need no answers.
+
+Use an existing larger file in place after verifying its checksum and the available byte range. Keep the original header. Read Cohere float32 vectors directly from the 35M file. For BIGANN, verify the original byte vectors and convert the required rows to float32. Reuse an existing verified conversion covering the consumed rows. A separate 30M file is unnecessary.
 
 | Size | Mix | Adds | Updates | Deletes | Source rows | Pool rows |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
@@ -93,7 +95,9 @@ The database starts with 10M live IDs. Use one full source prefix per dataset, s
 | 10M | growth | 3,999,533 | 2,001,315 | 1,998,901 | 16,000,848 | 16,000,848 |
 | 10M | window | 10,000,001 | 6,669,695 | 10,000,001 | 26,669,696 | 33,339,391 |
 
-The larger source requirement determines the prefix for each dataset. Do not reuse the former partial window or scale the 1M operation count. The window reorders the source for drift, so its initial answers also need regeneration.
+The driver fingerprints the physical pool, including its byte length. Keep each answer pair with the input it was generated against. For 10M growth, set `base` to that float32 pool. The checker accepts the existing 26,669,696-row conversion, a 30M float32 prefix, or the full 35M Cohere file. It checks the header, file length, and canonical path against the tuning record. Verify content hashes and driver fingerprints separately. An unchanged prefix alone cannot establish reusability.
+
+Generate the window from the same logical source range. Its derived pool includes the blends and must have exactly the listed pool size. The window reorders the source for drift, so its initial neighbors can differ from growth. Do not reuse the former partial window or scale the 1M operation count.
 
 ### Check live neighbor IDs
 
@@ -102,8 +106,12 @@ Use the generator build above. Set `dataset` to `sift` or `cohere` and `size` to
 ```bash
 set -euo pipefail
 for mix in growth window; do
+    flags=(--size "$size" --replay "$build/check-live-ids")
+    if [[ "$size" == 10m && "$mix" == growth ]]; then
+        flags+=(--growth-pool "$base")
+    fi
     uv run --no-project python experiments/check_paired_vector.py "$dataset" "$mix" "$out/$mix.truth" \
-        --size "$size" --replay "$build/check-live-ids"
+        "${flags[@]}"
 done
 ```
 

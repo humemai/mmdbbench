@@ -3,7 +3,7 @@
 set -euo pipefail
 unset CDPATH
 
-if [[ $# != 2 ]]; then
+if [[ $# != 2 || $2 == - ]]; then
     printf '%s\n' "Usage: bash $0 SVB_CLONE NEW_DIRECTORY" >&2
     exit 2
 fi

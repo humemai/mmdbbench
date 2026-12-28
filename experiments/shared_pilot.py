@@ -64,7 +64,12 @@ def inside(args):
     os.nice(15)
     pilot = multi_client.pilot
     kwargs = {}
-    if args.tpch_dir:
+    if args.tpch_streams:
+        import tpch_streams
+
+        pilot = tpch_streams.pilot
+        kwargs["inputs"] = args.tpch_streams
+    elif args.tpch_dir:
         import multi_client_tpch
 
         pilot = multi_client_tpch.pilot
@@ -84,9 +89,13 @@ def create_command(args, engines, mask):
     version = f"python{sys.version_info.major}.{sys.version_info.minor}"
     runtime = Path(sys.base_prefix).resolve()
     # uv can put the requested wheels in a second site-packages directory.
-    wheel = {"redis": "redis", "postgresql": "psycopg", "sqlite": "sqlean.py", "surrealdb_embedded": "surrealdb"}.get(
-        args.backend, "humemdb"
-    )
+    wheel = {
+        "duckdb": "duckdb",
+        "redis": "redis",
+        "postgresql": "psycopg",
+        "sqlite": "sqlean.py",
+        "surrealdb_embedded": "surrealdb",
+    }.get(args.backend, "humemdb")
     packages = Path(distribution(wheel).locate_file("")).resolve()
     if (
         packages.name != "site-packages"
@@ -100,6 +109,17 @@ def create_command(args, engines, mask):
         escaped = str(source).replace('"', '""')
         return ["--mount", f'type=bind,"src={escaped}",dst={target},readonly']
 
+    mounts = []
+    flags = []
+    if getattr(args, "tpch_streams", None):
+        data, bundle = args.tpch_streams
+        mounts = bind(Path(data).resolve(strict=True), "/tables") + bind(
+            Path(bundle).resolve(strict=True), "/streams.json"
+        )
+        flags = ["--tpch-streams", "/tables", "/streams.json"]
+    elif getattr(args, "tpch_dir", None):
+        mounts = bind(Path(args.tpch_dir).resolve(strict=True), "/queries")
+        flags = ["--tpch-dir", "/queries"]
     return [
         "docker",
         "create",
@@ -122,7 +142,7 @@ def create_command(args, engines, mask):
         *bind(runtime, "/runtime"),
         *bind(packages, f"/runtime/lib/{version}/site-packages"),
         *bind(HERE, "/bench"),
-        *(bind(Path(args.tpch_dir).resolve(strict=True), "/queries") if getattr(args, "tpch_dir", None) else ()),
+        *mounts,
         "--entrypoint",
         f"/runtime/bin/{version}",
         image,
@@ -131,7 +151,7 @@ def create_command(args, engines, mask):
         "/bench/shared_pilot.py",
         args.backend,
         "--inside",
-        *(("--tpch-dir", "/queries") if getattr(args, "tpch_dir", None) else ()),
+        *flags,
         "--clients",
         *map(str, args.clients),
     ]
@@ -180,9 +200,12 @@ def verify(cid, backend, mask, request, proc=Path("/proc"), root=Path("/sys/fs/c
 
 def relay(child, cid, args, mask):
     evidence = []
-    table = bool(getattr(args, "tpch_dir", None))
+    streams = getattr(args, "tpch_streams", None)
+    table = bool(getattr(args, "tpch_dir", None) or streams)
 
     def modes(count):
+        if streams:
+            return ("tpch",)
         return ("q15", "q17") if table else (plan[0] for plan in multi_client.plans(count))
 
     expected = iter((count, mode) for count in args.clients for mode in modes(count))
@@ -244,13 +267,22 @@ def launch(args, engines, mask):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("backend", choices=multi_client.PILOT)
+    parser.add_argument("backend", choices=(*multi_client.PILOT, "duckdb"))
     parser.add_argument("--clients", type=int, choices=multi_client.COUNTS, nargs="+", default=multi_client.COUNTS)
     parser.add_argument("--inside", action="store_true", help=argparse.SUPPRESS)
-    parser.add_argument("--tpch-dir", help="run table analytics using the directory of TPC-H validation queries")
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--tpch-dir", help="run table analytics using the directory of TPC-H validation queries")
+    group.add_argument(
+        "--tpch-streams", nargs=2, metavar=("TABLES", "ANSWERS"), help="run all TPC-H templates on the stand-in"
+    )
     args = parser.parse_args()
-    if args.tpch_dir is not None and (not args.tpch_dir or args.backend not in ("sqlite", "humemdb", "humemdb_http")):
-        parser.error("--tpch-dir requires a directory and SQLite or HumemDB")
+    if args.backend == "duckdb" and not args.tpch_streams:
+        parser.error("DuckDB requires --tpch-streams")
+    if args.tpch_dir is not None or args.tpch_streams is not None:
+        if args.backend not in ("sqlite", "humemdb", "humemdb_http", "duckdb") or not all(
+            args.tpch_streams or [args.tpch_dir]
+        ):
+            parser.error("table checks require input paths and a supported table backend")
     _, engines = multi_client.kv_modules()
     engines.tl.install_term_handlers()
     if args.inside:

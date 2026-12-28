@@ -1,0 +1,209 @@
+"""Build separate DuckDB answers for four concurrent TPC-H correctness streams."""
+
+import argparse
+from contextlib import closing, contextmanager
+from hashlib import file_digest, sha256
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import multi_client_tpch as table  # noqa: E402
+
+tc = table.tc
+NUMBERS = range(1, 23)
+# First distinct qgen substitutions in seed order. Skip the null Q17 at seed 4 on the small fixture.
+SEEDS = {6: (1, 2, 3, 5), 13: (1, 5, 8, 10), 17: (1, 2, 3, 5)}
+VERSION = "2.0.1"
+
+
+def digest(value):
+    return sha256(json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()).hexdigest()
+
+
+DATA = "5bc85ffcca137eba9402bfb5bf6a26be50ffc26543c09b2097c4a267b429be19"
+SQL = "63a746463257fa65c0cf0f59d0ec3720bdf570a71ac8434ae8b2654267945e3c"
+BUNDLE = "0603cd92a5b2c619bec41a34b1e428eb49bddb79cedbf498c38f1cdb0e8665f1"
+
+
+def data_hash(root):
+    hashes = {}
+    for name in tc.tpch.LOAD_ORDER:
+        with (root / (name + ".tbl")).open("rb") as file:
+            hashes[name] = file_digest(file, "sha256").hexdigest()
+    return digest(hashes)
+
+
+def statements(kit, work):
+    streams = []
+    for index in range(4):
+        for n in NUMBERS:
+            seed = SEEDS.get(n, (1, 2, 3, 4))[index]
+            # The random Q18 thresholds all exceed the largest order on this fixture.
+            flags = ["-d"] if n == 18 and index == 0 else ["-r", str(seed)]
+            sql = subprocess.check_output(
+                ["./qgen", "-s", "0.01", *flags, str(n)], cwd=kit, env={"DSS_QUERY": "queries"}
+            )
+            (work / f"q{n}.sql").write_bytes(sql)
+        queries = tc.tpch.load_queries(work)
+        streams.append([queries[n]["stmts"] for n in NUMBERS])
+    for n in NUMBERS:
+        if len({tuple(stream[n - 1]) for stream in streams}) != len(streams):
+            raise ValueError(f"duplicate Q{n} bindings")
+    return streams
+
+
+def reference(engine, stream):
+    answers = []
+    for n, stmts in enumerate(stream, 1):
+        sql = tc.tpch.apply_form(stmts, "interval-precision" if n == 1 else "suite")
+        rows = tc.nat.plain_rows(engine.script(sql))
+        if n == 17 and (len(rows) != 1 or rows[0][0] is None):
+            raise ValueError("expected non-null Q17")
+        answers.append([[None if x is None else str(x) for x in row] for row in rows])
+    return answers
+
+
+def prepare(kit, data, output):
+    import duckdb
+
+    if duckdb.__version__ != VERSION:
+        raise ValueError(f"expected DuckDB {VERSION}")
+    with tempfile.TemporaryDirectory() as tmp:
+        work = Path(tmp)
+        streams = statements(kit, work)
+        if digest(streams) != SQL or data_hash(data) != DATA:
+            raise ValueError("unexpected qgen statements or SF 0.01 tables")
+        # Give the lane's CSV reader a private, fixed path regardless of input directory spelling.
+        (work / "tables").symlink_to(data.resolve(), target_is_directory=True)
+        engine = tc.engines.DuckDBEngine(mem_gb=0.5)
+        counts = engine.load(str(work / "tables"), tmp)["rows"]
+        engine.reopen(tmp, None)
+        try:
+            answers = [reference(engine, stream) for stream in streams]
+        finally:
+            engine.close()
+        bundle = dict(data=data_hash(data), queries=streams, answers=answers, rows=counts, duckdb=VERSION)
+        if digest(bundle) != BUNDLE:
+            raise ValueError("reference differs from the checked DuckDB answers")
+        with output.open("x") as file:
+            json.dump(bundle, file, allow_nan=False)
+        print(digest(bundle), flush=True)
+
+
+# Number of registered cumulative SQLite rules needed on the validation text.
+# Both HumemDB deployments use the same SQL. No fallback or retry during a trial.
+FORM = (2, 0, 2, 2, 2, 4, 3, 3, 3, 2, 0, 2, 5, 2, 2, 0, 0, 0, 0, 2, 0, 3)
+
+
+class Suite:
+    def __init__(self, data, answers, backend):
+        self.data = Path(data)
+        bundle = json.loads(Path(answers).read_bytes())
+        if digest(bundle) != BUNDLE or data_hash(self.data) != DATA:
+            raise ValueError("unexpected TPC-H streams, answers, or tables")
+        self.counts = bundle["rows"]
+        self.bindings = {}
+        if backend == "duckdb":
+            self.forms = {n: "interval-precision" if n == 1 else "suite" for n in NUMBERS}
+        else:
+            forms = tc.engines.SQLiteEngine().forms()
+            self.forms = {n: forms[FORM[n - 1]] for n in NUMBERS}
+        for index, (queries, refs) in enumerate(zip(bundle["queries"], bundle["answers"], strict=True)):
+            for n, stmts, ref in zip(NUMBERS, queries, refs, strict=True):
+                if n == 15:
+                    stmts = [s.replace("revenue0", f"revenue{index}") for s in stmts]
+                self.bindings[index, n] = tc.tpch.apply_form(stmts, self.forms[n]), ref
+
+    @contextmanager
+    def duck_store(self, root, cell):
+        import duckdb
+
+        if duckdb.__version__ != VERSION:
+            raise ValueError(f"expected DuckDB {VERSION}")
+        cell.check(None)
+        with closing(tc.engines.DuckDBEngine(mem_gb=2)) as engine:
+            if engine.load(str(self.data), str(root))["rows"] != self.counts:
+                raise ValueError("table load counts differ from the reference")
+            engine.reopen(str(root), None)
+
+            @contextmanager
+            def connect():
+                with closing(engine.client_thread_copy()) as cursor:
+                    yield self.session(cursor), cursor.cx
+
+            yield connect
+
+    def session(self, engine):
+        return Session(engine, self.bindings)
+
+
+class Session:
+    def __init__(self, engine, bindings):
+        self.engine, self.bindings = engine, bindings
+
+    def all_rows(self):
+        for name in tc.tpch.LOAD_ORDER:
+            yield name, self.engine.query(f"SELECT count(*) FROM {name}")[0][0]
+        if self.engine.query("SELECT name FROM sqlite_master WHERE type='view' AND name LIKE 'revenue%'"):
+            raise ValueError("Q15 view leaked")
+
+    def read(self, key):
+        index, n = key
+        sql, answer = self.bindings[key]
+        rows = tc.nat.plain_rows(self.engine.script(sql))
+        ok, why = tc.check_answer(rows, answer, n, answer)
+        if not ok:
+            raise ValueError(f"Q{n} binding {index}: {why}")
+        return True
+
+
+def report(trace, clients, suite):
+    """Bound each request by its start/end event positions. Include requests that never started."""
+    calls = {tuple(call["key"]): call for call in trace}
+    result = []
+    for n in NUMBERS:
+        outcomes = []
+        events = []
+        for i in range(clients):
+            call = calls.get((i, n))
+            if call is None:
+                outcomes.append({"outcome": "unfinished"})
+            else:
+                outcomes.append(dict(outcome=call["outcome"], late=call["late"]))
+                events.extend([(call["start"], 1), (call["end"], -1)])
+        peak = active = 0
+        for _, change in sorted(events):
+            active += change
+            peak = max(active, peak)
+        result.append(
+            dict(
+                query=n,
+                form=suite.forms[n],
+                clients=outcomes,
+                peak_in_flight=peak,
+                reference_rows=[len(suite.bindings[i, n][1]) for i in range(clients)],
+            )
+        )
+    return result
+
+
+def pilot(backend, clients, *, cell, inputs):
+    if backend not in ("sqlite", "humemdb", "humemdb_http", "duckdb") or clients not in table.driver.COUNTS:
+        raise ValueError("unsupported deployment or client count")
+    suite = Suite(*inputs, backend)
+    streams = [[((i, n), True) for n in NUMBERS] for i in range(clients)]
+    trace = []
+    row = table.checked_trial(backend, cell, suite.counts, streams, suite=suite, trace=trace)
+    yield dict(row, backend=backend, mode="tpch", bundle=BUNDLE, queries=report(trace, clients, suite))
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("kit", type=Path)
+    parser.add_argument("data", type=Path)
+    parser.add_argument("output", type=Path)
+    args = parser.parse_args()
+    prepare(args.kit, args.data, args.output)

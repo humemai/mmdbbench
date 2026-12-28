@@ -33,6 +33,7 @@ def test_matrix_matches_kit_deployments():
     assert {r["backend"] for r in rows if r["pilot"] != "unverified"} == {
         "sqlite",
         "humemdb",
+        "duckdb",
         "redis",
         "surrealdb_embedded",
     }
@@ -44,14 +45,17 @@ def test_matrix_matches_kit_deployments():
     } == {
         ("table", "OLTP", "sqlite"): "point_read, disjoint and hot read_modify_write",
         ("document", "OLTP", "sqlite"): "D01, disjoint D04a and D06, disjoint and hot D04b and D05",
-        ("table", "OLAP", "sqlite"): "TPC-H Q15, Q17",
-        ("table", "OLAP", "humemdb"): "TPC-H Q15, Q17",
+        ("table", "OLAP", "sqlite"): "TPC-H Q1-Q22 (stand-in)",
+        ("table", "OLAP", "duckdb"): "TPC-H Q1-Q22 (stand-in)",
+        ("table", "OLAP", "humemdb"): "TPC-H Q1-Q22 (stand-in)",
     }
     for r in rows:
         if r["suite"] == "OLAP":
-            if r["lane"] == "table" and r["backend"] in {"sqlite", "humemdb"}:
-                assert r["adapter"] == "path present" and r["missing_concurrent_path"] == "other TPC-H queries"
-                assert r["client_model"] == "threads, independent sessions"
+            if r["lane"] == "table" and r["backend"] in {"sqlite", "humemdb", "duckdb"}:
+                assert r["adapter"] == "path present" and not r["missing_concurrent_path"]
+                assert r["client_model"] == (
+                    "threads, independent cursors" if r["backend"] == "duckdb" else "threads, independent sessions"
+                )
             else:
                 assert r["adapter"] == "missing"
     assert all("threads" in r["client_model"] for r in rows if r["lane"] == "kv" and r["backend"] == "arcadedb")

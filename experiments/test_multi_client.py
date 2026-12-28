@@ -74,6 +74,15 @@ def test_shared_store(tmp_path, monkeypatch, backend):
     assert not list(tmp_path.iterdir())
 
 
+def test_http_startup_keeps_the_next_line_for_shutdown():
+    read, write = os.pipe()
+    with os.fdopen(read, "rb") as output, os.fdopen(write, "wb") as writer:
+        writer.write(b"humemdb serve: file on http://127.0.0.1:12345\nserver diagnostic\n")
+        writer.close()
+        assert pilot._ready_url(output, "secret") == "http://127.0.0.1:12345"
+        assert output.read() == b"server diagnostic\n"
+
+
 def test_http_startup_refuses_unexpected_endpoint():
     read, write = os.pipe()
     with os.fdopen(read, "rb") as output, os.fdopen(write, "wb") as writer:

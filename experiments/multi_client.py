@@ -161,7 +161,7 @@ def _ready_url(stderr, token):
             left = deadline - time.monotonic()
             if left <= 0 or not selector.select(left):
                 raise TimeoutError(f"HumemDB did not announce a listening address ({_http_error(line, token)})")
-            chunk = os.read(stderr.fileno(), 4096)
+            chunk = os.read(stderr.fileno(), 1)  # leave everything after the startup newline for shutdown diagnostics
             if not chunk:
                 raise RuntimeError(f"HumemDB failed to announce a listening address ({_http_error(line, token)})")
             line += chunk

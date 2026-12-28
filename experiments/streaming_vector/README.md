@@ -1,6 +1,6 @@
 # SQLite exact search reference
 
-This is an untimed correctness check for [#895](https://github.com/humemai/mmdbbench/issues/895) using the [pinned SVB C ABI](https://github.com/humemai/streaming-vector-bench/blob/e36b2fee0974f78d297cd7dff72723a460eaec65/include/bakeoff.h). The reference uses an exact SQL scan with a C distance function. The separate `vec1` lane uses a vector index.
+This is an untimed correctness check for [#895](https://github.com/humemai/mmdbbench/issues/895) using the [pinned SVB C ABI](https://github.com/humemai/streaming-vector-bench/blob/9dae2df157ba6e02f3f6c6ef98dccc354614b80f/include/bakeoff.h). The reference uses an exact SQL scan with a C distance function. The separate `vec1` lane uses a vector index.
 
 Each handle opens a fresh temporary SQLite database. SQLite stores the original float32 vectors as BLOBs, with a primary key for each live ID. A bulk build commits as one transaction. Each insert, same-ID update, or delete finishes its own SQL statement before returning. Search ranks the live rows by squared L2 or cosine distance, breaking ties by ID. Tagged search applies its SQL predicate before the limit.
 
@@ -8,12 +8,14 @@ The adapter uses one calling thread per operation and a single fixed effort. SQL
 
 ## Run the checks
 
-From the repository root, set `svb` to a local Streaming Vector Bench clone. Use Bash, a C17 compiler, SQLite development headers and library with JSON support, and the Rust toolchain pinned in the driver. The build uses a fresh directory outside both repositories.
+From the repository root, set `svb` to a local Streaming Vector Bench clone. Use Bash, a C17 compiler, SQLite development headers and library with JSON support, and Rust 1.101.0 as specified by the [paired study](https://github.com/humemai/streaming-vector-bench/blob/bc4ca8912239d2560fc3d565ef389d217f448554/docs/paired.md). The build uses a fresh directory outside both repositories.
 
 ```bash
 set -eo pipefail
-rev=e36b2fee0974f78d297cd7dff72723a460eaec65
-out=$(mktemp -d)
+rev=9dae2df157ba6e02f3f6c6ef98dccc354614b80f
+export RUSTUP_TOOLCHAIN=1.101.0
+mkdir -p "$HOME/build-scratch"
+out=$(mktemp -d "$HOME/build-scratch/mmdb-conformance.XXXXXXXX")
 git -C "$svb" archive "$rev" driver include | tar -xf - -C "$out"
 
 src=experiments/streaming_vector
@@ -22,7 +24,7 @@ cc "${flags[@]}" -fPIC -shared "$src/sqlite_exact.c" -lsqlite3 -lm -o "$out/sqli
 cc "${flags[@]}" "$src/smoke.c" "$out/sqlite_exact.so" -lsqlite3 -lm -o "$out/smoke"
 "$out/smoke"
 
-(cd "$out/driver" && cargo build --locked)
+(cd "$out/driver" && CARGO_TARGET_DIR="$PWD/target" cargo build --locked --jobs 2)
 "$out/driver/target/debug/streaming-bench" conformance \
     --adapter "$out/sqlite_exact.so" --work "$out/check"
 ```

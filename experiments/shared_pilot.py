@@ -1,0 +1,244 @@
+"""Untimed key-value pilot with a single verified Docker allowance for driver and database."""
+
+import argparse
+from contextlib import contextmanager
+import json
+import os
+from pathlib import Path
+import re
+import signal
+import subprocess
+import sys
+from importlib.metadata import distribution
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import cell_budget  # noqa: E402
+import hostjob  # noqa: E402
+import multi_client  # noqa: E402
+
+BASE = "python@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016"
+SERVED = {"redis", "postgresql", "humemdb_http"}
+MEMORY_MIB = 2048
+
+
+class Cell:
+    """Inside Docker. The host must approve the actual processes before a trial can proceed."""
+
+    @staticmethod
+    def check(server):
+        print(json.dumps({"driver": os.getpid(), "server": server}), flush=True)
+        if sys.stdin.readline() != "ok\n":
+            raise RuntimeError("no budget verification from the host")
+
+    @staticmethod
+    @contextmanager
+    def service(root, command, errors):
+        pg = command[0] == "postgres"
+        env = os.environ.copy()
+        if pg:
+            env.update(PGDATA=str(root / "data"), POSTGRES_PASSWORD="bench", PGHOST=str(root / "pg"))
+            # The official entry point initializes a temporary cluster before exec'ing postgres.
+            command = ["docker-entrypoint.sh", *command, "-c", f"unix_socket_directories={root}/pg,/var/run/postgresql"]
+        with subprocess.Popen(command, env=env, cwd=root, stdin=subprocess.DEVNULL, stdout=sys.stderr) as child:
+            try:
+                yield child.pid
+                if child.poll() is not None:
+                    errors.append(f"server exited during trial ({child.returncode})")
+            finally:
+                if child.poll() is None:
+                    child.send_signal(signal.SIGINT if pg else signal.SIGTERM)
+                    try:
+                        child.wait(timeout=10)
+                    except subprocess.TimeoutExpired:
+                        child.kill()
+                        errors.append("shutdown timed out")
+                if child.wait():
+                    errors.append(f"server exit {child.returncode}")
+
+
+def inside(args):
+    os.nice(15)
+    for count in args.clients:
+        for row in multi_client.pilot(args.backend, count, cell=Cell()):
+            print(json.dumps(row), flush=True)
+            if not row["ok"]:
+                return 1
+    return 0
+
+
+def create_command(args, engines, mask):
+    image = {"redis": engines.KVRedis.IMAGE, "postgresql": engines.KVPostgres.IMAGE}.get(args.backend, BASE)
+    if not re.fullmatch(r"[\w./:-]+@sha256:[0-9a-f]{64}", image):
+        raise ValueError("the shared pilot requires a pinned image digest")
+    version = f"python{sys.version_info.major}.{sys.version_info.minor}"
+    runtime = Path(sys.base_prefix).resolve()
+    # uv can put the requested wheels in a second site-packages directory.
+    wheel = {"redis": "redis", "postgresql": "psycopg", "sqlite": "sqlean.py", "surrealdb_embedded": "surrealdb"}.get(
+        args.backend, "humemdb"
+    )
+    packages = Path(distribution(wheel).locate_file("")).resolve()
+    if (
+        packages.name != "site-packages"
+        or not runtime.name.startswith("cpython-")
+        or not (runtime / "bin" / version).is_file()
+    ):
+        raise ValueError("use a uv-managed Python and a separate environment for packages")
+
+    def bind(source, target):
+        return ["--mount", f"type=bind,src={source},dst={target},readonly"]
+
+    return [
+        "docker",
+        "create",
+        *hostjob.JOB_LABEL,
+        *(() if "--cpu-period" in hostjob.JOB_LABEL else hostjob.container_cpu_flags(mask)),
+        *hostjob.memory_flags(f"{MEMORY_MIB}m"),
+        "-i",
+        "--init",
+        "--network=none",
+        "--pull=never",
+        "--cap-drop=ALL",
+        "--security-opt=no-new-privileges",
+        "--user",
+        f"{os.getuid()}:{os.getgid()}",
+        "--workdir=/tmp",
+        "--env",
+        "HOME=/tmp",
+        "--env",
+        f"{hostjob.CELL_CORES_ENV}={hostjob.cores_of(mask)}",
+        *bind(runtime, "/runtime"),
+        *bind(packages, f"/runtime/lib/{version}/site-packages"),
+        *bind(HERE, "/bench"),
+        "--entrypoint",
+        f"/runtime/bin/{version}",
+        image,
+        "-I",
+        "-B",
+        "/bench/shared_pilot.py",
+        args.backend,
+        "--inside",
+        "--clients",
+        *map(str, args.clients),
+    ]
+
+
+def verify(cid, backend, mask, request, proc=Path("/proc"), root=Path("/sys/fs/cgroup")):
+    """Resolve container process IDs within this exact scope, then use the regular host preflight."""
+    parent = f"/system.slice/docker-{cid}.scope"
+    group = root / parent.lstrip("/")
+    service = request["server"]
+    if (service is not None) != (backend in SERVED):
+        raise ValueError("unexpected service count")
+    wanted = {request["driver"]}
+    if service is not None:
+        wanted.add(service)
+    members = {}
+    for raw in (group / "cgroup.procs").read_text().split():
+        try:
+            lines = (proc / raw / "status").read_text(errors="replace").split("\n")
+        except FileNotFoundError:
+            continue  # transient helper, never accept a missing process root
+        for line in lines:
+            if line.startswith("NSpid:"):
+                local = int(line.split()[-1])
+                if local in wanted:
+                    if local in members:
+                        raise ValueError("ambiguous container PID")
+                    members[local] = int(raw)
+    if members.keys() != wanted:
+        raise ValueError("pilot process missing from the container")
+    return cell_budget.check(
+        argparse.Namespace(
+            parent=parent,
+            cpus=mask,
+            cores=hostjob.cores_of(mask),
+            memory_mib=MEMORY_MIB,
+            clients=1,
+            client=[members[request["driver"]]],
+            servers=int(service is not None),
+            server=[] if service is None else [members[service]],
+        ),
+        proc=proc,
+        root=root,
+    )
+
+
+def relay(child, cid, args, mask):
+    evidence = []
+    expected = iter((count, plan[0]) for count in args.clients for plan in multi_client.plans(count))
+    for line in child.stdout:
+        row = json.loads(line)
+        if "driver" in row:
+            evidence.append(verify(cid, args.backend, mask, row))
+            child.stdin.write("ok\n")
+            child.stdin.flush()
+            continue
+        if row["backend"] != args.backend or (row["clients"], row["mode"]) != next(expected, None):
+            raise ValueError("unexpected trial")
+        if row["ok"] and len(evidence) != (2 if args.backend == "humemdb_http" else 1):
+            raise ValueError("missing or extra budget checks")
+        print(json.dumps({**row, "budget_checks": evidence}), flush=True)
+        if not row["ok"]:
+            raise RuntimeError("key-value check failed")
+        evidence = []
+    if child.wait() or evidence or next(expected, None) is not None:
+        raise RuntimeError("incomplete key-value pilot")
+
+
+def launch(args, engines, mask):
+    cmd = create_command(args, engines, mask)
+    cid = None
+    child = None
+    try:
+        with engines.tl.term_deferred():
+            output = subprocess.check_output(cmd, text=True, start_new_session=True).strip()
+            if not re.fullmatch("[0-9a-f]{64}", output):
+                raise ValueError("invalid container ID")
+            cid = output
+            child = subprocess.Popen(
+                ["docker", "start", "-ai", cid],
+                text=True,
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                start_new_session=True,
+            )
+        relay(child, cid, args, mask)
+    finally:
+        with engines.tl.term_deferred():
+            try:
+                if cid:
+                    subprocess.run(
+                        ["docker", "rm", "-fv", cid],
+                        check=True,
+                        stdout=subprocess.DEVNULL,
+                        timeout=30,
+                        start_new_session=True,
+                    )
+            finally:
+                if child:
+                    child.kill()
+                    child.wait()
+                    child.stdout.close()
+                    child.stdin.close()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("backend", choices=multi_client.PILOT)
+    parser.add_argument("--clients", type=int, choices=multi_client.COUNTS, nargs="+", default=multi_client.COUNTS)
+    parser.add_argument("--inside", action="store_true", help=argparse.SUPPRESS)
+    args = parser.parse_args()
+    _, engines = multi_client.kv_modules()
+    engines.tl.install_term_handlers()
+    if args.inside:
+        return inside(args)
+    mask = os.environ.get(hostjob.HELPER_CPUS_ENV) or ",".join(map(str, sorted(os.sched_getaffinity(0))))
+    if hostjob.CELL_CORES_ENV not in os.environ:
+        parser.error("set MMDB_CELL_CORES to the shared CPU budget")
+    launch(args, engines, mask)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

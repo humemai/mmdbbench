@@ -201,7 +201,7 @@ def _stop_http(server, tl, token, pending):
 
 
 @contextmanager
-def _http_server(filename):
+def _http_server(filename, check=None):
     """Start a loopback child with a private token and an OS-assigned port. It inherits the driver's cgroup."""
     token = secrets.token_hex(32)
     env = {k: v for k, v in os.environ.items() if not k.startswith("HUMEMDB_")}
@@ -220,17 +220,20 @@ def _http_server(filename):
             # If an interrupt preempts graceful cleanup, kill before Popen.__exit__ waits.
             stack.callback(server.kill)
             stack.push(lambda kind, exc, tb: _stop_http(server, engines.tl, token, exc))
-        yield _ready_url(server.stderr, token), token
+        url = _ready_url(server.stderr, token)
+        if check:
+            check(server.pid)
+        yield url, token
         if server.poll() is not None:
             raise RuntimeError(f"HumemDB exited during the trial (exit {server.returncode})")
 
 
 @contextmanager
-def http_sessions(filename):
+def http_sessions(filename, check=None):
     import humemdb
 
     _, engines = kv_modules()
-    with _http_server(filename) as (url, token):
+    with _http_server(filename, check) as (url, token):
 
         @contextmanager
         def connect():
@@ -369,7 +372,7 @@ def private_server(root, command, cleanup_errors):
 
 
 @contextmanager
-def redis_store(root, count, cleanup_errors):
+def redis_store(root, count, cleanup_errors, cell=None):
     import redis
     from redis.backoff import NoBackoff
     from redis.retry import Retry
@@ -377,18 +380,16 @@ def redis_store(root, count, cleanup_errors):
     data, engines = kv_modules()
     # A private socket in a new directory. No port, external URL, image pull, or existing database.
     socket = root / "redis.sock"
-    args = [
-        "--entrypoint",
-        "redis-server",
-        engines.KVRedis.IMAGE,
+    directory = root if cell else Path("/pilot")
+    options = [
         "--port",
         "0",
         "--unixsocket",
-        "/pilot/redis.sock",
+        str(directory / "redis.sock"),
         "--unixsocketperm",
         "600",
         "--dir",
-        "/pilot",
+        str(directory),
         "--save",
         "",
         "--appendonly",
@@ -396,11 +397,19 @@ def redis_store(root, count, cleanup_errors):
         "--appendfsync",
         "everysec",
     ]
-    with private_server(root, args, cleanup_errors):
+    args = ["--entrypoint", "redis-server", engines.KVRedis.IMAGE, *options]
+    server = (
+        cell.service(root, ["redis-server", *options], cleanup_errors)
+        if cell
+        else private_server(root, args, cleanup_errors)
+    )
+    with server as pid:
         with redis.Redis(
             unix_socket_path=str(socket), retry=Retry(NoBackoff(), 0), socket_timeout=1, socket_connect_timeout=1
         ) as probe:
             wait_for_redis(probe)
+        if cell:
+            cell.check(pid)
 
         @contextmanager
         def connect():
@@ -427,7 +436,7 @@ def redis_store(root, count, cleanup_errors):
 
 
 @contextmanager
-def postgres_store(root, count, cleanup_errors):
+def postgres_store(root, count, cleanup_errors, cell=None):
     import psycopg
 
     data, engines = kv_modules()
@@ -446,6 +455,8 @@ def postgres_store(root, count, cleanup_errors):
         "--env",
         "POSTGRES_PASSWORD=bench",
         engine.IMAGE,
+    ]
+    command = [
         "postgres",
         "-p",
         str(port),
@@ -483,7 +494,10 @@ def postgres_store(root, count, cleanup_errors):
     inherited = sorted((names | {"PGTZ", "PGDATESTYLE", "PGGEQO"}).intersection(os.environ))
     if inherited:
         raise RuntimeError(f"unset {', '.join(inherited)} for the private socket pilot")
-    with private_server(root, args, cleanup_errors):
+    server = (
+        cell.service(root, command, cleanup_errors) if cell else private_server(root, [*args, *command], cleanup_errors)
+    )
+    with server as pid:
         # Wait only for startup. Never retry a workload operation.
         limit = time.monotonic() + 30
         while True:
@@ -497,6 +511,8 @@ def postgres_store(root, count, cleanup_errors):
                     raise TimeoutError("PostgreSQL did not accept a local connection") from exc
                 time.sleep(0.1)
         with connect() as (loader, _):
+            if cell:
+                cell.check(pid)
             loader.cx.execute(engine.TABLE_DDL)
             for _, key, values in data.iter_records(count):
                 loader.insert(key, dict(zip(data.FIELDS, values)))
@@ -655,7 +671,7 @@ def run_trial(connect, mode, initial, streams, expected, *, shared_handle=False)
     }
 
 
-def pilot(backend, clients):
+def pilot(backend, clients, *, cell=None):
     if backend not in PILOT:
         raise ValueError(f"unknown pilot backend {backend}")
     if clients not in COUNTS:
@@ -670,19 +686,25 @@ def pilot(backend, clients):
                     store = surreal_store(Path(temp), len(initial))
                 elif backend == "humemdb_http":
                     filename = _load_sql_store(Path(temp), len(initial), "humemdb")
-                    store = http_sessions(filename)
+
+                    def open_http():
+                        return http_sessions(filename, cell.check) if cell else http_sessions(filename)
+
+                    store = open_http()
                 elif backend in servers:
-                    store = servers[backend](Path(temp), len(initial), cleanup_errors)
+                    store = servers[backend](Path(temp), len(initial), cleanup_errors, cell)
                 else:
                     store = embedded_store(Path(temp), len(initial), backend)
                 result = None
                 try:
                     with store as connect:
+                        if cell and backend not in servers and backend != "humemdb_http":
+                            cell.check(None)
                         result = run_trial(connect, mode, initial, streams, expected, shared_handle=shared)
                     if backend == "humemdb_http":
                         result["restart_verified"] = False
                         if result["ok"]:
-                            with http_sessions(filename) as reopened, reopened() as (session, _):
+                            with open_http() as reopened, reopened() as (session, _):
                                 if snapshot(session) != expected:
                                     raise ValueError("HumemDB HTTP snapshot changed after restart")
                             result["restart_verified"] = True

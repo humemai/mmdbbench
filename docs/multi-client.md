@@ -51,6 +51,22 @@ A client issues one logical request, waits for its outcome, and then sends the n
 - **Embedded.** Use a thread with its own supported connection or session. If the engine requires a shared database handle, share that handle and keep transaction state private. Use separate processes only where the engine supports that access to the same store. Record the execution model and check whether the language runtime serializes calls.
 - **Single writer.** For example, two SQLite writers open independent connections to the same file. Include waiting for the writer lock in latency. Do not put an extra lock in the harness to hide contention. Record busy responses and failed commits. Where the engine cannot accept the requested clients, report the limitation.
 
+## Single-container key-value pilot
+
+Run [the pilot](../experiments/shared_pilot.py) on Linux with a local systemd Docker daemon, cgroup v2, and a non-root account. It uses one disposable container per invocation and a fresh store per trial. Each thread runs in the driver process. The driver and any server share two CPUs of time and 2 GiB of memory in this example. Either can use the unused share of the other. The host checks both process IDs in the same Docker scope before the trial and checks the replacement HumemDB server before reading the reopened store. Require exit status zero and keep the JSON lines with their `budget_checks`.
+
+Use a uv-managed CPython 3.13 environment. The pilot mounts its interpreter, the directory containing the requested packages, and the harness read-only. Have the [pinned Redis and PostgreSQL images](../experiments/key_value_lane/key_value_engines.py) available locally. Other deployments use `python@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016`. The launcher never pulls images.
+
+```sh
+set -e
+for engine in sqlite redis humemdb humemdb_http surrealdb_embedded postgresql
+do
+    MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with sqlean.py==3.55.0 --with humemdb==0.10.0 --with redis==8.2.1 --with 'surrealdb[embedded]==3.0.0' --with 'psycopg[binary]==3.3.11' python -I experiments/shared_pilot.py "$engine"
+done
+```
+
+By default the launcher uses the current CPU affinity and runs one, two, and four clients. Set `MMDB_HELPER_CPUS` to the common CPU list when testing a particular core type. Use `--clients 1` for a short check. PostgreSQL is a separate control. SurrealDB embedded shares one SDK handle. Check `peak_in_flight` for overlapping requests. This pilot does not time the workload, test crash recovery, or change the registered studies.
+
 ## One budget for the whole test
 
 Use one CPU quota and one memory ceiling for the driver, all clients, and every database service together, at every client count. Linux schedules the processes within that budget. Either side can use spare capacity. Adding a connection or a service must not increase the allowance. Apply this rule to every database and workload in an equal-budget comparison.

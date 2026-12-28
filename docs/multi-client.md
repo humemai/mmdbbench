@@ -87,3 +87,13 @@ Each client checks the initial snapshot before the start barrier, issues 16 oper
 The driver makes no retries. It uses five-second limits on SQLite busy waits, Redis socket calls, and PostgreSQL statements, and flags calls that finish past five seconds. HumemDB can wait for its shared writer outside the SQLite busy handler. The deadline check records late completions and does not interrupt an in-flight call. A failed operation stops that stream. Failed, unfinished, busy, timeout, and late counts are visible together with errors and checkpoint failures. A failed check gives a nonzero exit status. `peak_in_flight` counts overlapping request intervals in the driver. It includes waiting and scheduling, so it cannot establish simultaneous execution inside the engine. A single client can finish before the next starts even after a barrier.
 
 This pilot produces correctness and overlap records only. The driver uses threads even where the existing harness defaults to processes. The pilot does not measure saturation, resource pressure, throughput, or latency distributions. The full trial still needs the workload-specific oracles, fixed total resource limits, and registration above.
+
+### SQLite table OLTP
+
+```sh
+uv run --no-project --with sqlean.py==3.55.0 python -I experiments/multi_client_sql.py
+```
+
+The table pilot uses the same driver and the table lane’s `point_read` and `read_modify_write` statements. Each workload starts with a fresh WAL file containing 100 orders and 50 customers. One, two, or four threads each open their own connection with `synchronous=NORMAL` and a five-second busy timeout. Each client makes 16 requests. Reads use a seeded sample of order keys and check every returned row. Writers either use separate sets of 16 orders per client or all update order zero.
+
+Each transaction takes the writer lock with `BEGIN IMMEDIATE`, looks up the customer by order key, adds one to the order price, and subtracts one from the customer balance. The driver compares every order and customer against the expected state after all requests succeed. Separate tests hold the writer lock to check that each blocked client stops at its first busy response and reject the second update to check rollback of the first. The small fixture covers these two table operations. TPC-C and TPC-H need separate pilots.

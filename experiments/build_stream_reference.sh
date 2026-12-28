@@ -12,9 +12,13 @@ rev=9dae2df157ba6e02f3f6c6ef98dccc354614b80f
 mkdir -- "$2"
 git -C "$1" archive "$rev" driver | tar -xf - -C "$2"
 cp -- "$(dirname -- "$0")/streaming_vector/trace_counts.rs" "$2/trace_counts.rs"
+cp -- "$(dirname -- "$0")/streaming_vector/check_live_ids.rs" "$2/check_live_ids.rs"
 cd -- "$2"
 rustc --edition 2024 -O --crate-name vector_stream --crate-type lib driver/stream-common/src/lib.rs -o libvector_stream.rlib
 rustc --edition 2024 -O trace_counts.rs --extern vector_stream=libvector_stream.rlib -o trace-counts
+rustc --edition 2024 --test check_live_ids.rs --extern vector_stream=libvector_stream.rlib -o test-live-ids
+./test-live-ids
+rustc --edition 2024 -O check_live_ids.rs --extern vector_stream=libvector_stream.rlib -o check-live-ids
 uv run --no-project python - <<'PY'
 from pathlib import Path
 

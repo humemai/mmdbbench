@@ -13,10 +13,16 @@ def write_file(path, magic, fields, checkpoints):
     path.write_bytes(magic + len(head).to_bytes(4, "little") + head + bytes(40_000 * checkpoints))
 
 
-def inputs(tmp_path, mix="window", **changes):
+def inputs(tmp_path, mix="window", *, large=False, **changes):
     path = tmp_path / "answers"
     common = dict(n=1_000_000, k=10, dim=128, metric="l2", first_tune_query=500, tune_queries=1000)
-    if mix == "window":
+    if large:
+        common["n"] = 10_000_000
+    if large and mix == "window":
+        first, ops, rows, settle, checkpoints = 0, 33_334_980, 33_339_391, 2_335_309, 13
+    elif large:
+        first, ops, rows, settle, checkpoints = 0, 9_999_290, 16_000_848, None, 11
+    elif mix == "window":
         first, ops, rows, settle, checkpoints = 0, 3_333_280, 3_333_871, 233_934, 13
     else:
         first, ops, rows, settle, checkpoints = 5_000_000, 999_380, 1_600_010, None, 11
@@ -38,10 +44,34 @@ def inputs(tmp_path, mix="window", **changes):
     )
     truth.update(changes)
     write_file(path, b"BKT2", truth, checkpoints)
-    pool_rows = rows if mix == "window" else 10_000_000
+    pool_rows = rows if mix == "window" else (26_669_696 if large else 10_000_000)
     tune = dict(**common, first_row=first, version=1, pool_mark=mark, queries_mark=mark, pool_bytes=8 + 512 * pool_rows)
     write_file(Path(f"{path}.tune"), b"BKTU", tune, 1)
     return path
+
+
+@pytest.mark.parametrize("mix", ["window", "growth"])
+def test_large_extension_needs_explicit_size_and_cannot_validate_a_matched_run(tmp_path, mix):
+    path = inputs(tmp_path, mix, large=True)
+    truth = check_inputs(path, "sift", mix, size="10m")
+    with pytest.raises(ValueError, match="n: expected"):
+        check_inputs(path, "sift", mix)
+    with pytest.raises(ValueError, match="n: expected"):
+        check_result(result(truth), truth)
+
+
+def test_large_rejects_the_partial_window_and_wrong_source_size(tmp_path):
+    path = inputs(tmp_path, large=True, ops=15_000_000, settle_ops=650_000)
+    with pytest.raises(ValueError, match="ops"):
+        check_inputs(path, "sift", "window", size="10m")
+    path = inputs(tmp_path, "growth", large=True)
+    tune = Path(f"{path}.tune")
+    data = tune.read_bytes()
+    old = str(8 + 512 * 26_669_696).encode()
+    assert data.count(old) == 1
+    tune.write_bytes(data.replace(old, str(8 + 512 * 26_669_695).encode()))
+    with pytest.raises(ValueError, match="pool_bytes"):
+        check_inputs(path, "sift", "growth", size="10m")
 
 
 def result(truth):

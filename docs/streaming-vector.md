@@ -95,6 +95,20 @@ The database starts with 10M live IDs. Use one full source prefix per dataset, s
 
 The larger source requirement determines the prefix for each dataset. Do not reuse the former partial window or scale the 1M operation count. The window reorders the source for drift, so its initial answers also need regeneration.
 
+### Check live neighbor IDs
+
+Use the generator build above. Set `dataset` to `sift` or `cohere` and `size` to `1m` or `10m`. The two answer pairs in `out` must belong to that dataset and size.
+
+```bash
+set -euo pipefail
+for mix in growth window; do
+    uv run --no-project python experiments/check_paired_vector.py "$dataset" "$mix" "$out/$mix.truth" \
+        --size "$size" --replay "$build/check-live-ids"
+done
+```
+
+The check reads the headers and sends the ID payloads to the pinned stream implementation. It checks each tuning list against the initial live set and each scoring list against the live set at that checkpoint, including the burst and refill. Every top ten must contain ten distinct live IDs. This cannot detect a stale vector under a still-live ID or establish distance order. Check exact neighbors separately. Only the matched 1M test accepts `--result`.
+
 ## Resources and database extensions
 
 SVB shares the eight performance cores on EX63 across at most four two-CPU jobs. The library comparison uses 8 GiB per whole job at 100K and 22 GiB at 1M for both workloads. The respective JVM ceilings are 2 and 12 GiB with `-Xms` unset. Keep the two-worker request where supported, leave internal pools at defaults, and disclose exceptions. SVB uses 200 ms of CPU time per 100 ms period. MMDBBench uses 20 ms per 10 ms period for small tests. The period can affect latency.

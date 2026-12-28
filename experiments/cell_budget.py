@@ -59,8 +59,9 @@ def _limits(root, group, *, child=False):
 def check(args, proc=Path("/proc"), root=Path("/sys/fs/cgroup")):
     """Return evidence only on success. Never infer the budget from the observed limits."""
     parent = _group(args.parent)
-    if not re.fullmatch(r"mmdb-[\w.-]+\.(scope|slice)", parent.name):
-        raise ValueError("expected a dedicated mmdb-*.scope or mmdb-*.slice")
+    docker = re.fullmatch(r"/system\.slice/docker-[0-9a-f]{64}\.scope", args.parent)
+    if not docker and not re.fullmatch(r"mmdb-[\w.-]+\.(scope|slice)", parent.name):
+        raise ValueError("expected a dedicated mmdb scope or slice, or a full systemd Docker scope")
     if len(args.client) != args.clients or len(args.server) != args.servers:
         raise ValueError("missing or extra client or server processes")
     pids = args.client + args.server

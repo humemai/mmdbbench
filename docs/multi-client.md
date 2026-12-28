@@ -57,6 +57,8 @@ Use one CPU quota and one memory ceiling for the driver, all clients, and every 
 
 Before timing, run [the budget check](../experiments/cell_budget.py) on the Linux host after opening the database and after each restart. Supply the planned CPU list, core count, memory in MiB, and path of the dedicated `mmdb-*.scope` or `mmdb-*.slice` relative to the cgroup v2 root, with a leading slash. Get host PIDs from the launcher. Count processes, so four client threads in one driver need one `--client`. For an embedded database use `--servers 0` and omit `--server`. For a stack, repeat `--server` for every service process. Set both counts from the deployment plan.
 
+If the driver and every service run in one container on a systemd Docker host, pass `/system.slice/docker-<ID>.scope` as the parent. Use the full 64-character ID returned at launch. Supply the process IDs as seen on the host. A process ID from inside the container can refer to an unrelated process on the host. A server in a second container under a matching quota fails the check.
+
 ```sh
 uv run --no-project python -I experiments/cell_budget.py --parent "$CELL_GROUP" --cpus "$CPU_LIST" --cores "$CORES" --memory-mib "$MEMORY_MIB" --clients 1 --client "$DRIVER_PID" --servers 1 --server "$SERVER_PID"
 ```

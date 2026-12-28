@@ -495,6 +495,7 @@ class Meter:
         self.owned = self.file = None
         self.swap_max = set()  # every `memory.swap.max` read of a server container
         self.samples, self.cost_s = 0, 0.0
+        self._window = 0  # a reading belongs to the window in which it started
         self._open, self.acc, self._stop, self._t = None, [0.0, 0.0, 0.0, 0.0, 0, 0], threading.Event(), None
         self.quota, self.quota_parts, self.quota_lost, self._quota_open = [0, 0, 0], 0, False, None
         self.cpu_lost = False  # a server's `cpu.stat` could not be read at a mark: the CPU sum lacks it
@@ -562,16 +563,23 @@ class Meter:
 
     def sample(self):
         t0 = time.perf_counter()
+        with self.lock:
+            window = self._window
+        # Container lookup can block. Let reset start a new window while this read finishes.
         v = self.read_now()
-        if v:
-            self.owned = v[0] if self.owned is None else max(self.owned, v[0])
-            self.file = v[1] if self.file is None else max(self.file, v[1])
-            self.samples += 1
-        self.cost_s += time.perf_counter() - t0
+        with self.lock:
+            self.cost_s += time.perf_counter() - t0
+            if v and window == self._window:
+                self.owned = v[0] if self.owned is None else max(self.owned, v[0])
+                self.file = v[1] if self.file is None else max(self.file, v[1])
+                self.samples += 1
 
     def reset(self):
-        """Start the peaks again from the level now. Everything the harness did before this call (copy of the store, hashes, container start) is out of them."""
-        self.owned = self.file = None
+        """Start the peaks and sample count again. Keep the sampler's total cost, including work done during setup."""
+        with self.lock:
+            self._window += 1
+            self.owned = self.file = None
+            self.samples = 0
         self.sample()
 
     def _loop(self):

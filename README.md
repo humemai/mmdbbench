@@ -25,6 +25,8 @@ The [26.12.1 checksum list](research/studies/small-pass-20261227/ANSWERS.sha256)
 
 During a mixed pass the driver checks running containers and their labels in one Docker snapshot. The cache and disk measurement helpers carry the same study label as the servers. Under Humem Ops the driver checks the exact job label instead, which also covers short-lived volume copies. A foreign container invalidates the attempt.
 
+The [memory figures](docs/results-schema.md) add the client and server readings at each sample before taking the peak. Readings that start during setup are excluded even if they finish during the test. The scheduler uses a separate, conservative estimate for admission.
+
 ## Lanes
 
 Run 26.12.1 uses one client per test. Up to four independent tests share the eight performance cores on EX63. Each client and each database server gets two cores of CPU time. Embedded databases share the client’s quota. This run measures latency and throughput at one client and does not measure how throughput scales with concurrent clients. The [run instructions](research/studies/small-pass-20261227/README.txt) describe the thread audit and memory calibration. See the [EX63 audit findings](docs/decisions.md#two-cores-of-cpu-time-per-worker-for-the-small-mixed-pass-2026-12-27) and the [separate multi-client study proposal](docs/multi-client.md).

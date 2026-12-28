@@ -744,7 +744,8 @@ def test_large_vector_tables_use_large_labels_and_reject_mixed_inputs(tmp_path):
         rp.vector_tables(verdict, {}, "v", legacy=True)
 
 
-def test_single_client_pass_omits_unscheduled_concurrency_without_hiding_results(tmp_path, monkeypatch):
+@pytest.fixture
+def single_client_pass(tmp_path):
     root = work_root(tmp_path, legacy=True)
     vector_path = root / "vector/run/verdict.json"
     vector = json.loads(vector_path.read_text())
@@ -762,6 +763,13 @@ def test_single_client_pass_omits_unscheduled_concurrency_without_hiding_results
                 excluded.add(cid)
                 verdict["cells"][cid] = {"outcome": "not run", "n_valid": 0, "short": True}
         path.write_text(json.dumps(verdict))
+    return root, run, excluded
+
+
+def test_single_client_pass_omits_unscheduled_concurrency_without_hiding_results(
+    tmp_path, monkeypatch, single_client_pass
+):
+    root, run, excluded = single_client_pass
     payload = rp.build_payload(root, run)
     shown = {e["workload"] for t in payload["tables"] for e in t["entries"]}
     assert excluded and not shown.intersection(excluded)
@@ -777,6 +785,74 @@ def test_single_client_pass_omits_unscheduled_concurrency_without_hiding_results
     page = json.dumps(page_build.build(run["run"]))
     assert "One client per test" in page
     assert "one client and with" not in page
+
+
+@pytest.mark.parametrize(
+    "relative_path, cid, count",
+    [
+        ("table/work/verdicts.json", "sqlite/table_olap/tpch_small/q01@-", 2),
+        ("vector/run/verdict.json", "qdrant/sift1m", 2),
+        ("vector/run/verdict.json", "qdrant/sift1m", 5),
+    ],
+)
+def test_fixed_pass_refuses_a_figure_from_the_wrong_number_of_runs(single_client_pass, relative_path, cid, count):
+    root, run, _ = single_client_pass
+    path = root / relative_path
+    verdict = json.loads(path.read_text())
+    cell = verdict["cells"][cid]
+    assert cell["outcome"] == "answered"
+    cell.update(n_valid=count, runs_used=[str(i) for i in range(count)])
+    path.write_text(json.dumps(verdict))
+    with pytest.raises(rp.PayloadError, match=rf"{cid} needs three valid runs; counted {count}"):
+        rp.build_payload(root, run)
+
+
+def test_fixed_pass_keeps_recall_but_no_partial_speed(single_client_pass):
+    root, run, _ = single_client_pass
+    path = root / "vector/run/verdict.json"
+    verdict = json.loads(path.read_text())
+    cell = verdict["cells"]["arangodb/sift1m"]
+    cell["recall10"].update(min=0.94, median=0.97, runs_with_a_speed=2)
+    cell["load_s"] = {"median": 2.0, "min": 1.0, "max": 3.0, "geomean": 1.8}
+    cell["outcomes_of_runs_used"] = ["answered", "not reached"]
+    path.write_text(json.dumps(verdict))
+    payload = rp.build_payload(root, run)
+    _, rows = cells_of(payload, "vector-sift1m")
+    assert rows["ArangoDB server"]["queries/s"] == {"text": "not reached"}
+    assert rows["ArangoDB server"][rp.RECALL_MIN]["median"] == 0.94
+    assert rows["ArangoDB server"]["load and index s"]["median"] == 2.0
+    _, rows = cells_of(payload, "vector-overview-server")
+    recall = next(k for k in rows if k.startswith("sift1m, recall@10"))
+    assert rows[recall]["ArangoDB server"] == {"median": 0.97, "min": 0.94, "max": 0.97}
+    assert all(
+        m["ArangoDB server"] == {"text": "not reached"}
+        for k, m in rows.items()
+        if k.startswith("sift1m, ") and "recall" not in k
+    )
+
+
+def test_unpublished_control_copy_cannot_change_the_ranked_cells(single_client_pass):
+    root, run, _ = single_client_pass
+    path = root / "vector/run/verdict.json"
+    verdict = json.loads(path.read_text())
+    verdict["cells"]["sqlite_vec1/sift1m@aa"].update(n_valid=2, runs_used=["a", "b"])
+    path.write_text(json.dumps(verdict))
+    payload = rp.build_payload(root, run)
+    assert all(not e["workload"].endswith("@aa") for t in payload["tables"] for e in t["entries"])
+
+
+def test_fixed_pass_checks_visible_recall_and_preserves_failures():
+    cell = {"outcome": "not reached", "runs_used": ["a", "b"], "n_valid": 2, "recall10": {"median": 0.8}}
+    with pytest.raises(rp.PayloadError, match="vector: arm needs three valid runs"):
+        rp.check_counted_runs("vector", {"arm": cell})
+    for outcome in ("wrong", "over cap", "not run"):
+        rp.check_counted_runs("vector", {"arm": {**cell, "outcome": outcome}})
+
+
+@pytest.mark.parametrize("runs, valid", [(["a", "b", "c"], 2), ("abc", 3), (None, 3), (["a", "b", "c"], None)])
+def test_fixed_pass_checks_both_counts(runs, valid):
+    with pytest.raises(rp.PayloadError, match="table: arm needs three valid runs"):
+        rp.check_counted_runs("table", {"arm": {"runs_used": runs, "n_valid": valid}})
 
 
 def test_a_failed_tpcc_load_is_not_a_failed_tpch_load():

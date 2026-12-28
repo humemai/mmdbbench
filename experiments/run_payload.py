@@ -274,6 +274,25 @@ def check_outcome(lane, cid, outcome):
         raise PayloadError(f"{lane}: unknown outcome {outcome!r} of cell {cid}")
 
 
+def check_counted_runs(lane, cells):
+    """The 26.12.1 pass counts exactly three valid runs for each cell with a figure."""
+    for cid, cell in cells.items():
+        outcome = cell.get("outcome", "answered")
+        recall = cell.get("recall10") or {}
+        shows_recall = (
+            lane == "vector"
+            and outcome == "not reached"
+            and any(recall.get(key) is not None for key in ("min", "median"))
+        )
+        if outcome not in FIGURES and not shows_recall:
+            continue
+        runs = cell.get("runs_used")
+        counted = len(runs) if isinstance(runs, list) else 0
+        valid = cell.get("n_valid", 0)
+        if counted != 3 or not isinstance(valid, int) or valid < 3:
+            raise PayloadError(f"{lane}: {cid} needs three valid runs; counted {counted} of {valid} valid runs")
+
+
 def run_remarks(cell):
     """What a reader must know beside the figures of a cell that answered: transactions that never went through (TPC-C, counted over all its runs with
     their warm-up), and a kill that lost an older change than the class allows (lifecycle, #915)."""
@@ -829,6 +848,7 @@ def kit_tables(kit, verdict, source, *, one_client=False):
                 if cell.get("n_valid") or cell.get("n_own_invalid") or cell.get("runs_used") or cell.get("wrong_run"):
                     raise PayloadError(f"{kit}: unexpected multi-client result in a one-client pass: {cid}")
                 del registered[cid]
+        check_counted_runs(kit, found)
     over = verdict.get("loads_over_cap", [])
     missing = []
     for cid, cell in registered.items():
@@ -1085,12 +1105,14 @@ def _title(slug):
 def vector_tables(verdict, versions, source, *, scale="small", legacy=False):
     """((tables, blocks) of the vector lane, missing cell ids)."""
     from vector_lane import schedule
+    from vector_lane.verdict import RECALL_FLOOR
 
     registered = registered_vector_cells(scale, legacy)
     found = {c: v for c, v in verdict.get("cells", {}).items() if not c.endswith(schedule.CONTROL_SUFFIX)}
     changes = {c: v for c, v in verdict.get("changes", {}).items() if not c.endswith(schedule.CONTROL_SUFFIX)}
     check_cells("vector", [*found, *changes], registered)
     if legacy:
+        check_counted_runs("vector", found)
         changes = {}  # #1068: this secondary stream reused tuning queries. Retain the raw verdict only.
     missing = [f"vector: {cid}" for cid in registered if cid not in found]
     if missing:
@@ -1124,7 +1146,7 @@ def vector_tables(verdict, versions, source, *, scale="small", legacy=False):
     arcade_size, arcade_changes = [], []
     loading, arcade_loading = [], []
     for dataset in datasets:
-        main, changed, engines = [], [], {}
+        main, changed, engines, recalls = [], [], {}, {}
         for name, label, deployment in order:
             cid = schedule.cell_id(name, dataset)
             if cid not in found:
@@ -1132,14 +1154,27 @@ def vector_tables(verdict, versions, source, *, scale="small", legacy=False):
             cell = found[cid]
             outcome = cell["outcome"]
             word = None if outcome in FIGURES else outcome
-            engines[name] = (cell, word)
+            speed_word = word
+            if legacy and not word:
+                # The run index also requires a timed load. A prebuilt store can have three
+                # valid speeds and no index, so use the same recall test as metric_value.
+                lowest = (cell.get("recall10") or {}).get("min")
+                if "not reached" in cell.get("outcomes_of_runs_used", []) or (
+                    lowest is not None and lowest < RECALL_FLOOR
+                ):
+                    speed_word = "not reached"
+            engines[name] = (cell, speed_word)
+            recalls[name] = (cell, word)
 
             def row(row_label, group):
                 stats = {} if word else figure_stats("vector", cid, cell)
-                if (
-                    outcome == "not reached"
-                ):  # a run under the recall floor has no speed; its recall is still a fact (#881)
+                if word == "not reached":
                     stats = {k: v for k, v in figure_stats("vector", cid, cell).items() if k.startswith("recall")}
+                elif speed_word != word:
+                    # Only the search metrics depend on recall. Preserve load time and its ranking.
+                    for metric in ("p50_ms", "qps"):
+                        for column in column_names(metric):
+                            stats[column] = {"text": speed_word}
                 e = entry(label, name, deployment, cid, versions, group, stats, row_label=row_label)
                 e["runs"] = runs_stat(cell)
                 return e, word
@@ -1195,7 +1230,7 @@ def vector_tables(verdict, versions, source, *, scale="small", legacy=False):
                 )
                 arcade_changes[-1][0]["metrics"][FLAG_COLUMN] = flag_stat(records[name])
         rows_of.append((dataset, ["p50_ms", "qps"], engines))
-        rows_of.append((f"{dataset}, recall@10", ["recall10"], engines))
+        rows_of.append((f"{dataset}, recall@10", ["recall10"], recalls))
         details.append(table_of(f"vector-{dataset}", f"Vector: {dataset}", dataset, source, main, main_columns))
         if dataset in with_changes:
             title = f"Vector: changing top 10, {dataset}"

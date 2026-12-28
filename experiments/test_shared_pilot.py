@@ -1,0 +1,112 @@
+"""The shared pilot must check each live process before releasing the driver."""
+
+from argparse import Namespace
+import io
+import json
+from pathlib import Path
+import signal
+import subprocess
+import sys
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import shared_pilot as pilot
+
+CID = "a" * 64
+
+
+def test_map_only_live_container_processes(tmp_path, monkeypatch):
+    proc = tmp_path / "proc"
+    group = tmp_path / f"system.slice/docker-{CID}.scope"
+    group.mkdir(parents=True)
+    (group / "cgroup.procs").write_text("55\n56\n57\n")
+    for host, local in ((55, 2), (56, 9), (57, 14), (9, 9)):
+        directory = proc / str(host)
+        directory.mkdir(parents=True)
+        (directory / "status").write_text(f"NSpid:\t{host}\t{local}\n")
+    monkeypatch.setenv("MMDB_CELL_CORES", "2")
+    monkeypatch.setattr(pilot.cell_budget, "check", lambda args, **kw: args)
+    request = {"driver": 2, "server": 9}
+    args = pilot.verify(CID, "redis", "0-3", request, proc, tmp_path)
+    assert args.client == [55] and args.server == [56]
+    assert args.parent == f"/system.slice/docker-{CID}.scope"
+    assert (args.cores, args.memory_mib) == (2, 2048)
+    with pytest.raises(ValueError, match="service count"):
+        pilot.verify(CID, "redis", "0-3", dict(request, server=None), proc, tmp_path)
+    (group / "cgroup.procs").write_text("55\n57\n")
+    with pytest.raises(ValueError, match="missing"):
+        pilot.verify(CID, "redis", "0-3", request, proc, tmp_path)
+
+
+def test_restart_requires_second_approval(monkeypatch, capsys):
+    args = Namespace(backend="humemdb_http", clients=[1])
+    messages = []
+    for mode, *_ in pilot.multi_client.plans(1):
+        messages.extend([{"driver": 2, "server": 3}, {"driver": 2, "server": 4}])
+        messages.append({"backend": args.backend, "clients": 1, "mode": mode, "ok": True})
+
+    def run():
+        child = Namespace(stdout=map(json.dumps, messages), stdin=io.StringIO(), wait=lambda: 0)
+        pilot.relay(child, CID, args, "0-3")
+        return child.stdin.getvalue()
+
+    monkeypatch.setattr(pilot, "verify", lambda *a: a[-1])
+    assert run() == "ok\n" * 6
+    rows = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert all([c["server"] for c in r["budget_checks"]] == [3, 4] for r in rows)
+    del messages[1]
+    with pytest.raises(ValueError, match="budget checks"):
+        run()
+    assert not capsys.readouterr().out
+
+
+def test_failed_preflight_never_releases_the_driver(monkeypatch):
+    def reject(*args):
+        raise ValueError("outside budget")
+
+    monkeypatch.setattr(pilot, "verify", reject)
+    child = Namespace(stdout=['{"driver": 2, "server": 3}'], stdin=io.StringIO())
+    with pytest.raises(ValueError, match="outside budget"):
+        pilot.relay(child, CID, Namespace(backend="redis", clients=[1]), "0-3")
+    assert not child.stdin.getvalue()
+
+
+def test_cleanup_after_interrupted_start(monkeypatch):
+    _, engines = pilot.multi_client.kv_modules()
+    calls = []
+    monkeypatch.setattr(pilot, "create_command", lambda *a: ["docker", "create"])
+    monkeypatch.setattr(subprocess, "check_output", lambda *a, **kw: CID + "\n")
+
+    def cancel(*args, **kwargs):
+        raise SystemExit(128 + signal.SIGTERM)
+
+    monkeypatch.setattr(subprocess, "Popen", cancel)
+    monkeypatch.setattr(subprocess, "run", lambda cmd, **kw: calls.append(cmd))
+    with pytest.raises(SystemExit):
+        pilot.launch(None, engines, "0-3")
+    assert calls == [["docker", "rm", "-fv", CID]]
+
+
+def test_exiting_helper_is_optional_but_a_missing_server_is_fatal(tmp_path, monkeypatch):
+    group = tmp_path / f"system.slice/docker-{CID}.scope"
+    group.mkdir(parents=True)
+    (group / "cgroup.procs").write_text("55\n56\n57\n")
+    gone = {56}
+
+    def status(file, **kwargs):
+        if file.name == "cgroup.procs":
+            return "55\n56\n57\n"
+        pid = int(file.parent.name)
+        if pid in gone:
+            raise ProcessLookupError
+        return f"NSpid:\t{pid}\t{pid - 50}\n"
+
+    monkeypatch.setattr(Path, "read_text", status)
+    monkeypatch.setenv("MMDB_CELL_CORES", "2")
+    monkeypatch.setattr(pilot.cell_budget, "check", lambda args, **kw: args)
+    args = (CID, "redis", "0-3", {"driver": 5, "server": 7}, tmp_path, tmp_path)
+    assert pilot.verify(*args).server == [57]
+    gone.add(57)
+    with pytest.raises(ValueError, match="missing"):
+        pilot.verify(*args)

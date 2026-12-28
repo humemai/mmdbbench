@@ -665,6 +665,7 @@ class CmComposedServed(CmComposed):
     """Qdrant + Neo4j in one container (the image of `composed_image.py`) and SQLite in the client process. The container's data folders are two volumes, cloned for each run."""
 
     name = "composed_qdrant_neo4j_sqlite"
+    SEPARATE_SERVER = True  # calibration must charge the Docker container as well as the SQLite client
     PACKAGES = ("qdrant_client", "neo4j")
     LOCAL_IMAGE = composed_image.tag()  # it changes with the pins, so an older build is never used
     BUILD = (LOCAL_IMAGE, "experiments/Dockerfile.composed")
@@ -682,16 +683,13 @@ class CmComposedServed(CmComposed):
         return {**super().run_stats(), **tl.PostgresEngine.run_stats(self)}
 
     def memory_floor_mb(self):
-        """The container holds Neo4j, which refuses to start below its heap + page cache + native memory (`vendor_memory.container_memory`, #883)."""
-        from graph_engine_bolt import GraphNeo4j
-
-        heap, cache, _ = GraphNeo4j.memory(self)
-        return vendor_memory.neo4j_floor_mib(heap, cache)
+        """Allow room for Qdrant as well as Neo4j in the shared container."""
+        return vendor_memory.neo4j_admission_mb(self.name, self.mem_gb)
 
     def _container(self, vols):
-        from graph_engine_bolt import GraphNeo4j, _docker
+        from graph_engine_bolt import _docker
 
-        heap, cache, _ = GraphNeo4j.memory(self)
+        heap, cache, _ = vendor_memory.neo4j_memory(self.mem_gb, quarter_cache=True)
         name = f"cm-composed-{uuid.uuid4().hex[:10]}"
         self.cname = name
         with tl.term_deferred():
@@ -711,8 +709,6 @@ class CmComposedServed(CmComposed):
                 ),
                 "-e",
                 f"NEO4J_AUTH=neo4j/{NEO4J_PASSWORD}",
-                "-e",
-                f"NEO4J_server_memory_heap_initial__size={heap}",
                 "-e",
                 f"NEO4J_server_memory_heap_max__size={heap}",
                 "-e",

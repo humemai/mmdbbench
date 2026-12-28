@@ -384,10 +384,21 @@ def test_neo4j_is_a_served_class_at_the_pin_of_the_graph_lanes_and_is_flagged_st
     )
 
 
+def test_neo4j_learned_limit_cannot_cut_into_the_heap_and_page_cache(monkeypatch, tmp_path):
+    monkeypatch.setenv(tl.MEM_LIMIT_ENV, "18000")
+    spec = le.ENGINES["neo4j"].container("bounded", 24)
+    args = served.ServedContainer("neo4j", spec, str(tmp_path), mem_gb=24).run_args()
+    for flag in ("--memory", "--memory-swap"):
+        assert args[args.index(flag) + 1] == f"{(12 + 6 + 1) * 1024}m"
+
+
 @pytest.mark.parametrize("klass", ["bounded"])
 def test_neo4j_container_sets_no_durability_option_and_reads_the_settings_back(klass):
     cls = le.ENGINES["neo4j"]
     spec = cls.container(klass, 4)
+    assert spec["env"]["NEO4J_server_memory_heap_max__size"] == "2g"
+    assert spec["memory_floor_mb"] == 4 * 1024
+    assert "NEO4J_server_memory_heap_initial__size" not in spec["env"]
     assert (
         spec["mount"] == "/data"
         and spec["port"] == 7687
@@ -575,7 +586,8 @@ def test_arcadedb_class_is_tx_wal_flush_in_java_opts_and_is_read_back(klass, flu
     assert (
         spec["env"]["JAVA_OPTS"].count("-Darcadedb.txWalFlush=") == 1
         and f"-Darcadedb.txWalFlush={flush} " in spec["env"]["JAVA_OPTS"] + " "
-        and "-Xmx3g" in spec["env"]["JAVA_OPTS"]
+        and "-Xmx2g" in spec["env"]["JAVA_OPTS"]
+        and "-Xms" not in spec["env"]["JAVA_OPTS"]
     )
     assert cls.expected_settings(klass) == {"txWalFlush": flush}
     assert le.BOUNDED_BY_KEY["arcadedb"]["setting"].startswith("arcadedb.txWalFlush=0, set explicitly at process start")
@@ -666,7 +678,7 @@ def test_the_native_server_runs_the_native_image_and_takes_the_class_as_command_
     assert cls.IMAGE == ab.image("native") and spec["image"] == ab.image("native") and spec["env"] == {}
     assert (
         "-Darcadedb.txWalFlush=1" in spec["args"]
-        and "-Xmx3g" in spec["args"]
+        and "-Xmx2g" in spec["args"]
         and not any(t.startswith("-XX:") for t in spec["args"])
     )
     jvm = le.ENGINES["arcadedb"].container("bounded", 4)

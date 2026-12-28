@@ -33,9 +33,26 @@ In the table lanes each database stores a column in the type its own documentati
 - Run 26.12.1 uses one client per test for both embedded and server databases. Four workers share all eight performance cores on EX63. The memory budget may allow fewer workers to run together.
 - Each client and each database server gets two cores of CPU time. Embedded databases share the client quota. The separate thread audit uses concurrent requests to exercise worker pools. Its queries contribute no measured rows.
 - Every database in a lane has the same full memory cap. A timed run gets 1.2 times its calibrated peak plus a fixed margin, never more than the full cap. If it ends for memory below the full cap, it runs again at the full cap. A served database has no swap, as an embedded one has none.
-- Inside that cap, Neo4j and Elasticsearch get the heap their makers recommend, by the same tables as in the 26.12 run ([Neo4j](#neo4j-heap-and-page-cache), [Elasticsearch](#elasticsearch-heap)). ArcadeDB gets a maximum heap of three quarters of the cap, with no pinned initial heap and its default page cache.
-- For 26.12.1, the [vector lane](../experiments/vector_lane/engines.py) rounds the ArcadeDB JVM heap limit down to whole GiB, with a minimum of 1 GiB. It leaves `-Xms` unset in both deployments. The embedded bindings receive `heap_size`. The [server launcher](../experiments/arcadedb_build.py) passes `-Xmx` in `JAVA_OPTS` and clears `ARCADEDB_OPTS_GC`. The pinned JVM image itself defaults to `ARCADEDB_OPTS_MEMORY=-XX:MaxRAMPercentage=75` and `ARCADEDB_OPTS_GC=-XX:+UseZGC`. The historical table below describes the earlier 26.12 run.
+- Set the maximum heap from the full registered cap using the [common JVM rule](#jvm-heap-policy-for-new-runs). Keep that ceiling through calibration, loading, and measurement.
 - Every database runs the package or image that its makers publish, with the processor instructions that this build picks by itself. No build is changed to use more or fewer of them. The one exception is the SQLite extension `vec1`, which we compile from its source, with AVX2 and FMA. The benchmark host has AVX2 and no AVX-512, so a database with AVX-512 code runs its AVX2 code here, and could rank differently on a processor with AVX-512. The run's `env.txt` names the processor and its instruction sets.
+
+### JVM heap policy for new runs
+
+[Change #1118](https://github.com/humemai/mmdbbench/issues/1118) applies to fresh comparisons. For a given memory budget, use one maximum heap regardless of the database, deployment, or client count. [The harness](../experiments/vendor_memory.py) takes half of the full cell budget, rounds down to whole MiB, and caps the result at 26 GiB. A 24 GiB budget gives every JVM a 12 GiB ceiling. This uses [Elastic's published limits](https://www.elastic.co/docs/reference/elasticsearch/jvm-settings) as a common upper bound. Native buffers, thread stacks, filesystem cache, and the client also need memory. The formula is a benchmark choice, not a claim that each product performs best at this size.
+
+| Deployment | Maximum | Initial heap |
+| --- | --- | --- |
+| ArcadeDB JVM | Embedded bindings receive `heap_size`. The [server launcher](../experiments/arcadedb_build.py) passes `-Xmx` in `JAVA_OPTS` and clears `ARCADEDB_OPTS_GC`. The image's percentage setting does not determine the maximum when the explicit flag is present. | Omit `-Xms`. |
+| Neo4j | Set `server.memory.heap.max_size`, including for the graph import. Charge the startup minimum for heap, page cache, and native memory to the queue. | Omit `server.memory.heap.initial_size`. This intentionally differs from the [vendor's fixed-heap recommendation](https://neo4j.com/docs/operations-manual/current/performance/memory-configuration/). |
+| Elasticsearch | Pass the same maximum through `ES_JAVA_OPTS`. | Set `-Xms` equal to `-Xmx` as required by Elastic. Record this when interpreting committed and resident memory. |
+
+An omitted initial heap lets the JVM select a starting size. Do not pass `-Xms0`. ArcadeDB native builds receive the same numeric ceiling for comparison through their native options. They do not run a JVM. Keep the non-Java engines' memory rules unchanged.
+
+Before timing, check the running process arguments and available heap readbacks against the requested settings. Keep the process and container memory measurements separate from the heap ceiling. Check the combined client and server budget independently under [#1112](https://github.com/humemai/mmdbbench/issues/1112). A matching heap alone cannot establish equal total resources.
+
+For standalone Neo4j, use the page cache from the pinned recommendation table where available. Use a quarter of the cell budget for other sizes and lifecycle tests. For the shared Neo4j and Qdrant container, also use a quarter for Neo4j's page cache and reserve the full cell budget. At 24 GiB, the 12 GiB heap and 6 GiB cache leave 6 GiB for Qdrant and other allocations, the same headroom as with the previous 8 GiB heap and 10 GiB cache. This is a budget calculation. Check actual usage during calibration.
+
+Recalibrate affected cells under the new flags. Do not pool older runs or reuse their admission estimates. The earlier vector configuration used three quarters of the budget for ArcadeDB, rounded down to whole GiB with a 1 GiB minimum. Earlier Neo4j runs used fixed initial heaps. Preserve those configurations with their original results. Explicit vector `--heap` overrides are for diagnostics and historical replays.
 
 ## Time limits
 

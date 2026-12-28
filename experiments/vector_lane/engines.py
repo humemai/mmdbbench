@@ -29,6 +29,7 @@ import arcadedb_build  # noqa: E402
 import qdrant_index_facts  # noqa: E402  the algorithm and effort of the HNSW build, read back (v1.21.0)
 import bounded_class as bc  # noqa: E402
 import memory_peak  # noqa: E402
+import vendor_memory  # noqa: E402
 import pagecache  # noqa: E402  the drop of an engine's own files between the build and the queries (T6)
 from . import containers, limits  # noqa: E402
 from .schedule import LARGE_RUN_CAP_S, RUN_CAP_S  # noqa: E402
@@ -45,15 +46,6 @@ class NotInstalled(Exception):
 
 class CannotExpress(Exception):
     pass
-
-
-HEAP_SHARE = 0.75
-
-
-def heap_share(mem_gib):
-    """The JVM heap of ArcadeDB, embedded or served: 75 percent of the cell's memory, rounded down to whole GiB, at least 1 (#881). One rule, so that the build and search caches,
-    which are shares of the heap, are the same in both forms."""
-    return f"{max(1, int(mem_gib * HEAP_SHARE))}g"
 
 
 class Config:
@@ -78,9 +70,7 @@ class Config:
         self.path = path  # the file or directory of an in-process engine's store; None: a fresh name under `workdir` (a monolithic run)
         self.dim, self.metric, self.n_cpus, self.mem_gib = dim, metric, n_cpus, mem_gib
         self.cpuset, self.workdir = cpuset, workdir
-        self.heap = (
-            heap or heap_share(mem_gib)
-        )  # 75 percent of the memory, in both forms of ArcadeDB (the text and table lanes' share), unless a caller names a heap
+        self.heap = heap or vendor_memory.jvm_heap(mem_gib)
         self.run_id = run_id or uuid.uuid4().hex[:8]
 
     def container_memory(self):

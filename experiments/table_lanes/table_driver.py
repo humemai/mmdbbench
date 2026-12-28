@@ -722,7 +722,9 @@ def memory_floor_mb(ctx, cell):
 
 def served_of(registry):
     """The names of the served engines of a lane's engine registry ({backend: class}): the ones whose client scope and server container can each reach the memory cap (`queue_weights`)."""
-    return sorted(b for b, c in registry.items() if getattr(c, "klass", None) == "served")
+    return sorted(
+        b for b, c in registry.items() if getattr(c, "klass", None) == "served" or getattr(c, "SEPARATE_SERVER", False)
+    )
 
 
 def queue_weights(ctx, cells_by_id):

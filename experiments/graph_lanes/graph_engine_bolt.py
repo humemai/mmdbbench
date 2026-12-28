@@ -12,9 +12,9 @@ load uses the bulk-load path only and names it", decided in humemai/mmdbbench#33
 batches are not used by any cell of this class. The index (`CREATE INDEX FOR (n:L) ON (n.id)`) is populated in the background, so the
 load waits (`CALL db.awaitIndexes()`). The loaded database is stopped cleanly into a docker volume; every run copies the volume and starts its own container.
 
-Memory (design 3.0, "the memory budget of the cell in the vendor's proportion"): Neo4j takes the heap and page cache of `vendor_memory.NEO4J_MEMORY` for the
-cap of the cell (the `neo4j-admin server memory-recommendation` values of the pinned image); a cap below the table (the CI smoke) takes 45 percent of it for the heap and
-25 percent for the page cache, and the values are read back from the server onto the row. Durability: Neo4j syncs at every commit, so the write cells (#896) run at that one setting, flagged `stricter than the class`, and there is no check cell.
+Memory: Neo4j uses the common maximum heap. The page cache follows the pinned image's
+recommendation where available, otherwise a quarter of the cell budget.
+Durability: Neo4j syncs at every commit, so the write cells (#896) run at that one setting, flagged `stricter than the class`, and there is no check cell.
 
 Analytics option (#272): `graph_options.py` (`neo4j` row: the GDS projection is a plugin the kit does not load); it has no option arm, the row says `default`.
 
@@ -383,15 +383,7 @@ class GraphNeo4j(writes.CypherWrites, GraphBolt):
     FORMS = {**GraphBolt.FORMS, "G03": ["cypher_shortest", "cypher"]}
 
     def memory(self):
-        key = f"{int(self.mem_gb)}g"
-        if key in vendor_memory.NEO4J_MEMORY:
-            heap, cache = vendor_memory.NEO4J_MEMORY[key]
-            return heap, cache, "vendor_memory.NEO4J_MEMORY"
-        return (
-            f"{int(self.mem_gb * 1024 * 0.45)}m",
-            f"{int(self.mem_gb * 1024 * 0.25)}m",
-            "smoke fallback: 45 and 25 percent of the cap",
-        )
+        return vendor_memory.neo4j_memory(self.mem_gb)
 
     def memory_floor_mb(self):
         """Neo4j refuses to start when heap + page cache do not fit its container, so the container is never smaller than heap + page cache + the JVM's native memory
@@ -404,8 +396,6 @@ class GraphNeo4j(writes.CypherWrites, GraphBolt):
         return [
             "-e",
             f"NEO4J_AUTH=neo4j/{NEO4J_PASSWORD}",
-            "-e",
-            f"NEO4J_server_memory_heap_initial__size={heap}",
             "-e",
             f"NEO4J_server_memory_heap_max__size={heap}",
             "-e",
@@ -439,7 +429,7 @@ class GraphNeo4j(writes.CypherWrites, GraphBolt):
             self.write_import_files(tables, csv_dir)  # file writing is apart from the clock of the load (#883)
             t0 = time.time()
             memory_peak.stage("data")
-            heap, cache, _ = self.memory()
+            heap, _, _ = self.memory()
             self.cname = f"gl-neo4j-import-{uuid.uuid4().hex[:10]}"  # recorded so that a failed import is cleaned up
             r = subprocess.run(
                 [
@@ -454,9 +444,11 @@ class GraphNeo4j(writes.CypherWrites, GraphBolt):
                     "--label",
                     tl.RUN_LABEL,
                     *hostjob.container_cpu_flags(self.cpus),
-                    *tl.memory_flags(tl.docker_memory(self.mem_gb)),
+                    *tl.memory_flags(self.container_memory(tl.docker_memory(self.mem_gb))),
                     "-e",
                     "NEO4J_AUTH=none",
+                    "-e",
+                    f"NEO4J_server_memory_heap_max__size={heap}",
                     "-v",
                     f"{golden}:{self.DATA_DIR}",
                     "-v",

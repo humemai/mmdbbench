@@ -1544,6 +1544,8 @@ def test_every_engine_of_the_kit_is_registered_with_its_settings():
         ke.KVArcadeEmbedded(durability="strict").jvm_args() == "-Darcadedb.txWalFlush=1"
         and ke.KVArcadeEmbedded().jvm_args() == "-Darcadedb.txWalFlush=0"
     )
+    assert ke.KVArcadeEmbedded(mem_gb=3)._kw()["jvm_kwargs"]["heap_size"] == "1536m"
+    assert "-Xmx1536m" in ke.KVArcadeServer(mem_gb=3).java_opts().split()
     assert (
         "-Darcadedb.txWalFlush=0" in ke.KVArcadeServer().java_opts()
         and "-Darcadedb.txWalFlush=1" in ke.KVArcadeServer(durability="strict").java_opts()

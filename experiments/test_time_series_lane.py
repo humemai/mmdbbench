@@ -1318,6 +1318,8 @@ def test_arcadedb_classes_replace_the_two_stubs_and_write_native_timeseries_sql(
             and te.ENGINES[name].DESIGN_ROW == "arcadedb"
         )
     b, s = te.TsArcadeEmbedded(durability="bounded"), te.TsArcadeServer(durability="strict")
+    assert te.TsArcadeEmbedded(mem_gb=3)._kw()["jvm_kwargs"]["heap_size"] == "1536m"
+    assert "-Xmx1536m" in te.TsArcadeServer(mem_gb=3).java_opts().split()
     assert b.expected_settings() == {"txWalFlush": 0} and s.expected_settings() == {"txWalFlush": 1}
     assert (
         te.TsArcadeEmbedded.JAVA == "21"

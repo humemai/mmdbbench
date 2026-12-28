@@ -257,3 +257,7 @@ Before timing, [#1081](https://github.com/humemai/mmdbbench/issues/1081) superse
 For new runs, [#1104](https://github.com/humemai/mmdbbench/issues/1104) supersedes the earlier HumemDB pin with 0.10.0. The [registered 0.8.1 study](../../research/studies/small-pass-20261227/README.txt) retains its original inputs. Qualify the new release separately before timing.
 
 A completed small kill cell has ten planned kills per repetition, or thirty over three valid runs. Report the observed count separately if a failure stops a run early.
+
+## Amendment of 2026-12-28 for new runs
+
+For new measurements, the [JVM heap policy](../../docs/methodology.md#jvm-heap-policy-for-new-runs) sets `-Xmx` to half the nominal per-cell budget rounded down to whole MiB, capped at 26 GiB. ArcadeDB uses this ceiling in embedded and served deployments, including the native builds for parity. Neo4j uses the same ceiling and retains its page cache policy. The harness leaves `-Xms` unset. Earlier measurements retain their original settings. All other protocol settings stay in force.

@@ -49,6 +49,7 @@ EXP = os.path.dirname(HERE)
 if EXP not in sys.path:
     sys.path.insert(0, EXP)
 import arcadedb_build as ab  # noqa: E402
+import vendor_memory  # noqa: E402
 import bounded_class as bc  # noqa: E402
 
 SAFE = re.compile(r"^[A-Za-z0-9_.\-]+$")
@@ -1670,7 +1671,7 @@ class TsArcadeEmbedded(ArcadeTsSql, TsBase, tl.Engine):
     def _kw(self):
         return {
             "jvm_kwargs": {
-                "heap_size": f"{max(1, int(self.mem_gb * 0.75))}g",
+                "heap_size": vendor_memory.jvm_heap(self.mem_gb),
                 "jvm_args": f"-Darcadedb.txWalFlush={ARCADE_TX_WAL_FLUSH[self.durability]}",
             }
         }
@@ -1767,7 +1768,7 @@ class TsArcadeEmbedded(ArcadeTsSql, TsBase, tl.Engine):
         row = self.db.query("sql", "SELECT settings FROM schema:database").first().to_dict()
         return {
             "txWalFlush": _arcade_wal_flush(row["settings"]),
-            "heap": f"{max(1, int(self.mem_gb * 0.75))}g",
+            "heap": vendor_memory.jvm_heap(self.mem_gb),
             **ab.identity(self.FORM, self.ARCADEDB_BUILD),
         }
 
@@ -1828,7 +1829,7 @@ class TsArcadeServer(ArcadeTsSql, TsBase, tl.Engine):
 
     def java_opts(self):
         return (
-            f"-Xmx{max(1, int(self.mem_gb * 0.75))}g -Darcadedb.server.rootPassword={self.PASSWORD} "
+            f"-Xmx{vendor_memory.jvm_heap(self.mem_gb)} -Darcadedb.server.rootPassword={self.PASSWORD} "
             f"-Darcadedb.txWalFlush={ARCADE_TX_WAL_FLUSH[self.durability]}"
         )
 

@@ -39,6 +39,7 @@ import graph_data as data  # noqa: E402
 import graph_writes as writes  # noqa: E402
 import table_engines as tl  # noqa: E402
 import memory_peak  # noqa: E402
+import vendor_memory  # noqa: E402
 import hostjob  # noqa: E402
 
 DEPTH = data.MAX_DEPTH
@@ -321,7 +322,7 @@ class GraphArcadeEmbedded(ArcadeGraphBase):
         flush = PROCESS_FLUSH.setdefault("txWalFlush", TX_WAL_FLUSH[self.durability])
         return {
             "jvm_kwargs": {
-                "heap_size": f"{max(1, int(self.mem_gb * 0.75))}g",
+                "heap_size": vendor_memory.jvm_heap(self.mem_gb),
                 "jvm_args": f"-Darcadedb.txWalFlush={flush}",
             }
         }
@@ -458,7 +459,7 @@ class GraphArcadeServer(ArcadeGraphBase):
         return r
 
     def java_opts(self):
-        return f"-Xmx{max(1, int(self.mem_gb * 0.75))}g -Darcadedb.server.rootPassword={PASSWORD} -Darcadedb.txWalFlush={TX_WAL_FLUSH[self.durability]} {ab.HTTP_BODY_MAX_OPT}"
+        return f"-Xmx{vendor_memory.jvm_heap(self.mem_gb)} -Darcadedb.server.rootPassword={PASSWORD} -Darcadedb.txWalFlush={TX_WAL_FLUSH[self.durability]} {ab.HTTP_BODY_MAX_OPT}"
 
     def _start(self, volume):
         import requests

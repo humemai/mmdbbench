@@ -36,6 +36,7 @@ if EXPERIMENTS not in sys.path:
 import hostjob  # noqa: E402
 from hostjob import cell_cores  # noqa: E402
 import arcadedb_build as ab  # noqa: E402
+import vendor_memory  # noqa: E402
 import humemdb_pin  # noqa: E402
 import surreal_common  # noqa: E402
 
@@ -1985,16 +1986,17 @@ class Neo4jLife(_BoltOps, ServedLife):
     def container(cls, durability, mem_gb):
         require_class(durability)
         g = mem_gb or 2
+        heap, cache, _ = vendor_memory.neo4j_memory(g, quarter_cache=True)
         return {
+            "memory_floor_mb": vendor_memory.neo4j_admission_mb(cls.key, g, lifecycle=True),
             "image": cls.IMAGE,
             "port": 7687,
             "mount": "/data",
             "host_user": True,
             "env": {
                 "NEO4J_AUTH": "none",
-                "NEO4J_server_memory_heap_initial__size": f"{int(g * 1024 * 0.45)}m",
-                "NEO4J_server_memory_heap_max__size": f"{int(g * 1024 * 0.45)}m",
-                "NEO4J_server_memory_pagecache_size": f"{int(g * 1024 * 0.25)}m",
+                "NEO4J_server_memory_heap_max__size": heap,
+                "NEO4J_server_memory_pagecache_size": cache,
             },
             "args": [],
         }
@@ -2586,8 +2588,10 @@ class ArcadeLife(_ArcadeOps, ServedLife):
     @classmethod
     def container(cls, durability, mem_gb):
         require_class(durability)
-        heap = max(1, int(mem_gb * 0.75)) if mem_gb else 2
-        opts = f"-Xmx{heap}g -Darcadedb.server.rootPassword={ARCADE_PASSWORD} -Darcadedb.txWalFlush={cls.FLUSH[durability]}"
+        heap = vendor_memory.jvm_heap(mem_gb or 2)
+        opts = (
+            f"-Xmx{heap} -Darcadedb.server.rootPassword={ARCADE_PASSWORD} -Darcadedb.txWalFlush={cls.FLUSH[durability]}"
+        )
         return {
             "image": cls.IMAGE,
             "port": 2480,
@@ -2697,7 +2701,7 @@ class ArcadeEmbeddedLife(_ArcadeOps, LifeEngine):
     """ArcadeDB in the worker process (the Python wheel `arcadedb-jvm`, the Java engine through JPype; `arcadedb_embedded_native` is this class on the `arcadedb` wheel, a GraalVM native library,
     `arcadedb_build.variant`). The SQL, the schema and the transaction are the ones of the served class (`_ArcadeOps`); only the transport differs: `db.command` and `db.query` in the process, and
     `with db.transaction()` for a write. The class is `arcadedb.txWalFlush`, a JVM system property (an isolate argument on the native build) given when the database is opened, `0` at `bounded` and `1` at
-    `strict`, read back from `schema:database`. The heap is 75% of the cell's memory cap (`LIFELANE_MEM_GB`, set by the harness), as the served class sizes the server."""
+    `strict`, read back from `schema:database`. The heap is set from the common cell budget (`LIFELANE_MEM_GB`, set by the harness), as the served class sizes the server."""
 
     name = "arcadedb_embedded"
     key = "arcadedb_embedded"
@@ -2721,7 +2725,7 @@ class ArcadeEmbeddedLife(_ArcadeOps, LifeEngine):
         gb = float(os.environ.get("LIFELANE_MEM_GB") or 0)
         return {
             "jvm_kwargs": {
-                "heap_size": f"{max(1, int(gb * 0.75)) if gb else 2}g",
+                "heap_size": vendor_memory.jvm_heap(gb or 2),
                 "jvm_args": f"-Darcadedb.txWalFlush={self.FLUSH[self.durability]}",
             }
         }

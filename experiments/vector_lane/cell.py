@@ -266,7 +266,7 @@ def build_cell(
     if eng_cls.COPY_KIND is None:
         return {"arm": arm, "dataset": ds_id, "skipped": eng_cls.COPY_NOTE}
     sdir = store.store_dir(store_root, arm, ds_id)
-    if store.read_meta(sdir) is not None:
+    if store.read_meta(sdir, arm=arm) is not None:
         raise FileExistsError(
             f"{sdir} holds a built store ({store.META}); a store is not rebuilt in place, remove the folder to build it again"
         )

@@ -334,20 +334,23 @@ def cmd_build(a):
     containers.install_term_handlers()
     if a.one:
         cpus = cellmod.parse_cpus(a.cpus or "") or None
-        meta = cellmod.build_cell(
-            a.arm,
-            a.dataset,
-            a.store_root,
-            a.data_root,
-            a.workdir,
-            cpus,
-            mem_gib=a.mem_gib,
-            heap=a.heap,
-            smoke_base=a.smoke_base,
-            n_base=a.n_base,
-            n_queries=a.n_queries,
-            verify_sha=a.verify_sha,
-        )
+        try:
+            meta = cellmod.build_cell(
+                a.arm,
+                a.dataset,
+                a.store_root,
+                a.data_root,
+                a.workdir,
+                cpus,
+                mem_gib=a.mem_gib,
+                heap=a.heap,
+                smoke_base=a.smoke_base,
+                n_base=a.n_base,
+                n_queries=a.n_queries,
+                verify_sha=a.verify_sha,
+            )
+        except cellmod.store.StoreError as exc:
+            raise SystemExit(str(exc)) from exc
         print(
             json.dumps(
                 {
@@ -372,13 +375,26 @@ def cmd_build(a):
         raise SystemExit("build needs --schedule (every copyable cell of the plan) or --one with --arm and --dataset")
     s = json.load(open(a.schedule, encoding="utf-8"))
     spec = f"=={a.arcadedb}" if a.arcadedb else ""
+    # A stale release requires a fresh root. Check it before building any other arm.
+    for cid in s["cells"]:
+        arm, ds = schedule.split_cell(cid)
+        if arm == "humemdb":
+            try:
+                cellmod.store.read_meta(cellmod.store.store_dir(a.store_root, arm, ds), arm=arm)
+            except cellmod.store.StoreError as exc:
+                raise SystemExit(str(exc)) from exc
     rc = 0
     for cid in s["cells"]:
         arm, ds = schedule.split_cell(cid)
         if engines.ENGINES[arm].COPY_KIND is None:
             print(f"{cid}: no store built, one claim: {engines.ENGINES[arm].COPY_NOTE}", flush=True)
             continue
-        if cellmod.store.read_meta(cellmod.store.store_dir(a.store_root, arm, ds)) is not None:
+        sdir = cellmod.store.store_dir(a.store_root, arm, ds)
+        try:
+            meta = cellmod.store.read_meta(sdir, arm=arm)
+        except cellmod.store.StoreError as e:
+            raise SystemExit(str(e)) from e
+        if meta is not None:
             print(f"{cid}: store already built", flush=True)
             continue
         extra = [

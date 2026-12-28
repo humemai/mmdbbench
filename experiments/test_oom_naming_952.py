@@ -334,7 +334,6 @@ def test_the_build_message_names_what_is_on_file(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(vm.limits, "over_cap_error", lambda w, n: "x")
     monkeypatch.setattr(vm.containers, "install_term_handlers", lambda: None)
     monkeypatch.setattr(vm.containers, "sweep_dead_owners", lambda: [])
-    monkeypatch.setattr(vm.cellmod.store, "read_meta", lambda d: None)
     monkeypatch.setattr(vm.engines.ENGINES["pgvector"], "COPY_KIND", "store")
     a = types.SimpleNamespace(
         one=False, arm="pgvector", dataset="sift1m", store_root=str(tmp_path), data_root=str(tmp_path),

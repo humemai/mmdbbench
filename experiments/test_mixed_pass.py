@@ -784,9 +784,8 @@ def test_a_vector_store_needs_its_payload_and_not_only_its_meta(tmp_path):
     built = [p for p in v.missing_stores()]
     assert built
     for p in built:  # the meta alone: the payload is missing, the child would write a StoreError row
-        os.makedirs(p)
-        with open(os.path.join(p, store.META), "w", encoding="utf-8") as fh:
-            json.dump({}, fh)
+        arm = os.path.basename(os.path.dirname(p))
+        store.write_meta(p, {"arm": arm, "engine_version": f"{arm} {v.vm.humemdb_pin.VERSION}"})
     assert set(v.missing_stores()) == set(built)
     with pytest.raises(sq.QueueError, match="lane vector"):
         mp.check_stores([v])
@@ -794,6 +793,12 @@ def test_a_vector_store_needs_its_payload_and_not_only_its_meta(tmp_path):
         os.makedirs(os.path.join(p, store.DB))
     assert v.missing_stores() == {}
     mp.check_stores([v])
+
+    saved = store.store_dir(v.a.store_root, "humemdb", "sift1m")
+    for record in ({}, {"arm": "humemdb", "engine_version": "humemdb stale"}):
+        store.write_meta(saved, record)
+        with pytest.raises(sq.QueueError, match="lane vector: .*fresh --store-root"):
+            mp.check_stores([v])
 
 
 def test_a_cell_allowed_to_stay_without_a_peak_stays_out_of_plan_and_parallel(tmp_path, monkeypatch):

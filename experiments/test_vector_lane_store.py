@@ -6,6 +6,7 @@ import json
 import os
 import sqlite3
 import struct
+from argparse import Namespace
 
 import numpy as np
 import pytest
@@ -216,6 +217,50 @@ def test_a_store_is_not_rebuilt_in_place_and_a_half_built_one_is_replaced(toy):
     sdir = toy[0] / "stores" / "fake_file" / "toy5"
     os.remove(sdir / store.META)  # a build that stopped before its record
     assert build(toy)["n"] == 300
+
+
+@pytest.mark.parametrize("payload", ["null", "[]", "{"])
+def test_damaged_metadata_does_not_authorize_rebuilding(tmp_path, payload):
+    (tmp_path / store.META).write_text(payload)
+    with pytest.raises(store.StoreError, match="fresh --store-root"):
+        store.read_meta(tmp_path, arm="humemdb")
+    assert (tmp_path / store.META).read_text() == payload
+
+
+@pytest.mark.parametrize("version", ["matching", "different", "missing"])
+def test_humemdb_store_version_checked_before_skipping_build_or_measuring(toy, monkeypatch, version):
+    tmp = toy[0]
+    root = tmp / "stores"
+    sdir = root / "humemdb" / "toy5"
+    schedule = tmp / "schedule.json"
+    schedule.write_text(json.dumps({"cells": ["humemdb/toy5"]}))
+    command = Namespace(one=False, schedule=str(schedule), arcadedb="", store_root=str(root))
+    monkeypatch.setitem(engines.ENGINES, "humemdb", FileEngine)
+    meta = build(toy, arm="humemdb")
+    pin = cli.humemdb_pin.VERSION
+    if version == "missing":
+        del meta["engine_version"]
+    else:
+        recorded = pin if version == "matching" else pin + "0"
+        meta["engine_version"] = f"humemdb {recorded} (bundled SQLite, its own vector index)"
+    store.write_meta(sdir, meta)
+    kwargs = args(toy, oppoints_path=str(tmp / "op.json"), calibrate=True, store_root=str(root))
+    if version == "matching":
+        assert cli.cmd_build(command) == 0
+        row = cell.run_cell("humemdb", "toy5", 1, "solo", **kwargs)
+        assert row["outcome"] == "reached" and row["store_engine_version"] == meta["engine_version"]
+    else:
+        schedule.write_text(json.dumps({"cells": ["sqlite_vec1/toy5", "humemdb/toy5"]}))
+        with pytest.raises(SystemExit, match="fresh --store-root"):
+            cli.cmd_build(command)
+        with pytest.raises(store.StoreError, match="fresh --store-root"):
+            build(toy, arm="humemdb")
+        row = cell.run_cell("humemdb", "toy5", 1, "solo", **kwargs)
+        assert row["outcome"] == "error" and "fresh --store-root" in row["error"] and pin in row["error"]
+        assert "store_copy_s" not in row and "p50_ms" not in row
+    assert FileEngine.loads == 1
+    assert json.loads((sdir / store.META).read_text()) == meta
+    assert store.tree_sha256(sdir / store.DB) == meta["store_sha256"]
 
 
 def test_an_engine_with_no_copy_stays_one_claim_and_says_why(toy):

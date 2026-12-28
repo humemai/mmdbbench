@@ -106,4 +106,6 @@ The [multi-client proposal and correctness pilot](docs/multi-client.md) map the 
 
 The [SQLite table pilot](docs/multi-client.md#sqlite-table-oltp) checks indexed reads and transactions with one, two, and four connections. It verifies both the order price and the customer balance after concurrent updates.
 
+The [table analytics pilot](docs/multi-client.md#concurrent-table-analytics) checks concurrent TPC-H Q15 and Q17 requests against a small shared fixture in SQLite, HumemDB embedded, and HumemDB HTTP. Each client uses different parameters.
+
 The [SQLite document pilot](docs/multi-client.md#sqlite-document-oltp) checks reads, nested edits, appends, and upserts. Each connection verifies the final documents after all writers finish.

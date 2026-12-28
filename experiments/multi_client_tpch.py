@@ -1,0 +1,173 @@
+"""Concurrent Q15 and Q17 correctness cases on a small, shared SQL fixture (#1138)."""
+
+from contextlib import closing, contextmanager, ExitStack
+from hashlib import sha256
+from pathlib import Path
+import sys
+import tempfile
+
+sys.path.insert(0, str(Path(__file__).resolve().parent / "table_lanes"))
+import table_cells as tc  # noqa: E402
+import table_engine_humemdb as hdb  # noqa: E402
+import multi_client as driver  # noqa: E402
+
+# The statements after table_tpch.load_queries, separated by a NUL. Do not silently
+# substitute different parameters or run a different script against these answers.
+DIGEST = {
+    15: "c69618a5e17f5d48b2903f88ef05aca29caaffef3e28bf9e4365481bb4525c35",
+    17: "68170c3f84c31b7a5741edd081caa937137971e6828e87218073480f7449b5a6",
+}
+
+
+def cases(queries, number):
+    stmts = queries[number]["stmts"]
+    if sha256("\0".join(stmts).encode()).hexdigest() != DIGEST[number]:
+        raise ValueError(f"expected the Q{number} validation statements")
+    result = {}
+    for i in range(4):
+        if number == 15:
+            # Give each stream its own catalog object, including both references in the SELECT.
+            bound = [s.replace("revenue0", f"revenue{i}").replace("1996-01-01", f"{1993 + i}-01-01") for s in stmts]
+            sql = tc.tpch.apply_form(bound, "fold-date-arith")
+            answer = [[i + 1, f"S{i}", f"A{i}", f"P{i}", 70 * (i + 1)]]
+        else:
+            sql = [stmts[0].replace("Brand#23", f"Brand#2{i}")]
+            answer = [[10 * (i + 1)]]
+        result[i] = sql, answer
+    return result
+
+
+SCHEMA = {
+    "supplier": "s_suppkey int, s_name text, s_address text, s_phone text",
+    "part": "p_partkey int, p_brand text, p_container text",
+    "lineitem": "l_partkey int, l_suppkey int, l_extendedprice real, l_discount real, l_quantity int, l_shipdate text",
+}
+
+
+def fixture():
+    rows = {name: [] for name in SCHEMA}
+    for i in range(4):
+        k = i + 1
+        rows["supplier"].append((k, f"S{i}", f"A{i}", f"P{i}"))
+        rows["part"].append((k, f"Brand#2{i}", "MED BOX"))
+        # Only the first item falls below 20% of the part's mean quantity.
+        # The higher price on April 1 must be excluded from the January quarter.
+        rows["lineitem"].extend(
+            [(k, k, 70 * k, 0, 1, f"{1993 + i}-01-01"), (k, k, 700 * k, 0, 19, f"{1993 + i}-04-01")]
+        )
+    return rows
+
+
+class Session:
+    def __init__(self, engine, number, bindings):
+        self.engine, self.number, self.bindings = engine, number, bindings
+
+    def all_rows(self):
+        for table in SCHEMA:
+            rows = self.engine.query(f"SELECT * FROM {table} ORDER BY 1, 2, 3")
+            yield table, [tuple(row) for row in rows]
+        if self.engine.query("SELECT name FROM sqlite_master WHERE type='view' AND name LIKE 'revenue%'"):
+            raise ValueError("Q15 view leaked")
+
+    def read(self, index):
+        statements, answer = self.bindings[index]
+        rows = tc.nat.plain_rows(self.engine.script(statements))
+        ok, why = tc.check_answer(rows, answer, self.number, answer)
+        if not ok:
+            raise ValueError(f"Q{self.number} binding {index}: {why}")
+        return True
+
+
+@contextmanager
+def store(filename, backend, cell, initial, number, bindings):
+    http = backend == "humemdb_http"
+    sqlite = backend == "sqlite"
+    if sqlite:
+        import sqlean
+        import sqlite_pin
+
+        if sqlean.sqlite_version != sqlite_pin.VERSION:
+            raise RuntimeError(f"expected SQLite {sqlite_pin.VERSION}")
+
+        def local():
+            return sqlean.connect(filename, isolation_level=None, timeout=driver.DEADLINE)
+    else:
+        import humemdb
+        import sqlite_pin
+
+        if humemdb.sqlite_version != sqlite_pin.VERSION:
+            raise RuntimeError(f"expected SQLite {sqlite_pin.VERSION}")
+        if humemdb.__version__ != hdb.PINNED:
+            raise RuntimeError(f"expected HumemDB {hdb.PINNED}")
+
+        def local():
+            return humemdb.connect(filename, durability="relaxed")
+
+    with closing(local()) as db:
+        db.execute("PRAGMA journal_mode=WAL").fetchall()
+        for name, cols in SCHEMA.items():
+            db.execute(f"CREATE TABLE {name} ({cols})")
+            placeholders = ",".join("?" for _ in initial[name][0])
+            db.executemany(f"INSERT INTO {name} VALUES ({placeholders})", initial[name])
+
+    with ExitStack() as stack:
+        if http:
+            url, token = stack.enter_context(driver._http_server(filename, cell.check))
+        else:
+            cell.check(None)
+
+        @contextmanager
+        def connect():
+            cx = humemdb.connect(url, token=token, timeout=driver.DEADLINE) if http else local()
+            with closing(cx):
+                engine = tc.engines.SQLiteEngine() if sqlite else hdb.HumemDBEngine()
+                engine.cx = cx
+                if sqlite:
+                    engine.exec("PRAGMA synchronous=NORMAL")
+                if not http:
+                    engine.exec(f"PRAGMA busy_timeout={driver.DEADLINE * 1000}")
+                if engine.query("PRAGMA journal_mode")[0][0] != "wal" or engine.query("PRAGMA synchronous")[0][0] != 1:
+                    raise RuntimeError("expected WAL and synchronous=NORMAL")
+                yield Session(engine, number, bindings), cx
+
+        yield connect
+
+
+def pilot(backend, clients, *, cell, directory):
+    if backend not in ("sqlite", "humemdb", "humemdb_http") or clients not in driver.COUNTS:
+        raise ValueError("unsupported deployment or client count")
+    queries = tc.tpch.load_queries(directory)
+    for number in DIGEST:
+        bindings = cases(queries, number)
+        initial = fixture()
+        streams = [[(i, True)] for i in range(clients)]
+        row = None
+        try:
+            with (
+                tempfile.TemporaryDirectory() as root,
+                store(str(Path(root) / "fixture.db"), backend, cell, initial, number, bindings) as connect,
+            ):
+                try:
+                    with cell.cpu_window() as cpu:
+                        row = driver.run_trial(connect, "read", initial, streams, initial)
+                    row["shared_cpu"] = cpu
+                except Exception as exc:
+                    if row is None:
+                        raise
+                    row["errors"].append(f"CPU accounting: {exc}")
+                    row["ok"] = False
+                # The driver skips final snapshots after an error. Check for leaked views even then.
+                try:
+                    with connect() as (session, _):
+                        if driver.snapshot(session) != initial:
+                            raise ValueError("shared fixture changed")
+                except Exception as exc:
+                    row["errors"].append(f"after trial: {exc}")
+                    row["ok"] = False
+        except Exception as exc:
+            if row is None:
+                raise
+            row["errors"].append(f"cleanup: {exc}")
+            row["errors"].extend(getattr(exc, "__notes__", ()))
+            row["ok"] = False
+        yield dict(row, backend=backend, mode=f"q{number}")

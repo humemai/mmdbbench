@@ -45,6 +45,37 @@ def cell(tmp_path):
     return args, proc, root
 
 
+def test_one_container_requires_the_exact_deployment(cell):
+    args, proc, root = cell
+    scope = "/system.slice/docker-" + "a" * 64 + ".scope"
+    (root / "app.slice").rename(root / "system.slice")
+    (root / "system.slice/mmdb-test.slice").rename(root / scope[1:])
+    args.parent = scope
+    for pid in args.client + args.server:
+        (proc / str(pid) / "cgroup").write_text(f"0::{scope}\n")
+    assert budget.check(*cell)["servers"][1]["group"] == scope
+    other = "/system.slice/docker-" + "b" * 64 + ".scope"
+    (proc / "4/cgroup").write_text(f"0::{other}\n")
+    with pytest.raises(ValueError, match="PID 4 .* outside"):
+        budget.check(*cell)
+
+
+@pytest.mark.parametrize(
+    "parent",
+    [
+        "/system.slice",
+        "/system.slice/docker-abc.scope",
+        "/system.slice/docker-" + "g" * 64 + ".scope",
+        "/app.slice/docker-" + "a" * 64 + ".scope",
+        "/system.slice/docker-" + "a" * 64 + ".slice",
+    ],
+)
+def test_docker_scope_requires_a_full_id_and_exact_path(cell, parent):
+    cell[0].parent = parent
+    with pytest.raises(ValueError, match="dedicated"):
+        budget.check(*cell)
+
+
 def test_composed(cell):
     evidence = budget.check(*cell)
     assert [s["pid"] for s in evidence["servers"]] == [3, 4]

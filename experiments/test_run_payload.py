@@ -807,6 +807,20 @@ def test_fixed_pass_refuses_a_figure_from_the_wrong_number_of_runs(single_client
         rp.build_payload(root, run)
 
 
+def test_fixed_pass_checks_visible_recall_and_preserves_failures():
+    cell = {"outcome": "not reached", "runs_used": ["a", "b"], "n_valid": 2, "recall10": {"median": 0.8}}
+    with pytest.raises(rp.PayloadError, match="vector: arm needs three valid runs"):
+        rp.check_counted_runs("vector", {"cells": {"arm": cell}})
+    for outcome in ("wrong", "over cap", "not run"):
+        rp.check_counted_runs("vector", {"cells": {"arm": {**cell, "outcome": outcome}}})
+
+
+@pytest.mark.parametrize("runs, valid", [(["a", "b", "c"], 2), ("abc", 3), (None, 3), (["a", "b", "c"], None)])
+def test_fixed_pass_checks_both_counts(runs, valid):
+    with pytest.raises(rp.PayloadError, match="table: arm needs three valid runs"):
+        rp.check_counted_runs("table", {"cells": {"arm": {"runs_used": runs, "n_valid": valid}}})
+
+
 def test_a_failed_tpcc_load_is_not_a_failed_tpch_load():
     verdict = kit_verdict("table")
     cells = [

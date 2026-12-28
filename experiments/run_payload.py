@@ -277,11 +277,19 @@ def check_outcome(lane, cid, outcome):
 def check_counted_runs(lane, verdict):
     """The 26.12.1 pass counts exactly three valid runs for each cell with a figure."""
     for cid, cell in verdict.get("cells", {}).items():
-        if cell.get("outcome", "answered") not in FIGURES:
+        outcome = cell.get("outcome", "answered")
+        recall = cell.get("recall10") or {}
+        shows_recall = (
+            lane == "vector"
+            and outcome == "not reached"
+            and any(recall.get(key) is not None for key in ("min", "median"))
+        )
+        if outcome not in FIGURES and not shows_recall:
             continue
-        counted = len(cell.get("runs_used", []))
+        runs = cell.get("runs_used")
+        counted = len(runs) if isinstance(runs, list) else 0
         valid = cell.get("n_valid", 0)
-        if counted != 3 or valid < 3:
+        if counted != 3 or not isinstance(valid, int) or valid < 3:
             raise PayloadError(f"{lane}: {cid} needs three valid runs; counted {counted} of {valid} valid runs")
 
 

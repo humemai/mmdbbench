@@ -701,7 +701,9 @@ def pilot(backend, clients, *, cell=None):
                         if cell and backend not in servers and backend != "humemdb_http":
                             cell.check(None)
                         with cell.cpu_window() if cell else nullcontext() as cpu:
-                            result = run_trial(connect, mode, initial, streams, expected, shared_handle=shared)
+                            trial = run_trial(connect, mode, initial, streams, expected, shared_handle=shared)
+                        # Only a complete trial can be followed by an HTTP shutdown or restart failure.
+                        result = trial
                         if cell:
                             result["shared_cpu"] = cpu
                     if backend == "humemdb_http":

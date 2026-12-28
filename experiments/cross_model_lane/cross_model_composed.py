@@ -665,6 +665,7 @@ class CmComposedServed(CmComposed):
     """Qdrant + Neo4j in one container (the image of `composed_image.py`) and SQLite in the client process. The container's data folders are two volumes, cloned for each run."""
 
     name = "composed_qdrant_neo4j_sqlite"
+    SEPARATE_SERVER = True  # calibration must charge the Docker container as well as the SQLite client
     PACKAGES = ("qdrant_client", "neo4j")
     LOCAL_IMAGE = composed_image.tag()  # it changes with the pins, so an older build is never used
     BUILD = (LOCAL_IMAGE, "experiments/Dockerfile.composed")

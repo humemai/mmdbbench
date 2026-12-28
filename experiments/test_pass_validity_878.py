@@ -732,9 +732,11 @@ def test_every_lane_names_its_served_engines_so_calibration_charges_them_twice(m
     ctx = m.mkctx(a)
     registry = getattr(m, "ENGINES", None) or (m.engines.ENGINES if hasattr(m, "engines") else m.le.ENGINES)
     want = sorted(b for b, c in registry.items() if getattr(c, "klass", None) == "served")
+    if mod == "cross_model_cli":
+        want = sorted([*want, "composed_qdrant_neo4j_sqlite"])
     assert want and ctx["served_backends"] == want
-    weights = driver.queue_weights(ctx, {"c1": {"backend": want[0]}, "c2": {"backend": "no-such-engine"}})
-    assert weights == {"c1": 2}
+    cells = {backend: {"backend": backend} for backend in [*want, "no-such-engine"]}
+    assert driver.queue_weights(ctx, cells) == dict.fromkeys(want, 2)
 
 
 # ---------------------------------------------------------------- the first run over a limit settles the cell, in every lane (#878, review)

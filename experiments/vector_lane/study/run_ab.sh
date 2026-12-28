@@ -49,6 +49,7 @@ case "$OUT" in
     [ -n "${VECLANE_STORES:-}" ] || { echo "OUT=build needs VECLANE_STORES, the folder of built stores" >&2; exit 2; }
     vl build --schedule "$HERE/schedule.json" --store-root "$VECLANE_STORES" --data-root "$DATA" --workdir "$WORK" --arcadedb "$AVER" ;;
   smoke)
+    . "$HERE/../../humemdb.env"
     for arm in arcadedb_native arcadedb_jvm arcadedb_server arcadedb_server_native sqlite_vec1 humemdb surrealdb surrealdb_server pgvector qdrant arangodb; do
       case "$arm" in
         arcadedb_native) deps=(--with numpy==2.5.5 --with "arcadedb==$AVER") ;;
@@ -56,7 +57,7 @@ case "$OUT" in
         sqlite_vec1) deps=(--with numpy==2.5.5 --with apsw==3.55.0.0) ;;
         arcadedb_server) deps=(--with numpy==2.5.5) ;;
         arcadedb_server_native) deps=(--with numpy==2.5.5) ;;
-        humemdb) deps=(--with numpy==2.5.5 --with humemdb==0.8.1) ;;
+        humemdb) deps=(--with numpy==2.5.5 --with "humemdb==$HUMEMDB_VERSION") ;;
         surrealdb) deps=(--with numpy==2.5.5 --with 'surrealdb[embedded]==3.0.0') ;;
         surrealdb_server) deps=(--with numpy==2.5.5 --with 'surrealdb[embedded]==3.0.0') ;;
         pgvector) deps=(--with numpy==2.5.5 --with 'psycopg[binary]==3.3.11' --with pgvector==0.5.1) ;;

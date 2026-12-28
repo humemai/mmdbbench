@@ -111,6 +111,9 @@ def matrix():
                 continue
             cls = registry[backend]
             for suite, reads, writes, missing in WORKLOADS[lane]:
+                analytics = lane == "table" and suite == "OLAP" and backend in ("sqlite", "humemdb")
+                if analytics:
+                    reads, missing = "TPC-H Q15, Q17", "other TPC-H queries"
                 candidate = bool(reads or writes)
                 view_repeat = lane == "graph" and backend.endswith("_nogav") and suite == "OLTP"
                 if view_repeat:
@@ -133,9 +136,13 @@ def matrix():
                     "concurrent_writes": writes,
                     "missing_concurrent_path": missing,
                     "inapplicable": "writes" if suite in READ_ONLY or view_repeat else "",
-                    "client_model": client_model(lane, cls) if candidate else "unverified",
+                    "client_model": "threads, independent sessions"
+                    if analytics
+                    else client_model(lane, cls)
+                    if candidate
+                    else "unverified",
                     "restriction": restriction(lane, backend, candidate),
-                    "pilot": checked,
+                    "pilot": reads if analytics else checked,
                 }
 
 

@@ -44,8 +44,16 @@ def test_matrix_matches_kit_deployments():
     } == {
         ("table", "OLTP", "sqlite"): "point_read, disjoint and hot read_modify_write",
         ("document", "OLTP", "sqlite"): "D01, disjoint D04a and D06, disjoint and hot D04b and D05",
+        ("table", "OLAP", "sqlite"): "TPC-H Q15, Q17",
+        ("table", "OLAP", "humemdb"): "TPC-H Q15, Q17",
     }
-    assert all(r["adapter"] == "missing" for r in rows if r["suite"] == "OLAP")
+    for r in rows:
+        if r["suite"] == "OLAP":
+            if r["lane"] == "table" and r["backend"] in {"sqlite", "humemdb"}:
+                assert r["adapter"] == "path present" and r["missing_concurrent_path"] == "other TPC-H queries"
+                assert r["client_model"] == "threads, independent sessions"
+            else:
+                assert r["adapter"] == "missing"
     assert all("threads" in r["client_model"] for r in rows if r["lane"] == "kv" and r["backend"] == "arcadedb")
     assert all("processes" in r["client_model"] for r in rows if r["lane"] == "kv" and r["backend"] == "redis")
     writers = [r for r in rows if r["backend"] == "humemdb" and r["concurrent_writes"]]

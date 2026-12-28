@@ -1,4 +1,4 @@
-"""Untimed key-value pilot with a single verified Docker allowance for driver and database."""
+"""Untimed correctness pilots with a single verified Docker allowance for driver and database."""
 
 import argparse
 from contextlib import contextmanager
@@ -62,8 +62,15 @@ class Cell:
 
 def inside(args):
     os.nice(15)
+    pilot = multi_client.pilot
+    kwargs = {}
+    if args.tpch_dir:
+        import multi_client_tpch
+
+        pilot = multi_client_tpch.pilot
+        kwargs["directory"] = args.tpch_dir
     for count in args.clients:
-        for row in multi_client.pilot(args.backend, count, cell=Cell()):
+        for row in pilot(args.backend, count, cell=Cell(), **kwargs):
             print(json.dumps(row), flush=True)
             if not row["ok"]:
                 return 1
@@ -115,6 +122,7 @@ def create_command(args, engines, mask):
         *bind(runtime, "/runtime"),
         *bind(packages, f"/runtime/lib/{version}/site-packages"),
         *bind(HERE, "/bench"),
+        *(bind(Path(args.tpch_dir).resolve(strict=True), "/queries") if getattr(args, "tpch_dir", None) else ()),
         "--entrypoint",
         f"/runtime/bin/{version}",
         image,
@@ -123,6 +131,7 @@ def create_command(args, engines, mask):
         "/bench/shared_pilot.py",
         args.backend,
         "--inside",
+        *(("--tpch-dir", "/queries") if getattr(args, "tpch_dir", None) else ()),
         "--clients",
         *map(str, args.clients),
     ]
@@ -171,7 +180,12 @@ def verify(cid, backend, mask, request, proc=Path("/proc"), root=Path("/sys/fs/c
 
 def relay(child, cid, args, mask):
     evidence = []
-    expected = iter((count, plan[0]) for count in args.clients for plan in multi_client.plans(count))
+    table = bool(getattr(args, "tpch_dir", None))
+
+    def modes(count):
+        return ("q15", "q17") if table else (plan[0] for plan in multi_client.plans(count))
+
+    expected = iter((count, mode) for count in args.clients for mode in modes(count))
     for line in child.stdout:
         row = json.loads(line)
         if "driver" in row:
@@ -181,14 +195,14 @@ def relay(child, cid, args, mask):
             continue
         if row["backend"] != args.backend or (row["clients"], row["mode"]) != next(expected, None):
             raise ValueError("unexpected trial")
-        if row["ok"] and len(evidence) != (2 if args.backend == "humemdb_http" else 1):
+        if row["ok"] and len(evidence) != (2 if args.backend == "humemdb_http" and not table else 1):
             raise ValueError("missing or extra budget checks")
         print(json.dumps({**row, "budget_checks": evidence}), flush=True)
         if not row["ok"]:
-            raise RuntimeError("key-value check failed")
+            raise RuntimeError("shared check failed")
         evidence = []
     if child.wait() or evidence or next(expected, None) is not None:
-        raise RuntimeError("incomplete key-value pilot")
+        raise RuntimeError("incomplete shared pilot")
 
 
 def launch(args, engines, mask):
@@ -233,7 +247,10 @@ def main():
     parser.add_argument("backend", choices=multi_client.PILOT)
     parser.add_argument("--clients", type=int, choices=multi_client.COUNTS, nargs="+", default=multi_client.COUNTS)
     parser.add_argument("--inside", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--tpch-dir", help="run table analytics using the directory of TPC-H validation queries")
     args = parser.parse_args()
+    if args.tpch_dir is not None and (not args.tpch_dir or args.backend not in ("sqlite", "humemdb", "humemdb_http")):
+        parser.error("--tpch-dir requires a directory and SQLite or HumemDB")
     _, engines = multi_client.kv_modules()
     engines.tl.install_term_handlers()
     if args.inside:

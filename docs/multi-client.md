@@ -100,7 +100,7 @@ Each row counts deployments in one suite of the [small study](../research/studie
 | Lane | Suite | Deployments | Any concurrent path | Pilot |
 | --- | --- | ---: | ---: | ---: |
 | `table` | OLTP | 7 | 7 | 1 |
-| `table` | OLAP | 7 | 0 | 0 |
+| `table` | OLAP | 7 | 2 | 2 |
 | `document` | OLTP | 11 | 11 | 1 |
 | `document` | OLAP | 11 | 0 | 0 |
 | `kv` | YCSB | 10 | 10 | 4 |
@@ -114,9 +114,9 @@ Each row counts deployments in one suite of the [small study](../research/studie
 | `graph_snb_bi` | SNB BI | 10 | 0 | 0 |
 | `cross_model` | linked | 10 | 0 | 0 |
 | `vector` | vector | 11 | 0 | 0 |
-| Total | | 151 | 38 | 6 |
+| Total | | 151 | 40 | 8 |
 
-For example, the SQLite table pilot exercises point reads and read-modify-write transactions. It cannot establish that concurrent analytical queries return the right answers. The [TPC-H prototype and acceptance checks](https://github.com/humemai/mmdbbench/issues/1138) track that work separately. The HumemDB HTTP and PostgreSQL key-value pilots run outside this roster.
+The table analytics row counts the [two-query pilot](#concurrent-table-analytics) for SQLite and HumemDB embedded. The separate HumemDB HTTP checks and the PostgreSQL key-value pilot fall outside this roster.
 
 Regenerate the table from the repository root with the first command. The second prints each deployment’s operations, restrictions, and missing paths. Update the table when the inventory changes. The test in [test_multi_client.py](../experiments/test_multi_client.py) compares it with the generated rows.
 
@@ -159,6 +159,25 @@ The driver makes no retries. It uses five-second limits on SQLite busy waits, Re
 
 This pilot produces correctness and overlap records only. The driver uses threads even where the existing harness defaults to processes. The pilot does not measure saturation, resource pressure, throughput, or latency distributions. The full trial still needs the workload-specific oracles, fixed total resource limits, and registration above.
 
+### Concurrent table analytics
+
+Use the [single-container setup](#single-container-key-value-pilot) with the original TPC-H 3.0.1 validation query directory. Only the queries are mounted, read-only. The pilot checks the parsed Q15 and Q17 statements against their digests before substituting the fixture parameters.
+
+```sh
+set -e
+for engine in sqlite humemdb humemdb_http
+do
+    MMDB_CELL_CORES=1 uv run --no-project --python 3.13 --managed-python --with sqlean.py==3.55.0 --with humemdb==0.10.0 python -I experiments/shared_pilot.py "$engine" --tpch-dir "$HOME/datasets/tpch-official-3.0.1/queries-validation"
+done
+```
+
+Each trial starts from the same small synthetic fixture in a fresh WAL database. Each client owns a connection and makes one logical request after a common barrier. The HTTP trial loads locally and sends queries over loopback. The host checks one combined budget before each trial. The example uses one CPU of time and 2 GiB for an untimed check. It uses the same five-second pilot deadline and failure counters as the key-value pilot.
+
+- Q15 varies the January quarter by client and uses the table lane’s date rewrite. Each client creates, queries, and drops its own named view in the shared catalog. This includes schema writes that can serialize. A final check looks for leaked views even after a failed request.
+- Q17 varies the brand. Each part has two quantities, 1 and 19. Only the first qualifies, so each client must return a distinct non-null sum divided by seven.
+
+The driver checks the answers derived from the fixture with the table lane’s comparator and verifies the underlying rows. Overlapping calls include lock waits. [Full TPC-H qualification](https://github.com/humemai/mmdbbench/issues/1138) requires all templates, reference answers on the target data, and checks for the other deployments.
+
 ### SQLite table OLTP
 
 ```sh
@@ -167,7 +186,7 @@ uv run --no-project --with sqlean.py==3.55.0 python -I experiments/multi_client_
 
 The table pilot uses the same driver and the table lane’s `point_read` and `read_modify_write` statements. Each workload starts with a fresh WAL file containing 100 orders and 50 customers. One, two, or four threads each open their own connection with `synchronous=NORMAL` and a five-second busy timeout. Each client makes 16 requests. Reads use a seeded sample of order keys and check every returned row. Writers either use separate sets of 16 orders per client or all update order zero.
 
-Each transaction takes the writer lock with `BEGIN IMMEDIATE`, looks up the customer by order key, adds one to the order price, and subtracts one from the customer balance. The driver compares every order and customer against the expected state after all requests succeed. Separate tests hold the writer lock to check that each blocked client stops at its first busy response and reject the second update to check rollback of the first. The small fixture covers these two table operations. TPC-C and TPC-H need separate pilots.
+Each transaction takes the writer lock with `BEGIN IMMEDIATE`, looks up the customer by order key, adds one to the order price, and subtracts one from the customer balance. The driver compares every order and customer against the expected state after all requests succeed. Separate tests hold the writer lock to check that each blocked client stops at its first busy response and reject the second update to check rollback of the first. The small fixture covers these two table operations. TPC-C needs a separate pilot.
 
 ### SQLite document OLTP
 

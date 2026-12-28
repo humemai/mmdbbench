@@ -304,8 +304,12 @@ class VectorLane:
             if self.vm.engines.ENGINES[arm].COPY_KIND is None:
                 continue
             store = self.vm.cellmod.store
-            # built means the meta and the payload are both on disk (existence only, no hashing): a child that opens a store with no payload writes a StoreError row
-            if store.read_meta(path) is None or not os.path.exists(os.path.join(path, store.DB)):
+            # Stop before starting any lane if the stored build belongs to another release.
+            try:
+                meta = store.read_meta(path, arm=arm)
+            except store.StoreError as exc:
+                raise sq.QueueError(f"lane {self.name}: {exc}") from exc
+            if meta is None or not os.path.exists(os.path.join(path, store.DB)):
                 out[path] = "build"
         return out
 

@@ -101,6 +101,8 @@ The folder `experiments/vector_lane/study/` holds `run_ab.sh`, which runs one ph
 
 Build once, measure on a copy ([#326](https://github.com/humemai/mmdbbench/issues/326)): load and index build need no quiet host, so they can run as their own claim and the timed claims only measure. Set `VECLANE_STORES` (a folder of built stores) in the study's environment, run `OUT=build` as a `bulk` claim, and queue the timed claims with `after` set to that build claim (the Tower queue's `after` is how a claim declares the store it needs; a `bulk` claim does not hold the solo lane). The build writes `<VECLANE_STORES>/<arm>/<dataset>/{db,store.json}`; each timed claim copies it to a fresh path, checks the copy against the SHA-256 in `store.json`, and its row records the build time apart from the timed figures. The same by hand for one cell:
 
+When changing HumemDB releases, choose a fresh `--store-root` (or `VECLANE_STORES` in the study script). Build, mixed-pass planning, and measurement check the version in `store.json` against `experiments/humemdb.env`. A missing or different version blocks reuse. Keep the earlier directory with its original study.
+
 ```
 uv run --no-project --with numpy --with apsw==3.55.0.0 --with h5py python -m vector_lane build --one --arm sqlite_vec1 --dataset sift1m --store-root stores --data-root DATA --workdir work
 uv run --no-project --with numpy --with apsw==3.55.0.0 --with h5py python -m vector_lane cell --arm sqlite_vec1 --dataset sift1m --store-root stores --data-root DATA --workdir work --calibrate --oppoints op.json --out rows.jsonl

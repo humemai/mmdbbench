@@ -19,6 +19,8 @@ The [next vector study](docs/reproduce-vector.md) uses Cohere Wikipedia (768 dim
 
 The [sustained vector study](docs/streaming-vector.md) will run Streaming Vector Bench’s 1M write-heavy and sliding-window tests through database APIs on a shared pool of performance cores. The [SQLite reference](experiments/streaming_vector/README.md) checks the driver interface and which IDs a search returns after writes. It uses an exact scan and runs outside the timing study.
 
+Use a [fresh vector store directory](docs/reproduce-vector.md) when changing HumemDB versions. The harness checks the recorded engine version before reusing a build.
+
 The [26.12.1 checksum list](research/studies/small-pass-20261227/ANSWERS.sha256) records the expected answers, parameters, and workset used for the small run. For `golden.json.gz`, hash the uncompressed contents. A `params.json` checksum can differ even when the answers match. For example, the time series parameters include a hash of the input manifest, which records a local path.
 
 During a mixed pass the driver checks running containers and their labels in one Docker snapshot. The cache and disk measurement helpers carry the same study label as the servers. Under Humem Ops the driver checks the exact job label instead, which also covers short-lived volume copies. A foreign container invalidates the attempt.

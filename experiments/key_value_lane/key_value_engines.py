@@ -50,6 +50,7 @@ import key_value_data as data  # noqa: E402
 import key_value_durability as kd  # noqa: E402
 import table_engines as tl  # noqa: E402
 import memory_peak  # noqa: E402
+import vendor_memory  # noqa: E402
 import arango_common  # noqa: E402
 import hostjob  # noqa: E402
 import humemdb_pin  # noqa: E402
@@ -1037,7 +1038,7 @@ class KVArcadeEmbedded(KVMixin, tl.Engine):
         return f"-Darcadedb.txWalFlush={kd.ARCADE_TX_WAL_FLUSH[self.durability]}"
 
     def _kw(self):
-        return {"jvm_kwargs": {"heap_size": f"{max(1, int(self.mem_gb * 0.75))}g", "jvm_args": self.jvm_args()}}
+        return {"jvm_kwargs": {"heap_size": vendor_memory.jvm_heap(self.mem_gb), "jvm_args": self.jvm_args()}}
 
     def index_plan(self):
         return [f"{data.TABLE}({data.KEY_COLUMN}) UNIQUE (LSM tree)"]
@@ -1114,7 +1115,7 @@ class KVArcadeEmbedded(KVMixin, tl.Engine):
         row = self.db.query("sql", "SELECT FROM schema:database").first().to_dict()
         return {
             "txWalFlush": arcade_wal_flush(row["settings"]),
-            "heap": f"{max(1, int(self.mem_gb * 0.75))}g",
+            "heap": vendor_memory.jvm_heap(self.mem_gb),
             **ab.identity(self.FORM, self.ARCADEDB_BUILD),
         }
 
@@ -1182,7 +1183,7 @@ class KVArcadeServer(KVMixin, tl.Engine):
 
     def java_opts(self):
         return (
-            f"-Xmx{max(1, int(self.mem_gb * 0.75))}g -Darcadedb.server.rootPassword={self.PASSWORD} "
+            f"-Xmx{vendor_memory.jvm_heap(self.mem_gb)} -Darcadedb.server.rootPassword={self.PASSWORD} "
             f"-Darcadedb.txWalFlush={kd.ARCADE_TX_WAL_FLUSH[self.durability]}"
         )
 

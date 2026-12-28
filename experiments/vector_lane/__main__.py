@@ -304,9 +304,7 @@ def common_cell_args(a, out_dir):
         a.workdir,
         "--mem-gib",
         str(a.mem_gib),
-        *(
-            ["--heap", a.heap] if a.heap else []
-        ),  # unset: 75 percent of the cell's memory, in both forms of every JVM engine (#881)
+        *(["--heap", a.heap] if a.heap else []),  # absent in the registered pass, which uses the common heap ceiling
         "--oppoints",
         os.path.join(out_dir, "oppoints.json"),
         "--out",
@@ -1137,7 +1135,7 @@ def parser():
         s.add_argument(
             "--heap",
             default=None,
-            help="the JVM heap of an in-process ArcadeDB; default 75 percent of --mem-gib, the share of the server form too",
+            help="explicit heap for diagnostics or historical replays only. Omit for the common cell budget",
         )
 
     s = sub.add_parser("cell")

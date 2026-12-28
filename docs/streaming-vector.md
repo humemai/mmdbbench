@@ -75,6 +75,8 @@ SVB gives the whole job 200 ms of CPU time per 100 ms period. MMDBBench uses 20 
 
 At 1M, SVB caps the whole job at 20 GiB for write-heavy and 22 GiB for sliding window, with swap disabled. Its Lucene and JVector bridges use `-Xmx12g -XX:ActiveProcessorCount=2 -XX:+UseG1GC` with `-Xms` unset. Record each database's JVM settings separately. Include native memory and runtime overhead in the job budget.
 
+MMDBBench follows the [paired study](https://github.com/humemai/streaming-vector-bench/blob/cbd305c313481763d05acec2782c59f6d50a1470/docs/paired.md) in matching the heap ceiling across JVM engines within a comparison. Use the [MMDBBench cell budget](methodology.md#jvm-heap-policy-for-new-runs) for database deployments. The numerical SVB ceilings belong to its library runs. Report any difference in total budgets and initial heaps alongside the results.
+
 An embedded database shares the client scope. The [current MMDBBench harness](methodology.md#memory-and-cores) gives the client and each server separate quotas. Count every scope against admission and report the limits, simultaneous memory peak, and durability. A served run with separate two-CPU quotas can use more CPU than one SVB job. Compare timings within each study.
 
 ## Database extensions

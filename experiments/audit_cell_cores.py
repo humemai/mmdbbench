@@ -47,9 +47,11 @@ import uuid
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import arango_common  # noqa: E402
 import humemdb_pin  # noqa: E402
+import vendor_memory  # noqa: E402
 from hostjob import memory_flags, scope_job_properties  # noqa: E402
 
 MEM = "4g"
+HEAP = vendor_memory.jvm_heap(int(MEM.removesuffix("g")))
 PW = "benchbench1"
 LOAD_CLIENTS, LOAD_SECS = 4, 6  # the light load of a `--share` run
 THREAD_TOLERANCE = (
@@ -576,14 +578,14 @@ def served_specs(cpus, share=None):
             "default",
             PINS["arcadedb"],
             2480,
-            env=["-e", f"JAVA_OPTS=-Xmx3g -Darcadedb.server.rootPassword={PW}", "-e", "ARCADEDB_OPTS_GC="],
+            env=["-e", f"JAVA_OPTS=-Xmx{HEAP} -Darcadedb.server.rootPassword={PW}", "-e", "ARCADEDB_OPTS_GC="],
         ),
         ArcadeNative(
             "arcadedb-server-native",
             "default",
             PINS["arcadedb_native"],
             2480,
-            cmd=["-Xmx3g", f"-Darcadedb.server.rootPassword={PW}"],
+            cmd=[f"-Xmx{HEAP}", f"-Darcadedb.server.rootPassword={PW}"],
         ),
         Neo4j(
             "neo4j",
@@ -594,9 +596,7 @@ def served_specs(cpus, share=None):
                 "-e",
                 f"NEO4J_AUTH=neo4j/{PW}",
                 "-e",
-                "NEO4J_server_memory_heap_initial__size=1g",
-                "-e",
-                "NEO4J_server_memory_heap_max__size=1g",
+                f"NEO4J_server_memory_heap_max__size={HEAP}",
                 "-e",
                 "NEO4J_server_memory_pagecache_size=512m",
             ],
@@ -671,7 +671,7 @@ def served_specs(cpus, share=None):
                 "-e",
                 "ingest.geoip.downloader.enabled=false",
                 "-e",
-                "ES_JAVA_OPTS=-Xms2g -Xmx2g",
+                f"ES_JAVA_OPTS=-Xms{HEAP} -Xmx{HEAP}",
             ],
         ),
     ]
@@ -944,7 +944,7 @@ out = {'cpu_count': os.cpu_count(), 'affinity': len(os.sched_getaffinity(0)), 'c
 ARCADE_SCOPE = r"""
 import arcadedb, importlib.metadata as m
 out['version'] = m.version('%(dist)s')
-db = arcadedb.create_database(here + '/adb', jvm_kwargs={'heap_size': '3g'}); out['threads_idle'] = threads()
+db = arcadedb.create_database(here + '/adb', jvm_kwargs={'heap_size': '%(heap)s'}); out['threads_idle'] = threads()
 db.command('sql', 'create document type T')
 db.command('sql', 'create property T.i LONG')
 db.insert_many('T', [{'i': i} for i in range(200000)], parallel=True)
@@ -995,8 +995,8 @@ def make():
     return lambda: c.execute('MATCH (n:N) WHERE n.id % 7 = 0 RETURN count(n), sum(n.id)').get_next()
 load4(make)
 """,
-    "arcadedb-jvm": ARCADE_SCOPE % {"dist": "arcadedb-jvm"},
-    "arcadedb-native": ARCADE_SCOPE % {"dist": "arcadedb"},
+    "arcadedb-jvm": ARCADE_SCOPE % {"heap": HEAP, "dist": "arcadedb-jvm"},
+    "arcadedb-native": ARCADE_SCOPE % {"heap": HEAP, "dist": "arcadedb"},
     "humemdb": """
 import humemdb, importlib.metadata as m
 out['version'] = m.version('humemdb')

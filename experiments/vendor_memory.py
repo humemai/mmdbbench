@@ -1,15 +1,8 @@
-"""The memory settings of the two comparators whose vendors give a rule for them (DECISIONS #202).
+"""Common heap ceiling for fresh runs and Neo4j page cache recommendations.
 
-Every engine runs as its vendor recommends. For two JVM comparators the vendor's rule differs from the half-cap heap the
-rest of the harness uses (`runner.HEAP_BY_SCALE`), so their arms take their heap, and Neo4j its page cache, from here:
-
-  * Neo4j: the numbers `neo4j-admin server memory-recommendation` prints for the cell's cap, run from the pinned image
-    (`neo4j_memory_recommendation.json`, written by `python3 vendor_memory.py --regenerate`; the test compares the table
-    below with that file). The tool sets the initial heap equal to the maximum heap, as the Neo4j manual recommends.
-  * Elasticsearch: the heap is no more than 50% of the cell's cap and below the compressed-oops threshold ("26GB is safe
-    on most systems"), `-Xms` = `-Xmx`.
-
-The lanes and the tests read this one table.
+Keep the pinned tool output to verify the page cache table and reproduce historical settings.
+Only its page cache column applies to new runs. The heap follows the same nominal cell budget
+for every JVM, even if calibration temporarily limits a container to less.
 """
 
 import json
@@ -43,18 +36,17 @@ NEO4J_MEMORY = {
     "48g": ("18g", "20g"),
 }
 
-# Elasticsearch: "Set Xms and Xmx to no more than 50% of the total memory available to each Elasticsearch node" and "to no more
-# than the threshold for compressed ordinary object pointers ... 26GB is safe on most systems".
-ES_HEAP_CAP_FRACTION = 0.5
-ES_HEAP_OOPS_CEILING_GIB = 26
+# Elastic's upper bounds leave room for filesystem cache and native allocations. Use them
+# for all engines so matching the ceiling never requires exceeding them on Elasticsearch.
+HEAP_CEILING_MIB = 26 * 1024
 
 
-def is_neo4j(backend):
-    return "neo4j" in str(backend)
-
-
-def is_elasticsearch(backend):
-    return str(backend).startswith("elasticsearch")
+def jvm_heap(mem_gb):
+    """Half the registered GiB budget in whole MiB, at most 26 GiB, as a JVM size."""
+    mib = min(int(mem_gb * 512), HEAP_CEILING_MIB)
+    if mib < 1:
+        raise ValueError(f"invalid JVM memory budget: {mem_gb} GiB")
+    return f"{mib}m" if mib % 1024 else f"{mib // 1024}g"
 
 
 def _gib(spec):
@@ -71,25 +63,6 @@ def parse_recommendation(output):
         return m.group(1) if m else None
 
     return get("heap_initial__size"), get("heap_max__size"), get("pagecache_size")
-
-
-def elasticsearch_heap(tier_heap, cap):
-    """The tier's heap, brought under Elastic's two ceilings (half the cap, the compressed-oops threshold), as `<n>g`."""
-    gib = min(_gib(tier_heap), _gib(cap) * ES_HEAP_CAP_FRACTION, ES_HEAP_OOPS_CEILING_GIB)
-    return f"{int(gib)}g" if gib == int(gib) else f"{int(gib * 1024)}m"
-
-
-def heap_for(backend, tier_heap, cap):
-    """The heap this arm runs with at a tier whose half-cap heap is `tier_heap` and whose cap is `cap`."""
-    if is_neo4j(backend):
-        return NEO4J_MEMORY[cap][0]
-    if is_elasticsearch(backend):
-        return elasticsearch_heap(tier_heap, cap)
-    return tier_heap
-
-
-def neo4j_pagecache(cap):
-    return NEO4J_MEMORY[cap][1]
 
 
 # What the JVM and the server need beside the heap and the page cache (thread stacks, metaspace, direct buffers, the native allocator). Neo4j's own check compares

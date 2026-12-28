@@ -712,8 +712,6 @@ class CmComposedServed(CmComposed):
                 "-e",
                 f"NEO4J_AUTH=neo4j/{NEO4J_PASSWORD}",
                 "-e",
-                f"NEO4J_server_memory_heap_initial__size={heap}",
-                "-e",
                 f"NEO4J_server_memory_heap_max__size={heap}",
                 "-e",
                 f"NEO4J_server_memory_pagecache_size={cache}",

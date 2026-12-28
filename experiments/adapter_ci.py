@@ -685,8 +685,6 @@ def run_vector_job(arms, work, expected, cpus, mem_gb):
                     cpus,
                     "--mem-gib",
                     str(mem_gb),
-                    "--heap",
-                    "2g",
                     "--durability",
                     durability,
                     "--datasets",

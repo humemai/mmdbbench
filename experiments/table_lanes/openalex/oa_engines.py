@@ -26,6 +26,7 @@ for p in (HERE, TL, EXPERIMENTS):
         sys.path.insert(0, p)
 
 import memory_peak  # noqa: E402
+import vendor_memory  # noqa: E402
 import oa_spec as spec  # noqa: E402
 
 DB = "oa"
@@ -383,7 +384,7 @@ class ArcadeOA(OAEngine):
     def _kw(self):
         return {
             "jvm_kwargs": {
-                "heap_size": f"{max(1, int(self.mem_gb * 0.75))}g",
+                "heap_size": vendor_memory.jvm_heap(self.mem_gb),
                 "jvm_args": self.bc.arcade_jvm_args(cls="strict"),
             }
         }

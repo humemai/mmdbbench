@@ -563,3 +563,7 @@ No workload D01 to D13 is `not supported`: every one has a form.
 The embedded SurrealDB arm is the Python package `surrealdb` 3.0.0 (core 4.0.0), its latest release: no embedded package carries a 4.1 engine, so embedded against server also compares engine versions (#881).
 
 4.1.5 was pushed to Docker Hub on 2026-12-23 and has no changelog page, so it stays out until the release page lists it (`comparator_constraints.json`).
+
+## JVM heap policy for new runs (2026-12-28)
+
+For new measurements, the [JVM heap policy](../docs/methodology.md#jvm-heap-policy-for-new-runs) sets `-Xmx` to half the nominal per-cell budget rounded down to whole MiB, capped at 26 GiB. ArcadeDB uses this ceiling in embedded and served deployments, including the native builds for parity. Neo4j uses the same ceiling and retains its page cache policy. The harness sets `-Xms` only for Elasticsearch, equal to `-Xmx`. Earlier measurements retain their original settings. All other protocol settings stay in force.

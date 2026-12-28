@@ -1083,7 +1083,7 @@ class TextElasticsearch(TextMixin, tl.Engine):
         import vendor_memory
 
         cname = f"tl-es-{tl.uuid.uuid4().hex[:10]}"
-        heap = vendor_memory.elasticsearch_heap(f"{int(self.mem_gb * 1024) // 2}m", f"{self.mem_gb}g")
+        heap = vendor_memory.jvm_heap(self.mem_gb)
         args = [
             "docker",
             "run",

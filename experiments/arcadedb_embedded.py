@@ -8,6 +8,7 @@ import os
 import shutil
 
 import arcadedb_build as ab
+import vendor_memory
 import table_engines as tl
 
 
@@ -38,7 +39,7 @@ class ArcadeEngine(tl.Engine):
         flush = self.CLASS_SETTINGS[self.durability]["txWalFlush"]
         return {
             "jvm_kwargs": {
-                "heap_size": f"{max(1, int(self.mem_gb * 0.75))}g",
+                "heap_size": vendor_memory.jvm_heap(self.mem_gb),
                 "jvm_args": f"-Darcadedb.txWalFlush={flush}",
             }
         }
@@ -83,7 +84,7 @@ class ArcadeEngine(tl.Engine):
     def settings(self):
         return {
             "txWalFlush": self.tx_wal_flush(),
-            "heap": f"{max(1, int(self.mem_gb * 0.75))}g",
+            "heap": vendor_memory.jvm_heap(self.mem_gb),
             **ab.identity(self.FORM, self.ARCADEDB_BUILD),
         }
 

@@ -311,13 +311,14 @@ def test_the_operating_point_file_is_written_under_a_lock_and_loses_no_cell(tmp_
     assert sorted(cell.load_oppoints(path)) == sorted(f"a/c{i}" for i in range(12))
 
 
-def test_the_heap_of_arcadedb_is_75_percent_of_the_memory_in_both_forms():
+def test_arcadedb_uses_the_common_ceiling_in_both_forms_unless_explicitly_overridden():
     from vector_lane import engines
 
-    assert engines.Config(8, "l2", 2, mem_gib=24).heap == "18g" and engines.Config(8, "l2", 2, mem_gib=1).heap == "1g"
+    assert engines.Config(8, "l2", 2, mem_gib=24).heap == "12g"
+    assert engines.Config(8, "l2", 2, mem_gib=1).heap == "512m"
     assert engines.Config(8, "l2", 2, mem_gib=24, heap="4g").heap == "4g"
     srv = engines.ArcadeServer(engines.Config(8, "l2", 2, mem_gib=24))
-    assert "-Xmx18g" in srv.java_opts()
+    assert "-Xmx12g" in srv.java_opts() and "-Xms" not in srv.java_opts()
 
 
 def test_the_arcadedb_server_loads_through_the_batch_endpoint_and_waits_longer_than_every_limit(monkeypatch):

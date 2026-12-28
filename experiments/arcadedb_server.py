@@ -21,6 +21,7 @@ import urllib.request
 import uuid
 
 import arcadedb_build as ab
+import vendor_memory
 import lean_http
 import table_engines as tl
 import hostjob  # noqa: E402
@@ -129,7 +130,7 @@ class ArcadeServerEngine(tl.Engine):
     def _start(self, volume):
         cname = f"tl-adb-{uuid.uuid4().hex[:10]}"
         opts = (
-            f"-Xmx{max(1, int(self.mem_gb * 0.75))}g -Darcadedb.server.rootPassword={PASSWORD} "
+            f"-Xmx{vendor_memory.jvm_heap(self.mem_gb)} -Darcadedb.server.rootPassword={PASSWORD} "
             f"-Darcadedb.txWalFlush={self.CLASS_SETTINGS[self.durability]['txWalFlush']}"
         )
         args = [
@@ -224,7 +225,7 @@ class ArcadeServerEngine(tl.Engine):
     def settings(self):
         return {
             "txWalFlush": flush_value(self.run("SELECT FROM schema:database")[0]["settings"]),
-            "heap": f"{max(1, int(self.mem_gb * 0.75))}g",
+            "heap": vendor_memory.jvm_heap(self.mem_gb),
             "applied_by": self.applied_by,
             "heap_max_bytes_read_back": ab.heap_max_read_back(self._http("/api/v1/server?mode=default", None, "GET")),
             **ab.identity("server", self.ARCADEDB_BUILD, getattr(self, "opts", ""), self.IMAGE),

@@ -31,7 +31,7 @@ import vendor_memory  # noqa: E402
 def test_neo4j_never_gets_a_container_below_its_heap_and_page_cache():
     eng = bolt.GraphNeo4j(mem_gb=24)
     floor = eng.memory_floor_mb()
-    assert floor == (8 + 10) * 1024 + vendor_memory.NEO4J_NATIVE_MIB
+    assert floor == (12 + 10) * 1024 + vendor_memory.NEO4J_NATIVE_MIB
     # the first calibration limit (8 GiB + 1 GiB margin), a learned limit (1.2 x a peak + margin) and the cap itself
     assert eng.container_memory("9216m") == f"{floor}m"
     assert eng.container_memory("4000m") == f"{floor}m"
@@ -40,7 +40,7 @@ def test_neo4j_never_gets_a_container_below_its_heap_and_page_cache():
 
 
 def test_the_floor_never_passes_the_cap_and_an_engine_without_one_keeps_its_limit():
-    small = bolt.GraphNeo4j(mem_gb=2)  # 921m + 512m + 1 GiB is more than the 2 GiB cap: the cap is the most it can get
+    small = bolt.GraphNeo4j(mem_gb=2)  # 1g + 512m + 1 GiB is more than the 2 GiB cap: the cap is the most it can get
     assert small.container_memory("1g") == "2048m"
     for cls in (ge.ENGINES["arangodb"], ge.ENGINES["arcadedb_server"], ge.ENGINES["surrealdb_server"]):
         assert cls(mem_gb=24).memory_floor_mb() is None

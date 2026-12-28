@@ -763,10 +763,13 @@ def test_cypher_parameters_follow_the_bindings(prepared):
         assert set(bolt.cypher_params(q, params[q][0])) == names, q
 
 
-def test_neo4j_memory_follows_the_vendor_table_and_the_smoke_falls_back():
-    assert bolt.GraphNeo4j(mem_gb=24).memory()[:2] == ("8g", "10g")
+def test_neo4j_uses_the_common_heap_and_preserves_the_page_cache():
+    neo = bolt.GraphNeo4j(mem_gb=24)
+    assert neo.memory()[:2] == ("12g", "10g")
+    assert "NEO4J_server_memory_heap_max__size=12g" in neo.container_args()
+    assert not any("heap_initial" in arg for arg in neo.container_args())
     heap, cache, source = bolt.GraphNeo4j(mem_gb=2).memory()
-    assert (heap, cache) == ("921m", "512m") and "fallback" in source
+    assert (heap, cache) == ("1g", "512m") and "fallback" in source
 
 
 def test_the_arcadedb_classes_state_every_cell_in_opencypher_and_ask_for_their_own_wheel_and_java():

@@ -1146,7 +1146,7 @@ def vector_tables(verdict, versions, source, *, scale="small", legacy=False):
     arcade_size, arcade_changes = [], []
     loading, arcade_loading = [], []
     for dataset in datasets:
-        main, changed, engines = [], [], {}
+        main, changed, engines, recalls = [], [], {}, {}
         for name, label, deployment in order:
             cid = schedule.cell_id(name, dataset)
             if cid not in found:
@@ -1164,6 +1164,7 @@ def vector_tables(verdict, versions, source, *, scale="small", legacy=False):
                 ):
                     speed_word = "not reached"
             engines[name] = (cell, speed_word)
+            recalls[name] = (cell, word)
 
             def row(row_label, group):
                 stats = {} if word else figure_stats("vector", cid, cell)
@@ -1229,7 +1230,7 @@ def vector_tables(verdict, versions, source, *, scale="small", legacy=False):
                 )
                 arcade_changes[-1][0]["metrics"][FLAG_COLUMN] = flag_stat(records[name])
         rows_of.append((dataset, ["p50_ms", "qps"], engines))
-        rows_of.append((f"{dataset}, recall@10", ["recall10"], engines))
+        rows_of.append((f"{dataset}, recall@10", ["recall10"], recalls))
         details.append(table_of(f"vector-{dataset}", f"Vector: {dataset}", dataset, source, main, main_columns))
         if dataset in with_changes:
             title = f"Vector: changing top 10, {dataset}"

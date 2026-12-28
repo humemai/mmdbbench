@@ -822,6 +822,8 @@ def test_fixed_pass_keeps_recall_but_no_partial_speed(single_client_pass):
     assert rows["ArangoDB server"][rp.RECALL_MIN]["median"] == 0.94
     assert rows["ArangoDB server"]["load and index s"]["median"] == 2.0
     _, rows = cells_of(payload, "vector-overview-server")
+    recall = next(k for k in rows if k.startswith("sift1m, recall@10"))
+    assert rows[recall]["ArangoDB server"] == {"median": 0.97, "min": 0.94, "max": 0.97}
     assert all(
         m["ArangoDB server"] == {"text": "not reached"}
         for k, m in rows.items()

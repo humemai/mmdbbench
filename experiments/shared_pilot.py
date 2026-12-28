@@ -86,7 +86,9 @@ def create_command(args, engines, mask):
         raise ValueError("use a uv-managed Python and a separate environment for packages")
 
     def bind(source, target):
-        return ["--mount", f"type=bind,src={source},dst={target},readonly"]
+        # Docker parses --mount as CSV, including the src= prefix.
+        escaped = str(source).replace('"', '""')
+        return ["--mount", f'type=bind,"src={escaped}",dst={target},readonly']
 
     return [
         "docker",
@@ -137,7 +139,7 @@ def verify(cid, backend, mask, request, proc=Path("/proc"), root=Path("/sys/fs/c
     for raw in (group / "cgroup.procs").read_text().split():
         try:
             lines = (proc / raw / "status").read_text(errors="replace").split("\n")
-        except FileNotFoundError:
+        except (FileNotFoundError, ProcessLookupError):
             continue  # transient helper, never accept a missing process root
         for line in lines:
             if line.startswith("NSpid:"):

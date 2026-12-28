@@ -86,3 +86,27 @@ def test_cleanup_after_interrupted_start(monkeypatch):
     with pytest.raises(SystemExit):
         pilot.launch(None, engines, "0-3")
     assert calls == [["docker", "rm", "-fv", CID]]
+
+
+def test_exiting_helper_is_optional_but_a_missing_server_is_fatal(tmp_path, monkeypatch):
+    group = tmp_path / f"system.slice/docker-{CID}.scope"
+    group.mkdir(parents=True)
+    (group / "cgroup.procs").write_text("55\n56\n57\n")
+    gone = {56}
+
+    def status(file, **kwargs):
+        if file.name == "cgroup.procs":
+            return "55\n56\n57\n"
+        pid = int(file.parent.name)
+        if pid in gone:
+            raise ProcessLookupError
+        return f"NSpid:\t{pid}\t{pid - 50}\n"
+
+    monkeypatch.setattr(Path, "read_text", status)
+    monkeypatch.setenv("MMDB_CELL_CORES", "2")
+    monkeypatch.setattr(pilot.cell_budget, "check", lambda args, **kw: args)
+    args = (CID, "redis", "0-3", {"driver": 5, "server": 7}, tmp_path, tmp_path)
+    assert pilot.verify(*args).server == [57]
+    gone.add(57)
+    with pytest.raises(ValueError, match="missing"):
+        pilot.verify(*args)

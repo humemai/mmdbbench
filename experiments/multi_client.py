@@ -111,9 +111,9 @@ def matrix():
                 continue
             cls = registry[backend]
             for suite, reads, writes, missing in WORKLOADS[lane]:
-                analytics = lane == "table" and suite == "OLAP" and backend in ("sqlite", "humemdb")
+                analytics = lane == "table" and suite == "OLAP" and backend in ("sqlite", "humemdb", "duckdb")
                 if analytics:
-                    reads, missing = "TPC-H Q15, Q17", "other TPC-H queries"
+                    reads, missing = "TPC-H Q1-Q22 (stand-in)", ""
                 candidate = bool(reads or writes)
                 view_repeat = lane == "graph" and backend.endswith("_nogav") and suite == "OLTP"
                 if view_repeat:
@@ -136,7 +136,9 @@ def matrix():
                     "concurrent_writes": writes,
                     "missing_concurrent_path": missing,
                     "inapplicable": "writes" if suite in READ_ONLY or view_repeat else "",
-                    "client_model": "threads, independent sessions"
+                    "client_model": (
+                        "threads, independent cursors" if backend == "duckdb" else "threads, independent sessions"
+                    )
                     if analytics
                     else client_model(lane, cls)
                     if candidate
@@ -581,7 +583,7 @@ def plans(clients):
         yield mode, initial, streams, expected
 
 
-def run_trial(connect, mode, initial, streams, expected, *, shared_handle=False):
+def run_trial(connect, mode, initial, streams, expected, *, shared_handle=False, trace=None):
     clients = len(streams)
     barrier = threading.Barrier(clients, timeout=5 * DEADLINE)
     drain_timeout = DEADLINE * (1 + max(map(len, streams)))
@@ -611,6 +613,9 @@ def run_trial(connect, mode, initial, streams, expected, *, shared_handle=False)
                     with gate:
                         started = time.monotonic()
                         events.append(1)
+                        if trace is not None:
+                            request = dict(client=index, key=key, start=len(events))
+                            trace.append(request)
                     try:
                         if mode == "read":
                             if session.read(key) != fields:
@@ -656,6 +661,8 @@ def run_trial(connect, mode, initial, streams, expected, *, shared_handle=False)
                                 if result == "success":
                                     result = "deadline"
                             outcomes[result] += 1
+                            if trace is not None:
+                                request.update(end=len(events), outcome=result, late=elapsed > DEADLINE)
                     if result != "success":
                         break
                 barrier.wait(timeout=drain_timeout)

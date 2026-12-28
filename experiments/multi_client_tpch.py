@@ -79,7 +79,11 @@ class Session:
 
 
 @contextmanager
-def store(filename, backend, cell, initial, number, bindings):
+def store(filename, backend, cell, initial, number, bindings, *, suite=None):
+    if backend == "duckdb":
+        with suite.duck_store(Path(filename).parent, cell) as connect:
+            yield connect
+        return
     http = backend == "humemdb_http"
     sqlite = backend == "sqlite"
     if sqlite:
@@ -103,12 +107,19 @@ def store(filename, backend, cell, initial, number, bindings):
         def local():
             return humemdb.connect(filename, durability="relaxed")
 
-    with closing(local()) as db:
-        db.execute("PRAGMA journal_mode=WAL").fetchall()
-        for name, cols in SCHEMA.items():
-            db.execute(f"CREATE TABLE {name} ({cols})")
-            placeholders = ",".join("?" for _ in initial[name][0])
-            db.executemany(f"INSERT INTO {name} VALUES ({placeholders})", initial[name])
+    if suite is None:
+        with closing(local()) as db:
+            db.execute("PRAGMA journal_mode=WAL").fetchall()
+            for name, cols in SCHEMA.items():
+                db.execute(f"CREATE TABLE {name} ({cols})")
+                placeholders = ",".join("?" for _ in initial[name][0])
+                db.executemany(f"INSERT INTO {name} VALUES ({placeholders})", initial[name])
+
+    else:
+        engine = tc.engines.SQLiteEngine() if sqlite else hdb.HumemDBEngine()
+        filename = str(Path(filename).parent / engine.FILE)
+        if engine.load(str(suite.data), str(Path(filename).parent))["rows"] != initial:
+            raise ValueError("table load counts differ from the reference")
 
     with ExitStack() as stack:
         if http:
@@ -128,7 +139,7 @@ def store(filename, backend, cell, initial, number, bindings):
                     engine.exec(f"PRAGMA busy_timeout={driver.DEADLINE * 1000}")
                 if engine.query("PRAGMA journal_mode")[0][0] != "wal" or engine.query("PRAGMA synchronous")[0][0] != 1:
                     raise RuntimeError("expected WAL and synchronous=NORMAL")
-                yield Session(engine, number, bindings), cx
+                yield (Session(engine, number, bindings) if suite is None else suite.session(engine)), cx
 
         yield connect
 
@@ -141,33 +152,39 @@ def pilot(backend, clients, *, cell, directory):
         bindings = cases(queries, number)
         initial = fixture()
         streams = [[(i, True)] for i in range(clients)]
-        row = None
-        try:
-            with (
-                tempfile.TemporaryDirectory() as root,
-                store(str(Path(root) / "fixture.db"), backend, cell, initial, number, bindings) as connect,
-            ):
-                try:
-                    with cell.cpu_window() as cpu:
-                        row = driver.run_trial(connect, "read", initial, streams, initial)
-                    row["shared_cpu"] = cpu
-                except Exception as exc:
-                    if row is None:
-                        raise
-                    row["errors"].append(f"CPU accounting: {exc}")
-                    row["ok"] = False
-                # The driver skips final snapshots after an error. Check for leaked views even then.
-                try:
-                    with connect() as (session, _):
-                        if driver.snapshot(session) != initial:
-                            raise ValueError("shared fixture changed")
-                except Exception as exc:
-                    row["errors"].append(f"after trial: {exc}")
-                    row["ok"] = False
-        except Exception as exc:
-            if row is None:
-                raise
-            row["errors"].append(f"cleanup: {exc}")
-            row["errors"].extend(getattr(exc, "__notes__", ()))
-            row["ok"] = False
+        row = checked_trial(backend, cell, initial, streams, number, bindings)
         yield dict(row, backend=backend, mode=f"q{number}")
+
+
+def checked_trial(backend, cell, initial, streams, number=None, bindings=None, *, suite=None, trace=None):
+    row = None
+    options = {} if suite is None else {"suite": suite}
+    try:
+        with (
+            tempfile.TemporaryDirectory() as root,
+            store(str(Path(root) / "fixture.db"), backend, cell, initial, number, bindings, **options) as connect,
+        ):
+            try:
+                with cell.cpu_window() as cpu:
+                    row = driver.run_trial(connect, "read", initial, streams, initial, trace=trace)
+                row["shared_cpu"] = cpu
+            except Exception as exc:
+                if row is None:
+                    raise
+                row["errors"].append(f"CPU accounting: {exc}")
+                row["ok"] = False
+            # The driver skips final snapshots after an error. Check for leaked views even then.
+            try:
+                with connect() as (session, _):
+                    if driver.snapshot(session) != initial:
+                        raise ValueError("shared fixture changed")
+            except Exception as exc:
+                row["errors"].append(f"after trial: {exc}")
+                row["ok"] = False
+    except Exception as exc:
+        if row is None:
+            raise
+        row["errors"].append(f"cleanup: {exc}")
+        row["errors"].extend(getattr(exc, "__notes__", ()))
+        row["ok"] = False
+    return row

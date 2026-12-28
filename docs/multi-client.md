@@ -100,7 +100,7 @@ Each row counts deployments in one suite of the [small study](../research/studie
 | Lane | Suite | Deployments | Any concurrent path | Pilot |
 | --- | --- | ---: | ---: | ---: |
 | `table` | OLTP | 7 | 7 | 1 |
-| `table` | OLAP | 7 | 2 | 2 |
+| `table` | OLAP | 7 | 3 | 3 |
 | `document` | OLTP | 11 | 11 | 1 |
 | `document` | OLAP | 11 | 0 | 0 |
 | `kv` | YCSB | 10 | 10 | 4 |
@@ -114,9 +114,9 @@ Each row counts deployments in one suite of the [small study](../research/studie
 | `graph_snb_bi` | SNB BI | 10 | 0 | 0 |
 | `cross_model` | linked | 10 | 0 | 0 |
 | `vector` | vector | 11 | 0 | 0 |
-| Total | | 151 | 40 | 8 |
+| Total | | 151 | 41 | 9 |
 
-The table analytics row counts the [two-query pilot](#concurrent-table-analytics) for SQLite and HumemDB embedded. The separate HumemDB HTTP checks and the PostgreSQL key-value pilot fall outside this roster.
+The table analytics row counts the [stand-in check](#concurrent-table-analytics) for SQLite, HumemDB embedded, and DuckDB. The separate HumemDB HTTP checks and the PostgreSQL key-value pilot fall outside this roster.
 
 Regenerate the table from the repository root with the first command. The second prints each deployment’s operations, restrictions, and missing paths. Update the table when the inventory changes. The test in [test_multi_client.py](../experiments/test_multi_client.py) compares it with the generated rows.
 
@@ -161,6 +161,31 @@ This pilot produces correctness and overlap records only. The driver uses thread
 
 ### Concurrent table analytics
 
+#### All 22 templates
+
+This is an untimed correctness check on the DuckDB SF 0.01 stand-in. Results are not comparable to TPC Benchmark Results. Use the [single-container setup](#single-container-key-value-pilot) and a local build of the [TPC-H 3.0.1 tools](reproduce-next.md). Set `KIT` to the directory containing the Oracle-output `qgen`, `dists.dss`, and `queries/`. Keep generated queries and answers local.
+
+Use the existing stand-in’s eight `.tbl` files. To create them if absent, run `uv run --no-project --with duckdb==2.0.1 python experiments/table_lanes/table_cli.py standin-data --data-root "$HOME/datasets/tpch-standin-001"` in a new directory. The following commands take the table directory and create a fresh answer file. Point `tables` at the existing directory if it is elsewhere.
+
+```sh
+set -e
+tables="$HOME/datasets/tpch-standin-001/data"
+answers="$HOME/datasets/tpch-standin-001-streams.json"
+MMDB_CELL_CORES=1 uv run --no-project --python 3.13 --managed-python --with duckdb==2.0.1 python -I experiments/tpch_streams.py "$KIT" "$tables" "$answers"
+for engine in sqlite humemdb humemdb_http duckdb
+do
+    MMDB_CELL_CORES=1 uv run --no-project --python 3.13 --managed-python --with duckdb==2.0.1 --with sqlean.py==3.55.0 --with humemdb==0.10.0 python -I experiments/shared_pilot.py "$engine" --tpch-streams "$tables" "$answers"
+done
+```
+
+[Preparation](../experiments/tpch_streams.py) invokes `qgen` separately for each query and client. Seeds 1 through 4 give distinct parameters except where the generator repeats a binding (Q6 and Q13) or the answer is null (Q17). For those queries use the first four distinct bindings that give non-null answers. For Q18 the first client uses the validation parameters because the generated thresholds exceed every order on the stand-in. That client should get rows and the others should get empty answers. DuckDB generates a reference per binding. The harness pins the hashes of the tables, parsed queries, and complete answer file. Use the checked inputs unchanged.
+
+Each trial loads a fresh store and its indexes through the table adapter. The HTTP trial loads locally and serves the queries over loopback. One, two, or four threads start together. Each uses one connection or DuckDB cursor for Q1 through Q22 in order. A client starts its next request when the current one succeeds. Q15 uses a separate view name per client. The driver checks the table counts and looks for leaked views before and after the stream. It keeps the five-second pilot deadline and the shared container limit at every count.
+
+The `queries` list gives each template’s SQL form, reference row counts, outcomes in client order, and peak overlapping calls to that template. A failed client leaves its remaining requests unfinished. The overall peak across templates can be higher. These counts include waits and answer checking. DuckDB is a control for concurrency against its own serial answers. [Qualification on the benchmark data and remaining deployments](https://github.com/humemai/mmdbbench/issues/1138) is separate.
+
+#### Focused Q15 and Q17 checks
+
 Use the [single-container setup](#single-container-key-value-pilot) with the original TPC-H 3.0.1 validation query directory. Only the queries are mounted, read-only. The pilot checks the parsed Q15 and Q17 statements against their digests before substituting the fixture parameters.
 
 ```sh
@@ -176,7 +201,7 @@ Each trial starts from the same small synthetic fixture in a fresh WAL database.
 - Q15 varies the January quarter by client and uses the table lane’s date rewrite. Each client creates, queries, and drops its own named view in the shared catalog. This includes schema writes that can serialize. A final check looks for leaked views even after a failed request.
 - Q17 varies the brand. Each part has two quantities, 1 and 19. Only the first qualifies, so each client must return a distinct non-null sum divided by seven.
 
-The driver checks the answers derived from the fixture with the table lane’s comparator and verifies the underlying rows. Overlapping calls include lock waits. [Full TPC-H qualification](https://github.com/humemai/mmdbbench/issues/1138) requires all templates, reference answers on the target data, and checks for the other deployments.
+The driver checks the answers derived from the fixture with the table lane’s comparator and verifies the underlying rows. Overlapping calls include lock waits.
 
 ### SQLite table OLTP
 

@@ -52,6 +52,21 @@ common=(--n 1000000 --seed 3 --metric "$metric" --queries "$queries"
 
 Before timing, compare the [truth headers](https://github.com/humemai/streaming-vector-bench/blob/d046872e36a8a79c8cf125d98b21d08c60701ac8/driver/src/truth.rs) with the [paired settings](https://github.com/humemai/streaming-vector-bench/blob/9bbf73277240fb2927e40c6502fc571342f9d583/kit/paired.py) and the table above. Save SHA-256 hashes of the inputs, the derived pool, and the answer files, including the `.tune` files. The upstream fingerprints sample rows and include file length. The tuning header also records the absolute pool path. Regenerate the tuning files at the destination if the path changes. A longer source with an identical prefix changes the fingerprint. Keep the original 10M prefix for this test.
 
+## Preparing the 10M extension
+
+The database starts with 10 million live IDs in each workload. The sliding window replaces old IDs and updates existing ones. The write-heavy workload can grow beyond its initial size. Both use the same source prefix starting at row zero. These are separate preparations from the 1M comparison.
+
+| Workload at seed 3 | Operations | Initial rows | Inserts | Update inputs | Source rows |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Sliding window | 15,000,000 | 10,000,000 | 5,684,385 | 631,000 | 16,315,385 |
+| Write-heavy | 9,374,370 | 10,000,000 | 4,166,672 | 2,501,204 | 16,667,876 |
+
+The sliding-window generator appends 631,000 blended vectors to the ordered inputs, for 16,946,385 rows in its derived file. The write-heavy trace peaks at 12,500,907 live IDs. Keep the original downloads intact and use at least 16,667,876 source rows for each dataset. Convert BIGANN SIFT bytes to float32 before using the driver.
+
+The scoring step would otherwise copy every live vector into a single buffer. The [offline build script](../experiments/build_stream_reference.sh) uses the pinned driver's exact tuning search for scoring as well. It reads blocks of 1,000 live rows in ascending ID order, preserving distance arithmetic and tie order. The ID map and the mapped input still use memory. The script builds in a new directory and leaves the timing driver unchanged.
+
+From the MMDBBench root, run `bash experiments/build_stream_reference.sh "$svb" "$build"` with a local SVB clone and a new build path. In the generation commands above, set `d="$build/reference-generator"`, use a fresh output directory, and change both occurrences of `--n` to `10000000`. Set every `--first-row` to `0`. Use `--ops 15000000 --settle-ops 650000` for both sliding-window commands. Keep the tuning and scoring query ranges separate and unchanged.
+
 ## Resources
 
 Both workloads share all eight performance cores on EX63 (CPUs 0–7). Give each adapter a two-worker request where supported. Leave internal pools at their defaults and record exceptions. Use one scheduler across datasets and workloads, with at most four two-CPU jobs and fewer as memory requires. Keep attempts for the same engine, dataset, and size separate.

@@ -17,7 +17,7 @@ Agent memory is becoming an important workload. An agent keeps what it learns as
 
 The [next vector study](docs/reproduce-vector.md) uses Cohere Wikipedia (768 dimensions, cosine) and SIFT (128 dimensions, L2) at 1 million and 10 million rows each. The [registered 26.12.1 study](research/studies/small-pass-20261227/README.txt) uses Caselaw and SIFT1M.
 
-The [sustained vector study](docs/streaming-vector.md) will run Streaming Vector Bench’s 1M write-heavy and sliding-window tests through database APIs on a shared pool of performance cores.
+The [sustained vector study](docs/streaming-vector.md) will run Streaming Vector Bench’s 1M write-heavy and sliding-window tests through database APIs on a shared pool of performance cores. The [SQLite reference](experiments/streaming_vector/README.md) checks the driver interface and which IDs a search returns after writes. It uses an exact scan and runs outside the timing study.
 
 The [26.12.1 checksum list](research/studies/small-pass-20261227/ANSWERS.sha256) records the expected answers, parameters, and workset used for the small run. For `golden.json.gz`, hash the uncompressed contents. A `params.json` checksum can differ even when the answers match. For example, the time series parameters include a hash of the input manifest, which records a local path.
 

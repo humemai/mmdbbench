@@ -101,7 +101,7 @@ Each transaction takes the writer lock with `BEGIN IMMEDIATE`, looks up the cust
 ### SQLite document OLTP
 
 ```sh
-uv run --no-project --with sqlean.py==3.55.0 python -I /home/tk/build-scratch/mmdb-multi-document/experiments/multi_client_document.py
+uv run --no-project --with sqlean.py==3.55.0 python -I experiments/multi_client_document.py
 ```
 
 The document pilot uses the lane’s SQLite loader, indexes, and operations. Each case starts with a fresh WAL store of 256 synthetic works and 32 additional keys reserved for inserts. The first work has four authors so each writer can modify a separate array position. One, two, or four threads each open an independent connection with `synchronous=NORMAL` and a five-second busy timeout. Each client issues 16 requests without retries.

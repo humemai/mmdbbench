@@ -57,6 +57,14 @@ The table lanes of the next run (`table_olap`, `table_oltp`; `experiments/table_
 | `cpu_nr_periods`, `cpu_nr_throttled`, `cpu_throttled_ms`, `cpu_cores_used_mean` | From 2026-12-24 (#975), over the same timed parts: the 10 ms periods of the CPU quota, how many of them held the cell back, and for how long, summed over the client scope and the server containers; and the mean number of cores that client and server used together, null when a server could not be read. Information only: no row is invalid for them. |
 | `foreign_cores_mean`, `temp_start_c`, `temp_max_c`, `throttle_ms`, `foreign_containers` | covariates of the host during the run |
 
+### Shared cgroup accounting
+
+For a private, verified cgroup containing the driver and every service, a caller can pass the verified parent path as `shared_group` to `table_cells.execute` or `memory_peak.start_meter`. The [host check](multi-client.md#one-budget-for-the-whole-test) must establish the common budget and membership first. Use the path in the driver’s cgroup namespace. For a single Docker container with a private cgroup namespace this is `/`. The driver must run directly in that limited parent. A child scope could omit a sibling server. The meter rejects registration of separate server containers. Existing launchers use the default mode described above.
+
+With `cpu_source: shared_cgroup`, each marked part reads the group's `cpu.stat` once at each boundary, including short calls. The meter adds only the deltas inside the marked parts. `cpu_window_s` includes all processes in the group. The row omits `cpu_window_client_s` and `cpu_window_server_s`. The group total supplies `cpu_ms_per_op` when operations were counted and `cores_used` over `cpu_window_wall_s`. The quota fields use the same boundaries. A short call can show zero until the kernel updates its counters. The sampler reads the group's memory once per tick.
+
+Missing or malformed counters, a changed group, decreasing counters, or an unfinished window discard the entire CPU measurement. The table cell reports `cpu_meter_error` and invalidates an otherwise successful answer. An interrupted window preserves the underlying database failure, including a wrong answer or an allocation error. A cell with no marked part has no timed CPU figure. The untimed pilot's `shared_cpu` covers a different interval. Queue admission, calibration, and Worker attribution require separate checks before a shared-budget study ([#1112](https://github.com/humemai/mmdbbench/issues/1112)).
+
 ## Verdict figures
 
 A lane's verdict (`verdicts.json`, and `verdict.json` for the vector lane) has one entry per cell. The page reads these fields; it computes none of them.

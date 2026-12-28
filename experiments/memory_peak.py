@@ -476,36 +476,41 @@ def _quota_stat(text):
         return None
 
 
+def _shared_snapshot(proc_root, cgroup_root):
+    directory = _own_cgroup_dir(proc_root, cgroup_root)
+    if not directory:
+        raise ValueError("shared CPU accounting requires a limited cgroup")
+    with open(directory + "/cpu.stat", encoding="utf-8") as stream:
+        stat = os.fstat(stream.fileno())
+        text = stream.read()
+    counters = {}
+    for line in text.splitlines():
+        fields = line.split()
+        if not fields or fields[0] not in ("usage_usec", *QUOTA_STATS):
+            continue
+        if len(fields) != 2 or not fields[1].isdecimal() or fields[0] in counters:
+            raise ValueError(f"invalid shared CPU counter: {line}")
+        counters[fields[0]] = int(fields[1])
+    if len(counters) != 1 + len(QUOTA_STATS):
+        raise ValueError("incomplete shared CPU counters")
+    return (directory, stat.st_dev, stat.st_ino), counters
+
+
+def _shared_delta(start, end):
+    group, before = start
+    current, after = end
+    if current != group or any(after[key] < value for key, value in before.items()):
+        raise ValueError("shared CPU group changed or counters decreased")
+    return {key: after[key] - value for key, value in before.items()}
+
+
 @contextmanager
 def shared_cpu_window(proc_root="/proc", cgroup_root=CGROUP_ROOT):
     """Report one group delta after the host verifies a shared cell. Never add child or process CPU."""
-
-    def snapshot():
-        directory = _own_cgroup_dir(proc_root, cgroup_root)
-        if not directory:
-            raise ValueError("shared CPU accounting requires a limited cgroup")
-        with open(directory + "/cpu.stat", encoding="utf-8") as stream:
-            stat = os.fstat(stream.fileno())
-            text = stream.read()
-        counters = {}
-        for line in text.splitlines():
-            fields = line.split()
-            if not fields or fields[0] not in ("usage_usec", *QUOTA_STATS):
-                continue
-            if len(fields) != 2 or not fields[1].isdecimal() or fields[0] in counters:
-                raise ValueError(f"invalid shared CPU counter: {line}")
-            counters[fields[0]] = int(fields[1])
-        if len(counters) != 1 + len(QUOTA_STATS):
-            raise ValueError("incomplete shared CPU counters")
-        return (directory, stat.st_dev, stat.st_ino), counters
-
-    group, before = snapshot()
+    start = _shared_snapshot(proc_root, cgroup_root)
     delta = {}
     yield delta
-    current, after = snapshot()
-    if current != group or any(after[key] < value for key, value in before.items()):
-        raise ValueError("shared CPU group changed or counters decreased")
-    delta.update({key: after[key] - value for key, value in before.items()})
+    delta.update(_shared_delta(start, _shared_snapshot(proc_root, cgroup_root)))
 
 
 def cpu_self_s():
@@ -517,11 +522,14 @@ def cpu_self_s():
 class Meter:
     """The memory and CPU figures of one cell run, read inside the cell process (humemai/mmdbbench#901).
 
+    Set shared_group to the verified parent path in the driver namespace, with the driver directly in that group. In that mode every mark uses the group
+    counters alone. A failed reading invalidates the whole CPU window, and the caller must reject any row with cpu_meter_error.
+
     A thread reads `memory.stat` of the client scope and of every container added with `add_container`, once per `period_s`, and keeps the highest of owned and of file cache, each
     summed over the cgroups at one tick. `reset()` starts the peaks again from now: the harness's own work (copy, hash) is done before it. `stop()` takes the last sample and returns
     the row fields; call it before the engine closes. The cost of the thread is counted (`mem_sampler_cost_s`) and is on the row."""
 
-    def __init__(self, period_s=1.0, proc_root="/proc", cgroup_root=CGROUP_ROOT):
+    def __init__(self, period_s=1.0, proc_root="/proc", cgroup_root=CGROUP_ROOT, *, shared_group=None):
         self.period_s, self.proc_root, self.cgroup_root = period_s, proc_root, cgroup_root
         self.client_dir = _own_cgroup_dir(proc_root, cgroup_root)
         self.cids, self.names, self.lock = [], {}, threading.Lock()
@@ -533,8 +541,19 @@ class Meter:
         self.quota, self.quota_parts, self.quota_lost, self._quota_open = [0, 0, 0], 0, False, None
         self.cpu_lost = False  # a server's `cpu.stat` could not be read at a mark: the CPU sum lacks it
         self.live_children = False  # client processes run during the timed part: only the scope's counter sees them
+        self.shared = shared_group is not None
+        self.external_server = False
+        self._shared_last = self._shared_error = None
+        if self.shared and self.client_dir and self.client_dir != cgroup_root + shared_group:
+            raise ValueError("driver must run directly in the verified shared group")
+        if self.shared and not self.client_dir:
+            raise ValueError("shared CPU accounting requires a limited cgroup")
 
     def add_container(self, cid):
+        if self.shared:
+            self.external_server = True
+            self._shared_error = "shared meter cannot register a separate container"
+            raise ValueError(self._shared_error)
         with self.lock:
             if cid and cid not in self.cids:
                 self.cids.append(cid)
@@ -549,6 +568,10 @@ class Meter:
 
     def add_container_name(self, name):
         """Add a container by name. Its id is looked up now, and again when its cgroup is gone (a restart under the same name makes a new container); outside any timed span."""
+        if self.shared:
+            self.external_server = True
+            self._shared_error = "shared meter cannot register a separate container"
+            raise ValueError(self._shared_error)
         with self.lock:
             self.names[name] = self._inspect(name)
         return self.names[name] or None
@@ -687,6 +710,8 @@ class Meter:
         """Mark the start or the end of one timed part (a few file reads, called outside the clock). Pairs accumulate: a lane with several timed parts marks each, and the figures are the sums.
         `ops` on an end mark is the number of operations the part timed. The client clocks are read last in a start mark and first in an end mark, so that our own reads of the server are not
         in the client's CPU."""
+        if self.shared:
+            return self._shared_mark(name, ops)
         if name == "start":
             srv, self._quota_open = self._cpu_snapshot()
             self._open = (srv,) + self._client_clocks(False) + (time.perf_counter(),)
@@ -710,10 +735,59 @@ class Meter:
             self.acc[4] += ops
             self.acc[5] += 1
 
+    def _shared_mark(self, name, ops):
+        # Keep the error sticky without interrupting the release of clients waiting at a barrier.
+        if self._shared_error:
+            return
+        try:
+            if name not in ("start", "end") or (name == "start") == (self._open is not None):
+                raise ValueError("unpaired shared CPU mark")
+            if name == "end":
+                t1 = time.perf_counter()
+            current = _shared_snapshot(self.proc_root, self.cgroup_root)
+            if current[0][0] != self.client_dir:
+                raise ValueError("shared CPU group changed")
+            if self._shared_last is not None:
+                delta = _shared_delta(self._shared_last, current)
+            self._shared_last = current
+            if name == "start":
+                self._open = time.perf_counter()
+                return
+            self.acc[0] += t1 - self._open
+            self._open = None
+            self.acc[3] += delta["usage_usec"] / 1e6
+            self.acc[4] += ops
+            self.acc[5] += 1
+            for i, key in enumerate(QUOTA_STATS):
+                self.quota[i] += delta[key]
+            self.quota_parts += 1
+        except (OSError, ValueError) as error:
+            self._shared_error = str(error) or type(error).__name__
+            self.cpu_lost = self.quota_lost = True
+
     SCOPE_MIN_PART_S = 0.1  # parts at least this long on average take the client's CPU from its scope (where client processes run, in one long part); shorter ones from getrusage
 
     def cpu_fields(self):
         wall, sv, ru, cg, ops, parts = self.acc
+        if self.shared:
+            error = self._shared_error
+            if not error and self._open is not None:
+                error = "unfinished shared CPU window"
+            if not error and parts and wall <= 0:
+                error = "non-positive shared CPU window"
+            if error:
+                return {"cpu_source": "shared_cgroup", "cpu_meter_error": error}
+            if not parts:
+                return {}
+            out = {
+                "cpu_source": "shared_cgroup",
+                "cpu_window_s": cg,
+                "cpu_window_wall_s": wall,
+                "cores_used": cg / wall,
+            }
+            if ops:
+                out["cpu_ms_per_op"] = 1000 * cg / ops
+            return out
         if wall <= 0:
             return {}
         use_scope = cg is not None and self.client_dir and (self.live_children or wall / parts >= self.SCOPE_MIN_PART_S)
@@ -738,6 +812,7 @@ class Meter:
             self._t.join(timeout=5)
         self.sample()  # the last sample, before the engine closes
         swap = loosest_swap(self.swap_max)
+        cpu = self.cpu_fields()
         return {
             **({} if swap is None else {"server_swap_max_bytes": swap}),  # the swap a server container could use
             "mem_owned_mib": None if self.owned is None else round(self.owned, 1),
@@ -746,8 +821,8 @@ class Meter:
             "mem_sampler_period_s": self.period_s,
             "mem_sampler_samples": self.samples,
             "mem_sampler_cost_s": round(self.cost_s, 4),
-            **self.quota_fields(),
-            "cpu_cores_used_mean": None if self.cpu_lost else self.cpu_fields().get("cores_used"),
+            **(dict.fromkeys(QUOTA_KEYS) if "cpu_meter_error" in cpu else self.quota_fields()),
+            "cpu_cores_used_mean": None if self.cpu_lost else cpu.get("cores_used"),
         }
 
 

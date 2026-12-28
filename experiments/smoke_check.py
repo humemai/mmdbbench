@@ -34,14 +34,33 @@ def servers_not_measured(rows):
     """The faults of the meter: an engine that runs in a container (its class, or on rows without one its image) and shows no CPU time of its server in any row. The memory and CPU on those rows are those of our
     client alone, and nothing else on them says so (four vector engines, until 2026-12-26)."""
     seen = {}
+    faults = []
     for r in rows:
+        if r.get("cpu_source") == "shared_cgroup":
+            if r.get("cpu_meter_error") == "unfinished shared CPU window" and r.get("outcome") in (
+                "wrong",
+                "cannot express",
+                "class unreachable",
+                "over cap",
+                "not reached",
+            ):
+                continue
+            if (
+                r.get("cpu_meter_error")
+                or r.get("cpu_window_s") is None
+                or r.get("cpu_window_wall_s") is None
+                or "cpu_window_client_s" in r
+                or "cpu_window_server_s" in r
+            ):
+                faults.append(f"{r.get('backend')}: invalid shared CPU measurement")
+            continue
         cls = r.get("engine_class")  # the class decides: an embedded class can inherit the image of the served one
         served = cls in ("served", "composed") if cls else r.get("image") or r.get("container_image")
         if (
             served and r.get("cpu_window_client_s") is not None
         ):  # a timed part with CPU figures; no server figure beside it means that the server could not be read
             seen.setdefault(r.get("backend"), []).append(r.get("cpu_window_server_s") or 0)
-    return [
+    return faults + [
         f"{b}: no CPU time of its server in any of {len(v)} rows, so its container was not on the meter"
         for b, v in sorted(seen.items())
         if not any(x > 0 for x in v)

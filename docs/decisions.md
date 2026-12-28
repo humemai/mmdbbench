@@ -611,3 +611,9 @@ The EX63 thread audit ran 52 probes under a two-core quota, first with two perfo
 ## Three valid repetitions per cell (2026-12-27)
 
 [Issue #1081](https://github.com/humemai/mmdbbench/issues/1081) amends the mixed pass after partial calibration and before timing. A slow valid run is evidence of variability. Letting it trigger two more runs changes the sample size according to the observed result. Both sizes and both client counts use three valid runs per cell, independently for each A/A copy. A complete cell never runs again to fill an idle slot. Replace attempts invalidated by documented interference and keep the reason. Existing correctness, resource failure, and stopping rules still apply. Report the median and range. Earlier results retain the rule saved with each study.
+
+## HumemDB for the fresh comparison
+
+The [active harness](../experiments/humemdb.env) uses HumemDB 0.10.0 for all lanes ([#1104](https://github.com/humemai/mmdbbench/issues/1104)). This supersedes earlier lane version choices for new runs. The [registered study](../research/studies/small-pass-20261227/README.txt) retains 0.8.1. Keep its stores, qualification records, and calibration peaks separate from the new deployment. Before timing, check the matching SQLite version and compile options, rebuild the affected stores, and repeat qualification and calibration.
+
+The embedded adapter uses the file API. [HTTP qualification](https://github.com/humemai/mmdbbench/issues/1102) needs separate checks for sessions, atomicity, and the total resources used by the client and server. An embedded result cannot stand in for a server result.

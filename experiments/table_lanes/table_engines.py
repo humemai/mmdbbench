@@ -13,6 +13,7 @@ write row through `durability_fields()`.
 import contextlib
 import copy
 import os
+from pathlib import Path
 import signal
 import subprocess
 import sys
@@ -418,7 +419,7 @@ class SQLiteEngine(Engine):
             os.makedirs(run_dir, exist_ok=True)  # every cell has its own copy, read-only ones too (T6)
             dst = os.path.join(run_dir, self.FILE)
             pagecache.copyfile(src, dst)
-            self.cx = sqlite3.connect(f"file:{dst}?mode=ro", uri=True, isolation_level=None)
+            self.cx = sqlite3.connect(Path(dst).absolute().as_uri() + "?mode=ro", uri=True, isolation_level=None)
         self.cx.execute(f"PRAGMA synchronous={self.CLASS_SETTINGS[self.durability]['synchronous']}")
         self.sqlite3 = sqlite3
         self.path = dst
@@ -437,7 +438,7 @@ class SQLiteEngine(Engine):
         import sqlean as sqlite3  # the pinned SQLite, sqlite_pin.py
 
         self.sqlite3 = sqlite3
-        uri = f"file:{self.path}" + ("" if writes else "?mode=ro")
+        uri = Path(self.path).absolute().as_uri() + ("" if writes else "?mode=ro")
         self.cx = sqlite3.connect(uri, uri=True, isolation_level=None, timeout=self.BUSY_TIMEOUT_S)
         self.cx.execute(f"PRAGMA synchronous={self.CLASS_SETTINGS[self.durability]['synchronous']}")
         # a deferred transaction that reads and then writes gets SQLITE_BUSY at once, without waiting: several writers take the write lock at BEGIN

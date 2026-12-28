@@ -20,6 +20,14 @@ def test_shared_table(count):
         assert 1 <= row["peak_in_flight"] <= count
 
 
+@pytest.mark.parametrize("index", [0, 1])
+def test_clients_open_the_same_literal_path(tmp_path, index):
+    mode, initial, streams, expected = list(sql.plans(2))[index]
+    connect = sql.store(tmp_path / "table#1?key%23.sqlite", mode, initial)
+    result = sql.driver.run_trial(connect, mode, initial, streams, expected)
+    assert result["ok"], result
+
+
 def test_hot_order_and_balance(tmp_path):
     mode, initial, streams, expected = list(sql.plans(4))[-1]
     connect = sql.store(tmp_path / "table.sqlite", mode, initial)

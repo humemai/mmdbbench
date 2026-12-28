@@ -2,6 +2,7 @@
 
 import argparse
 from contextlib import closing, contextmanager
+import importlib
 import json
 from pathlib import Path
 import random
@@ -14,6 +15,7 @@ import sqlite_pin  # noqa: E402
 
 SQLite = driver.small_pass.registry("table")["sqlite"]
 import table_clients  # noqa: E402
+import table_engines  # noqa: E402
 
 
 def plans(clients):
@@ -94,6 +96,7 @@ def store(path, mode, initial):
 def pilot(clients):
     if clients not in driver.COUNTS:
         raise ValueError(f"client count must be one of {driver.COUNTS}")
+    importlib.import_module("table_cells")  # warm the lane's lazy import before any request starts
     for mode, initial, streams, expected in plans(clients):
         with tempfile.TemporaryDirectory(dir="/tmp") as temp:
             connect = store(Path(temp) / "table.sqlite", mode, initial)
@@ -111,6 +114,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--clients", type=int, choices=driver.COUNTS, nargs="+", default=driver.COUNTS)
     args = parser.parse_args()
+    table_engines.install_term_handlers()
     ok = True
     for count in args.clients:
         for result in pilot(count):

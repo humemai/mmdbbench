@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Build the offline 10M reference generator from an existing Streaming Vector Bench clone.
 set -euo pipefail
+unset CDPATH
 
 if [[ $# != 2 ]]; then
     printf '%s\n' "Usage: bash $0 SVB_CLONE NEW_DIRECTORY" >&2
@@ -28,6 +29,8 @@ source.write_text(text)
 PY
 cd driver
 export CARGO_TARGET_DIR="$PWD/target"
-cargo test --locked --release --jobs 2 --bin streaming-bench truth::
-cargo build --locked --release --jobs 2
-cp target/release/streaming-bench ../reference-generator
+target=$(rustc -vV | sed -n 's/^host: //p')
+test -n "$target"
+cargo test --locked --release --jobs 2 --target "$target" --bin streaming-bench truth::
+cargo build --locked --release --jobs 2 --target "$target"
+cp "target/$target/release/streaming-bench" ../reference-generator

@@ -15,7 +15,7 @@ Agent memory is becoming an important workload. An agent keeps what it learns as
 
 In the [dataset checks](experiments/tools/CHECKS.md), a CI hash warning means a file went unchecked. The local verifier requires every requested file by default. The SNB row counts always require every archive.
 
-[docs/reproduce-next.md](docs/reproduce-next.md) has the datasets with their checksums and the commands of every lane. The [active harness](experiments/humemdb.env) uses HumemDB 0.10.0. The earlier [small study](research/studies/small-pass-20261227/README.txt) specifies 0.8.1. Keep their results separate.
+[docs/reproduce-next.md](docs/reproduce-next.md) has the datasets with their checksums and the commands of every lane. The [active harness](experiments/humemdb.env) uses HumemDB 0.10.0. If a watched query lacks an engine name, `read_engines` is null. The HTTP client can return a correct answer without that metadata. The earlier [small study](research/studies/small-pass-20261227/README.txt) specifies 0.8.1. Keep their results separate.
 
 The [next vector study](docs/reproduce-vector.md) uses Cohere Wikipedia (768 dimensions, cosine) and SIFT (128 dimensions, L2) at 1 million and 10 million rows each. The [registered 26.12.1 study](research/studies/small-pass-20261227/README.txt) uses Caselaw and SIFT1M. See the [10M streaming inputs](docs/streaming-vector.md#preparing-the-10m-extension) for the extra rows needed after the initial load.
 

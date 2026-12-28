@@ -1,6 +1,6 @@
 """Which engine answered the timed reads of a HumemDB cell, as `read_engines` on its row (humemai/mmdbbench#1020).
 
-HumemDB answers a read from SQLite or from its DuckDB copy, and says which on the cursor and on the Cypher result (`engine`, from 0.7.0). `watch` puts a counting connection in
+HumemDB answers a read from SQLite or from its DuckDB copy, and can report which on the cursor or Cypher result (`engine`, from 0.7.0). `watch` puts a counting connection in
 the place of `eng.cx` right before the timed executions of a read cell, and `stop` puts the plain one back right after them. The field counts statements, not executions: a
 query of three statements adds three per execution.
 
@@ -26,12 +26,14 @@ class Watched:
 
     def execute(self, *args):
         cursor = self._execute(*args)
-        self.counts[cursor.engine] = self.counts.get(cursor.engine, 0) + 1
+        engine = getattr(cursor, "engine", None)
+        self.counts[engine] = self.counts.get(engine, 0) + 1
         return cursor
 
     def cypher(self, *args, **params):
         result = self._cypher(*args, **params)
-        self.counts[result.engine] = self.counts.get(result.engine, 0) + 1
+        engine = getattr(result, "engine", None)
+        self.counts[engine] = self.counts.get(engine, 0) + 1
         return result
 
 
@@ -48,5 +50,7 @@ def watch(eng):
 def stop(eng, row):
     """The counts since `watch` go on the row, and the engine has its plain connection again; nothing when `watch` did nothing."""
     if isinstance(getattr(eng, "cx", None), Watched):
-        row[FIELD] = dict(sorted(eng.cx.counts.items())) or None
+        # A partial map understates the work. HTTP can return a correct answer without naming its engine.
+        counts = eng.cx.counts
+        row[FIELD] = dict(sorted(counts.items())) if counts and None not in counts else None
         eng.cx = eng.cx.plain

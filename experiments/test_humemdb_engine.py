@@ -3,6 +3,7 @@
 import os
 import re
 import sys
+from types import SimpleNamespace
 
 import pytest
 
@@ -35,6 +36,21 @@ def eng(tmp_path):
     assert engine == "duckdb", why
     yield Eng(cx)
     cx.close()
+
+
+@pytest.mark.parametrize("names", [[None], ["sqlite", None], [None, "duckdb"], ["duckdb", "missing"]])
+def test_unattributed_reads_leave_the_whole_map_null(names):
+    def answer(name):
+        return SimpleNamespace() if name == "missing" else SimpleNamespace(engine=name)
+
+    plain = SimpleNamespace(execute=answer, cypher=answer)
+    eng = Eng(humemdb_engine.Watched(plain))
+    for call, name in zip((eng.cx.execute, eng.cx.cypher), names, strict=False):
+        assert call(name) == answer(name)
+    row = {}
+    humemdb_engine.stop(eng, row)
+    assert row == {"read_engines": None}
+    assert eng.cx is plain
 
 
 def test_the_counts_are_what_humemdb_reports(eng):

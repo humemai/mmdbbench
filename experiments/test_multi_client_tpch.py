@@ -89,7 +89,9 @@ def test_preserve_trial_when_accounting_and_shutdown_fail(probes, monkeypatch):
     def fail_shutdown(*args):
         with original(*args) as connect:
             yield connect
-        raise RuntimeError("server exited")
+        error = RuntimeError("server exited")
+        error.add_note("HumemDB cleanup: diagnostic")
+        raise error
 
     @contextmanager
     def fail_accounting():
@@ -102,7 +104,11 @@ def test_preserve_trial_when_accounting_and_shutdown_fail(probes, monkeypatch):
     row = next(pilot.pilot("sqlite", 2, cell=cell, directory=None))
     assert not row["ok"] and "shared_cpu" not in row
     assert row["successful"] == row["attempted"] == 2
-    assert row["errors"] == ["CPU accounting: counter decreased", "cleanup: server exited"]
+    assert row["errors"] == [
+        "CPU accounting: counter decreased",
+        "cleanup: server exited",
+        "HumemDB cleanup: diagnostic",
+    ]
 
 
 def test_setup_failure_cannot_reuse_previous_trial(probes, monkeypatch):

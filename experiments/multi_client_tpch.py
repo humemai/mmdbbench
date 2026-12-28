@@ -168,5 +168,6 @@ def pilot(backend, clients, *, cell, directory):
             if row is None:
                 raise
             row["errors"].append(f"cleanup: {exc}")
+            row["errors"].extend(getattr(exc, "__notes__", ()))
             row["ok"] = False
         yield dict(row, backend=backend, mode=f"q{number}")

@@ -78,3 +78,47 @@ def test_wrong_answer_and_leak_survive_cleanup(probes, monkeypatch):
     assert not leaked["ok"] and any("Q15 view leaked" in e for e in leaked["errors"])
     assert not wrong["ok"] and wrong["failed"] == 1
     assert any("Q17 binding 0" in e for e in wrong["errors"])
+
+
+def test_preserve_trial_when_accounting_and_shutdown_fail(probes, monkeypatch):
+    from contextlib import contextmanager
+
+    original = pilot.store
+
+    @contextmanager
+    def fail_shutdown(*args):
+        with original(*args) as connect:
+            yield connect
+        raise RuntimeError("server exited")
+
+    @contextmanager
+    def fail_accounting():
+        yield {"incomplete": True}
+        raise RuntimeError("counter decreased")
+
+    cell = Cell()
+    monkeypatch.setattr(pilot, "store", fail_shutdown)
+    monkeypatch.setattr(cell, "cpu_window", fail_accounting)
+    row = next(pilot.pilot("sqlite", 2, cell=cell, directory=None))
+    assert not row["ok"] and "shared_cpu" not in row
+    assert row["successful"] == row["attempted"] == 2
+    assert row["errors"] == ["CPU accounting: counter decreased", "cleanup: server exited"]
+
+
+def test_setup_failure_cannot_reuse_previous_trial(probes, monkeypatch):
+    from contextlib import contextmanager
+
+    original = pilot.store
+
+    @contextmanager
+    def fail_second(filename, backend, cell, initial, number, bindings):
+        if number == 17:
+            raise RuntimeError("startup failed")
+        with original(filename, backend, cell, initial, number, bindings) as connect:
+            yield connect
+
+    monkeypatch.setattr(pilot, "store", fail_second)
+    trials = pilot.pilot("sqlite", 1, cell=Cell(), directory=None)
+    assert next(trials)["ok"]
+    with pytest.raises(RuntimeError, match="startup failed"):
+        next(trials)

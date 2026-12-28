@@ -141,10 +141,21 @@ def pilot(backend, clients, *, cell, directory):
         bindings = cases(queries, number)
         initial = fixture()
         streams = [[(i, True)] for i in range(clients)]
-        with tempfile.TemporaryDirectory() as root:
-            with store(str(Path(root) / "fixture.db"), backend, cell, initial, number, bindings) as connect:
-                with cell.cpu_window() as cpu:
-                    row = driver.run_trial(connect, "read", initial, streams, initial)
+        row = None
+        try:
+            with (
+                tempfile.TemporaryDirectory() as root,
+                store(str(Path(root) / "fixture.db"), backend, cell, initial, number, bindings) as connect,
+            ):
+                try:
+                    with cell.cpu_window() as cpu:
+                        row = driver.run_trial(connect, "read", initial, streams, initial)
+                    row["shared_cpu"] = cpu
+                except Exception as exc:
+                    if row is None:
+                        raise
+                    row["errors"].append(f"CPU accounting: {exc}")
+                    row["ok"] = False
                 # The driver skips final snapshots after an error. Check for leaked views even then.
                 try:
                     with connect() as (session, _):
@@ -153,4 +164,9 @@ def pilot(backend, clients, *, cell, directory):
                 except Exception as exc:
                     row["errors"].append(f"after trial: {exc}")
                     row["ok"] = False
-        yield dict(row, backend=backend, mode=f"q{number}", shared_cpu=cpu)
+        except Exception as exc:
+            if row is None:
+                raise
+            row["errors"].append(f"cleanup: {exc}")
+            row["ok"] = False
+        yield dict(row, backend=backend, mode=f"q{number}")

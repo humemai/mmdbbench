@@ -3,11 +3,14 @@
 import argparse
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager
+from contextlib import ExitStack, closing, contextmanager
 import json
 import os
 from pathlib import Path
 import random
+import re
+import secrets
+import selectors
 import subprocess
 import sys
 import tempfile
@@ -61,7 +64,7 @@ WORKLOADS = {
 }
 COUNTS = (1, 2, 4)
 DEADLINE = 5
-PILOT = ("sqlite", "humemdb", "redis", "postgresql", "surrealdb_embedded")
+PILOT = ("sqlite", "humemdb", "humemdb_http", "redis", "postgresql", "surrealdb_embedded")
 READ_ONLY = {"OLAP", "LSQB", "SNB BI"}
 
 
@@ -144,8 +147,81 @@ def kv_modules():
     return data, engines
 
 
+def _ready_url(stderr):
+    """Read the pinned server's startup line without waiting forever for a newline."""
+    deadline = time.monotonic() + 15
+    line = b""
+    with selectors.DefaultSelector() as selector:
+        selector.register(stderr, selectors.EVENT_READ)
+        while b"\n" not in line:
+            left = deadline - time.monotonic()
+            if left <= 0 or not selector.select(left):
+                raise TimeoutError("HumemDB did not announce a listening address")
+            chunk = os.read(stderr.fileno(), 4096)
+            if not chunk or len(line) > 8192:
+                raise RuntimeError("HumemDB failed to announce a listening address")
+            line += chunk
+    match = re.fullmatch(rb"humemdb serve: .+ on (http://127\.0\.0\.1:[0-9]+)", line.split(b"\n", 1)[0])
+    if not match:
+        raise RuntimeError("unexpected HumemDB startup line")
+    return match[1].decode("ascii")
+
+
+def _stop_http(server, tl):
+    with tl.term_deferred():
+        if server.poll() is None:
+            server.terminate()
+        try:
+            server.communicate(timeout=10)
+        except subprocess.TimeoutExpired:
+            server.kill()
+            server.communicate()
+            raise
+
+
 @contextmanager
-def embedded_store(root, count, backend):
+def _http_server(filename):
+    """One loopback server in the pilot's own resource scope, with a private token and an OS-assigned port."""
+    token = secrets.token_hex(32)
+    env = {k: v for k, v in os.environ.items() if not k.startswith("HUMEMDB_")}
+    cmd = [sys.executable, "-I", "-m", "humemdb", "serve", str(filename), "--listen", "127.0.0.1:0"]
+    _, engines = kv_modules()
+    with ExitStack() as stack:
+        with engines.tl.term_deferred():
+            server = stack.enter_context(
+                subprocess.Popen(
+                    cmd, stderr=subprocess.PIPE, env={**env, "HUMEMDB_TOKEN": token}, start_new_session=True
+                )
+            )
+            stack.callback(_stop_http, server, engines.tl)
+        yield _ready_url(server.stderr), token
+        if server.poll() is not None:
+            raise RuntimeError("HumemDB exited during the trial")
+    if server.returncode:
+        raise RuntimeError(f"HumemDB did not shut down cleanly (exit {server.returncode})")
+
+
+@contextmanager
+def http_sessions(filename):
+    import humemdb
+
+    _, engines = kv_modules()
+    with _http_server(filename) as (url, token):
+
+        @contextmanager
+        def connect():
+            with closing(humemdb.connect(url, token=token, timeout=DEADLINE)) as cx:
+                if (
+                    cx.execute("PRAGMA journal_mode").fetchone()[0] != "wal"
+                    or cx.execute("PRAGMA synchronous").fetchone()[0] != 1
+                ):
+                    raise RuntimeError("expected WAL and synchronous=NORMAL")
+                yield engines.SQLSession(cx), cx
+
+        yield connect
+
+
+def _load_sql_store(root, count, backend):
     _, engines = kv_modules()
     (root / "inputs.json").write_text(json.dumps({"recordcount": count}))
     if backend == "humemdb":
@@ -158,10 +234,16 @@ def embedded_store(root, count, backend):
     else:
         engine = engines.KVSQLite()
     engine.load(root, root)
+    return str(root / engine.FILE)
+
+
+@contextmanager
+def embedded_store(root, count, backend):
+    _, engines = kv_modules()
+    filename = _load_sql_store(root, count, backend)
 
     @contextmanager
     def connect():
-        filename = str(root / engine.FILE)
         session = engines.humemdb_session(filename) if backend == "humemdb" else engines.sqlite_session(filename, False)
         try:
             session.cx.execute(f"PRAGMA busy_timeout={DEADLINE * 1000}")
@@ -556,12 +638,24 @@ def pilot(backend, clients):
                 shared = backend == "surrealdb_embedded"
                 if shared:
                     store = surreal_store(Path(temp), len(initial))
+                elif backend == "humemdb_http":
+                    filename = _load_sql_store(Path(temp), len(initial), "humemdb")
+                    store = http_sessions(filename)
                 elif backend in servers:
                     store = servers[backend](Path(temp), len(initial), cleanup_errors)
                 else:
                     store = embedded_store(Path(temp), len(initial), backend)
                 with store as connect:
                     result = run_trial(connect, mode, initial, streams, expected, shared_handle=shared)
+                if backend == "humemdb_http":
+                    result["restart_verified"] = False
+                    if result["ok"]:
+                        with http_sessions(filename) as reopened, reopened() as (session, _):
+                            if dict(session.all_rows()) != expected:
+                                result["ok"] = False
+                                result["errors"].append("HumemDB HTTP snapshot changed after restart")
+                            else:
+                                result["restart_verified"] = True
         except BaseException as exc:
             if isinstance(exc, subprocess.CalledProcessError) and exc.stderr:
                 exc.add_note(str(exc.stderr).strip())

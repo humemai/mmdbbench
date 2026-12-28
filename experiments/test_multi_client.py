@@ -49,9 +49,9 @@ def test_matrix_matches_kit_deployments():
     assert repeat and all(r["inapplicable"] == "writes" and "G10" not in r["missing_concurrent_path"] for r in repeat)
 
 
-@pytest.mark.parametrize("backend", ["sqlite", "humemdb", "surrealdb_embedded"])
-def test_embedded_shared_store(tmp_path, monkeypatch, backend):
-    if backend == "humemdb":
+@pytest.mark.parametrize("backend", ["sqlite", "humemdb", "humemdb_http", "surrealdb_embedded"])
+def test_shared_store(tmp_path, monkeypatch, backend):
+    if backend in ("humemdb", "humemdb_http"):
         pytest.importorskip("humemdb")
     if backend == "surrealdb_embedded":
         pytest.importorskip("surrealdb")
@@ -63,6 +63,8 @@ def test_embedded_shared_store(tmp_path, monkeypatch, backend):
         for row in rows:
             assert row["ok"], row
             assert row["final_snapshots_verified"] == count
+            if backend == "humemdb_http":
+                assert row["restart_verified"] is True
             if backend == "surrealdb_embedded":
                 assert row["connections"] == 1 and "sharing" in row["client_model"]
             else:
@@ -70,6 +72,36 @@ def test_embedded_shared_store(tmp_path, monkeypatch, backend):
             assert row["planned"] == row["attempted"] == row["successful"] == 16 * count
             assert 1 <= row["peak_in_flight"] <= count
     assert not list(tmp_path.iterdir())
+
+
+def test_http_startup_refuses_unexpected_endpoint():
+    read, write = os.pipe()
+    with os.fdopen(read, "rb") as output, os.fdopen(write, "wb") as writer:
+        writer.write(b"humemdb serve: file on http://example.org:8080\n")
+        writer.flush()
+        with pytest.raises(RuntimeError, match="unexpected HumemDB"):
+            pilot._ready_url(output)
+
+
+def test_http_restart_must_match_the_successful_plan(monkeypatch):
+    pytest.importorskip("humemdb")
+    original = pilot.http_sessions
+    openings = []
+
+    @contextmanager
+    def changed_after_restart(filename):
+        openings.append(filename)
+        with original(filename) as connect:
+            if len(openings) == 2:
+                with connect() as (session, _):
+                    monkeypatch.setattr(type(session), "all_rows", lambda self: iter(()))
+            yield connect
+
+    monkeypatch.setattr(pilot, "http_sessions", changed_after_restart)
+    row = next(pilot.pilot("humemdb_http", 1))
+    assert len(openings) == 2 and openings[0] == openings[1]
+    assert not row["ok"] and not row["restart_verified"]
+    assert row["errors"] == ["HumemDB HTTP snapshot changed after restart"]
 
 
 @pytest.mark.parametrize(

@@ -40,7 +40,7 @@ def cell(tmp_path):
         p = proc / str(pid)
         p.mkdir(parents=True)
         (p / "stat").write_text(f"{pid} (a) b) S " + "0 " * 18 + "123")
-        (p / "status").write_bytes(b"Name:\t\xc3\n" + f"Tgid: {pid}\nCpus_allowed_list: 0,1,2,3".encode())
+        (p / "status").write_bytes(b"Name:\t\xc3\x0bTgid: 0\n" + f"Tgid: {pid}\nCpus_allowed_list: 0,1,2,3".encode())
         (p / "cgroup").write_text(f"1:net_cls:/\n0::{args.parent}/{child}\n")
     return args, proc, root
 
@@ -158,5 +158,13 @@ def test_restarted_server(cell, monkeypatch):
         budget.check(*cell)
     assert budget.check(*cell)["servers"][1]["start_ticks"] == 456
     (proc / "4/cgroup").write_text("0::/system.slice/docker-abc.scope")
+    with pytest.raises(ValueError, match="outside"):
+        budget.check(*cell)
+
+
+@pytest.mark.parametrize("separator", ["\r", "\x0b", "\u2028"])
+def test_sibling_name_is_not_truncated(cell, separator):
+    args, proc, _ = cell
+    (proc / "4/cgroup").write_text(f"0::{args.parent}{separator}other\n")
     with pytest.raises(ValueError, match="outside"):
         budget.check(*cell)

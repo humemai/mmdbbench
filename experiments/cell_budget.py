@@ -22,9 +22,9 @@ def _member(proc, pid):
     stat = (base / "stat").read_text(errors="surrogateescape").rsplit(")", 1)[-1].split()
     if len(stat) < 20 or stat[0] in ("X", "Z"):
         raise ValueError(f"PID {pid} is not live")
-    groups = (base / "cgroup").read_text().splitlines()
+    groups = (base / "cgroup").read_bytes().decode(errors="surrogateescape").split("\n")
     (group,) = (line[3:] for line in groups if line.startswith("0::"))
-    fields = (base / "status").read_text(errors="surrogateescape").splitlines()
+    fields = (base / "status").read_bytes().decode(errors="surrogateescape").split("\n")
     (tgid,) = (int(line.split(":", 1)[1]) for line in fields if line.startswith("Tgid:"))
     if tgid != pid:
         raise ValueError(f"PID {pid} is a thread of process {tgid}")

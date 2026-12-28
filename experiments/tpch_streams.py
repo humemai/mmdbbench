@@ -24,8 +24,8 @@ def digest(value):
 
 
 DATA = "5bc85ffcca137eba9402bfb5bf6a26be50ffc26543c09b2097c4a267b429be19"
-SQL = "d71e636cbb0089d1b61b4195a39bc4efd275fb6ae656480e68df517b3da1a720"
-BUNDLE = "9aef84e3323bbabf0ec850f9a0f2e7955bbc54497101e7b985c026717a204d3b"
+SQL = "63a746463257fa65c0cf0f59d0ec3720bdf570a71ac8434ae8b2654267945e3c"
+BUNDLE = "0603cd92a5b2c619bec41a34b1e428eb49bddb79cedbf498c38f1cdb0e8665f1"
 
 
 def data_hash(root):
@@ -43,7 +43,9 @@ def statements(kit, work):
             seed = SEEDS.get(n, (1, 2, 3, 4))[index]
             # The random Q18 thresholds all exceed the largest order on this fixture.
             flags = ["-d"] if n == 18 and index == 0 else ["-r", str(seed)]
-            sql = subprocess.check_output(["./qgen", *flags, str(n)], cwd=kit, env={"DSS_QUERY": "queries"})
+            sql = subprocess.check_output(
+                ["./qgen", "-s", "0.01", *flags, str(n)], cwd=kit, env={"DSS_QUERY": "queries"}
+            )
             (work / f"q{n}.sql").write_bytes(sql)
         queries = tc.tpch.load_queries(work)
         streams.append([queries[n]["stmts"] for n in NUMBERS])

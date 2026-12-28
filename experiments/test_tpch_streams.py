@@ -94,3 +94,14 @@ def test_no_identical_query_substitutions(tmp_path, monkeypatch):
     monkeypatch.setattr(streams.subprocess, "check_output", lambda *a, **k: b"select 1;")
     with pytest.raises(ValueError, match="duplicate Q1"):
         streams.statements(tmp_path, tmp_path)
+
+
+def test_scale_and_q18_parameters(tmp_path, monkeypatch):
+    def generate(cmd, **kwargs):
+        assert cmd[:3] == ["./qgen", "-s", "0.01"]
+        return ("select '" + " ".join(cmd[3:]) + "';").encode()
+
+    monkeypatch.setattr(streams.subprocess, "check_output", generate)
+    queries = streams.statements(tmp_path, tmp_path)
+    assert queries[0][17] == ["select '-d 18'"]
+    assert queries[3][16] == ["select '-r 5 17'"]

@@ -274,9 +274,9 @@ def check_outcome(lane, cid, outcome):
         raise PayloadError(f"{lane}: unknown outcome {outcome!r} of cell {cid}")
 
 
-def check_counted_runs(lane, verdict):
+def check_counted_runs(lane, cells):
     """The 26.12.1 pass counts exactly three valid runs for each cell with a figure."""
-    for cid, cell in verdict.get("cells", {}).items():
+    for cid, cell in cells.items():
         outcome = cell.get("outcome", "answered")
         recall = cell.get("recall10") or {}
         shows_recall = (
@@ -848,7 +848,7 @@ def kit_tables(kit, verdict, source, *, one_client=False):
                 if cell.get("n_valid") or cell.get("n_own_invalid") or cell.get("runs_used") or cell.get("wrong_run"):
                     raise PayloadError(f"{kit}: unexpected multi-client result in a one-client pass: {cid}")
                 del registered[cid]
-        check_counted_runs(kit, verdict)  # includes the registered A/A control copy
+        check_counted_runs(kit, found)
     over = verdict.get("loads_over_cap", [])
     missing = []
     for cid, cell in registered.items():
@@ -1112,7 +1112,7 @@ def vector_tables(verdict, versions, source, *, scale="small", legacy=False):
     changes = {c: v for c, v in verdict.get("changes", {}).items() if not c.endswith(schedule.CONTROL_SUFFIX)}
     check_cells("vector", [*found, *changes], registered)
     if legacy:
-        check_counted_runs("vector", verdict)
+        check_counted_runs("vector", found)
         changes = {}  # #1068: this secondary stream reused tuning queries. Retain the raw verdict only.
     missing = [f"vector: {cid}" for cid in registered if cid not in found]
     if missing:
@@ -1166,14 +1166,17 @@ def vector_tables(verdict, versions, source, *, scale="small", legacy=False):
             engines[name] = (cell, speed_word)
 
             def row(row_label, group):
-                stats = {} if speed_word else figure_stats("vector", cid, cell)
-                if (
-                    speed_word == "not reached"
-                ):  # a run under the recall floor has no speed; its recall is still a fact (#881)
+                stats = {} if word else figure_stats("vector", cid, cell)
+                if word == "not reached":
                     stats = {k: v for k, v in figure_stats("vector", cid, cell).items() if k.startswith("recall")}
+                elif speed_word != word:
+                    # Only the search metrics depend on recall. Preserve load time and its ranking.
+                    for metric in ("p50_ms", "qps"):
+                        for column in column_names(metric):
+                            stats[column] = {"text": speed_word}
                 e = entry(label, name, deployment, cid, versions, group, stats, row_label=row_label)
                 e["runs"] = runs_stat(cell)
-                return e, speed_word
+                return e, word
 
             if in_main_table(label) or is_arcadedb(label):
                 load = (

@@ -46,7 +46,7 @@ MMDBBench has twelve lanes. A lane is one shape of data and one kind of workload
 
 OLTP means many small operations measured as latency and throughput. OLAP means few large queries measured as time to answer. Sizes are `small` and `large`. Query ids, evidence names and directory names follow [docs/naming.md](docs/naming.md), the one page that states the scheme. The design of every lane is in [docs/next-design.md](docs/next-design.md), and [docs/reproduce-next.md](docs/reproduce-next.md) tells you how to get every dataset of the small size and check it by SHA-256 (the manifest is `datasets/manifest.json`).
 
-Each performance figure uses three valid repetitions. A wide range stays visible and never requests more runs. A completed cell does not run again to fill an idle worker. The 26.12.1 exporter checks the count for each completed cell and its A/A control before ranking results. If a vector run misses the recall target, the page keeps the recall figures and omits the cell’s search speed.
+Each performance figure uses three valid repetitions. A wide range stays visible and never requests more runs. A completed cell does not run again to fill an idle worker. The 26.12.1 exporter checks the count for each completed cell shown on the page before ranking results. If a vector run misses the recall target, the page keeps the recall figures and omits the cell’s search speed.
 
 ## Which databases
 

@@ -3,11 +3,14 @@
 import argparse
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager
+from contextlib import ExitStack, closing, contextmanager
 import json
 import os
 from pathlib import Path
 import random
+import re
+import secrets
+import selectors
 import subprocess
 import sys
 import tempfile
@@ -61,7 +64,7 @@ WORKLOADS = {
 }
 COUNTS = (1, 2, 4)
 DEADLINE = 5
-PILOT = ("sqlite", "humemdb", "redis", "postgresql", "surrealdb_embedded")
+PILOT = ("sqlite", "humemdb", "humemdb_http", "redis", "postgresql", "surrealdb_embedded")
 READ_ONLY = {"OLAP", "LSQB", "SNB BI"}
 
 
@@ -144,8 +147,105 @@ def kv_modules():
     return data, engines
 
 
+def _http_error(stderr, token):
+    return stderr.decode("utf-8", "replace").replace(token, "[redacted]").strip()[-500:]
+
+
+def _ready_url(stderr, token):
+    """Read the pinned server's startup line without waiting forever for a newline."""
+    deadline = time.monotonic() + 15
+    line = b""
+    with selectors.DefaultSelector() as selector:
+        selector.register(stderr, selectors.EVENT_READ)
+        while b"\n" not in line:
+            left = deadline - time.monotonic()
+            if left <= 0 or not selector.select(left):
+                raise TimeoutError(f"HumemDB did not announce a listening address ({_http_error(line, token)})")
+            chunk = os.read(stderr.fileno(), 1)  # leave everything after the startup newline for shutdown diagnostics
+            if not chunk:
+                raise RuntimeError(f"HumemDB failed to announce a listening address ({_http_error(line, token)})")
+            line += chunk
+            if len(line) > 8192 and b"\n" not in line:
+                raise RuntimeError(f"oversized HumemDB startup line ({_http_error(line, token)})")
+        match = re.fullmatch(rb"humemdb serve: .+ on (http://127\.0\.0\.1:[0-9]+)", line.split(b"\n", 1)[0])
+        if not match:
+            # A traceback may arrive in pieces. Keep its tail and bound both the wait and retained bytes.
+            until = time.monotonic() + 0.5
+            while (remaining := until - time.monotonic()) > 0 and selector.select(remaining):
+                chunk = os.read(stderr.fileno(), 4096)
+                if not chunk:
+                    break
+                line = (line + chunk)[-8192:]
+            raise RuntimeError(f"unexpected HumemDB startup line ({_http_error(line, token)})")
+    return match[1].decode("ascii")
+
+
+def _stop_http(server, tl, token, pending):
+    try:
+        with tl.term_deferred():
+            if server.poll() is None:
+                server.terminate()
+            try:
+                _, errors = server.communicate(timeout=10)
+            except subprocess.TimeoutExpired as exc:
+                server.kill()
+                _, errors = server.communicate()
+                raise TimeoutError(f"HumemDB shutdown timed out ({_http_error(errors, token)})") from exc
+            if server.returncode:
+                raise RuntimeError(f"HumemDB exited with code {server.returncode} ({_http_error(errors, token)})")
+    except Exception as exc:
+        # Never replace an interrupt or the original startup failure with cleanup diagnostics.
+        if pending is None:
+            raise
+        pending.add_note(f"HumemDB cleanup: {exc}")
+
+
 @contextmanager
-def embedded_store(root, count, backend):
+def _http_server(filename):
+    """Start a loopback child with a private token and an OS-assigned port. It inherits the driver's cgroup."""
+    token = secrets.token_hex(32)
+    env = {k: v for k, v in os.environ.items() if not k.startswith("HUMEMDB_")}
+    cmd = [sys.executable, "-I", "-m", "humemdb", "serve", str(filename), "--listen", "127.0.0.1:0"]
+    # A killed driver cannot run cleanup. Check for an earlier exit after installing the parent-death signal.
+    parent_check = 'test "$PPID" = "$1" && shift && exec "$@"'
+    cmd = ["setpriv", "--pdeathsig", "KILL", "--", "sh", "-c", parent_check, "check-parent", str(os.getpid()), *cmd]
+    _, engines = kv_modules()
+    with ExitStack() as stack:
+        with engines.tl.term_deferred():
+            server = stack.enter_context(
+                subprocess.Popen(
+                    cmd, stderr=subprocess.PIPE, env={**env, "HUMEMDB_TOKEN": token}, start_new_session=True
+                )
+            )
+            # If an interrupt preempts graceful cleanup, kill before Popen.__exit__ waits.
+            stack.callback(server.kill)
+            stack.push(lambda kind, exc, tb: _stop_http(server, engines.tl, token, exc))
+        yield _ready_url(server.stderr, token), token
+        if server.poll() is not None:
+            raise RuntimeError(f"HumemDB exited during the trial (exit {server.returncode})")
+
+
+@contextmanager
+def http_sessions(filename):
+    import humemdb
+
+    _, engines = kv_modules()
+    with _http_server(filename) as (url, token):
+
+        @contextmanager
+        def connect():
+            with closing(humemdb.connect(url, token=token, timeout=DEADLINE)) as cx:
+                if (
+                    cx.execute("PRAGMA journal_mode").fetchone()[0] != "wal"
+                    or cx.execute("PRAGMA synchronous").fetchone()[0] != 1
+                ):
+                    raise RuntimeError("expected WAL and synchronous=NORMAL")
+                yield engines.SQLSession(cx), cx
+
+        yield connect
+
+
+def _load_sql_store(root, count, backend):
     _, engines = kv_modules()
     (root / "inputs.json").write_text(json.dumps({"recordcount": count}))
     if backend == "humemdb":
@@ -158,10 +258,16 @@ def embedded_store(root, count, backend):
     else:
         engine = engines.KVSQLite()
     engine.load(root, root)
+    return str(root / engine.FILE)
+
+
+@contextmanager
+def embedded_store(root, count, backend):
+    _, engines = kv_modules()
+    filename = _load_sql_store(root, count, backend)
 
     @contextmanager
     def connect():
-        filename = str(root / engine.FILE)
         session = engines.humemdb_session(filename) if backend == "humemdb" else engines.sqlite_session(filename, False)
         try:
             session.cx.execute(f"PRAGMA busy_timeout={DEADLINE * 1000}")
@@ -488,7 +594,13 @@ def run_trial(connect, mode, initial, streams, expected, *, shared_handle=False)
                         if sqlite_name.startswith(("SQLITE_BUSY", "SQLITE_LOCKED")) or humemdb_busy:
                             result = "busy"
                         pg_timeout = getattr(exc, "sqlstate", None) == "57014" and "statement timeout" in str(exc)
-                        if pg_timeout or isinstance(exc, TimeoutError) or type(exc).__name__ == "TimeoutError":
+                        http_timeout = type(exc).__module__ == "humemdb" and getattr(exc, "code", None) == "timeout"
+                        if (
+                            pg_timeout
+                            or http_timeout
+                            or isinstance(exc, TimeoutError)
+                            or type(exc).__name__ == "TimeoutError"
+                        ):
                             result = "timeout"
                         with gate:
                             errors.append(f"client {index}, {key}: {exc}")
@@ -556,12 +668,31 @@ def pilot(backend, clients):
                 shared = backend == "surrealdb_embedded"
                 if shared:
                     store = surreal_store(Path(temp), len(initial))
+                elif backend == "humemdb_http":
+                    filename = _load_sql_store(Path(temp), len(initial), "humemdb")
+                    store = http_sessions(filename)
                 elif backend in servers:
                     store = servers[backend](Path(temp), len(initial), cleanup_errors)
                 else:
                     store = embedded_store(Path(temp), len(initial), backend)
-                with store as connect:
-                    result = run_trial(connect, mode, initial, streams, expected, shared_handle=shared)
+                result = None
+                try:
+                    with store as connect:
+                        result = run_trial(connect, mode, initial, streams, expected, shared_handle=shared)
+                    if backend == "humemdb_http":
+                        result["restart_verified"] = False
+                        if result["ok"]:
+                            with http_sessions(filename) as reopened, reopened() as (session, _):
+                                if snapshot(session) != expected:
+                                    raise ValueError("HumemDB HTTP snapshot changed after restart")
+                            result["restart_verified"] = True
+                except Exception as exc:
+                    if backend != "humemdb_http" or result is None:
+                        raise
+                    # Keep completed operations and any worker errors even if shutdown or restart failed.
+                    result["restart_verified"] = False
+                    cleanup_errors.append(f"HTTP shutdown or restart: {type(exc).__name__}: {exc}")
+                    cleanup_errors.extend(getattr(exc, "__notes__", ()))
         except BaseException as exc:
             if isinstance(exc, subprocess.CalledProcessError) and exc.stderr:
                 exc.add_note(str(exc.stderr).strip())

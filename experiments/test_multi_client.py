@@ -49,9 +49,9 @@ def test_matrix_matches_kit_deployments():
     assert repeat and all(r["inapplicable"] == "writes" and "G10" not in r["missing_concurrent_path"] for r in repeat)
 
 
-@pytest.mark.parametrize("backend", ["sqlite", "humemdb", "surrealdb_embedded"])
-def test_embedded_shared_store(tmp_path, monkeypatch, backend):
-    if backend == "humemdb":
+@pytest.mark.parametrize("backend", ["sqlite", "humemdb", "humemdb_http", "surrealdb_embedded"])
+def test_shared_store(tmp_path, monkeypatch, backend):
+    if backend in ("humemdb", "humemdb_http"):
         pytest.importorskip("humemdb")
     if backend == "surrealdb_embedded":
         pytest.importorskip("surrealdb")
@@ -63,6 +63,8 @@ def test_embedded_shared_store(tmp_path, monkeypatch, backend):
         for row in rows:
             assert row["ok"], row
             assert row["final_snapshots_verified"] == count
+            if backend == "humemdb_http":
+                assert row["restart_verified"] is True
             if backend == "surrealdb_embedded":
                 assert row["connections"] == 1 and "sharing" in row["client_model"]
             else:
@@ -70,6 +72,80 @@ def test_embedded_shared_store(tmp_path, monkeypatch, backend):
             assert row["planned"] == row["attempted"] == row["successful"] == 16 * count
             assert 1 <= row["peak_in_flight"] <= count
     assert not list(tmp_path.iterdir())
+
+
+def test_http_startup_keeps_the_next_line_for_shutdown():
+    read, write = os.pipe()
+    with os.fdopen(read, "rb") as output, os.fdopen(write, "wb") as writer:
+        writer.write(b"humemdb serve: file on http://127.0.0.1:12345\nserver diagnostic\n")
+        writer.close()
+        assert pilot._ready_url(output, "secret") == "http://127.0.0.1:12345"
+        assert output.read() == b"server diagnostic\n"
+
+
+def test_http_startup_refuses_unexpected_endpoint():
+    read, write = os.pipe()
+    with os.fdopen(read, "rb") as output, os.fdopen(write, "wb") as writer:
+        writer.write(b"x" * 800 + b"\n")
+        writer.write(b"humemdb serve: file on http://example.org:8080 hidden-token\n")
+        writer.close()
+        with pytest.raises(RuntimeError, match="unexpected HumemDB") as err:
+            pilot._ready_url(output, "hidden-token")
+        assert "hidden-token" not in str(err.value) and "example.org" in str(err.value)
+
+
+@pytest.mark.parametrize("error", [SystemExit(143), RuntimeError("startup failed")])
+def test_http_cleanup_preserves_startup_error(monkeypatch, tmp_path, error):
+    def interrupted(stderr, token):
+        raise error
+
+    monkeypatch.setattr(pilot, "_ready_url", interrupted)
+    with pytest.raises(type(error)) as caught, pilot._http_server(tmp_path / "store"):
+        pytest.fail("unexpected connection")
+    assert caught.value is error
+
+
+def test_http_restart_must_match_the_successful_plan(monkeypatch):
+    pytest.importorskip("humemdb")
+    original = pilot.http_sessions
+    openings = []
+
+    @contextmanager
+    def changed_after_restart(filename):
+        openings.append(filename)
+        with original(filename) as connect:
+            if len(openings) == 2:
+                with connect() as (session, _):
+                    monkeypatch.setattr(type(session), "all_rows", lambda self: iter(()))
+            yield connect
+
+    monkeypatch.setattr(pilot, "http_sessions", changed_after_restart)
+    row = next(pilot.pilot("humemdb_http", 1))
+    assert len(openings) == 2 and openings[0] == openings[1]
+    assert not row["ok"] and not row["restart_verified"]
+    assert "HumemDB HTTP snapshot changed after restart" in row["errors"][0]
+
+
+def test_http_shutdown_failure_keeps_the_trial_and_continues(monkeypatch):
+    pytest.importorskip("humemdb")
+    original = pilot.http_sessions
+
+    @contextmanager
+    def failed_shutdown(filename):
+        with original(filename) as connect:
+            yield connect
+        error = RuntimeError("shutdown failed")
+        error.add_note("server diagnostic")
+        raise error
+
+    monkeypatch.setattr(pilot, "http_sessions", failed_shutdown)
+    rows = list(pilot.pilot("humemdb_http", 1))
+    assert len(rows) == 3
+    for row in rows:
+        assert row["successful"] == row["planned"]
+        assert not row["ok"] and not row["restart_verified"]
+        assert "shutdown failed" in row["errors"][0]
+        assert "server diagnostic" in row["errors"]
 
 
 @pytest.mark.parametrize(
@@ -176,9 +252,9 @@ def test_independent_but_private_stores_fail_checkpoint():
     assert all("final snapshot mismatch" in error for error in result["errors"])
 
 
-@pytest.mark.parametrize("kind", ["busy", "humemdb", "socket", "pg_timeout", "pg_cancel"])
+@pytest.mark.parametrize("kind", ["busy", "humemdb", "http_timeout", "socket", "pg_timeout", "pg_cancel"])
 def test_failed_operation_is_not_retried(kind):
-    if kind == "humemdb":
+    if kind in ("humemdb", "http_timeout"):
         humemdb = pytest.importorskip("humemdb")
 
     class BusyStore:
@@ -194,6 +270,10 @@ def test_failed_operation_is_not_retried(kind):
                 raise exc
             if kind == "humemdb":
                 raise humemdb.OperationalError("SQLite: database is locked")
+            if kind == "http_timeout":
+                exc = humemdb.OperationalError("the server did not answer")
+                exc.code = "timeout"
+                raise exc
             if kind.startswith("pg_"):
                 exc = RuntimeError("statement timeout" if kind == "pg_timeout" else "user request")
                 exc.sqlstate = "57014"
@@ -209,7 +289,7 @@ def test_failed_operation_is_not_retried(kind):
     assert not result["ok"]
     assert result["attempted"] == result["failed"] == result["unfinished"] == 1
     assert result["busy"] == (kind in ("busy", "humemdb"))
-    assert result["timeouts"] == (kind == "pg_timeout")
+    assert result["timeouts"] == (kind in ("pg_timeout", "http_timeout"))
     assert result["final_snapshots_verified"] == 0
     assert len(result["errors"]) == 1
     assert result["successful"] == 0

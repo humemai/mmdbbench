@@ -31,6 +31,11 @@ def test_matrix_matches_kit_deployments():
         "surrealdb_embedded",
     }
     assert "postgresql" in pilot.PILOT and "postgresql" not in config["KV_BACKENDS"].split(",")
+    assert {
+        (r["lane"], r["suite"], r["backend"]): r["pilot"]
+        for r in rows
+        if r["lane"] != "kv" and r["pilot"] != "unverified"
+    } == {("table", "OLTP", "sqlite"): "point_read, disjoint and hot read_modify_write"}
     assert all(r["adapter"] == "missing" for r in rows if r["suite"] == "OLAP")
     assert all("threads" in r["client_model"] for r in rows if r["lane"] == "kv" and r["backend"] == "arcadedb")
     assert all("processes" in r["client_model"] for r in rows if r["lane"] == "kv" and r["backend"] == "redis")

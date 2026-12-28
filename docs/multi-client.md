@@ -51,6 +51,20 @@ A client issues one logical request, waits for its outcome, and then sends the n
 - **Embedded.** Use a thread with its own supported connection or session. If the engine requires a shared database handle, share that handle and keep transaction state private. Use separate processes only where the engine supports that access to the same store. Record the execution model and check whether the language runtime serializes calls.
 - **Single writer.** For example, two SQLite writers open independent connections to the same file. Include waiting for the writer lock in latency. Do not put an extra lock in the harness to hide contention. Record busy responses and failed commits. Where the engine cannot accept the requested clients, report the limitation.
 
+## One budget for the whole test
+
+Use one CPU quota and one memory ceiling for the driver, all clients, and every database service together, at every client count. Linux schedules the processes within that budget. Either side can use spare capacity. Adding a connection or a service must not increase the allowance. Apply this rule to every database and workload in an equal-budget comparison.
+
+Before timing, run [the budget check](../experiments/cell_budget.py) on the Linux host after opening the database and after each restart. Supply the planned CPU list, core count, memory in MiB, and path of the dedicated `mmdb-*.scope` or `mmdb-*.slice` relative to the cgroup v2 root, with a leading slash. Get host PIDs from the launcher. Count processes, so four client threads in one driver need one `--client`. For an embedded database use `--servers 0` and omit `--server`. For a stack, repeat `--server` for every service process. Set both counts from the deployment plan.
+
+```sh
+uv run --no-project python -I experiments/cell_budget.py --parent "$CELL_GROUP" --cpus "$CPU_LIST" --cores "$CORES" --memory-mib "$MEMORY_MIB" --clients 1 --client "$DRIVER_PID" --servers 1 --server "$SERVER_PID"
+```
+
+Save the JSON and require exit status zero. The check reads the declared process leaders twice, verifies their CPU masks and group membership, and checks the parent quota and period, memory ceiling, and disabled swap. It rejects a lower CPU rate or memory ceiling on the paths above or below the parent. It cannot discover omitted services, guarantee exclusive use, or monitor changes between checks. The launcher must track the complete deployment, keep other tests out, and measure the shared group once.
+
+This is a standalone diagnostic. The current Docker launches can give the driver and each container independent limits. Keep these tests out of equal-budget comparisons until [#1112](https://github.com/humemai/mmdbbench/issues/1112) enforces and checks a common budget. The untimed correctness pilot below can still exercise these deployments.
+
 ## Trial and reporting
 
 1. Re-run the one-client baseline with the same driver, data snapshot, durability settings, cache procedure, CPU quota, and memory cap as each concurrent test. Keep the total resources of the test fixed as clients increase. Restore a fresh copy of the starting store before each repetition.

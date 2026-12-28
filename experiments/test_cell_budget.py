@@ -1,0 +1,137 @@
+"""An equal budget must contain every declared process, regardless of engine or transport."""
+
+from argparse import Namespace
+from pathlib import Path
+import sys
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import cell_budget as budget
+
+
+@pytest.fixture
+def cell(tmp_path):
+    proc, root = tmp_path / "proc", tmp_path / "cgroups"
+    args = Namespace(
+        parent="/app.slice/mmdb-test.slice",
+        cpus="0-3",
+        cores=2,
+        memory_mib=64,
+        clients=2,
+        servers=2,
+        client=[1, 2],
+        server=[3, 4],
+    )
+    parent = root / args.parent[1:]
+    parent.mkdir(parents=True)
+    (parent / "cpu.max").write_text("20000 10000")
+    (parent / "memory.max").write_text(str(64 << 20))
+    for key in ("memory.swap.max", "memory.swap.current"):
+        (parent / key).write_text("0")
+    for group in (parent.parent, parent / "clients", parent / "db", parent / "search"):
+        group.mkdir(exist_ok=True)
+        (group / "cpu.max").write_text("max 100000")
+        (group / "memory.max").write_text("max")
+    for pid, child in enumerate(("clients", "clients", "db", "search"), 1):
+        p = proc / str(pid)
+        p.mkdir(parents=True)
+        (p / "stat").write_text(f"{pid} (a) b) S " + "0 " * 18 + "123")
+        (p / "status").write_text("Cpus_allowed_list: 0,1,2,3")
+        (p / "cgroup").write_text(f"1:net_cls:/\n0::{args.parent}/{child}\n")
+    return args, proc, root
+
+
+def test_composed(cell):
+    evidence = budget.check(*cell)
+    assert [s["pid"] for s in evidence["servers"]] == [3, 4]
+    assert evidence["clients"][1]["start_ticks"] == 123
+    assert evidence["limits"]["memory.max"] == str(64 << 20)
+
+
+@pytest.mark.parametrize("servers", [0, 1])
+def test_embedded_or_native_server(cell, servers):
+    args, proc, _ = cell
+    args.clients, args.client = 1, [1]
+    args.servers, args.server = servers, [3][:servers]
+    for pid in args.client + args.server:
+        (proc / str(pid) / "cgroup").write_text(f"0::{args.parent}")
+    assert len(budget.check(*cell)["servers"]) == servers
+
+
+def test_separate_matching_allowance(cell):
+    args, proc, root = cell
+    sibling = root / "app.slice/mmdb-other.scope"
+    sibling.mkdir()
+    for control in ("cpu.max", "memory.max", "memory.swap.max", "memory.swap.current"):
+        (sibling / control).write_text((root / args.parent[1:] / control).read_text())
+    (proc / "4/cgroup").write_text("0::/app.slice/mmdb-other.scope")
+    with pytest.raises(ValueError, match="PID 4 .* outside"):
+        budget.check(*cell)
+
+
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [
+        ("cpu.max", "200000 100000"),
+        ("cpu.max", "max 10000"),
+        ("memory.max", "max"),
+        ("memory.swap.max", "max"),
+        ("memory.swap.current", "4096"),
+        ("db/cpu.max", "15000 10000"),
+        ("clients/memory.max", "4096"),
+        ("../cpu.max", "100000 100000"),
+    ],
+)
+def test_wrong_limits(cell, key, value):
+    args, _, root = cell
+    (root / args.parent[1:] / key).write_text(value)
+    with pytest.raises(ValueError, match="cpu.max|memory"):
+        budget.check(*cell)
+
+
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [
+        ("parent", "/"),
+        ("parent", "/app.slice"),
+        ("parent", "/../mmdb-foo.scope"),
+        ("server", [3]),
+        ("server", [3, 2]),
+        ("client", [1]),
+        ("cores", 5),
+        ("cpus", "0-1"),
+        ("cpus", "3-0"),
+        ("memory_mib", 0),
+    ],
+)
+def test_wrong_declaration(cell, key, value):
+    setattr(cell[0], key, value)
+    with pytest.raises(ValueError):
+        budget.check(*cell)
+
+
+def test_missing_control(cell):
+    args, _, root = cell
+    (root / args.parent[1:] / "cpu.max").unlink()
+    with pytest.raises(FileNotFoundError):
+        budget.check(*cell)
+
+
+def test_restarted_server(cell, monkeypatch):
+    args, proc, _ = cell
+    read = budget._member
+
+    def restart(proc, pid):
+        member = read(proc, pid)
+        if pid == 4:
+            (proc / "4/stat").write_text("4 (new) S " + "0 " * 18 + "456")
+        return member
+
+    monkeypatch.setattr(budget, "_member", restart)
+    with pytest.raises(ValueError, match="identity"):
+        budget.check(*cell)
+    assert budget.check(*cell)["servers"][1]["start_ticks"] == 456
+    (proc / "4/cgroup").write_text("0::/system.slice/docker-abc.scope")
+    with pytest.raises(ValueError, match="outside"):
+        budget.check(*cell)

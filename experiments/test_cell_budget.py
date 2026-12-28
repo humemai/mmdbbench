@@ -27,17 +27,20 @@ def cell(tmp_path):
     parent.mkdir(parents=True)
     (parent / "cpu.max").write_text("20000 10000")
     (parent / "memory.max").write_text(str(64 << 20))
+    (parent / "cgroup.subtree_control").write_text("cpu memory")
+    (parent / "memory.high").write_text("max")
     for key in ("memory.swap.max", "memory.swap.current"):
         (parent / key).write_text("0")
     for group in (parent.parent, parent / "clients", parent / "db", parent / "search"):
         group.mkdir(exist_ok=True)
         (group / "cpu.max").write_text("max 100000")
         (group / "memory.max").write_text("max")
+        (group / "memory.high").write_text("max")
     for pid, child in enumerate(("clients", "clients", "db", "search"), 1):
         p = proc / str(pid)
         p.mkdir(parents=True)
         (p / "stat").write_text(f"{pid} (a) b) S " + "0 " * 18 + "123")
-        (p / "status").write_text("Cpus_allowed_list: 0,1,2,3")
+        (p / "status").write_bytes(b"Name:\t\xc3\n" + f"Tgid: {pid}\nCpus_allowed_list: 0,1,2,3".encode())
         (p / "cgroup").write_text(f"1:net_cls:/\n0::{args.parent}/{child}\n")
     return args, proc, root
 
@@ -81,6 +84,9 @@ def test_separate_matching_allowance(cell):
         ("db/cpu.max", "15000 10000"),
         ("clients/memory.max", "4096"),
         ("../cpu.max", "100000 100000"),
+        ("memory.high", "2048"),
+        ("db/memory.high", "2048"),
+        ("../memory.high", "2048"),
     ],
 )
 def test_wrong_limits(cell, key, value):
@@ -115,6 +121,25 @@ def test_missing_control(cell):
     args, _, root = cell
     (root / args.parent[1:] / "cpu.max").unlink()
     with pytest.raises(FileNotFoundError):
+        budget.check(*cell)
+
+
+def test_inherited_controllers(cell):
+    args, _, root = cell
+    parent = root / args.parent[1:]
+    (parent / "cgroup.subtree_control").write_text("")
+    for group in ("clients", "db", "search"):
+        for control in ("cpu.max", "memory.max", "memory.high"):
+            (parent / group / control).unlink()
+    assert budget.check(*cell)["limits"]["cpu.max"] == "20000 10000"
+    (parent / "cgroup.subtree_control").write_text("cpu")
+    with pytest.raises(FileNotFoundError):
+        budget.check(*cell)
+
+
+def test_thread_is_not_another_server(cell):
+    (cell[1] / "4/status").write_text("Tgid: 1\nCpus_allowed_list: 0-3")
+    with pytest.raises(ValueError, match="thread"):
         budget.check(*cell)
 
 

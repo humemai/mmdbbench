@@ -19,12 +19,15 @@ def _group(raw):
 def _member(proc, pid):
     base = proc / str(pid)
     # The command name in stat can contain spaces and closing parentheses.
-    stat = (base / "stat").read_text().rsplit(")", 1)[-1].split()
+    stat = (base / "stat").read_text(errors="surrogateescape").rsplit(")", 1)[-1].split()
     if len(stat) < 20 or stat[0] in ("X", "Z"):
         raise ValueError(f"PID {pid} is not live")
     groups = (base / "cgroup").read_text().splitlines()
     (group,) = (line[3:] for line in groups if line.startswith("0::"))
-    fields = (base / "status").read_text().splitlines()
+    fields = (base / "status").read_text(errors="surrogateescape").splitlines()
+    (tgid,) = (int(line.split(":", 1)[1]) for line in fields if line.startswith("Tgid:"))
+    if tgid != pid:
+        raise ValueError(f"PID {pid} is a thread of process {tgid}")
     (mask,) = (line.split(":", 1)[1].strip() for line in fields if line.startswith("Cpus_allowed_list:"))
     return {"pid": pid, "start_ticks": int(stat[19]), "group": str(_group(group)), "cpus": mask}
 
@@ -41,9 +44,16 @@ def _cpus(mask):
     return result
 
 
-def _limits(root, group):
+def _limits(root, group, *, child=False):
     directory = root / group.relative_to("/")
-    return {key: (directory / key).read_text().strip() for key in ("cpu.max", "memory.max")}
+    # A descendant can inherit the cell limits without having its own controller files.
+    enabled = (directory.parent / "cgroup.subtree_control").read_text().split() if child else ["cpu", "memory"]
+    directory.stat()
+    return {
+        key: (directory / key).read_text().strip()
+        for key in ("cpu.max", "memory.max", "memory.high")
+        if key.partition(".")[0] in enabled
+    }
 
 
 def check(args, proc=Path("/proc"), root=Path("/sys/fs/cgroup")):
@@ -86,12 +96,15 @@ def check(args, proc=Path("/proc"), root=Path("/sys/fs/cgroup")):
         if limits[key] != value:
             raise ValueError(f"{parent}/{key} is {limits[key]!r}, expected {value!r}")
     for group in sorted(others):
-        other = _limits(root, group)
-        quota, interval = other["cpu.max"].split()
+        other = _limits(root, group, child=group.is_relative_to(parent))
+        quota, interval = other.get("cpu.max", "max 1").split()
         if int(interval) <= 0 or (quota != "max" and int(quota) < args.cores * int(interval)):
             raise ValueError(f"tighter cpu.max in {group}")
-        if other["memory.max"] != "max" and int(other["memory.max"]) < memory:
-            raise ValueError(f"tighter memory.max in {group}")
+        for key in ("memory.max", "memory.high"):
+            if other.get(key, "max") != "max" and int(other[key]) < memory:
+                raise ValueError(f"tighter {key} in {group}")
+    if limits["memory.high"] != "max" and int(limits["memory.high"]) < memory:
+        raise ValueError(f"tighter memory.high in {parent}")
     if members != [_member(proc, pid) for pid in pids]:
         raise ValueError("process identity, membership, or placement changed during the check")
     return {

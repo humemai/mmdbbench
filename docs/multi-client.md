@@ -61,7 +61,7 @@ Before timing, run [the budget check](../experiments/cell_budget.py) on the Linu
 uv run --no-project python -I experiments/cell_budget.py --parent "$CELL_GROUP" --cpus "$CPU_LIST" --cores "$CORES" --memory-mib "$MEMORY_MIB" --clients 1 --client "$DRIVER_PID" --servers 1 --server "$SERVER_PID"
 ```
 
-Save the JSON and require exit status zero. The check reads the declared process leaders twice, verifies their CPU masks and group membership, and checks the parent quota and period, memory ceiling, and disabled swap. It rejects a lower CPU rate or memory ceiling on the paths above or below the parent. It cannot discover omitted services, guarantee exclusive use, or monitor changes between checks. The launcher must track the complete deployment, keep other tests out, and measure the shared group once.
+Save the JSON and require exit status zero. The check reads the declared process leaders twice, verifies their CPU masks and group membership, and checks the parent quota and period, memory ceiling, and disabled swap. It rejects a lower CPU rate, memory ceiling, or memory throttling threshold along the cgroup path. It cannot discover omitted services, guarantee exclusive use, or monitor changes between checks. The launcher must track the complete deployment, keep other tests out, and measure the shared group once.
 
 This is a standalone diagnostic. The current Docker launches can give the driver and each container independent limits. Keep these tests out of equal-budget comparisons until [#1112](https://github.com/humemai/mmdbbench/issues/1112) enforces and checks a common budget. The untimed correctness pilot below can still exercise these deployments.
 

@@ -695,7 +695,7 @@ def pilot(backend, clients, *, cell=None):
                     store = servers[backend](Path(temp), len(initial), cleanup_errors, cell)
                 else:
                     store = embedded_store(Path(temp), len(initial), backend)
-                result = None
+                trial = result = None
                 try:
                     with store as connect:
                         if cell and backend not in servers and backend != "humemdb_http":
@@ -714,6 +714,10 @@ def pilot(backend, clients, *, cell=None):
                                     raise ValueError("HumemDB HTTP snapshot changed after restart")
                             result["restart_verified"] = True
                 except Exception as exc:
+                    if trial is not None and result is None:
+                        # A closing counter failure must not hide a correctness failure.
+                        for error in trial["errors"]:
+                            exc.add_note(str(error))
                     if backend != "humemdb_http" or result is None:
                         raise
                     # Keep completed operations and any worker errors even if shutdown or restart failed.

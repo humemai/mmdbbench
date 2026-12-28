@@ -403,7 +403,8 @@ def test_interrupt_during_docker_start_stops_the_named_server(monkeypatch, sig):
     assert calls[1:] == ["start returned", "stopped"]
 
 
-def test_http_cpu_failure_is_not_a_restart_failure():
+@pytest.mark.parametrize("fail_trial", [False, True])
+def test_http_cpu_failure_is_not_a_restart_failure(monkeypatch, fail_trial):
     pytest.importorskip("humemdb")
 
     @contextmanager
@@ -412,5 +413,9 @@ def test_http_cpu_failure_is_not_a_restart_failure():
         raise ValueError("incomplete shared CPU counters")
 
     cell = SimpleNamespace(cpu_window=broken_window, check=lambda pid: None)
-    with pytest.raises(ValueError, match="incomplete shared CPU counters"):
+    if fail_trial:
+        monkeypatch.setattr(pilot, "run_trial", lambda *a, **kw: {"ok": False, "errors": ["final snapshot mismatch"]})
+    with pytest.raises(ValueError, match="incomplete shared CPU counters") as failure:
         next(pilot.pilot("humemdb_http", 1, cell=cell))
+    if fail_trial:
+        assert "final snapshot mismatch" in getattr(failure.value, "__notes__", [])

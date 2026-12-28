@@ -89,12 +89,24 @@ def write_meta(sdir, meta):
     os.replace(tmp, os.path.join(sdir, META))
 
 
-def read_meta(sdir):
+def read_meta(sdir, *, arm=None):
+    """Read an existing record, rejecting a HumemDB store built under a different release before reuse."""
     p = os.path.join(sdir, META)
     if not os.path.exists(p):
         return None
     with open(p, encoding="utf-8") as f:
-        return json.load(f)
+        meta = json.load(f)
+    if (arm or meta.get("arm")) == "humemdb":
+        import humemdb_pin
+
+        # HumemDB.open records "humemdb <version> (bundled SQLite, its own vector index)".
+        recorded = meta.get("engine_version")
+        if not isinstance(recorded, str) or recorded.split()[:2] != ["humemdb", humemdb_pin.VERSION]:
+            raise StoreError(
+                f"{sdir}: HumemDB store engine_version {recorded or 'missing'!r}, expected {humemdb_pin.REQUIREMENT}. "
+                "Run build with a fresh --store-root."
+            )
+    return meta
 
 
 class StoreError(Exception):
@@ -104,7 +116,7 @@ class StoreError(Exception):
 def check_store(sdir, arm, ds_id, base, metric, engine_cls):
     """The record of the store at `sdir`, if it is the one this cell needs: same arm, dataset, vectors and logical SHA-256 as the data in hand, and its stored bytes still
     have the recorded SHA-256. Raises StoreError with the reason otherwise."""
-    meta = read_meta(sdir)
+    meta = read_meta(sdir, arm=arm)
     if meta is None:
         raise StoreError(f"no built store at {sdir} ({META} is missing): run the build phase for {arm}/{ds_id} first")
     if meta.get("format") != STORE_FORMAT:

@@ -378,7 +378,12 @@ def cmd_build(a):
         if engines.ENGINES[arm].COPY_KIND is None:
             print(f"{cid}: no store built, one claim: {engines.ENGINES[arm].COPY_NOTE}", flush=True)
             continue
-        if cellmod.store.read_meta(cellmod.store.store_dir(a.store_root, arm, ds)) is not None:
+        sdir = cellmod.store.store_dir(a.store_root, arm, ds)
+        try:
+            meta = cellmod.store.read_meta(sdir, arm=arm)
+        except cellmod.store.StoreError as e:
+            raise SystemExit(str(e)) from e
+        if meta is not None:
             print(f"{cid}: store already built", flush=True)
             continue
         extra = [

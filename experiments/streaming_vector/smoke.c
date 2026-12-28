@@ -2,6 +2,7 @@
 
 #include <assert.h>
 #include <math.h>
+#include <sqlite3.h>
 #include <stdio.h>
 
 static void check(bk_index *h, const float *query, const uint64_t *expected, const float *distances,
@@ -60,7 +61,37 @@ static void replay(int metric) {
     assert(bk_close(h) == BK_OK);
 }
 
+static void check_boundaries(void) {
+    sqlite3 *db = NULL;
+    assert(sqlite3_open("", &db) == SQLITE_OK);
+    const int limit = sqlite3_limit(db, SQLITE_LIMIT_LENGTH, -1);
+    assert(sqlite3_close(db) == SQLITE_OK);
+    bk_index *h = NULL;
+    assert(bk_open(limit / sizeof(float), BK_METRIC_L2, NULL, 1, &h) == BK_E_ARG);
+    assert(!h);
+
+    assert(bk_open(2, BK_METRIC_COSINE, NULL, 1, &h) == BK_OK);
+    const float query[] = {1, 0};
+    const uint64_t outside = (uint64_t)INT64_MAX + 1;
+    assert(bk_add(h, outside, query) == BK_E_ARG);
+    assert(bk_update(h, outside, query) == BK_E_ARG);
+    assert(bk_remove(h, outside) == BK_E_ARG);
+    assert(bk_add(h, INT64_MAX, (float[]){3, 3}) == BK_OK);
+    assert(bk_add(h, 1, (float[]){1, 1}) == BK_OK);
+
+    // Both vectors have the same float32 distance. The smaller id wins at k=1.
+    uint64_t ids[2];
+    float scores[2];
+    uint32_t n;
+    assert(bk_search(h, query, 2, 1, ids, scores, &n) == BK_OK);
+    assert(n == 2 && scores[0] == scores[1] && ids[0] == 1 && ids[1] == INT64_MAX);
+    assert(bk_search(h, query, 1, 1, ids, scores, &n) == BK_OK);
+    assert(n == 1 && ids[0] == 1);
+    assert(bk_close(h) == BK_OK);
+}
+
 int main(void) {
+    check_boundaries();
     replay(BK_METRIC_L2);
     replay(BK_METRIC_COSINE);
     puts("SQLite exact smoke passed for squared L2 and cosine");

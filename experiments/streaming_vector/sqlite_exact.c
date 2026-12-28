@@ -21,7 +21,7 @@ static const char insert_sql[] = "INSERT INTO vectors(id,v,tag) VALUES(?1,?2,?3)
 uint32_t bk_abi_version(void) { return BK_ABI_VERSION; }
 
 const char *bk_capabilities(void) {
-    return "{\"name\":\"sqlite-exact\",\"version\":\"" SQLITE_VERSION "\","
+    return "{\"name\":\"sqlite-exact\",\"version\":\"SQLite headers " SQLITE_VERSION "\","
            "\"commit\":\"\",\"license\":\"blessing\",\"language\":\"c\","
            "\"metrics\":[\"l2\",\"cosine\"],\"code_widths\":[32],"
            "\"rerank\":\"exact fp32 scan\",\"vectors\":\"disk\",\"borrows_vectors\":false,"
@@ -81,7 +81,8 @@ static void distance(sqlite3_context *ctx, int argc, sqlite3_value **args) {
         }
     }
     double d = h->metric == BK_METRIC_L2 ? sum : 1 - sum / sqrt(aa * bb);
-    sqlite3_result_double(ctx, fmax(0, d));
+    // Rank at the precision returned by the ABI, including ties at the top-k boundary.
+    sqlite3_result_double(ctx, (float)fmin(FLT_MAX, fmax(0, d)));
 }
 
 static int check_params(sqlite3 *db, const char *json) {
@@ -110,8 +111,14 @@ int bk_open(uint32_t dim, int metric, const char *json, uint32_t threads, bk_ind
     // An empty filename gives each handle its own disposable SQLite database.
     int rc = sqlite3_open("", &h->db);
     int result = rc == SQLITE_OK ? check_params(h->db, json) : BK_E_INTERNAL;
-    if (result == BK_OK && dim > (unsigned)sqlite3_limit(h->db, SQLITE_LIMIT_LENGTH, -1) / sizeof(float))
-        result = BK_E_ARG;
+    if (result == BK_OK) {
+        // The limit covers the full record. Allow 10 bytes for its header and 6 for a uint32 tag.
+        // The INTEGER PRIMARY KEY aliases the rowid and has no payload in the record.
+        const int row_overhead = 16;
+        const int limit = sqlite3_limit(h->db, SQLITE_LIMIT_LENGTH, -1);
+        if (limit <= row_overhead || dim > (limit - row_overhead) / sizeof(float))
+            result = BK_E_ARG;
+    }
     if (result == BK_OK) {
         rc = sqlite3_create_function_v2(h->db, "distance", 2, SQLITE_UTF8 | SQLITE_DETERMINISTIC,
                                         h, distance, NULL, NULL, NULL);
@@ -238,7 +245,7 @@ static int search(bk_index *h, const float *query, uint32_t k, double effort, co
     if (rc == SQLITE_OK) rc = sqlite3_step(stmt);
     while (rc == SQLITE_ROW) {
         ids[count] = (uint64_t)sqlite3_column_int64(stmt, 0);
-        distances[count++] = (float)fmin(FLT_MAX, sqlite3_column_double(stmt, 1));
+        distances[count++] = (float)sqlite3_column_double(stmt, 1);
         rc = sqlite3_step(stmt);
     }
     sqlite3_finalize(stmt);

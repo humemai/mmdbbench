@@ -19,7 +19,7 @@ git -C "$svb" archive "$rev" driver include | tar -xf - -C "$out"
 src=experiments/streaming_vector
 flags=(-std=c17 -Wall -Wextra -Werror -I"$out/include")
 cc "${flags[@]}" -fPIC -shared "$src/sqlite_exact.c" -lsqlite3 -lm -o "$out/sqlite_exact.so"
-cc "${flags[@]}" "$src/smoke.c" "$out/sqlite_exact.so" -lm -o "$out/smoke"
+cc "${flags[@]}" "$src/smoke.c" "$out/sqlite_exact.so" -lsqlite3 -lm -o "$out/smoke"
 "$out/smoke"
 
 (cd "$out/driver" && cargo build --locked)
@@ -27,4 +27,4 @@ cc "${flags[@]}" "$src/smoke.c" "$out/sqlite_exact.so" -lm -o "$out/smoke"
     --adapter "$out/sqlite_exact.so" --work "$out/check"
 ```
 
-The independent smoke checks exact IDs and distances after each write, rollback of a duplicate batch, vector ownership, tag preservation on update, and tag replacement on ID reuse. The driver additionally checks synthetic vectors of unequal lengths, bad arguments, isolation between handles, and searches interleaved with writes.
+The independent smoke checks exact IDs and distances after each write, rollback of a duplicate batch, vector ownership, tag preservation on update, and tag replacement on ID reuse. It also checks the SQLite row-size limit, the ABI's ID range below 2^63, and tie-breaking at the returned float32 precision. The capability version identifies the SQLite headers used to build the adapter. The driver additionally checks synthetic vectors of unequal lengths, bad arguments, isolation between handles, and searches interleaved with writes.

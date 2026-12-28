@@ -84,6 +84,17 @@ def test_http_startup_refuses_unexpected_endpoint():
         assert "hidden-token" not in str(err.value) and "example.org" in str(err.value)
 
 
+@pytest.mark.parametrize("error", [SystemExit(143), RuntimeError("startup failed")])
+def test_http_cleanup_preserves_startup_error(monkeypatch, tmp_path, error):
+    def interrupted(stderr, token):
+        raise error
+
+    monkeypatch.setattr(pilot, "_ready_url", interrupted)
+    with pytest.raises(type(error)) as caught, pilot._http_server(tmp_path / "store"):
+        pytest.fail("unexpected connection")
+    assert caught.value is error
+
+
 def test_http_restart_must_match_the_successful_plan(monkeypatch):
     pytest.importorskip("humemdb")
     original = pilot.http_sessions

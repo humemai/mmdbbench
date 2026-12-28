@@ -171,18 +171,24 @@ def _ready_url(stderr, token):
     return match[1].decode("ascii")
 
 
-def _stop_http(server, tl, token):
-    with tl.term_deferred():
-        if server.poll() is None:
-            server.terminate()
-        try:
-            _, errors = server.communicate(timeout=10)
-        except subprocess.TimeoutExpired:
-            server.kill()
-            server.communicate()
+def _stop_http(server, tl, token, pending):
+    try:
+        with tl.term_deferred():
+            if server.poll() is None:
+                server.terminate()
+            try:
+                _, errors = server.communicate(timeout=10)
+            except subprocess.TimeoutExpired:
+                server.kill()
+                server.communicate()
+                raise
+            if server.returncode:
+                raise RuntimeError(f"HumemDB exited with code {server.returncode} ({_http_error(errors, token)})")
+    except Exception as exc:
+        # Never replace an interrupt or the original startup failure with cleanup diagnostics.
+        if pending is None:
             raise
-        if server.returncode:
-            raise RuntimeError(f"HumemDB exited with code {server.returncode} ({_http_error(errors, token)})")
+        pending.add_note(f"HumemDB cleanup: {exc}")
 
 
 @contextmanager
@@ -201,7 +207,7 @@ def _http_server(filename):
             )
             # If an interrupt preempts graceful cleanup, kill before Popen.__exit__ waits.
             stack.callback(server.kill)
-            stack.callback(_stop_http, server, engines.tl, token)
+            stack.push(lambda kind, exc, tb: _stop_http(server, engines.tl, token, exc))
         yield _ready_url(server.stderr, token), token
         if server.poll() is not None:
             raise RuntimeError(f"HumemDB exited during the trial (exit {server.returncode})")

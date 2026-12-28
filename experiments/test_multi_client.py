@@ -101,7 +101,26 @@ def test_http_restart_must_match_the_successful_plan(monkeypatch):
     row = next(pilot.pilot("humemdb_http", 1))
     assert len(openings) == 2 and openings[0] == openings[1]
     assert not row["ok"] and not row["restart_verified"]
-    assert row["errors"] == ["HumemDB HTTP snapshot changed after restart"]
+    assert "HumemDB HTTP snapshot changed after restart" in row["errors"][0]
+
+
+def test_http_shutdown_failure_keeps_the_trial_and_continues(monkeypatch):
+    pytest.importorskip("humemdb")
+    original = pilot.http_sessions
+
+    @contextmanager
+    def failed_shutdown(filename):
+        with original(filename) as connect:
+            yield connect
+        raise RuntimeError("shutdown failed")
+
+    monkeypatch.setattr(pilot, "http_sessions", failed_shutdown)
+    rows = list(pilot.pilot("humemdb_http", 1))
+    assert len(rows) == 3
+    for row in rows:
+        assert row["successful"] == row["planned"]
+        assert not row["ok"] and not row["restart_verified"]
+        assert "shutdown failed" in row["errors"][0]
 
 
 @pytest.mark.parametrize(
@@ -208,9 +227,9 @@ def test_independent_but_private_stores_fail_checkpoint():
     assert all("final snapshot mismatch" in error for error in result["errors"])
 
 
-@pytest.mark.parametrize("kind", ["busy", "humemdb", "socket", "pg_timeout", "pg_cancel"])
+@pytest.mark.parametrize("kind", ["busy", "humemdb", "http_timeout", "socket", "pg_timeout", "pg_cancel"])
 def test_failed_operation_is_not_retried(kind):
-    if kind == "humemdb":
+    if kind in ("humemdb", "http_timeout"):
         humemdb = pytest.importorskip("humemdb")
 
     class BusyStore:
@@ -226,6 +245,10 @@ def test_failed_operation_is_not_retried(kind):
                 raise exc
             if kind == "humemdb":
                 raise humemdb.OperationalError("SQLite: database is locked")
+            if kind == "http_timeout":
+                exc = humemdb.OperationalError("the server did not answer")
+                exc.code = "timeout"
+                raise exc
             if kind.startswith("pg_"):
                 exc = RuntimeError("statement timeout" if kind == "pg_timeout" else "user request")
                 exc.sqlstate = "57014"
@@ -241,7 +264,7 @@ def test_failed_operation_is_not_retried(kind):
     assert not result["ok"]
     assert result["attempted"] == result["failed"] == result["unfinished"] == 1
     assert result["busy"] == (kind in ("busy", "humemdb"))
-    assert result["timeouts"] == (kind == "pg_timeout")
+    assert result["timeouts"] == (kind in ("pg_timeout", "http_timeout"))
     assert result["final_snapshots_verified"] == 0
     assert len(result["errors"]) == 1
     assert result["successful"] == 0

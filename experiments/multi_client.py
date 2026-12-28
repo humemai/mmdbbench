@@ -570,7 +570,13 @@ def run_trial(connect, mode, initial, streams, expected, *, shared_handle=False)
                         if sqlite_name.startswith(("SQLITE_BUSY", "SQLITE_LOCKED")) or humemdb_busy:
                             result = "busy"
                         pg_timeout = getattr(exc, "sqlstate", None) == "57014" and "statement timeout" in str(exc)
-                        if pg_timeout or isinstance(exc, TimeoutError) or type(exc).__name__ == "TimeoutError":
+                        http_timeout = type(exc).__module__ == "humemdb" and getattr(exc, "code", None) == "timeout"
+                        if (
+                            pg_timeout
+                            or http_timeout
+                            or isinstance(exc, TimeoutError)
+                            or type(exc).__name__ == "TimeoutError"
+                        ):
                             result = "timeout"
                         with gate:
                             errors.append(f"client {index}, {key}: {exc}")
@@ -645,17 +651,23 @@ def pilot(backend, clients):
                     store = servers[backend](Path(temp), len(initial), cleanup_errors)
                 else:
                     store = embedded_store(Path(temp), len(initial), backend)
-                with store as connect:
-                    result = run_trial(connect, mode, initial, streams, expected, shared_handle=shared)
-                if backend == "humemdb_http":
+                result = None
+                try:
+                    with store as connect:
+                        result = run_trial(connect, mode, initial, streams, expected, shared_handle=shared)
+                    if backend == "humemdb_http":
+                        result["restart_verified"] = False
+                        if result["ok"]:
+                            with http_sessions(filename) as reopened, reopened() as (session, _):
+                                if snapshot(session) != expected:
+                                    raise ValueError("HumemDB HTTP snapshot changed after restart")
+                            result["restart_verified"] = True
+                except Exception as exc:
+                    if backend != "humemdb_http" or result is None:
+                        raise
+                    # Keep completed operations and any worker errors even if shutdown or restart failed.
                     result["restart_verified"] = False
-                    if result["ok"]:
-                        with http_sessions(filename) as reopened, reopened() as (session, _):
-                            if dict(session.all_rows()) != expected:
-                                result["ok"] = False
-                                result["errors"].append("HumemDB HTTP snapshot changed after restart")
-                            else:
-                                result["restart_verified"] = True
+                    cleanup_errors.append(f"HTTP shutdown or restart: {type(exc).__name__}: {exc}")
         except BaseException as exc:
             if isinstance(exc, subprocess.CalledProcessError) and exc.stderr:
                 exc.add_note(str(exc.stderr).strip())

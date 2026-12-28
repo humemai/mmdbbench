@@ -97,3 +97,18 @@ uv run --no-project --with sqlean.py==3.55.0 python -I experiments/multi_client_
 The table pilot uses the same driver and the table lane’s `point_read` and `read_modify_write` statements. Each workload starts with a fresh WAL file containing 100 orders and 50 customers. One, two, or four threads each open their own connection with `synchronous=NORMAL` and a five-second busy timeout. Each client makes 16 requests. Reads use a seeded sample of order keys and check every returned row. Writers either use separate sets of 16 orders per client or all update order zero.
 
 Each transaction takes the writer lock with `BEGIN IMMEDIATE`, looks up the customer by order key, adds one to the order price, and subtracts one from the customer balance. The driver compares every order and customer against the expected state after all requests succeed. Separate tests hold the writer lock to check that each blocked client stops at its first busy response and reject the second update to check rollback of the first. The small fixture covers these two table operations. TPC-C and TPC-H need separate pilots.
+
+### SQLite document OLTP
+
+```sh
+uv run --no-project --with sqlean.py==3.55.0 python -I experiments/multi_client_document.py
+```
+
+The document pilot uses the lane’s SQLite loader, indexes, and operations. Each case starts with a fresh WAL store of 256 synthetic works and 32 additional keys reserved for inserts. The first work has four authors so each writer can modify a separate array position. One, two, or four threads each open an independent connection with `synchronous=NORMAL` and a five-second busy timeout. Each client issues 16 requests without retries.
+
+- `D01` reads a seeded sample of keys and checks each returned document.
+- `D04a` updates access status and citation count on disjoint works. `D04b` changes the corresponding-author flag on disjoint works or on one shared work, with one author per client.
+- `D05` appends a unique keyword and increments the citation count in one statement, on disjoint works or one shared work. The check preserves the original keyword order and each client’s append order while allowing interleaving across clients.
+- `D06` upserts disjoint keys. Each client updates eight existing works and inserts eight new ones.
+
+Each client compares every key and full JSON document with the expected state before and after the requests. Tests also check that the driver catches an unrelated field deletion and stops each blocked writer on its first busy response. Same-field write races, the other document operations, and document OLAP require separate checks.

@@ -715,9 +715,8 @@ def pilot(backend, clients, *, cell=None):
                             result["restart_verified"] = True
                 except Exception as exc:
                     if trial is not None and result is None:
-                        # A closing counter failure must not hide a correctness failure.
-                        for error in trial["errors"]:
-                            exc.add_note(str(error))
+                        # A late operation can fail a trial without adding a worker error.
+                        exc.add_note(json.dumps({"backend": backend, "trial": trial}))
                     if backend != "humemdb_http" or result is None:
                         raise
                     # Keep completed operations and any worker errors even if shutdown or restart failed.

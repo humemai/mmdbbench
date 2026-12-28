@@ -94,8 +94,13 @@ def read_meta(sdir, *, arm=None):
     p = os.path.join(sdir, META)
     if not os.path.exists(p):
         return None
-    with open(p, encoding="utf-8") as f:
-        meta = json.load(f)
+    try:
+        with open(p, encoding="utf-8") as f:
+            meta = json.load(f)
+    except ValueError as exc:
+        raise StoreError(f"{p}: invalid metadata, use a fresh --store-root and --workdir") from exc
+    if not isinstance(meta, dict):
+        raise StoreError(f"{p}: expected a metadata object, use a fresh --store-root and --workdir")
     if (arm or meta.get("arm")) == "humemdb":
         import humemdb_pin
 
@@ -104,7 +109,7 @@ def read_meta(sdir, *, arm=None):
         if not isinstance(recorded, str) or recorded.split()[:2] != ["humemdb", humemdb_pin.VERSION]:
             raise StoreError(
                 f"{sdir}: HumemDB store engine_version {recorded or 'missing'!r}, expected {humemdb_pin.REQUIREMENT}. "
-                "Run build with a fresh --store-root."
+                "Run build with a fresh --store-root and --workdir."
             )
     return meta
 

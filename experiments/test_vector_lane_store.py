@@ -219,6 +219,14 @@ def test_a_store_is_not_rebuilt_in_place_and_a_half_built_one_is_replaced(toy):
     assert build(toy)["n"] == 300
 
 
+@pytest.mark.parametrize("payload", ["null", "[]", "{"])
+def test_damaged_metadata_does_not_authorize_rebuilding(tmp_path, payload):
+    (tmp_path / store.META).write_text(payload)
+    with pytest.raises(store.StoreError, match="fresh --store-root"):
+        store.read_meta(tmp_path, arm="humemdb")
+    assert (tmp_path / store.META).read_text() == payload
+
+
 @pytest.mark.parametrize("version", ["matching", "different", "missing"])
 def test_humemdb_store_version_checked_before_skipping_build_or_measuring(toy, monkeypatch, version):
     tmp = toy[0]
@@ -242,6 +250,7 @@ def test_humemdb_store_version_checked_before_skipping_build_or_measuring(toy, m
         row = cell.run_cell("humemdb", "toy5", 1, "solo", **kwargs)
         assert row["outcome"] == "reached" and row["store_engine_version"] == meta["engine_version"]
     else:
+        schedule.write_text(json.dumps({"cells": ["sqlite_vec1/toy5", "humemdb/toy5"]}))
         with pytest.raises(SystemExit, match="fresh --store-root"):
             cli.cmd_build(command)
         with pytest.raises(store.StoreError, match="fresh --store-root"):

@@ -15,6 +15,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import cell_budget  # noqa: E402
 import hostjob  # noqa: E402
+import memory_peak  # noqa: E402
 import multi_client  # noqa: E402
 
 BASE = "python@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016"
@@ -24,6 +25,8 @@ MEMORY_MIB = 2048
 
 class Cell:
     """Inside Docker. The host must approve the actual processes before a trial can proceed."""
+
+    cpu_window = staticmethod(memory_peak.shared_cpu_window)
 
     @staticmethod
     def check(server):

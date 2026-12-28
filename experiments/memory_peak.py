@@ -4,6 +4,7 @@ A run's peak is the `memory.peak` of the cgroup scope the queue put it in (the c
 children and threads) plus, for a served engine, the peak of the engine's own Docker container, because the user scope does not contain dockerd's
 containers. The queue needs 1.2 times this figure in the timed pass; a cell with no figure keeps the lane cap."""
 
+from contextlib import contextmanager
 import json
 import os
 import resource
@@ -473,6 +474,38 @@ def _quota_stat(text):
         return tuple(int(v[k]) for k in QUOTA_STATS)
     except (KeyError, ValueError):
         return None
+
+
+@contextmanager
+def shared_cpu_window(proc_root="/proc", cgroup_root=CGROUP_ROOT):
+    """Report one group delta after the host verifies a shared cell. Never add child or process CPU."""
+
+    def snapshot():
+        directory = _own_cgroup_dir(proc_root, cgroup_root)
+        if not directory:
+            raise ValueError("shared CPU accounting requires a limited cgroup")
+        with open(directory + "/cpu.stat", encoding="utf-8") as stream:
+            stat = os.fstat(stream.fileno())
+            text = stream.read()
+        counters = {}
+        for line in text.splitlines():
+            fields = line.split()
+            if not fields or fields[0] not in ("usage_usec", *QUOTA_STATS):
+                continue
+            if len(fields) != 2 or not fields[1].isdecimal() or fields[0] in counters:
+                raise ValueError(f"invalid shared CPU counter: {line}")
+            counters[fields[0]] = int(fields[1])
+        if len(counters) != 1 + len(QUOTA_STATS):
+            raise ValueError("incomplete shared CPU counters")
+        return (directory, stat.st_dev, stat.st_ino), counters
+
+    group, before = snapshot()
+    delta = {}
+    yield delta
+    current, after = snapshot()
+    if current != group or any(after[key] < value for key, value in before.items()):
+        raise ValueError("shared CPU group changed or counters decreased")
+    delta.update({key: after[key] - value for key, value in before.items()})
 
 
 def cpu_self_s():

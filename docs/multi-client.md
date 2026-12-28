@@ -65,6 +65,8 @@ do
 done
 ```
 
+Each row’s `shared_cpu` records the change in the group’s `cpu.stat` from just before the trial to just after it. This includes client connections, initial and final snapshot checks, operations, and any background work in the container during the trial. It excludes the initial load and the separate HTTP restart check. The group’s `usage_usec` includes the driver and all server processes. Adding process CPU would count their work twice. The row also records `nr_periods`, `nr_throttled`, and `throttled_usec`. Missing counters, a changed group, or a decrease in a counter abort the check. These diagnostics cannot identify either process’s share or establish a per-query cost.
+
 By default the launcher uses the current CPU affinity and runs one, two, and four clients. Set `MMDB_HELPER_CPUS` to the common CPU list when testing a particular core type. Use `--clients 1` for a short check. PostgreSQL is a separate control. SurrealDB embedded shares one SDK handle. Check `peak_in_flight` for overlapping requests. This pilot does not time the workload, test crash recovery, or change the registered studies.
 
 ## One budget for the whole test

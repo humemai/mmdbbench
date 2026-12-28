@@ -337,3 +337,43 @@ def test_one_pair_without_a_scope_reading_does_not_break_the_next_pair(tmp_path)
     m.mark("start")
     m.mark("end", 1)  # must not raise
     assert m.cpu_fields()["cpu_source"] == "rusage"
+
+
+def _shared_group(root):
+    proc = root / "proc" / "self"
+    proc.mkdir(parents=True)
+    (proc / "cgroup").write_text("0::/\n")
+    directory = _fake_cg(root, "", 10, 0, 0, mx="2147483648")
+    counters = directory / "cpu.stat"
+    counters.write_text("usage_usec 10\nuser_usec 8\nnr_periods 5\nnr_throttled 2\nthrottled_usec 8\n")
+    return counters
+
+
+def test_short_shared_cpu_window_counts_the_group_once(tmp_path, monkeypatch):
+    counters = _shared_group(tmp_path)
+    monkeypatch.setattr(mp, "cpu_self_s", lambda: pytest.fail("must not use a process clock"))
+    with mp.shared_cpu_window(str(tmp_path / "proc"), str(tmp_path / "cg")) as delta:
+        counters.write_text("usage_usec 25\nnr_periods 6\nnr_throttled 2\nthrottled_usec 11\n")
+    assert delta == {"usage_usec": 15, "nr_periods": 1, "nr_throttled": 0, "throttled_usec": 3}
+
+
+@pytest.mark.parametrize("fault", ["missing", "partial", "duplicate", "decrease", "replaced", "unlimited"])
+def test_shared_cpu_window_rejects_bad_endpoints(tmp_path, fault):
+    counters = _shared_group(tmp_path)
+    with pytest.raises((ValueError, FileNotFoundError)):
+        with mp.shared_cpu_window(str(tmp_path / "proc"), str(tmp_path / "cg")) as delta:
+            text = counters.read_text()
+            if fault == "missing":
+                counters.unlink()
+            elif fault == "partial":
+                counters.write_text("usage_usec 25\n")
+            elif fault == "duplicate":
+                counters.write_text(text + "usage_usec 25\n")
+            elif fault == "decrease":
+                counters.write_text(text.replace("nr_periods 5", "nr_periods 4"))
+            elif fault == "replaced":
+                counters.rename(counters.with_suffix(".old"))
+                counters.write_text(text)
+            else:
+                (counters.parent / "memory.max").write_text("max\n")
+    assert not delta

@@ -401,3 +401,33 @@ def test_interrupt_during_docker_start_stops_the_named_server(monkeypatch, sig):
         pilot.main()
     assert exc.value.code == 128 + sig
     assert calls[1:] == ["start returned", "stopped"]
+
+
+@pytest.mark.parametrize(
+    "outcome",
+    [
+        None,
+        {"ok": False, "errors": ["final snapshot mismatch"]},
+        {"ok": False, "errors": [], "late": 1, "failed": 1, "unfinished": 15},
+    ],
+)
+def test_http_cpu_failure_is_not_a_restart_failure(monkeypatch, outcome):
+    import json
+
+    pytest.importorskip("humemdb")
+
+    @contextmanager
+    def broken_window():
+        yield {}
+        raise ValueError("incomplete shared CPU counters")
+
+    cell = SimpleNamespace(cpu_window=broken_window, check=lambda pid: None)
+    if outcome is not None:
+        monkeypatch.setattr(pilot, "run_trial", lambda *a, **kw: outcome)
+    with pytest.raises(ValueError, match="incomplete shared CPU counters") as failure:
+        next(pilot.pilot("humemdb_http", 1, cell=cell))
+    recorded = json.loads(failure.value.__notes__[0])
+    if outcome is None:
+        assert recorded["trial"]["ok"]
+    else:
+        assert recorded["trial"] == outcome

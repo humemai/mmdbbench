@@ -15,6 +15,12 @@ import multi_client as pilot  # noqa: E402
 import test_small_pass_kit as kit  # noqa: E402
 
 
+def test_documented_coverage_matches_the_concurrent_matrix():
+    doc = (Path(__file__).resolve().parents[1] / "docs" / "multi-client.md").read_text()
+    table = doc.split("## Concurrent workload coverage\n", 1)[1].split("\n## ", 1)[0]
+    assert [line for line in table.splitlines() if line.startswith("|")] == pilot.coverage().splitlines()
+
+
 def test_matrix_matches_kit_deployments():
     config = kit.config()
     rows = list(pilot.matrix())

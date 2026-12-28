@@ -100,6 +100,8 @@ Apache License 2.0, see [LICENSE](LICENSE).
 
 ## Concurrent clients
 
+The [coverage table](docs/multi-client.md#concurrent-workload-coverage) shows which suites have concurrent operations and which have repeatable correctness checks. [Table analytics](https://github.com/humemai/mmdbbench/issues/1138) and table transactions qualify separately.
+
 The [multi-client proposal and correctness pilot](docs/multi-client.md) map the small study's deployments and check shared-store reads and updates with SQLite, HumemDB, Redis, and SurrealDB embedded. SurrealDB threads share one database handle. PostgreSQL is a separate SQL control outside the kit’s key-value roster.
 
 The [SQLite table pilot](docs/multi-client.md#sqlite-table-oltp) checks indexed reads and transactions with one, two, and four connections. It verifies both the order price and the customer balance after concurrent updates.

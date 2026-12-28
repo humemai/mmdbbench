@@ -274,6 +274,17 @@ def check_outcome(lane, cid, outcome):
         raise PayloadError(f"{lane}: unknown outcome {outcome!r} of cell {cid}")
 
 
+def check_counted_runs(lane, verdict):
+    """The 26.12.1 pass counts exactly three valid runs for each cell with a figure."""
+    for cid, cell in verdict.get("cells", {}).items():
+        if cell.get("outcome", "answered") not in FIGURES:
+            continue
+        counted = len(cell.get("runs_used", []))
+        valid = cell.get("n_valid", 0)
+        if counted != 3 or valid < 3:
+            raise PayloadError(f"{lane}: {cid} needs three valid runs; counted {counted} of {valid} valid runs")
+
+
 def run_remarks(cell):
     """What a reader must know beside the figures of a cell that answered: transactions that never went through (TPC-C, counted over all its runs with
     their warm-up), and a kill that lost an older change than the class allows (lifecycle, #915)."""
@@ -1311,6 +1322,8 @@ def build_payload(results, run):
         rel = f"{folder}/work/verdicts.json"
         absent = []
         verdict = read_json(results / rel, absent)
+        if name == "26.12.1":
+            check_counted_runs(kit, verdict)
         tables, lost = kit_tables(kit, verdict, rel, one_client=name == "26.12.1")
         if lane == "text_search":
             notes = sample_check_notes(results, verdict, absent)
@@ -1327,6 +1340,8 @@ def build_payload(results, run):
     absent = []
     rel = "vector/run/verdict.json"
     verdict = read_json(results / rel, absent)
+    if name == "26.12.1":
+        check_counted_runs("vector", verdict)
     all_versions["vector"] = vector_versions(results / "vector/run/rows.jsonl", absent)
     by_slug["vector"], lost = vector_tables(
         verdict, all_versions["vector"], rel, scale=run.get("vector_size", "small"), legacy=name == "26.12.1"

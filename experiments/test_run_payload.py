@@ -744,7 +744,8 @@ def test_large_vector_tables_use_large_labels_and_reject_mixed_inputs(tmp_path):
         rp.vector_tables(verdict, {}, "v", legacy=True)
 
 
-def test_single_client_pass_omits_unscheduled_concurrency_without_hiding_results(tmp_path, monkeypatch):
+@pytest.fixture
+def single_client_pass(tmp_path):
     root = work_root(tmp_path, legacy=True)
     vector_path = root / "vector/run/verdict.json"
     vector = json.loads(vector_path.read_text())
@@ -762,6 +763,13 @@ def test_single_client_pass_omits_unscheduled_concurrency_without_hiding_results
                 excluded.add(cid)
                 verdict["cells"][cid] = {"outcome": "not run", "n_valid": 0, "short": True}
         path.write_text(json.dumps(verdict))
+    return root, run, excluded
+
+
+def test_single_client_pass_omits_unscheduled_concurrency_without_hiding_results(
+    tmp_path, monkeypatch, single_client_pass
+):
+    root, run, excluded = single_client_pass
     payload = rp.build_payload(root, run)
     shown = {e["workload"] for t in payload["tables"] for e in t["entries"]}
     assert excluded and not shown.intersection(excluded)
@@ -777,6 +785,26 @@ def test_single_client_pass_omits_unscheduled_concurrency_without_hiding_results
     page = json.dumps(page_build.build(run["run"]))
     assert "One client per test" in page
     assert "one client and with" not in page
+
+
+@pytest.mark.parametrize(
+    "relative_path, cid, count",
+    [
+        ("table/work/verdicts.json", "sqlite/table_olap/tpch_small/q01@-", 2),
+        ("vector/run/verdict.json", "qdrant/sift1m", 2),
+        ("vector/run/verdict.json", "qdrant/sift1m", 5),
+    ],
+)
+def test_fixed_pass_refuses_a_figure_from_the_wrong_number_of_runs(single_client_pass, relative_path, cid, count):
+    root, run, _ = single_client_pass
+    path = root / relative_path
+    verdict = json.loads(path.read_text())
+    cell = verdict["cells"][cid]
+    assert cell["outcome"] == "answered"
+    cell.update(n_valid=count, runs_used=[str(i) for i in range(count)])
+    path.write_text(json.dumps(verdict))
+    with pytest.raises(rp.PayloadError, match=rf"{cid} needs three valid runs; counted {count}"):
+        rp.build_payload(root, run)
 
 
 def test_a_failed_tpcc_load_is_not_a_failed_tpch_load():

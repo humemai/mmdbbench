@@ -147,7 +147,11 @@ def kv_modules():
     return data, engines
 
 
-def _ready_url(stderr):
+def _http_error(stderr, token):
+    return stderr.decode("utf-8", "replace").replace(token, "[redacted]").strip()[:500]
+
+
+def _ready_url(stderr, token):
     """Read the pinned server's startup line without waiting forever for a newline."""
     deadline = time.monotonic() + 15
     line = b""
@@ -159,29 +163,31 @@ def _ready_url(stderr):
                 raise TimeoutError("HumemDB did not announce a listening address")
             chunk = os.read(stderr.fileno(), 4096)
             if not chunk or len(line) > 8192:
-                raise RuntimeError("HumemDB failed to announce a listening address")
+                raise RuntimeError(f"HumemDB failed to announce a listening address ({_http_error(line, token)})")
             line += chunk
     match = re.fullmatch(rb"humemdb serve: .+ on (http://127\.0\.0\.1:[0-9]+)", line.split(b"\n", 1)[0])
     if not match:
-        raise RuntimeError("unexpected HumemDB startup line")
+        raise RuntimeError(f"unexpected HumemDB startup line ({_http_error(line, token)})")
     return match[1].decode("ascii")
 
 
-def _stop_http(server, tl):
+def _stop_http(server, tl, token):
     with tl.term_deferred():
         if server.poll() is None:
             server.terminate()
         try:
-            server.communicate(timeout=10)
+            _, errors = server.communicate(timeout=10)
         except subprocess.TimeoutExpired:
             server.kill()
             server.communicate()
             raise
+        if server.returncode:
+            raise RuntimeError(f"HumemDB exited with code {server.returncode} ({_http_error(errors, token)})")
 
 
 @contextmanager
 def _http_server(filename):
-    """One loopback server in the pilot's own resource scope, with a private token and an OS-assigned port."""
+    """Start a loopback child with a private token and an OS-assigned port. It inherits the driver's cgroup."""
     token = secrets.token_hex(32)
     env = {k: v for k, v in os.environ.items() if not k.startswith("HUMEMDB_")}
     cmd = [sys.executable, "-I", "-m", "humemdb", "serve", str(filename), "--listen", "127.0.0.1:0"]
@@ -193,12 +199,12 @@ def _http_server(filename):
                     cmd, stderr=subprocess.PIPE, env={**env, "HUMEMDB_TOKEN": token}, start_new_session=True
                 )
             )
-            stack.callback(_stop_http, server, engines.tl)
-        yield _ready_url(server.stderr), token
+            # If an interrupt preempts graceful cleanup, kill before Popen.__exit__ waits.
+            stack.callback(server.kill)
+            stack.callback(_stop_http, server, engines.tl, token)
+        yield _ready_url(server.stderr, token), token
         if server.poll() is not None:
-            raise RuntimeError("HumemDB exited during the trial")
-    if server.returncode:
-        raise RuntimeError(f"HumemDB did not shut down cleanly (exit {server.returncode})")
+            raise RuntimeError(f"HumemDB exited during the trial (exit {server.returncode})")
 
 
 @contextmanager

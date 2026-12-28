@@ -112,6 +112,11 @@ def matrix():
                 view_repeat = lane == "graph" and backend.endswith("_nogav") and suite == "OLTP"
                 if view_repeat:
                     missing = "G01-G05 point reads"
+                checked = "unverified"
+                if lane == "kv" and backend in PILOT:
+                    checked = "read, disjoint update, hot row update"
+                elif (lane, suite, backend) == ("table", "OLTP", "sqlite"):
+                    checked = "point_read, disjoint and hot read_modify_write"
                 yield {
                     "lane": lane,
                     "suite": suite,
@@ -125,9 +130,7 @@ def matrix():
                     "inapplicable": "writes" if suite in READ_ONLY or view_repeat else "",
                     "client_model": client_model(lane, cls) if candidate else "unverified",
                     "restriction": restriction(lane, backend, candidate),
-                    "pilot": "read, disjoint update, hot row update"
-                    if lane == "kv" and backend in PILOT
-                    else "unverified",
+                    "pilot": checked,
                 }
 
 

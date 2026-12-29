@@ -893,7 +893,8 @@ def run_envelope(
             and type(eng) is engines.ENGINES.get(cell.get("backend"))
             and eng.klass == "in-process"
         )
-        if embedded_scope:
+        scoped_service = "driver_budget" in allocation and getattr(eng, "server_in_scope", False) is True
+        if embedded_scope or scoped_service:
             group = row["driver_budget"]["group"]
             if shared_group is not None and shared_group != group:
                 raise ValueError("explicit group differs from the verified driver scope")
@@ -932,6 +933,11 @@ def run_envelope(
         t0 = time.perf_counter()
         eng.open(store, run_dir, writable)
         row["open_s"] = time.perf_counter() - t0
+        if scoped_service:
+            member = getattr(eng, "server_member", None)
+            if not member:
+                raise cell_budget.Rejected("missing shared server placement")
+            row["scoped_server"] = member
         for name in getattr(eng, "container_names", lambda: [getattr(eng, "cname", None)])():
             if name:
                 meter.add_container_name(name)
@@ -984,6 +990,9 @@ def run_envelope(
                 on_cap(time.perf_counter())
             except client_runner.WrongAnswer as e:
                 row.update({"outcome": "wrong", "answer_ok": False, "answer_note": str(e)[:600], "metrics": {}})
+    except cell_budget.Rejected as exc:
+        row.update(outcome="error", valid=False, invalid_reason=core.sq.DRIVER_BUDGET, error=str(exc), metrics={})
+        core.publish_cap_row(row)
     except SystemExit:
         # the run is being stopped (a SIGTERM turned into SystemExit): the engine still closes, so a container does not outlive the run (#370)
         try:

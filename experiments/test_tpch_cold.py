@@ -167,6 +167,74 @@ def test_watchdog_emits_failed_query_before_stopping_driver(monkeypatch, capsys,
     )
 
 
+@pytest.mark.parametrize(
+    "failure", [cold.cell_budget.Rejected("CPU mask"), FileNotFoundError("gone"), ValueError("not live"), None]
+)
+def test_http_host_rejection_is_distinct_from_an_engine_error(tmp_path, monkeypatch, failure):
+    import table_driver
+
+    check = Mock(side_effect=failure)
+    engine = cold.HTTP(check)
+    closed = Mock()
+
+    def open_store(*args):
+        engine.check_budget(42)
+        raise RuntimeError("database failed to open")
+
+    monkeypatch.setattr(engine, "open", open_store)
+    monkeypatch.setattr(engine, "close", closed)
+    monkeypatch.setattr(cold.memory_peak, "METER", None)
+    slot = str(tmp_path / "cap")
+    monkeypatch.setenv(cold.tc.core.CAP_SLOT_ENV, slot)
+    cell = dict(backend="humemdb_http", lane="table_olap", workload="q06", durability_class="-")
+    row = cold.tc.run_envelope(
+        cell, engine, None, None, "0", lambda *a, **kw: None, False, lambda *a: pytest.fail("query after failed open")
+    )
+    check.assert_called_once_with(42)
+    closed.assert_called_once()
+    assert row["outcome"] == "error" and "exec_t0" not in row
+    if isinstance(failure, cold.cell_budget.Rejected):
+        assert not row["valid"] and str(failure) in row["error"]
+        assert table_driver.judge(row, {}) == cold.tc.core.sq.DRIVER_BUDGET
+        assert not table_driver.breached_cap(dict(row, cgroup_peak_mib=64, cgroup_limit_mb=64))
+        assert json.loads(Path(slot + ".partial").read_text())["invalid_reason"] == row["invalid_reason"]
+    else:
+        assert table_driver.judge(row, {}) == "errored"
+        assert (str(failure) if failure else "database failed to open") in row["error"]
+
+
+def test_scoped_http_checks_the_new_server_on_each_open(monkeypatch):
+    seen = []
+    engine = cold.HTTP(seen.append)
+    budget = cold.cell_budget
+    scope = budget.hostjob.DRIVER_SCOPE_ENV
+    verify = Mock(return_value={"server": {"pid": 11}})
+    monkeypatch.setattr(budget, "check_driver", verify)
+    monkeypatch.delenv(scope, raising=False)
+    engine.check_budget(10)
+    verify.assert_not_called()
+    monkeypatch.setenv(scope, "mmdb-test.scope")
+    engine.check_budget(11)
+    assert engine.server_member == {"pid": 11}
+    verify.side_effect = budget.Rejected("outside")
+    with pytest.raises(budget.Rejected):
+        engine.check_budget(12)
+    assert engine.server_member is None
+    assert [call.kwargs["server_pid"] for call in verify.call_args_list] == [11, 12]
+    assert seen == [10, 11, 12]
+
+
+def test_verified_server_peak_is_included_once():
+    import table_driver
+
+    row = dict(engine_class="served", cgroup_peak_mib=700)
+    assert table_driver.run_peak_mib(row) is None
+    row["scoped_server"] = {"pid": 11}
+    assert table_driver.run_peak_mib(row) == 700
+    assert table_driver.run_peak_mib(dict(row, server_mem_peak_mib=600)) == 700
+    assert table_driver.run_peak_mib(dict(row, cgroup_peak_mib=None)) is None
+
+
 def test_query_service_uses_the_executor_cap(monkeypatch):
     hdb = pytest.importorskip("humemdb")
     server = Mock(return_value=nullcontext(("url", "token")))

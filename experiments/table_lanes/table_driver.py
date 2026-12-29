@@ -856,7 +856,7 @@ def lane_hooks(ctx, cfg, schedule, cells_by_id, peaks, calibration=False, row_ex
             cap = full if at_cap else peaks[job["cell"]]
             censored = row.get("outcome") in sq.SETTLING_OUTCOMES
             # a served run at the cap whose server's peak was not read has the cap as its figure: without one it would stop the pass (#794)
-            unread = row.get("engine_class") == "served" and row.get("server_mem_peak_mib") is None and at_cap
+            unread = row.get("engine_class") == "served" and row["calibration_peak_mib"] is None and at_cap
             if censored or unread:
                 row["calibration_peak_mib"] = sq.censored_peak(
                     row.get("outcome"), row["calibration_peak_mib"], at_cap, cap
@@ -913,6 +913,8 @@ PEAK_FACTOR = 1.2  # the need of a cell in the timed queue is 1.2 times its lear
 def run_peak_mib(row):
     """The peak memory of one run, measured as in the vector lane (`memory_peak`): the run's cgroup peak (client, children, every thread; not maxrss) plus the
     server's own container peak, read before it stopped. None when the run had no scope of its own (`--no-cgroup`): the cell then keeps the cap."""
+    if row.get("scoped_server"):
+        return row.get("cgroup_peak_mib")  # the verified driver scope already includes the server
     if row.get("engine_class") == "served" and row.get("server_mem_peak_mib") is None:
         return None  # a served run whose server's peak was not read has only its client's, about 100 MiB: it never teaches a limit, the cell keeps the cap (#883)
     return memory_peak.run_peak_mib(row.get("cgroup_peak_mib"), row.get("server_mem_peak_mib"))

@@ -62,6 +62,15 @@ def test_scheduled_driver_verifies_its_own_scope_only(cell):
     assert evidence["limits"]["memory.max"] == str(64 << 20)
     assert evidence["limits"]["cpu.max"] == "20000 10000"
     assert "servers" not in evidence
+    with pytest.raises(budget.Rejected, match="PID 3 .* outside"):
+        budget.check_driver(env, 1, proc, root, server_pid=3)
+    (proc / "3/cgroup").write_text(f"0::/app.slice/{scope}\n")
+    pair = budget.check_driver(env, 1, proc, root, server_pid=3)
+    assert pair.pop("server") == budget._member(proc, 3)
+    assert pair == evidence
+    (proc / "3/status").write_text("Tgid: 3\nCpus_allowed_list: 0\n")
+    with pytest.raises(budget.Rejected, match="CPU mask"):
+        budget.check_driver(env, 1, proc, root, server_pid=3)
     for key, value, error in [
         (budget.hostjob.DRIVER_SCOPE_ENV, "mmdb-other.scope", "driver is in"),
         ("MMDB_HELPER_CPUS", "0-1", "CPU mask"),
@@ -217,6 +226,20 @@ def test_thread_is_not_another_server(cell):
         budget.check(*cell)
 
 
+def test_server_changes_placement_during_check(cell, monkeypatch):
+    read = budget._member
+
+    def narrow(proc, pid):
+        member = read(proc, pid)
+        if pid == 4:
+            (proc / "4/status").write_text("Tgid: 4\nCpus_allowed_list: 0\n")
+        return member
+
+    monkeypatch.setattr(budget, "_member", narrow)
+    with pytest.raises(budget.Rejected, match="placement"):
+        budget.check(*cell)
+
+
 def test_restarted_server(cell, monkeypatch):
     args, proc, _ = cell
     read = budget._member
@@ -228,8 +251,9 @@ def test_restarted_server(cell, monkeypatch):
         return member
 
     monkeypatch.setattr(budget, "_member", restart)
-    with pytest.raises(ValueError, match="identity"):
+    with pytest.raises(ValueError, match="identity") as err:
         budget.check(*cell)
+    assert not isinstance(err.value, budget.Rejected)
     assert budget.check(*cell)["servers"][1]["start_ticks"] == 456
     (proc / "4/cgroup").write_text("0::/system.slice/docker-abc.scope")
     with pytest.raises(ValueError, match="outside"):

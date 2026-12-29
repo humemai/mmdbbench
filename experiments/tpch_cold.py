@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import tempfile
 
+import cell_budget
 import memory_peak
 import sqlite_pin
 import tpch_streams as streams
@@ -19,12 +20,22 @@ class HTTP(table.hdb.HumemDBEngine):
 
     has_txn = False
     TPCC = False
+    klass = "served"
+    server_in_scope = True
 
     def __init__(self, check, *, row_limit=None, **kwargs):
         super().__init__(**kwargs)
-        self.check_budget = check
+        self._check = check
         self.row_limit = row_limit
         self.stack = ExitStack()
+
+    def check_budget(self, pid):
+        self.server_member = None
+        self._check(pid)
+        # A scoped driver can read both host PIDs directly. The container pilot
+        # instead needs the host relay above to resolve the private namespace.
+        if cell_budget.hostjob.DRIVER_SCOPE_ENV in os.environ:
+            self.server_member = cell_budget.check_driver(os.environ, os.getpid(), server_pid=pid)["server"]
 
     def upload_store(self, suite, store):
         import humemdb

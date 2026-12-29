@@ -232,18 +232,32 @@ def relay(child, cid, args, mask):
             return ("tpch",)
         return ("q15", "q17") if table else (plan[0] for plan in multi_client.plans(count))
 
+    restart = args.backend == "humemdb_http" and (not table or bool(streams))
+    checks = 2 if restart else 1
+
+    def identity(check, role):
+        (member,) = check[role]
+        return member["pid"], member["start_ticks"]
+
     expected = iter((count, mode) for count in args.clients for mode in modes(count))
     for line in child.stdout:
         row = json.loads(line)
         if "driver" in row:
-            evidence.append(verify(cid, args.backend, mask, row))
+            if len(evidence) >= checks:
+                raise ValueError("extra budget checks")
+            check = verify(cid, args.backend, mask, row)
+            if evidence:
+                if identity(evidence[0], "clients") != identity(check, "clients"):
+                    raise ValueError("driver changed during restart")
+                if identity(evidence[0], "servers") == identity(check, "servers"):
+                    raise ValueError("server did not change during restart")
+            evidence.append(check)
             child.stdin.write("ok\n")
             child.stdin.flush()
             continue
         if row["backend"] != args.backend or (row["clients"], row["mode"]) != next(expected, None):
             raise ValueError("unexpected trial")
-        restart = args.backend == "humemdb_http" and (not table or bool(streams))
-        if row["ok"] and len(evidence) != (2 if restart else 1):
+        if row["ok"] and len(evidence) != checks:
             raise ValueError("missing or extra budget checks")
         print(json.dumps({**row, "budget_checks": evidence}), flush=True)
         if not row["ok"]:

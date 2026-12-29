@@ -34,6 +34,7 @@ def test_matrix_matches_kit_deployments():
         "sqlite",
         "humemdb",
         "duckdb",
+        "postgresql",
         "redis",
         "surrealdb_embedded",
     }
@@ -48,10 +49,11 @@ def test_matrix_matches_kit_deployments():
         ("table", "OLAP", "sqlite"): "TPC-H Q1-Q22 (stand-in)",
         ("table", "OLAP", "duckdb"): "TPC-H Q1-Q22 (stand-in)",
         ("table", "OLAP", "humemdb"): "TPC-H Q1-Q22 (stand-in)",
+        ("table", "OLAP", "postgresql"): "TPC-H Q1-Q22 (stand-in)",
     }
     for r in rows:
         if r["suite"] == "OLAP":
-            if r["lane"] == "table" and r["backend"] in {"sqlite", "humemdb", "duckdb"}:
+            if r["lane"] == "table" and r["backend"] in {"sqlite", "humemdb", "duckdb", "postgresql"}:
                 assert r["adapter"] == "path present" and not r["missing_concurrent_path"]
                 assert r["client_model"] == (
                     "threads, independent cursors" if r["backend"] == "duckdb" else "threads, independent sessions"

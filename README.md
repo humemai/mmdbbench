@@ -106,6 +106,6 @@ The [multi-client proposal and correctness pilot](docs/multi-client.md) map the 
 
 The [SQLite table pilot](docs/multi-client.md#sqlite-table-oltp) checks indexed reads and transactions with one, two, and four connections. It verifies both the order price and the customer balance after concurrent updates.
 
-The [table analytics pilot](docs/multi-client.md#concurrent-table-analytics) runs all 22 TPC-H templates on a small shared fixture with distinct inputs per client. It checks SQLite, HumemDB embedded, and HumemDB HTTP against DuckDB. DuckDB also runs as a concurrency control.
+The [table analytics pilot](docs/multi-client.md#concurrent-table-analytics) runs all 22 TPC-H templates on a small shared fixture with distinct inputs per client. It checks SQLite, PostgreSQL, HumemDB embedded, and HumemDB HTTP against DuckDB. DuckDB also runs as a concurrency control.
 
 The [SQLite document pilot](docs/multi-client.md#sqlite-document-oltp) checks reads, nested edits, appends, and upserts. Each connection verifies the final documents after all writers finish.

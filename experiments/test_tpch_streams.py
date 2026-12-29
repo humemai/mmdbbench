@@ -1,9 +1,10 @@
 """Small SQL streams exercise the real driver without distributing TPC-H queries or data."""
 
-from contextlib import nullcontext
+from contextlib import contextmanager, nullcontext
 import json
 from pathlib import Path
 import sys
+from unittest.mock import Mock
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -76,6 +77,57 @@ def test_same_template_overlap_ignores_neighbors(tmp_path, monkeypatch):
     ]
     report = streams.report(trace, 2, suite)
     assert [r["peak_in_flight"] for r in report[:3]] == [2, 1, 0]
+
+
+def test_postgres_streams_check_server_counts_settings_and_exit(tmp_path, monkeypatch):
+    suite = streams.Suite(*fixture(tmp_path, monkeypatch), "postgresql")
+    assert suite.forms[1] == "interval-precision"
+    assert suite.forms[15] == "suite"
+    assert "revenue3" in suite.bindings[3, 15][0][0]
+    cell = Cell()
+    cell.memory_mib = 2048
+    with pytest.raises(ValueError, match="/data"):
+        with suite.postgres_store(tmp_path, cell):
+            pytest.fail("accepted unverified loader path")
+    suite.data = Path("/data")
+    cx = Mock()
+
+    @contextmanager
+    def server(root, errors, budget, *, memory_flags):
+        assert memory_flags == streams.tc.engines.pg_memory_flags(2)
+        assert budget is cell
+
+        def connect():
+            return nullcontext((cx, 42))
+
+        try:
+            yield connect
+        finally:
+            errors.append("shutdown timed out")
+
+    monkeypatch.setattr(streams.table.driver, "postgres_server", server)
+    pg = streams.tc.engines.PostgresEngine
+    monkeypatch.setattr(pg, "load_tables", lambda self, db: {})
+    with pytest.raises(ValueError, match="load counts") as info:
+        with suite.postgres_store(tmp_path, cell):
+            pytest.fail("accepted the wrong table counts")
+    assert info.value.__notes__ == ["shutdown timed out"]
+    cx.execute.assert_called_once_with("SET statement_timeout = 0")
+    monkeypatch.setattr(pg, "load_tables", lambda self, db: suite.counts)
+    with pytest.raises(RuntimeError, match="shutdown timed out"):
+        with suite.postgres_store(tmp_path, cell) as connect:
+            monkeypatch.setattr(pg, "settings", lambda self: {})
+            with pytest.raises(ValueError, match="settings"):
+                with connect():
+                    pytest.fail("accepted the wrong settings")
+            monkeypatch.setattr(pg, "settings", pg.expected_settings)
+            with connect() as (session, pid):
+                assert session.engine.cx is cx and pid == 42
+                monkeypatch.setattr(
+                    session.engine, "query", lambda sql: [("revenue3",)] if "pg_views" in sql else [(0,)]
+                )
+                with pytest.raises(ValueError, match="Q15 view leaked"):
+                    list(session.all_rows())
 
 
 def test_reject_different_inputs_before_loading(tmp_path, monkeypatch):

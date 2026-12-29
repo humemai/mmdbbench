@@ -80,6 +80,10 @@ class Session:
 
 @contextmanager
 def store(filename, backend, cell, initial, number, bindings, *, suite=None):
+    if backend == "postgresql":
+        with suite.postgres_store(Path(filename).parent, cell) as connect:
+            yield connect
+        return
     if backend == "duckdb":
         with suite.duck_store(Path(filename).parent, cell) as connect:
             yield connect

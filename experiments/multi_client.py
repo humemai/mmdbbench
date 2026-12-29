@@ -111,7 +111,9 @@ def matrix():
                 continue
             cls = registry[backend]
             for suite, reads, writes, missing in WORKLOADS[lane]:
-                analytics = lane == "table" and suite == "OLAP" and backend in ("sqlite", "humemdb", "duckdb")
+                analytics = (
+                    lane == "table" and suite == "OLAP" and backend in ("sqlite", "humemdb", "duckdb", "postgresql")
+                )
                 if analytics:
                     reads, missing = "TPC-H Q1-Q22 (stand-in)", ""
                 candidate = bool(reads or writes)
@@ -465,10 +467,10 @@ def redis_store(root, count, cleanup_errors, cell=None):
 
 
 @contextmanager
-def postgres_store(root, count, cleanup_errors, cell=None):
+def postgres_server(root, cleanup_errors, cell=None, *, memory_flags=("-c", "shared_buffers=32MB")):
     import psycopg
 
-    data, engines = kv_modules()
+    _, engines = kv_modules()
     # The official image uses a temporary cluster on 5432 during initdb.
     # Only the final server listens on this socket. The outer directory remains private.
     sockets = root / "pg"
@@ -493,8 +495,7 @@ def postgres_store(root, count, cleanup_errors, cell=None):
         "listen_addresses=",
         "-c",
         "unix_socket_permissions=0700",
-        "-c",
-        "shared_buffers=32MB",
+        *memory_flags,
         "-c",
         "lc_messages=C",
         *(flag for key, value in settings.items() for flag in ("-c", f"{key}={value}")),
@@ -514,7 +515,7 @@ def postgres_store(root, count, cleanup_errors, cell=None):
             for name, value in {**settings, "statement_timeout": f"{DEADLINE}s"}.items():
                 if cx.execute(f"SHOW {name}").fetchone()[0] != value:
                     raise RuntimeError(f"unexpected PostgreSQL {name}")
-            yield engines.PGSession(cx), cx.info.backend_pid
+            yield cx, cx.info.backend_pid
 
     if os.getuid() == 0:
         raise RuntimeError("run the private PostgreSQL pilot as a non-root user")
@@ -539,9 +540,23 @@ def postgres_store(root, count, cleanup_errors, cell=None):
                 if time.monotonic() >= limit:
                     raise TimeoutError("PostgreSQL did not accept a local connection") from exc
                 time.sleep(0.1)
+        if cell:
+            cell.check(pid)
+        yield connect
+
+
+@contextmanager
+def postgres_store(root, count, cleanup_errors, cell=None):
+    data, engines = kv_modules()
+    engine = engines.KVPostgres
+    with postgres_server(root, cleanup_errors, cell) as open_pg:
+
+        @contextmanager
+        def connect():
+            with open_pg() as (cx, pid):
+                yield engines.PGSession(cx), pid
+
         with connect() as (loader, _):
-            if cell:
-                cell.check(pid)
             loader.cx.execute(engine.TABLE_DDL)
             for _, key, values in data.iter_records(count):
                 loader.insert(key, dict(zip(data.FIELDS, values)))

@@ -149,7 +149,8 @@ class Run:
         if ctx.get("nice") is not None:
             cmd = ["nice", "-n", str(ctx["nice"])] + cmd
         need = self.extra.get("need_mb")
-        limit = sq.cell_limit_mb(need, ctx["mem_gb"] * 1024) if need else None
+        ceiling = self.extra.get("full_limit_mb", ctx["mem_gb"] * 1024)
+        limit = sq.cell_limit_mb(need, ceiling) if need else None
         self.limit_mb = limit if self.extra.get("cgroup") else None
         if self.limit_mb:
             cmd = sq.cgroup_prefix(self.limit_mb, "mmdb-" + self.run_id, share or hostjob.cpus_in(cpus)) + cmd
@@ -737,6 +738,14 @@ def queue_weights(ctx, cells_by_id):
     return {c: 2 for c, cell in cells_by_id.items() if cell["backend"] in served}
 
 
+def full_limit_mb(ctx, cfg, schedule, cell):
+    """What a full attempt can use. A fallback is a cap, but a measured solo peak still needs its margin."""
+    full = schedule["peaks_mb"][cell]
+    if schedule.get("peak_source", {}).get(cell) == "solo":
+        full = max(sq.need_mb(cfg, full), memory_floor_mb(ctx, cell))
+    return sq.cell_limit_mb(full, ctx["mem_gb"] * 1024)
+
+
 def lane_hooks(ctx, cfg, schedule, cells_by_id, peaks, calibration=False, row_extra=None, log=print):
     """The `start` and `finish` of `shared_queue.run_queue` over the `Run`s of one lane. Every parallel row carries its worker, its overlaps (the runs that
     overlapped it and for how long), `busy_fraction` (the share of the run in which all workers were busy, recorded and never a validity rule) and the
@@ -765,6 +774,7 @@ def lane_hooks(ctx, cfg, schedule, cells_by_id, peaks, calibration=False, row_ex
                     "queue_rep": job["rep"],
                     "queue_block": job["block"],
                     "need_mb": need,
+                    "full_limit_mb": full_limit_mb(ctx, cfg, schedule, job["cell"]),
                     "cgroup": cgroup,
                     "peak_mb": peaks[job["cell"]],
                     "cell_class": classes.get(job["cell"]),
@@ -807,9 +817,9 @@ def lane_hooks(ctx, cfg, schedule, cells_by_id, peaks, calibration=False, row_ex
             reason = (
                 memory_peak.SERVER_KILLED
             )  # `over cap` or `not finished` behind a server killed for memory is a memory end (#794)
-        full = schedule["peaks_mb"].get(job["cell"])
+        full = full_limit_mb(ctx, cfg, schedule, job["cell"])
         limit = proc.run.limit_mb or sq.cell_limit_mb(rec["need_mb"], full)
-        at_cap = full is not None and limit >= full
+        at_cap = limit >= full
         if calibration:
             row["calibration_peak_mib"] = run_peak_mib(row)
             if (
@@ -818,7 +828,7 @@ def lane_hooks(ctx, cfg, schedule, cells_by_id, peaks, calibration=False, row_ex
                 reason = f"{sq.OVER_CAP_PREFIX}: {reason}"  # the first, smaller cap of a two-step calibration: no repeat at this cap (#676)
         # a calibration run below the cap is already marked over its cap above, so only one at the cap ends here as out of memory
         if reason and ended_for_memory(row, reason):
-            if full is not None and not at_cap:
+            if not at_cap:
                 reason = f"{sq.MEMORY_END_PREFIX}: {reason}"  # the learned limit was a guess: the queue runs the cell again at its full cap, for every engine alike (#878)
             else:
                 reason = None  # at the full cap: the cell's outcome is `out of memory`, a finished run with no figure, never repeated
@@ -961,6 +971,7 @@ def filled_smaller_cap(row, full_mb):
     """True when a valid calibration run reached its memory limit (`memory_peak.filled_limit`: its own scope, its server's container, or an OOM kill in it) and that
     limit was below the cell's cap `full_mb` (MiB). The peak counts the file cache, so a run can fill the limit and still pass: the figure is the limit, not the need, and the cell is measured again at
     the cap (#858). The rule reads the row only, so it is the same for every engine."""
+    full_mb = row.get("full_limit_mb", full_mb)
     cap, limit = row.get("peak_mb"), row.get("cgroup_limit_mb")
     if not (row.get("valid") and cap and limit and full_mb and cap < full_mb and limit < full_mb):
         return False

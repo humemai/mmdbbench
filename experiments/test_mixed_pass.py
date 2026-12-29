@@ -660,7 +660,7 @@ def make_cap_lane(tmp_path, name, backend, prefix, n_cells):
         {"id": i, "rss": 0.0 if k % 2 else 200.0, "io_rate": float(k), "cores": 1.0, "heat": 1.0, "wall": 1.0 + k}
         for k, i in enumerate(ids)
     ]
-    return mp.Lane(name, lane.ctx, core.build_schedule(core.plan_stats(st, ids, 24)), cs), cs
+    return mp.Lane(name, dict(lane.ctx, mem_gb=24), core.build_schedule(core.plan_stats(st, ids, 24)), cs), cs
 
 
 def test_calibrate_measures_the_capped_cells_without_a_timed_run_and_parallel_then_runs_the_planned_queue(

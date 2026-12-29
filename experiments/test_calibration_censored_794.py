@@ -340,7 +340,7 @@ def _stopped_run(tmp_path, monkeypatch, ending, limit, row):
 def _table_path(tmp_path, served, ending, limit, calibration=True, monkeypatch=None):
     cell = "sqlite/table_olap/tpch_small/q01@-"
     sch = {"classes": {cell: "light"}, "peaks_mb": {cell: CAP}}
-    ctx = {"work": str(tmp_path), "claim_cpus": "0-3", "run_name": "r", "no_cgroup": True}
+    ctx = {"work": str(tmp_path), "claim_cpus": "0-3", "run_name": "r", "no_cgroup": True, "mem_gb": 24}
     start, finish = driver.lane_hooks(
         ctx, cfg(), sch, {cell: {"backend": "sqlite"}}, {cell: limit}, calibration=calibration, log=lambda *_: None
     )

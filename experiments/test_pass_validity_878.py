@@ -569,7 +569,7 @@ def test_memory_ends_are_not_counted_toward_breaking_a_cell_even_after_three():
 def _hooks(tmp_path, full=8000, learned=1000):
     cfg = sq.QueueConfig(2, 2, "0-3", 20_000, 100)
     sch = {"classes": {CELL: "light"}, "peaks_mb": {CELL: full}}
-    ctx = {"work": str(tmp_path), "claim_cpus": "0-3", "run_name": "r", "no_cgroup": True}
+    ctx = {"work": str(tmp_path), "claim_cpus": "0-3", "run_name": "r", "no_cgroup": True, "mem_gb": 24}
     start, finish = driver.lane_hooks(
         ctx, cfg, sch, {CELL: {"backend": "sqlite"}}, {CELL: learned}, log=lambda *_: None
     )
@@ -920,3 +920,13 @@ def test_calibration_that_filled_the_full_cap_thanks_to_the_margin_needs_no_larg
     row = {"valid": True, "peak_mb": 7950, "cgroup_limit_mb": 8000, "cgroup_peak_mib": 7999}
     assert not driver.filled_smaller_cap(row, 8000)
     assert driver.filled_smaller_cap(row, 9000)
+
+
+@pytest.mark.parametrize(
+    "source,peak,expected",
+    [("cap", 8192, 8192), ("cap", 32768, 24576), ("solo", 3000.4, 3513), ("solo", 24696, 24576)],
+)
+def test_full_retry_uses_the_same_limits_as_the_launcher(source, peak, expected):
+    cfg = sq.QueueConfig(2, 2, "0-3", 64000, 512)
+    schedule = {"peaks_mb": {CELL: peak}, "peak_source": {CELL: source}}
+    assert driver.full_limit_mb({"mem_gb": 24}, cfg, schedule, CELL) == expected

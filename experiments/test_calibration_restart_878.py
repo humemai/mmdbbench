@@ -66,7 +66,7 @@ def test_a_restart_starts_no_run_of_a_cell_that_is_finished_and_only_the_missing
 
 def _calibration_finish(tmp_path):
     sch = {"classes": {CELL: "light"}, "peaks_mb": {CELL: 8000}}
-    ctx = {"work": str(tmp_path), "claim_cpus": "0-3", "run_name": "r", "no_cgroup": True}
+    ctx = {"work": str(tmp_path), "claim_cpus": "0-3", "run_name": "r", "no_cgroup": True, "mem_gb": 24}
     start, finish = driver.lane_hooks(
         ctx, cfg(), sch, {CELL: {"backend": "sqlite"}}, {CELL: 8000}, calibration=True, log=lambda *_: None
     )

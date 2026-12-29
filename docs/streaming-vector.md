@@ -13,12 +13,15 @@ Start each workload with a fresh index over one million rows. Use one client, no
 | `growth` | 20% | 40% | 20% | 20% |
 | `window` | 20% | 30% | 20% | 30% |
 
+[VStream §6.1.4](https://www.vldb.org/pvldb/vol18/p1593-gao.pdf#page=8) uses one query, three inserts, and one deletion per five operations. [IP-DiskANN §4](https://arxiv.org/pdf/2502.13826#page=4) tests window turnover. SVB adds same-ID edits and chooses the mixes above. Its 500 mixed operations/s differ from [VectorDBBench's 500 inserts/s](https://zilliz.com/vdbbench-leaderboard) with separate queries.
+
 These are synthetic targets for the whole trace, including burst deletes. The kit uses `write` and `aging` as labels with `KIT_MATCHED=1`. Pass `growth` and `window` to the driver, including `--mix window` when generating the pool. The legacy driver mix names produce different traces.
 
 Growth replaces a random live vector with a fresh vector and deletes random live IDs. Stop generating the trace at the first multiple of ten where updates plus deletes reach a quarter of the initial rows plus adds plus updates. This models obsolete versions without cleanup. The window expires the oldest IDs first. Each update moves a random live vector 10% to 30% toward a fresh vector without changing its place in the queue. Halfway through, delete the oldest tenth in a separate unpaced burst. Score the first refill and continue through one full turnover, ending at a multiple of ten with the original live count restored.
 
 ## Search and scoring
 
+- Preserve database defaults for rescoring. Record candidate count, index precision, any original vectors retained or reread, and reranking cost where observable. Mark unknowns. The [direct precision comparison](https://github.com/humemai/streaming-vector-bench/blob/bc1c1dbf6bb6517369de9e87c47b40f56261a9cd/docs/paired.md#precision-and-rescoring) applies to libraries.
 - Use seed 3. Tune after each build on zero-based query rows 500 through 1,499. Choose the lowest tested effort reaching recall@10 of 0.97, following the driver's refinement and fallback. Freeze effort and record the grid, achieved recall, vector precision, and rescoring.
 - Warm up with query rows 3,000 through 3,999. Time each of those 1,000 queries once on the next pass for initial p99 and use the same answers for initial recall. The remaining rows among the first 5,000 supply stream searches. At each checkpoint, verify the acknowledged live IDs and versions before comparing with the exact top ten. Count stale, deleted, repeated, and missing hits separately.
 - Use `--rate 500 --threads 2 --search-p99-limit-us 100000`. Schedule one mixed operation every 2 ms, preserving backlog. Pause the schedule for checkpoints and the delete burst. Report call latency and scheduled arrival through completion separately. Only scheduled stream search p99 must be at most 100 ms. Recall guides tuning. There is no separate lag or slowest-operation cutoff.

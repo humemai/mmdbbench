@@ -149,7 +149,7 @@ Load, 2026-12-04 ([#327](https://github.com/humemai/mmdbbench/issues/327)): the 
 
 The benchmark was renamed from DBBench to MMDBBench on 2026-11-07 and refocused on multi-model databases. The protocol version is unchanged.
 
-The protocol version of the 26.12 run, which the results page shows as measured. The method is described on the [Methodology](methodology.md) page.
+The [26.12 protocol](https://github.com/humemai/mmdbbench/blob/30f235b0431d4f0316eb4c5ee7b173313e34fb36/docs/methodology.md#the-published-2612-run) applies to these published measurements.
 
 Method changes made while it was in development, before any result was published with them:
 

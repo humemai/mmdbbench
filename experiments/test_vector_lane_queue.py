@@ -162,6 +162,23 @@ def test_scoped_vector_budget_and_invalid_attempt_on_resume(tmp_path, monkeypatc
     assert cli.valid_have(path, log, False) == {} and cli.valid_settled(path, log) == {}
 
 
+@pytest.mark.parametrize("reason,expected", [(sq.DRIVER_BUDGET, "not run"), ("error", "broken")])
+def test_verdict_distinguishes_driver_failures_from_engine_errors(tmp_path, capsys, reason, expected):
+    from vector_lane import __main__ as cli
+
+    cid = "humemdb/sift1m"
+    control = {"cell": cid, "copy": cid + "@aa"}
+    (tmp_path / "queue.json").write_text(json.dumps({"control": control}))
+    with (tmp_path / "rows.jsonl").open("w") as rows, (tmp_path / "queue.jsonl").open("w") as log:
+        for i in range(sq.MAX_OWN_INVALID):
+            row = dict(job=f"q{i}", mode="parallel", outcome="error", invalid_reason=reason)
+            print(json.dumps(row), file=rows)
+            print(json.dumps(dict(job=row["job"], cell=cid, foreign_busy_cores=0)), file=log)
+    cli.main(["verdict", "--out-dir", str(tmp_path)])
+    cell = json.loads(capsys.readouterr().out)["cells"][cid]
+    assert cell["attempts"] == sq.MAX_OWN_INVALID and cell["outcome"] == expected
+
+
 def test_each_cell_gets_its_worker_environment_and_cpus(tmp_path):
     out_file = tmp_path / "env.txt"
     code = (

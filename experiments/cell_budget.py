@@ -111,8 +111,11 @@ def check(args, proc=Path("/proc"), root=Path("/sys/fs/cgroup")):
                 raise Rejected(f"tighter {key} in {group}")
     if limits["memory.high"] != "max" and int(limits["memory.high"]) < memory:
         raise Rejected(f"tighter memory.high in {parent}")
-    if members != [_member(proc, pid) for pid in pids]:
-        raise ValueError("process identity, membership, or placement changed during the check")
+    after = [_member(proc, pid) for pid in pids]
+    if any(a["start_ticks"] != b["start_ticks"] for a, b in zip(members, after)):
+        raise ValueError("process identity changed during the check")
+    if members != after:
+        raise Rejected("process membership or placement changed during the check")
     return {
         "parent": args.parent,
         "limits": limits,
@@ -141,7 +144,10 @@ def check_driver(
         server=[] if server_pid is None else [server_pid],
     )
     evidence = check(args, proc, root)
-    return {"group": evidence["parent"], "cpus": evidence["clients"][0]["cpus"], "limits": evidence["limits"]}
+    result = {"group": evidence["parent"], "cpus": evidence["clients"][0]["cpus"], "limits": evidence["limits"]}
+    if server_pid is not None:
+        result["server"] = evidence["servers"][0]
+    return result
 
 
 def driver_fields(*, memory_key="TABLELANES_MEM_LIMIT_MB"):

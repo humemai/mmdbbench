@@ -208,18 +208,31 @@ def test_scoped_http_checks_the_new_server_on_each_open(monkeypatch):
     engine = cold.HTTP(seen.append)
     budget = cold.cell_budget
     scope = budget.hostjob.DRIVER_SCOPE_ENV
-    verify = Mock()
+    verify = Mock(return_value={"server": {"pid": 11}})
     monkeypatch.setattr(budget, "check_driver", verify)
     monkeypatch.delenv(scope, raising=False)
     engine.check_budget(10)
     verify.assert_not_called()
     monkeypatch.setenv(scope, "mmdb-test.scope")
     engine.check_budget(11)
+    assert engine.server_member == {"pid": 11}
     verify.side_effect = budget.Rejected("outside")
     with pytest.raises(budget.Rejected):
         engine.check_budget(12)
+    assert engine.server_member is None
     assert [call.kwargs["server_pid"] for call in verify.call_args_list] == [11, 12]
     assert seen == [10, 11, 12]
+
+
+def test_verified_server_peak_is_included_once():
+    import table_driver
+
+    row = dict(engine_class="served", cgroup_peak_mib=700)
+    assert table_driver.run_peak_mib(row) is None
+    row["scoped_server"] = {"pid": 11}
+    assert table_driver.run_peak_mib(row) == 700
+    assert table_driver.run_peak_mib(dict(row, server_mem_peak_mib=600)) == 700
+    assert table_driver.run_peak_mib(dict(row, cgroup_peak_mib=None)) is None
 
 
 def test_query_service_uses_the_executor_cap(monkeypatch):

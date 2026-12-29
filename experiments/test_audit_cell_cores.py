@@ -13,6 +13,11 @@ def mongo_spec():
     return next(sp for sp in audit.served_specs("10-11") if sp.name == "mongodb")
 
 
+def test_elasticsearch_audit_only_sets_the_maximum_heap():
+    es = next(sp for sp in audit.served_specs("10-11") if sp.name == "elasticsearch")
+    assert [v for v in es.env if v.startswith("ES_JAVA_OPTS=")] == [f"ES_JAVA_OPTS=-Xmx{audit.HEAP}"]
+
+
 def test_the_audit_starts_mongod_as_a_replica_set_member():
     cmd = mongo_spec().cmd
     assert cmd[cmd.index("--replSet") + 1] == "rs0"

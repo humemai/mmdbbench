@@ -421,7 +421,7 @@ jobs:
           image="$(grep -o 'docker.elastic.co/elasticsearch/elasticsearch@sha256:[0-9a-f]\{64\}' experiments/text_search_lane/text_search_engines.py | head -1)"
           test -n "$image"
           docker run -d --name es -p 127.0.0.1:9200:9200 -e discovery.type=single-node -e xpack.security.enabled=false -e ingest.geoip.downloader.enabled=false \
-            -e ES_JAVA_OPTS="-Xms6g -Xmx6g" "$image"
+            -e ES_JAVA_OPTS="-Xmx6g" "$image"
           for i in $(seq 1 90); do curl -sf http://127.0.0.1:9200/_cluster/health >/dev/null && break; sleep 2; done
           curl -sf http://127.0.0.1:9200/ | head -20
 

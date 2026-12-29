@@ -671,7 +671,7 @@ def served_specs(cpus, share=None):
                 "-e",
                 "ingest.geoip.downloader.enabled=false",
                 "-e",
-                f"ES_JAVA_OPTS=-Xms{HEAP} -Xmx{HEAP}",
+                f"ES_JAVA_OPTS=-Xmx{HEAP}",
             ],
         ),
     ]

@@ -1104,7 +1104,7 @@ class TextElasticsearch(TextMixin, tl.Engine):
             "-e",
             "ingest.geoip.downloader.enabled=false",
             "-e",
-            f"ES_JAVA_OPTS=-Xms{heap} -Xmx{heap}",
+            f"ES_JAVA_OPTS=-Xmx{heap}",
             "-v",
             f"{volume}:{ES_DATA}",
             "-p",

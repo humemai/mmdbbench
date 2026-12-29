@@ -44,9 +44,11 @@ In the table lanes each database stores a column in the type its own documentati
 | --- | --- | --- |
 | ArcadeDB JVM | Embedded bindings receive `heap_size`. The [server launcher](../experiments/arcadedb_build.py) passes `-Xmx` in `JAVA_OPTS` and clears `ARCADEDB_OPTS_GC`. The image's percentage setting does not determine the maximum when the explicit flag is present. | Omit `-Xms`. |
 | Neo4j | Set `server.memory.heap.max_size`, including for the graph import. Charge the startup minimum for heap, page cache, and native memory to the queue. | Omit `server.memory.heap.initial_size`. This intentionally differs from the [vendor's fixed-heap recommendation](https://neo4j.com/docs/operations-manual/current/performance/memory-configuration/). |
-| Elasticsearch | Pass the same maximum through `ES_JAVA_OPTS`. | Set `-Xms` equal to `-Xmx` as required by Elastic. Record this when interpreting committed and resident memory. |
+| Elasticsearch | Pass the same maximum through `ES_JAVA_OPTS`. | Omit `-Xms` in single-node mode. Record the initial heap and any resize warning. |
 
-An omitted initial heap lets the JVM select a starting size. Do not pass `-Xms0`. ArcadeDB native builds receive the same numeric ceiling for comparison through their native options. They do not run a JVM. Keep the non-Java engines' memory rules unchanged.
+For fresh comparisons, [#1153](https://github.com/humemai/mmdbbench/issues/1153) removes the Elasticsearch exception to #1118. The harness lets each runtime choose the initial heap and never passes `-Xms0`. ArcadeDB Native has a [managed heap](https://www.graalvm.org/latest/reference-manual/native-image/optimizations-and-performance/MemoryManagement/) even without a JVM. Its server command and embedded isolate receive the same `-Xmx` ceiling. Keep the non-Java engines' memory rules unchanged.
+
+This deliberately differs from [Elastic's equal minimum and maximum rule](https://www.elastic.co/docs/reference/elasticsearch/jvm-settings). The pinned single-node server starts with only `-Xmx` and [warns about resize pauses](https://www.elastic.co/docs/deploy-manage/deploy/self-managed/bootstrap-checks#heap-size). Include those pauses in latency. If a configuration refuses to start, record the failure. Keep previous fixed-heap results and calibration separate.
 
 Before timing, check the running process arguments and available heap readbacks against the requested settings. Keep the process and container memory measurements separate from the heap ceiling. Check the combined client and server budget independently under [#1112](https://github.com/humemai/mmdbbench/issues/1112). A matching heap alone cannot establish equal total resources.
 

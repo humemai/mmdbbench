@@ -5,8 +5,8 @@ What the class does, and why (the same text is in COMPARATORS.md, "Elasticsearch
 
   image       the pinned image `docker.elastic.co/elasticsearch/elasticsearch@sha256:ff159fe1...` (server 9.6.0, the pin of the other lanes and of the durability audit),
               single node (`discovery.type=single-node`), `xpack.security.enabled=false` and the GeoIP downloader off (harness plumbing, as in PROTOCOL.md section 7).
-  memory      `--memory` = `--memory-swap` = the cell's cap. Use the common maximum heap (`vendor_memory.jvm_heap`),
-              `-Xms` = `-Xmx`. The rest of the cap is the file-system cache, as Elastic documents it. The cpuset is the cell's.
+  memory      `--memory` = `--memory-swap` = the cell's cap. Set only the common maximum heap (`vendor_memory.jvm_heap`).
+              Single-node Elasticsearch warns about possible resize pauses. See docs/methodology.md.
   index       one index `works`, one primary shard, no replica (a one-node cluster can place none), `dynamic: false` and an explicit mapping of the fields the
               queries use: `id`, `type`, `ids.doi`, `open_access.oa_status`, `topics.id` as `keyword`; `publication_year` as `integer`; `cited_by_count` as `long`.
               Every other field stays in `_source` and is returned whole by a read by key, so the document is stored as published. `abstract_inverted_index`
@@ -214,7 +214,7 @@ def d12_rows(resp):
 
 
 def heap_of(mem_gb):
-    """Elastic requires equal minimum and maximum sizes when overriding its heap."""
+    """The same ceiling as the text lane and the other JVM databases."""
     return vendor_memory.jvm_heap(mem_gb)
 
 
@@ -278,7 +278,7 @@ class DocElasticsearch(de.DocBase, tl.Engine):
             "-e",
             "ingest.geoip.downloader.enabled=false",
             "-e",
-            f"ES_JAVA_OPTS=-Xms{heap} -Xmx{heap}",
+            f"ES_JAVA_OPTS=-Xmx{heap}",
             "-v",
             f"{volume}:{DATA_PATH}",
             "-p",

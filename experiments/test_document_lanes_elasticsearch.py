@@ -133,7 +133,17 @@ def test_the_image_is_the_pin_of_the_other_lanes():
     assert f"sha256:{digest[:8]}" in TEXT("COMPARATORS.md")
 
 
-def test_the_heap_is_the_vendors_rule():
+def test_elasticsearch_launcher_leaves_initial_heap_unset(monkeypatch):
+    def inspect_run(args, **kwargs):
+        assert [v for v in args if v.startswith("ES_JAVA_OPTS=")] == ["ES_JAVA_OPTS=-Xmx12g"]
+        raise RuntimeError("checked docker arguments")
+
+    monkeypatch.setattr(ees.subprocess, "run", inspect_run)
+    with pytest.raises(RuntimeError, match="checked docker arguments"):
+        ees.DocElasticsearch(cpus="0", mem_gb=24)._start("test-volume")
+
+
+def test_the_heap_uses_the_common_ceiling():
     assert [ees.heap_of(g) for g in (4, 24, 64)] == ["2g", "12g", "26g"]
 
 

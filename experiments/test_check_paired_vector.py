@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from check_paired_vector import check_inputs, check_result
+from check_paired_vector import check_inputs, check_outcome, check_result
 
 
 def write_file(path, magic, fields, checkpoints):
@@ -210,3 +210,143 @@ def test_wrong_answer_file(tmp_path):
     Path(f"{path}.tune").write_bytes(b"BKTU")
     with pytest.raises(ValueError, match="length"):
         check_inputs(path, "sift", "window")
+
+
+def outcome_record(truth, prefix, slow):
+    counts, _, steps = prefix
+    done = sum(counts)
+    row = result(truth)
+    stopped = done < row["ops"]
+    burst = 100_000 if truth["mix"] == "window" and done > row["ops"] // 2 else 0
+    row.update(
+        ops_done=done,
+        aborted_at_op=done if stopped else 0,
+        p99_stopped=stopped,
+        live_end=1_000_000 + counts[1] - counts[3],
+        aging={"burst": {"deletes": burst}},
+        add={"n": counts[1]},
+        update={"n": counts[2]},
+        delete={"n": counts[3] - burst},
+        recall_min=0.8,
+        maintain={"error": None},
+        violations_deleted_returned=0,
+        meets_limits=not stopped,
+    )
+    row["search"].update(n=counts[0], over_100ms=slow, over_2ms_with_major_fault=0, sched_max_us=100_001)
+    if not stopped:
+        row["search"]["sched_p99_us"] = 100_000
+    row["checkpoints"][0].update(recall=0.8)
+    row["checkpoints"].extend(dict(ckpt=i, op=op, live=live, recall=0.9) for i, (op, live) in enumerate(steps[1:], 1))
+    return row
+
+
+# Replay of seed 3 through the final operation and the earliest possible stop.
+GROWTH = [
+    [198973, 400402, 199608, 200397],
+    False,
+    [
+        [0, 1000000],
+        [99938, 1020083],
+        [199876, 1040114],
+        [299814, 1059810],
+        [399752, 1080203],
+        [499690, 1100096],
+        [599628, 1120168],
+        [699566, 1139964],
+        [799504, 1160129],
+        [899442, 1180278],
+        [999380, 1200005],
+    ],
+]
+WINDOW = [
+    [666343, 1000001, 666935, 1000001],
+    False,
+    [
+        [0, 1000000],
+        [333328, 1000000],
+        [666656, 1000001],
+        [999984, 1000001],
+        [1333312, 1000000],
+        [1666640, 1000000],
+        [1766640, 900000],
+        [1999968, 999748],
+        [2000574, 1000000],
+        [2333296, 1000000],
+        [2666624, 1000000],
+        [2999952, 1000000],
+        [3333280, 1000000],
+    ],
+]
+EARLY = [[1991, 4117, 2070, 2067], True, [[0, 1000000]]]
+
+
+@pytest.mark.parametrize("mix,prefix,allowed", [("growth", GROWTH, 1990), ("window", WINDOW, 6663)])
+def test_last_recoverable_count_and_final_operation(tmp_path, mix, prefix, allowed):
+    truth = check_inputs(inputs(tmp_path, mix), "sift", mix)
+    row = outcome_record(truth, prefix, allowed)
+    check_result(row, truth)
+    assert check_outcome(row, prefix) == []
+    row.update(meets_limits=False, violations_deleted_returned=1)
+    assert "duplicate" in check_outcome(row, prefix)[0]
+    row["search"].update(over_100ms=allowed + 1, sched_p99_us=100_001)
+    # Both frozen streams actually end on writes. Only a final search could cause a new p99 miss.
+    with pytest.raises(ValueError, match="irreversible"):
+        check_outcome(row, prefix)
+    assert len(check_outcome(row, [prefix[0], True, prefix[2]])) == 2
+
+
+def test_first_irreversible_miss_is_retained(tmp_path):
+    truth = check_inputs(inputs(tmp_path, "growth"), "sift", "growth")
+    row = outcome_record(truth, EARLY, 1991)
+    assert check_outcome(row, EARLY) == ["scheduled search p99 over 100 ms"]
+    for field, value in [("aborted_at_op", 0), ("p99_stopped", False), ("meets_limits", True)]:
+        with pytest.raises(ValueError, match=field):
+            check_outcome(row | {field: value}, EARLY)
+    row["search"]["over_100ms"] -= 1
+    with pytest.raises(ValueError, match="irreversible"):
+        check_outcome(row, EARLY)
+
+
+@pytest.mark.parametrize(
+    "field,key,value",
+    [
+        ("delete", "n", 1_000_001),
+        ("add", "n", 1_000_000),
+        ("update", "n", True),
+        ("search", "over_100ms", 6665),
+        ("search", "sched_max_us", 100_000),
+        ("search", "over_2ms_with_major_fault", 666_344),
+        ("search", "sched_p99_us", 100_001),
+        ("burst", "deletes", 0),
+        ("refill", "op", 2000575),
+        ("refill", "live", 0),
+        ("refill", "ckpt", 7),
+        ("refill", "recall", 1.01),
+        ("row", "live_end", 999999),
+        ("row", "recall_min", 0.9),
+        ("row", "ops_done", False),
+        ("row", "checkpoints", []),
+    ],
+)
+def test_bad_stream_evidence(tmp_path, field, key, value):
+    truth = check_inputs(inputs(tmp_path), "sift", "window")
+    row = outcome_record(truth, WINDOW, 6663)
+    targets = {"row": row, "burst": row["aging"]["burst"], "refill": row["checkpoints"][8]}
+    targets.get(field, row.get(field))[key] = value
+    with pytest.raises(ValueError):
+        check_outcome(row, WINDOW)
+
+
+def test_combined_check_reports_a_valid_failure(tmp_path, monkeypatch, capsys):
+    path = inputs(tmp_path, "growth")
+    truth = check_inputs(path, "sift", "growth")
+    row = outcome_record(truth, EARLY, 1991)
+
+    def fake(cmd, input):
+        assert cmd[1:] == ["growth", "1000000", "999380", "0", "10245"]
+        assert len(input) == 480000
+        return b"verified 120000 IDs\n" + json.dumps(EARLY).encode() + b"\n"
+
+    monkeypatch.setattr("check_paired_vector.subprocess.check_output", fake)
+    check_inputs(path, "sift", "growth", result=row, replay=path)
+    assert json.loads(capsys.readouterr().out)["passed"] is False

@@ -38,6 +38,7 @@ def test_matrix_matches_kit_deployments():
         "redis",
         "surrealdb_embedded",
         "surrealdb",
+        "arangodb",
     }
     assert "postgresql" in pilot.PILOT and "postgresql" not in config["KV_BACKENDS"].split(",")
     assert {
@@ -232,9 +233,37 @@ def test_surreal_pilot_exposes_the_first_conflict(tmp_path, monkeypatch):
     assert len(calls) == 1
 
 
-def test_served_surreal_requires_the_shared_launcher():
+@pytest.mark.parametrize("backend", ["surrealdb", "arangodb"])
+def test_container_only_pilots_require_the_shared_launcher(backend):
     with pytest.raises(ValueError, match="unknown pilot backend"):
-        list(pilot.pilot("surrealdb", 1))
+        list(pilot.pilot(backend, 1))
+
+
+@pytest.mark.parametrize("failure", ["connect", "read", "wrapped"])
+def test_arango_client_sends_once_and_preserves_timeouts(monkeypatch, failure):
+    pytest.importorskip("arango")
+    import requests
+    from urllib3.exceptions import MaxRetryError, ReadTimeoutError
+
+    sent = []
+
+    def send(self, request, **kwargs):
+        sent.append(request)
+        assert kwargs["timeout"] == pilot.DEADLINE
+        assert self.max_retries.total == 0
+        if failure == "connect":
+            raise requests.ConnectionError("lost socket")
+        if failure == "wrapped":
+            raise requests.ConnectionError(
+                MaxRetryError(None, request.url, ReadTimeoutError(None, request.url, "read"))
+            )
+        raise requests.ReadTimeout("read")
+
+    monkeypatch.setattr(requests.adapters.HTTPAdapter, "send", send)
+    with pilot.closing(pilot._arango_client("http://127.0.0.1:8529")) as client:
+        with pytest.raises(ConnectionAbortedError if failure == "connect" else TimeoutError):
+            client.db("_system").version()
+    assert len(sent) == 1
 
 
 @pytest.mark.parametrize("sync", [False, True])

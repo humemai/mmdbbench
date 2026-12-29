@@ -65,6 +65,7 @@ WORKLOADS = {
 COUNTS = (1, 2, 4)
 DEADLINE = 5
 PILOT = ("sqlite", "humemdb", "humemdb_http", "redis", "postgresql", "surrealdb_embedded")
+CONTAINER_KV = ("surrealdb", "arangodb")
 READ_ONLY = {"OLAP", "LSQB", "SNB BI"}
 
 
@@ -121,7 +122,7 @@ def matrix():
                 if view_repeat:
                     missing = "G01-G05 point reads"
                 checked = "unverified"
-                if lane == "kv" and backend in (*PILOT, "surrealdb"):
+                if lane == "kv" and backend in (*PILOT, *CONTAINER_KV):
                     checked = "read, disjoint update, hot row update"
                 elif (lane, suite, backend) == ("table", "OLTP", "sqlite"):
                     checked = "point_read, disjoint and hot read_modify_write"
@@ -393,6 +394,102 @@ def surreal_server(root, count, cleanup_errors, cell):
         if count:
             with connect() as (loader, _):
                 loader._q("DEFINE TABLE usertable SCHEMALESS")
+                for _, key, values in data.iter_records(count):
+                    loader.insert(key, dict(zip(data.FIELDS, values)))
+        yield connect
+
+
+def _arango_client(url):
+    """Disable both HTTP retries and driver failover, retaining the original timeout category."""
+    from arango import ArangoClient
+    from arango.http import DefaultHTTPClient
+    import requests
+    from urllib3.exceptions import TimeoutError as HTTPTimeout
+
+    class HTTP(DefaultHTTPClient):
+        def send_request(self, *args, **kwargs):
+            try:
+                return super().send_request(*args, **kwargs)
+            except requests.Timeout as exc:
+                raise TimeoutError(str(exc)) from exc
+            except requests.ConnectionError as exc:
+                # With a zero retry budget, urllib3 can wrap a read timeout in MaxRetryError.
+                cause = exc.args[0] if exc.args else None
+                if isinstance(getattr(cause, "reason", cause), HTTPTimeout):
+                    raise TimeoutError(str(exc)) from exc
+                raise
+
+    http = HTTP(request_timeout=DEADLINE, retry_attempts=0)
+    return ArangoClient(hosts=url, http_client=http, request_timeout=DEADLINE, resolver_max_tries=1)
+
+
+@contextmanager
+def arango_server(root, count, cleanup_errors, cell):
+    """Run the pinned server directly with a private data directory per trial."""
+    import requests
+
+    data, engines = kv_modules()
+    common = engines.arango_common
+    cores = hostjob.cell_cores()
+    env = common.server_env(cores, cell.memory_mib / 1024)
+    auth = dict(username="root", password=engines.ARANGO_PASSWORD)
+    url = "http://127.0.0.1:8529"
+    sync = engines.ARANGO_SYNC["bounded"]
+
+    @contextmanager
+    def connect():
+        with closing(_arango_client(url)) as cx:
+            db = cx.db(engines.ARANGO_DB, **auth, verify=True)
+            col = db.collection(data.TABLE)
+            if col.properties().get("sync") is not sync:
+                raise RuntimeError("unexpected ArangoDB waitForSync")
+            yield engines.ArangoSession(cx, db, col), id(cx)
+
+    paths = ["--database.directory", str(root / "db"), "--javascript.app-path", str(root / "apps")]
+    if count:
+        (root / "db").mkdir()
+        (root / "apps").mkdir()
+        # Use the image's initializer with the same paths as the final process.
+        subprocess.run(
+            [
+                "/usr/sbin/arango-init-database",
+                *paths,
+                "--server.rest-server",
+                "false",
+                "--database.init-database",
+                "true",
+                "--log.level",
+                "error",
+            ],
+            env={**os.environ, **env, "ARANGODB_DEFAULT_ROOT_PASSWORD": engines.ARANGO_PASSWORD},
+            stdin=subprocess.DEVNULL,
+            stdout=sys.stderr,
+            check=True,
+            timeout=60,
+        )
+    command = ["arangod", *paths, "--server.options-api", "admin", *common.pool_flags(cores)]
+    with tempfile.TemporaryFile() as log, cell.process(root, command, cleanup_errors, log=log, extra_env=env) as server:
+        deadline = time.monotonic() + 60
+        while True:
+            try:
+                options = requests.get(
+                    url + "/_admin/options", auth=("root", engines.ARANGO_PASSWORD), timeout=DEADLINE
+                )
+                options.raise_for_status()
+                break
+            except requests.RequestException:
+                if server.poll() is not None or time.monotonic() >= deadline:
+                    raise
+                time.sleep(0.1)
+        info = options.json()
+        if info.get("options", info).get("rocksdb.sync-interval") != engines.ARANGO_SYNC_INTERVAL_MS:
+            raise RuntimeError("unexpected ArangoDB RocksDB sync interval")
+        cell.check(server.pid)
+        if count:
+            with closing(_arango_client(url)) as cx:
+                cx.db("_system", **auth).create_database(engines.ARANGO_DB)
+                cx.db(engines.ARANGO_DB, **auth).create_collection(data.TABLE, sync=sync)
+            with connect() as (loader, _):
                 for _, key, values in data.iter_records(count):
                     loader.insert(key, dict(zip(data.FIELDS, values)))
         yield connect
@@ -777,18 +874,18 @@ def run_trial(connect, mode, initial, streams, expected, *, shared_handle=False,
 
 
 def pilot(backend, clients, *, cell=None):
-    if backend not in PILOT and not (cell and backend == "surrealdb"):
+    if backend not in PILOT and not (cell and backend in CONTAINER_KV):
         raise ValueError(f"unknown pilot backend {backend}")
     if clients not in COUNTS:
         raise ValueError(f"client count must be one of {COUNTS}")
     for mode, initial, streams, expected in plans(clients):
         cleanup_errors = []
         try:
-            parent = cell.store_dir if backend == "surrealdb" else None
+            parent = cell.store_dir if backend in CONTAINER_KV else None
             with tempfile.TemporaryDirectory(dir=parent or "/tmp") as temp:
                 servers = {"redis": redis_store, "postgresql": postgres_store}
                 shared = backend == "surrealdb_embedded"
-                restart = backend in ("humemdb_http", "surrealdb")
+                restart = backend in ("humemdb_http", *CONTAINER_KV)
                 if shared:
                     store = surreal_store(Path(temp), len(initial))
                 elif restart:
@@ -798,7 +895,8 @@ def pilot(backend, clients, *, cell=None):
                     def open_store(load):
                         if backend == "humemdb_http":
                             return http_sessions(filename, cell.check) if cell else http_sessions(filename)
-                        return surreal_server(Path(temp), len(initial) if load else 0, cleanup_errors, cell)
+                        opener = arango_server if backend == "arangodb" else surreal_server
+                        return opener(Path(temp), len(initial) if load else 0, cleanup_errors, cell)
 
                     store = open_store(True)
                 elif backend in servers:
@@ -821,7 +919,9 @@ def pilot(backend, clients, *, cell=None):
                         if result["ok"] and not cleanup_errors:
                             with open_store(False) as reopened, reopened() as (session, _):
                                 if snapshot(session) != expected:
-                                    name = "HumemDB HTTP" if backend == "humemdb_http" else "SurrealDB"
+                                    name = {"humemdb_http": "HumemDB HTTP", "arangodb": "ArangoDB"}.get(
+                                        backend, "SurrealDB"
+                                    )
                                     raise ValueError(f"{name} snapshot changed after restart")
                             result["restart_verified"] = not cleanup_errors
                 except Exception as exc:
@@ -832,7 +932,7 @@ def pilot(backend, clients, *, cell=None):
                         raise
                     # Keep completed operations and any worker errors even if shutdown or restart failed.
                     result["restart_verified"] = False
-                    label = "HTTP" if backend == "humemdb_http" else "SurrealDB"
+                    label = {"humemdb_http": "HTTP", "arangodb": "ArangoDB"}.get(backend, "SurrealDB")
                     cleanup_errors.append(f"{label} shutdown or restart: {type(exc).__name__}: {exc}")
                     cleanup_errors.extend(getattr(exc, "__notes__", ()))
         except BaseException as exc:

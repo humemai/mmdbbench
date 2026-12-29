@@ -53,21 +53,24 @@ A client issues one logical request, waits for its outcome, and then sends the n
 
 ## Single-container key-value pilot
 
-Run [the pilot](../experiments/shared_pilot.py) on Linux with a local systemd Docker daemon, cgroup v2, and a non-root account. It uses one disposable container per invocation and a fresh store per trial. Each thread runs in the driver process. The driver and any server share two CPUs of time and 2 GiB of memory in this example. Either can use the unused share of the other. The host checks both process IDs in the same Docker scope before the trial and checks the replacement HumemDB or SurrealDB server before reading the reopened store. For a restart, the host compares each process’s PID and start time. It requires the same driver and a different server before it approves the second request. Require exit status zero and keep the JSON lines with their `budget_checks`.
+Run [the pilot](../experiments/shared_pilot.py) as a non-root user on x86-64 Linux with a local systemd Docker daemon and cgroup v2. Each trial starts with a fresh store. Driver threads and server share two CPUs of time and 2 GiB in this example. The host checks process placement and limits before the trial. A restart check requires the same driver and a new server, identified by PID and start time. Require exit status zero and keep the JSON lines with their `budget_checks`.
 
-Use a uv-managed CPython 3.13 environment. The pilot mounts its interpreter, the directory containing the requested packages, and the harness read-only. Have the [pinned Redis, PostgreSQL, and SurrealDB server images](../experiments/key_value_lane/key_value_engines.py) available locally. Other deployments use `python@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016`. The launcher never pulls images.
+Use uv-managed CPython 3.13. Have the [pinned server images](../experiments/key_value_lane/key_value_engines.py) and `python@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016` available locally. The launcher mounts the runtime, Python packages, and harness read-only and never pulls images.
 
 ```sh
 set -e
-for engine in sqlite redis humemdb humemdb_http surrealdb_embedded surrealdb postgresql
+for engine in sqlite redis humemdb humemdb_http surrealdb_embedded surrealdb postgresql arangodb
 do
-    MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with sqlean.py==3.55.0 --with humemdb==0.10.0 --with redis==8.2.1 --with 'surrealdb[embedded]==3.0.0' --with 'psycopg[binary]==3.3.11' python -I experiments/shared_pilot.py "$engine"
+    MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with sqlean.py==3.55.0 --with humemdb==0.10.0 --with redis==8.2.1 --with 'surrealdb[embedded]==3.0.0' --with 'psycopg[binary]==3.3.11' --with python-arango==8.3.8 python -I experiments/shared_pilot.py "$engine"
 done
 ```
 
 Each row’s `shared_cpu` records the change in the group’s `cpu.stat` from just before the trial to just after it. This includes client connections, initial and final snapshot checks, operations, and any background work in the container during the trial. It excludes the initial load and restart checks. The group’s `usage_usec` includes the driver and all server processes. Adding process CPU would count their work twice. The row also records `nr_periods`, `nr_throttled`, and `throttled_usec`. Missing counters, a changed group, or a decrease in a counter abort the check. These diagnostics cannot identify either process’s share or establish a per-query cost.
 
-The `surrealdb` server pilot runs only through this launcher. Each client opens its own WebSocket to the server on loopback. The pilot reads the one-second RocksDB sync interval from the server log and sends each operation once. A conflict or socket failure remains visible. After a successful trial, it stops the server cleanly, reopens the same store, and compares all rows with the expected snapshot. Use `--store-parent DIR` to place the private store on a local disk. The launcher removes it after removing the container.
+The ArangoDB and SurrealDB servers run only in the shared pilot. Both verify the snapshot after a clean restart. Use `--store-parent DIR` for a private store on local disk. The launcher removes it after removing the container.
+
+- `surrealdb` opens one WebSocket per client and checks the one-second RocksDB sync interval in the log.
+- `arangodb` opens an HTTP session per client without retries. It checks `waitForSync=false` and the 100 ms RocksDB sync interval. Only the Python driver uses the read-only glibc libraries copied temporarily from the pinned Python image. The server uses its own libraries.
 
 By default the launcher uses the current CPU affinity and runs one, two, and four clients. Set `MMDB_HELPER_CPUS` to the common CPU list when testing a particular core type. Use `--clients 1` for a short check. PostgreSQL is a separate control. SurrealDB embedded shares one SDK handle. Check `peak_in_flight` for overlapping requests. This pilot does not time the workload, test crash recovery, or change the registered studies.
 
@@ -105,7 +108,7 @@ Each row counts deployments in one suite of the [small study](../research/studie
 | `table` | OLAP | 7 | 4 | 4 |
 | `document` | OLTP | 11 | 11 | 1 |
 | `document` | OLAP | 11 | 0 | 0 |
-| `kv` | YCSB | 10 | 10 | 5 |
+| `kv` | YCSB | 10 | 10 | 6 |
 | `lifecycle` | steady state | 10 | 0 | 0 |
 | `ts` | time series | 11 | 0 | 0 |
 | `text` | search | 10 | 10 | 0 |
@@ -116,7 +119,7 @@ Each row counts deployments in one suite of the [small study](../research/studie
 | `graph_snb_bi` | SNB BI | 10 | 0 | 0 |
 | `cross_model` | linked | 10 | 0 | 0 |
 | `vector` | vector | 11 | 0 | 0 |
-| Total | | 151 | 42 | 11 |
+| Total | | 151 | 42 | 12 |
 
 The table analytics row counts the [stand-in check](#concurrent-table-analytics) for SQLite, PostgreSQL, HumemDB embedded, and DuckDB. The separate HumemDB HTTP checks and the PostgreSQL key-value pilot fall outside this roster.
 

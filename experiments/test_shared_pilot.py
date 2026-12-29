@@ -68,7 +68,7 @@ def test_restart_checks_host_identities_before_approval(monkeypatch, streams, ch
     assert child.stdin.getvalue() == "ok\n" * (1 if error else 2)
 
 
-@pytest.mark.parametrize("backend", ["humemdb_http", "surrealdb"])
+@pytest.mark.parametrize("backend", ["humemdb_http", "surrealdb", "arangodb"])
 def test_restart_requires_second_approval(monkeypatch, capsys, backend):
     args = Namespace(backend=backend, clients=[1])
     messages = []
@@ -85,7 +85,7 @@ def test_restart_requires_second_approval(monkeypatch, capsys, backend):
     assert run() == "ok\n" * 6
     rows = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
     assert all([c["servers"][0]["pid"] for c in r["budget_checks"]] == [3, 4] for r in rows)
-    if backend == "surrealdb":
+    if backend in ("surrealdb", "arangodb"):
         messages[2]["restart_verified"] = False
         with pytest.raises(ValueError, match="restart snapshot"):
             run()
@@ -118,7 +118,7 @@ def test_failed_preflight_never_releases_the_driver(monkeypatch):
 def test_cleanup_after_interrupted_start(monkeypatch):
     _, engines = pilot.multi_client.kv_modules()
     calls = []
-    monkeypatch.setattr(pilot, "create_command", lambda *a: ["docker", "create"])
+    monkeypatch.setattr(pilot, "create_command", lambda *a, **kw: ["docker", "create"])
     monkeypatch.setattr(subprocess, "check_output", lambda *a, **kw: CID + "\n")
 
     def cancel(*args, **kwargs):
@@ -127,8 +127,56 @@ def test_cleanup_after_interrupted_start(monkeypatch):
     monkeypatch.setattr(subprocess, "Popen", cancel)
     monkeypatch.setattr(subprocess, "run", lambda cmd, **kw: calls.append(cmd))
     with pytest.raises(SystemExit):
-        pilot.launch(None, engines, "0-3")
+        pilot.launch(Namespace(backend="redis"), engines, "0-3")
     assert calls == [["docker", "rm", "-fv", CID]]
+
+
+@pytest.mark.parametrize("failed", [True, False])
+def test_arango_loader_is_private_and_cleaned(monkeypatch, tmp_path, failed):
+    _, engines = pilot.multi_client.kv_modules()
+    args = Namespace(backend="arangodb", clients=[1])
+    monkeypatch.setattr(pilot, "distribution", lambda _: Namespace(locate_file=lambda _: tmp_path / "site-packages"))
+    monkeypatch.setattr(sys, "base_prefix", str(tmp_path / "cpython-test"))
+    runtime = Path(sys.base_prefix) / "bin"
+    runtime.mkdir(parents=True)
+    (runtime / f"python{sys.version_info.major}.{sys.version_info.minor}").touch()
+    monkeypatch.setenv("MMDB_CELL_CORES", "2")
+    calls = []
+
+    def create(cmd, **kwargs):
+        assert cmd[-2:] == [pilot.BASE, "true"] and "--pull=never" in cmd
+        return CID
+
+    def run(cmd, **kwargs):
+        calls.append(cmd)
+        if cmd[1] == "cp":
+            Path(cmd[-1]).mkdir()
+            if failed:
+                raise subprocess.TimeoutExpired(cmd, 60)
+
+    def launch(args, engines, mask, *, libraries):
+        assert libraries.is_dir() and calls[-1] == ["docker", "rm", "-v", CID]
+        cmd = pilot.create_command(args, engines, mask, libraries=libraries)
+        assert f'type=bind,"src={libraries}",dst=/glibc,readonly' in cmd
+        start = cmd.index("--entrypoint")
+        assert cmd[start + 1 : start + 5] == [
+            "/glibc/ld-linux-x86-64.so.2",
+            engines.ARANGO_IMAGE,
+            "--library-path",
+            "/glibc:/runtime/lib",
+        ]
+        assert not any("LD_LIBRARY_PATH" in a for a in cmd)
+
+    monkeypatch.setattr(subprocess, "check_output", create)
+    monkeypatch.setattr(subprocess, "run", run)
+    monkeypatch.setattr(pilot, "_launch", launch)
+    if failed:
+        with pytest.raises(subprocess.TimeoutExpired):
+            pilot.launch(args, engines, "0-3")
+    else:
+        pilot.launch(args, engines, "0-3")
+    assert calls[-1] == ["docker", "rm", "-v", CID]
+    assert not Path(calls[0][-1]).exists()
 
 
 def test_exiting_helper_is_optional_but_a_missing_server_is_fatal(tmp_path, monkeypatch):

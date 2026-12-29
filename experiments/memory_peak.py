@@ -523,7 +523,8 @@ class Meter:
     """The memory and CPU figures of one cell run, read inside the cell process (humemai/mmdbbench#901).
 
     Set shared_group to the verified parent path in the driver namespace, with the driver directly in that group. In that mode every mark uses the group
-    counters alone. A failed reading invalidates the whole CPU window, and the caller must reject any row with cpu_meter_error.
+    counters. For a database inside the driver, embedded also keeps the process clock for short calls without client processes.
+    A failed group reading invalidates the whole CPU window, and the caller must reject any row with cpu_meter_error.
 
     A thread reads `memory.stat` of the client scope and of every container added with `add_container`, once per `period_s`, and keeps the highest of owned and of file cache, each
     summed over the cgroups at one tick. `reset()` starts the peaks again from now: the harness's own work (copy, hash) is done before it. `stop()` takes the last sample and returns
@@ -542,6 +543,7 @@ class Meter:
         self.cpu_lost = False  # a server's `cpu.stat` could not be read at a mark: the CPU sum lacks it
         self.live_children = False  # client processes run during the timed part: only the scope's counter sees them
         self.shared = shared_group is not None
+        self.embedded = False
         self.external_server = False
         self._shared_last = self._shared_error = None
         if self.shared and self.client_dir and self.client_dir != cgroup_root + shared_group:
@@ -744,6 +746,8 @@ class Meter:
                 raise ValueError("unpaired shared CPU mark")
             if name == "end":
                 t1 = time.perf_counter()
+                if self.embedded:
+                    self.acc[2] += cpu_self_s() - self._ru_start
             current = _shared_snapshot(self.proc_root, self.cgroup_root)
             if current[0][0] != self.client_dir:
                 raise ValueError("shared CPU group changed")
@@ -751,6 +755,8 @@ class Meter:
                 delta = _shared_delta(self._shared_last, current)
             self._shared_last = current
             if name == "start":
+                if self.embedded:
+                    self._ru_start = cpu_self_s()
                 self._open = time.perf_counter()
                 return
             self.acc[0] += t1 - self._open
@@ -779,14 +785,18 @@ class Meter:
                 return {"cpu_source": "shared_cgroup", "cpu_meter_error": error}
             if not parts:
                 return {}
+            # A scheduler tick can exceed a whole short query. Keep the higher
+            # resolution clock only when it covers the entire database and client.
+            process = self.embedded and not self.live_children and wall / parts < self.SCOPE_MIN_PART_S
+            used = ru if process else cg
             out = {
-                "cpu_source": "shared_cgroup",
-                "cpu_window_s": cg,
+                "cpu_source": "rusage" if process else "shared_cgroup",
+                "cpu_window_s": used,
                 "cpu_window_wall_s": wall,
-                "cores_used": cg / wall,
+                "cores_used": used / wall,
             }
             if ops:
-                out["cpu_ms_per_op"] = 1000 * cg / ops
+                out["cpu_ms_per_op"] = 1000 * used / ops
             return out
         if wall <= 0:
             return {}

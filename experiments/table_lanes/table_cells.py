@@ -853,7 +853,7 @@ def run_limited(
     with core.cell_limit(limit) as guard:
 
         def emit_checked(row, hard):
-            if guard.passed():
+            if guard.passed() and row.get("invalid_reason") != core.sq.DRIVER_BUDGET:
                 row.update(core.over_limit_fields(limit))
             return emit(row, hard)
 
@@ -899,8 +899,11 @@ def run_envelope(
                 raise ValueError("explicit group differs from the verified driver scope")
             shared_group = group
         meter = memory_peak.start_meter(shared_group=shared_group)
+        if embedded_scope:
+            meter.embedded = True
     except (OSError, KeyError, ValueError) as exc:
         row.update(outcome="error", valid=False, invalid_reason=core.sq.DRIVER_BUDGET, error=str(exc), metrics={})
+        core.publish_cap_row(row)
         emit(row, hard=False)
         return row
     cell_class = cell["durability_class"]
@@ -947,21 +950,20 @@ def run_envelope(
             # a write row says what the engine ran at: the class, the setting as read back, the loss window and the flag (design 3.0, 6.6)
             row.update(eng.durability_fields())
         row["settings_ok"] = ok
-        budget_error = None
         if embedded_scope:
             try:
                 if cell_budget.driver_fields() != allocation:
                     raise ValueError("driver budget changed during engine open")
                 row["driver_budget_rechecked"] = True
             except (OSError, KeyError, ValueError) as exc:
-                budget_error = str(exc)
+                row.update(
+                    outcome="error", valid=False, invalid_reason=core.sq.DRIVER_BUDGET, error=str(exc), metrics={}
+                )
         core.publish_cap_row(
             row
         )  # untimed, once: the driver completes it into the over-cap row if it has to end the run (#725)
-        if budget_error is not None:
-            row.update(
-                outcome="error", valid=False, invalid_reason=core.sq.DRIVER_BUDGET, error=budget_error, metrics={}
-            )
+        if row.get("invalid_reason") == core.sq.DRIVER_BUDGET:
+            pass  # Skip execution, still close the engine and meter.
         elif not ok:
             row.update({"outcome": "not run", "error": f"settings read back differ: {bad}", "metrics": {}})
         elif cold_start and not pagecache.DROPS.ok():

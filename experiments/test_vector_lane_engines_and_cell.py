@@ -308,6 +308,28 @@ def run(toy, **kw):
     return cell.run_cell("fake_exact", "toy3", 1, "solo", **args)
 
 
+def test_scoped_vector_cell_checks_driver_before_dataset_access(toy, monkeypatch):
+    seen = []
+
+    def evidence(*, memory_key):
+        seen.append(memory_key)
+        return {"driver_budget": {"cpus": "0-3"}}
+
+    monkeypatch.setattr(cell.cell_budget, "driver_fields", evidence)
+    row = run(toy, calibrate=True)
+    assert seen == ["VECLANE_MEM_LIMIT_MB"]
+    assert row["driver_budget"] == {"cpus": "0-3"} and row["outcome"] == "reached"
+
+    def denied(**kw):
+        raise ValueError("unexpected memory.max")
+
+    monkeypatch.setattr(cell.cell_budget, "driver_fields", denied)
+    monkeypatch.setattr(datasets, "load_dataset", lambda *a, **k: pytest.fail("read before budget check"))
+    row = run(toy, calibrate=True)
+    assert row["invalid_reason"] == "driver budget" and row["error"] == "unexpected memory.max"
+    assert row["outcome"] == "error" and "driver_budget" not in row and "timed_t0" not in row
+
+
 def test_calibration_finds_the_smallest_breadth_and_later_reps_reuse_it(toy):
     r1 = run(toy, calibrate=True)
     assert r1["outcome"] == "reached" and r1["operating_breadth"] == 40 and r1["recall10"] == 1.0

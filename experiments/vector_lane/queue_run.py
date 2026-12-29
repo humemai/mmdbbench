@@ -16,6 +16,7 @@ import uuid
 from . import containers, covariates, schedule, verdict
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # experiments/: shared_queue.py
+import hostjob  # noqa: E402
 import memory_peak  # noqa: E402
 import shared_queue as sq  # noqa: E402
 
@@ -240,13 +241,17 @@ def queue_hooks(
             **(env_extra or {}),
         )
         env.pop("MMDB_CELL_NO_QUOTA", None)
+        env.pop(hostjob.DRIVER_SCOPE_ENV, None)
         if not cgroup:  # no scope, so no quota: the row says so (`hostjob.cell_fields`)
             env["MMDB_CELL_NO_QUOTA"] = "1"
         argv = argv_for(job)
         if taskset:
             argv = ["taskset", "-c", cpus] + argv
         if cgroup:
-            argv = sq.cgroup_prefix(need, "vl-" + job["job"], cfg.share if taskset else None) + argv
+            # The same job id can recur in a second pass. Give each launch a private scope.
+            scope = "mmdb-vl-" + exec_id
+            env[hostjob.DRIVER_SCOPE_ENV] = scope + ".scope"
+            argv = sq.cgroup_prefix(need, scope, cfg.share if taskset else None) + argv
         stat0 = covariates.parse_cpu_busy(read_stat() or "")
         return _Child(
             subprocess.Popen(argv, env=env, start_new_session=True),
@@ -270,13 +275,16 @@ def queue_hooks(
         )  # foreign load is read over the timed part, not the copy of the store and the open (#878)
         foreign = covariates.busy_cores(stat_from or child.stat0, stat1, [c for c in stat1 if c not in used])
         outcome = mine[-1].get("outcome") if mine else None
+        # A failed preflight is never a measured timeout or an engine OOM, even at a near-cap peak.
+        bad_budget = bool(mine and mine[-1].get("invalid_reason") == sq.DRIVER_BUDGET)
+        timed_out = child.timed_out and not bad_budget
         # the kernel killed the served engine at its limit: the run's row says it, or the queue read it before it stopped the run
         stopped_oom = getattr(child, "server_oom", False)
         flagged = stopped_oom or bool(mine and mine[-1].get("server_oom_killed"))
         limit = sq.cell_limit_mb(rec["need_mb"], full_mb)
         at_cap = full_mb is not None and limit >= full_mb
         second = [r for r in (change_rows() if change_rows else []) if r.get("exec_id") == child.exec_id]
-        memory_end = (
+        memory_end = not bad_budget and (
             (
                 not child.timed_out
                 and (not mine or outcome in ("error", None))
@@ -319,17 +327,15 @@ def queue_hooks(
                 "throttle_ms"
             ],  # the queue's own delta; a failed end read stays None (not measured), never a later sample (#615)
             "throttle_share": rec.get("throttle_share"),  # recorded for every run, calibration included (#755)
-            "timeout": child.timed_out and not memory_end,
+            "timeout": timed_out and not memory_end,
             "foreign_window": "timed part" if stat_from else "whole run",
-            "outcome": "out of memory"
-            if at_full
-            else ("did not finish" if child.timed_out and not memory_end else None),
+            "outcome": "out of memory" if at_full else ("did not finish" if timed_out and not memory_end else None),
         }
         if memory_end and not at_full:
             record["memory_end"] = True  # the run is repeated at the cap: it counts for nothing (`verdict.run_valid`)
         if stopped_oom:
             record["server_oom_killed"] = True  # there may be no row to carry it
-        if not child.timed_out and not memory_end and mine:
+        if not timed_out and not memory_end and mine:
             ok, why = verdict.run_valid(mine[-1], record if throttle_voids else None, foreign)
             if not ok:
                 record["invalid_reason"] = (
@@ -341,7 +347,7 @@ def queue_hooks(
         if after_run is not None:
             after_run(job, record)
         mine = [r for r in rows() if r.get("exec_id") == child.exec_id]  # read again: the queue log is a row source too
-        if child.timed_out and not memory_end:
+        if timed_out and not memory_end:
             rec["settled"] = (
                 "did not finish"  # the run cap passed: a finished run with no figure; the first one settles the cell (#878)
             )

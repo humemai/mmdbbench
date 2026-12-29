@@ -13,7 +13,9 @@ import shutil
 import time
 import uuid
 
+import cell_budget  # noqa: E402
 import memory_peak  # noqa: E402
+import shared_queue as sq  # noqa: E402
 import numpy as np
 
 from . import changes, containers, covariates, datasets, index_readback, limits, scoped, scoring, store
@@ -387,6 +389,11 @@ def run_cell(
     cpuset = os.environ.get("VECLANE_CPUS")
     row["cpus_ok"] = (sorted(os.sched_getaffinity(0)) == sorted(parse_cpus(cpuset))) if cpuset else None
     row["started_at"] = time.time()
+    try:
+        row.update(cell_budget.driver_fields(memory_key="VECLANE_MEM_LIMIT_MB"))
+    except (OSError, KeyError, ValueError) as exc:
+        row.update(outcome="error", invalid_reason=sq.DRIVER_BUDGET, error=str(exc))
+        return row
     containers.sweep_dead_owners()  # a container that an owner that is gone left behind holds memory the cell may need
     sampler = covariates.Sampler().start()
     meter = (

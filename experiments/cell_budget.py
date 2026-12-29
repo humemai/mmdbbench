@@ -117,7 +117,7 @@ def check(args, proc=Path("/proc"), root=Path("/sys/fs/cgroup")):
     }
 
 
-def check_driver(env, pid, proc=Path("/proc"), root=Path("/sys/fs/cgroup")):
+def check_driver(env, pid, proc=Path("/proc"), root=Path("/sys/fs/cgroup"), *, memory_key="TABLELANES_MEM_LIMIT_MB"):
     """Verify only the run-one process. A server outside its scope has a separate allowance."""
     expected = env[hostjob.DRIVER_SCOPE_ENV]
     parent = _member(proc, pid)["group"]
@@ -128,7 +128,7 @@ def check_driver(env, pid, proc=Path("/proc"), root=Path("/sys/fs/cgroup")):
         parent=parent,
         cpus=cpus,
         cores=int(env.get(hostjob.CELL_CORES_ENV, hostjob.cpus_in(cpus))),
-        memory_mib=int(env["TABLELANES_MEM_LIMIT_MB"]),
+        memory_mib=int(env[memory_key]),
         clients=1,
         client=[pid],
         servers=0,
@@ -138,10 +138,10 @@ def check_driver(env, pid, proc=Path("/proc"), root=Path("/sys/fs/cgroup")):
     return {"cpus": evidence["clients"][0]["cpus"], "limits": evidence["limits"]}
 
 
-def driver_fields():
+def driver_fields(*, memory_key="TABLELANES_MEM_LIMIT_MB"):
     if hostjob.DRIVER_SCOPE_ENV not in os.environ:
         return {}
-    return {"driver_budget": check_driver(os.environ, os.getpid())}
+    return {"driver_budget": check_driver(os.environ, os.getpid(), memory_key=memory_key)}
 
 
 def main(argv=None):

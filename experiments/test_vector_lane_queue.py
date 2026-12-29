@@ -106,6 +106,79 @@ def test_no_row_makes_a_run_invalid(tmp_path):
     )
 
 
+@pytest.mark.parametrize("reservation,limit", [(512, 512), (1124, 768)])
+def test_scoped_vector_budget_and_invalid_attempt_on_resume(tmp_path, monkeypatch, reservation, limit):
+    from vector_lane import __main__ as cli
+
+    env_key = queue_run.hostjob.DRIVER_SCOPE_ENV
+    monkeypatch.setenv(env_key, "inherited.scope")
+    launches = []
+    monkeypatch.setattr(queue_run.subprocess, "Popen", lambda argv, env, **kw: launches.append((argv, env)))
+    rows = []
+    log = tmp_path / "queue.jsonl"
+    job = dict(jobs_of(["x/d1"])["jobs"][0], worker=0)
+
+    def hooks(scoped):
+        return queue_run.queue_hooks(
+            cfg(),
+            lambda j: ["fake"],
+            lambda: rows,
+            log,
+            gate=lambda: (True, 45),
+            cgroup=scoped,
+            full_mb=768,
+            temp_now=lambda: 45,
+            read_stat=lambda: "cpu0 1 0 0 1\n",
+        )
+
+    unscoped, _ = hooks(False)
+    unscoped(job, "0-3", reservation)
+    assert env_key not in launches[-1][1]
+    start, finish = hooks(True)
+    child = start(job, "0-3", reservation)
+    argv, env = launches[-1]
+    scope = "mmdb-vl-" + child.exec_id
+    assert "--unit=" + scope in argv and env[env_key] == scope + ".scope"
+    assert f"MemoryMax={limit}M" in argv and env["VECLANE_MEM_LIMIT_MB"] == str(limit)
+    assert "CPUQuota=200%" in argv and "CPUQuotaPeriodSec=10ms" in argv
+    assert env["MMDB_HELPER_CPUS"] == "0-3"
+    rows.append(
+        dict(exec_id=child.exec_id, outcome="error", mode="parallel", invalid_reason=sq.DRIVER_BUDGET, cpus_ok=False)
+    )
+    child.peak_mib = limit
+    child.p = type("Proc", (), {"returncode": 1})()
+    child.timed_out = reservation > limit
+    rec = dict(
+        worker=0, cpus="0-3", need_mb=reservation, extra=False, t0=0, t1=1, overlaps=[], busy_fraction=1, throttle_ms=0
+    )
+    assert finish(job, child, rec) == sq.DRIVER_BUDGET
+    records = queue_run.read_log(log)
+    assert records[0]["invalid_reason"] == sq.DRIVER_BUDGET
+    assert not records[0]["timeout"] and not records[0].get("memory_end") and not records[0]["outcome"]
+    assert "settled" not in rec
+    assert queue_run.learn_peaks(records, rows, full_mb=768) == {}
+    path = tmp_path / "rows.jsonl"
+    path.write_text(json.dumps(rows[0]) + "\n")
+    assert cli.valid_have(path, log, False) == {} and cli.valid_settled(path, log) == {}
+
+
+@pytest.mark.parametrize("reason,expected", [(sq.DRIVER_BUDGET, "not run"), ("error", "broken")])
+def test_verdict_distinguishes_driver_failures_from_engine_errors(tmp_path, capsys, reason, expected):
+    from vector_lane import __main__ as cli
+
+    cid = "humemdb/sift1m"
+    control = {"cell": cid, "copy": cid + "@aa"}
+    (tmp_path / "queue.json").write_text(json.dumps({"control": control}))
+    with (tmp_path / "rows.jsonl").open("w") as rows, (tmp_path / "queue.jsonl").open("w") as log:
+        for i in range(sq.MAX_OWN_INVALID):
+            row = dict(job=f"q{i}", mode="parallel", outcome="error", invalid_reason=reason)
+            print(json.dumps(row), file=rows)
+            print(json.dumps(dict(job=row["job"], cell=cid, foreign_busy_cores=0)), file=log)
+    cli.main(["verdict", "--out-dir", str(tmp_path)])
+    cell = json.loads(capsys.readouterr().out)["cells"][cid]
+    assert cell["attempts"] == sq.MAX_OWN_INVALID and cell["outcome"] == expected
+
+
 def test_each_cell_gets_its_worker_environment_and_cpus(tmp_path):
     out_file = tmp_path / "env.txt"
     code = (

@@ -31,7 +31,7 @@ The [memory figures](docs/results-schema.md) add the client and server readings 
 
 For equal-budget comparisons, the driver, all clients, and every service must share one CPU quota and one memory ceiling. The [live budget check](docs/multi-client.md#one-budget-for-the-whole-test) accepts a single container for the whole test and detects separate Docker allowances. Existing runs retain their original limits. The [table cell meter](docs/results-schema.md#shared-cgroup-accounting) can report one CPU total for a verified shared group. This option requires a launcher that verifies placement. The existing queue still uses separate limits. Each limit stops at the cell cap even when the queue reserves an additional memory margin.
 
-Before engine open, scoped cells using the table driver [verify the driver's live limits](docs/results-schema.md#shared-cgroup-accounting). This check covers the driver only. Separate database containers still need a common parent before the result qualifies for an equal-budget comparison.
+Before opening the database, scoped cells in the table and vector queues [verify the driver's live limits](docs/results-schema.md#shared-cgroup-accounting). This check covers the driver only. Separate database containers still need a common parent before the result qualifies for an equal-budget comparison.
 
 ## Lanes
 

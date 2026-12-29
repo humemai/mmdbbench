@@ -849,7 +849,7 @@ def cmd_verdict(a):
             valid.setdefault(cid, []).append(dict(r, _end=rec.get("end") or rec.get("start") or 0.0))
         else:
             refused.setdefault(cid, []).append(r)  # no figure, but it says which durability setting ran
-        if not ok and not why.startswith(("foreign", sq.THROTTLE_PREFIX, "wrong cpus")):
+        if not ok and not why.startswith((*sq.HOST_REASONS, "wrong cpus")):
             invalid.setdefault(cid, []).append(why)  # invalid for the cell's own reason (an error), not the host's
     # a run that ended with no row of its own and counts as finished (the run cap, out of memory at the full cap) is a censored run of its cell (#878)
     for rec in qlog:

@@ -617,3 +617,7 @@ The EX63 thread audit ran 52 probes under a two-core quota, first with two perfo
 The [active harness](../experiments/humemdb.env) uses HumemDB 0.10.0 for all lanes ([#1104](https://github.com/humemai/mmdbbench/issues/1104)). This supersedes earlier lane version choices for new runs. The [registered study](../research/studies/small-pass-20261227/README.txt) retains 0.8.1. Keep its stores, qualification records, and calibration peaks separate from the new deployment. Before timing, check the matching SQLite version and compile options, rebuild the affected stores, and repeat qualification and calibration.
 
 The embedded adapter uses the file API. [HTTP qualification](https://github.com/humemai/mmdbbench/issues/1102) needs separate checks for sessions, atomicity, and the total resources used by the client and server. An embedded result cannot stand in for a server result.
+
+## Comparing deployments under one budget (2026-12-29)
+
+The separate quotas in the earlier [thread audit](#two-cores-of-cpu-time-per-worker-for-the-small-mixed-pass-2026-12-27) let a server and driver together consume more than an embedded test. Summing usage cannot prevent that. For [equal-budget results](methodology.md#memory-and-cores), require one verified ceiling across the entire deployment ([#1112](https://github.com/humemai/mmdbbench/issues/1112)). Keep the original runs under their original limits.

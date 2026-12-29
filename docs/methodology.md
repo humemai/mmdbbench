@@ -4,11 +4,16 @@ For the [next small pass](https://github.com/humemai/mmdbbench/issues/794), free
 
 ## The rules
 
-- Compare one client within a lane and deployment class, with the same data, tasks, machine, and resource limits. Check answers against the reference. Publish queries, schemas, equivalent indexes, and settings [before timing](decisions.md#the-author-sets-up-every-database-and-publishes-the-setup-2026-12-24).
-- Pin [public releases](licenses.md) and [image digests](../experiments/COMPARATORS.md). Record the version and applicable digest in each row. Correct a setup error on the same release and retain the original result and explanation. A database fix requires a new release. Never mix versions in a cell.
-- Use [bounded durability](next-design.md#66-durability-settings) with one strict check per write lane except vectors, which use bounded only. Disclose loss windows and mark engines that always sync as stricter.
-- Drop each store's files from the page cache before queries. Redis serves from memory. In lifecycle tests only the cold reopen drops cache. Use the lane's registered warm-up.
-- Mix lanes in a permuted order. For each cell and A/A copy report the median and range of three valid runs. Keep wide spreads. The range describes the sample. [B1](preregistration-draft.md#when-two-cells-differ) requires disjoint ranges and a ratio of at least 1.3 to call a difference. This is a reporting convention, not a significance test or stopping rule.
+1. Compare one client within a lane and deployment class on the same tasks, data, and machine.
+2. Check answers against the reference. A wrong answer gets no speed figure.
+3. [Publish settings](decisions.md#the-author-sets-up-every-database-and-publishes-the-setup-2026-12-24), schemas, and queries before timing. Match indexes by effect wherever supported.
+4. Verify [one resource budget](#memory-and-cores) per test. Use [bounded durability](next-design.md#66-durability-settings) with one strict check per write lane except vectors, which use bounded only. Disclose loss windows and mark engines that always sync as stricter.
+5. Mix lanes in a permuted order. Report the median and range of three valid runs per cell and A/A copy. Keep wide spreads. [B1](preregistration-draft.md#when-two-cells-differ) requires disjoint ranges and a ratio of at least 1.3 to call a difference. This is a reporting convention, not a significance test or stopping rule.
+6. Apply the same [limits](#time-limits) to every engine in a lane. Keep censored rows.
+7. Report every engine's failures under the same [stopping rules](#when-to-stop). Investigate harness faults separately.
+8. Pin [releases](licenses.md) and image digests ([ArcadeDB server](../experiments/arcadedb_build.py), [other engines](../experiments/COMPARATORS.md)). Record the version and applicable digest in each row. Never mix versions in a cell.
+9. Drop each store's files from the page cache before queries. Redis serves from memory. In lifecycle tests only the cold reopen drops cache. Use the lane's registered warm-up.
+10. Correct a setup error on the same release and retain the original result and explanation. A database fix requires a new release.
 
 ## Money and dates
 
@@ -24,7 +29,7 @@ In the table lanes each database stores a column in the type its own documentati
 
 ## Memory and cores
 
-**One budget per test.** Verify that the driver, clients, and services share both [cgroup limits](https://docs.kernel.org/admin-guide/cgroup-v2.html) with no swap. [Check placement](multi-client.md#one-budget-for-the-whole-test) at startup and after restart. The table and vector queues can [verify the driver](results-schema.md#shared-cgroup-accounting). Where a server still has an independent allowance, exclude that setup from equal-budget comparisons ([#1112](https://github.com/humemai/mmdbbench/issues/1112)). Adding memory samples cannot enforce a limit.
+**Eligibility for equal budgets.** The current mixed queue gives the driver and each separate server independent CPU and memory allowances. Before including a deployment, verify that the driver, clients, and services share both [cgroup limits](https://docs.kernel.org/admin-guide/cgroup-v2.html) with no swap. [Check placement](multi-client.md#one-budget-for-the-whole-test) at startup and after restart. The table and vector queues can [verify the driver](results-schema.md#shared-cgroup-accounting). That check alone cannot qualify a separate server ([#1112](https://github.com/humemai/mmdbbench/issues/1112)).
 
 **Parallelism.** Allow two cores of CPU time per test (20 ms per 10 ms period) so a query can use parallel execution. Up to four tests share all eight performance cores, subject to memory. Keep efficiency cores out of the pass. The quota limits CPU time, not thread count. [Audit worker pools](decisions.md#two-cores-of-cpu-time-per-worker-for-the-small-mixed-pass-2026-12-27) separately. Record the CPU features and use the published builds, including their [SIMD differences](https://github.com/humemai/mmdbbench/issues/887). Compile SQLite `vec1` with AVX2 and FMA.
 
@@ -63,7 +68,8 @@ The [small load limit](decisions.md#how-the-limits-are-chosen-and-the-larger-siz
 
 - Repeat a load or untimed query check that exceeded its limit beside other jobs [once in isolation](decisions.md#a-limit-passed-beside-other-jobs-is-tried-once-more-2026-12-24). Use the second outcome.
 - In the [timed queue](../experiments/shared_queue.py), stop that cell on a wrong answer, a limit breach, a recorded noncompletion, or exhaustion of the full memory cap. Keep the outcome without a speed figure. A wrong answer also stops the A/A counterpart. Score vector `changing_top10` separately.
-- Retry a memory failure below the full cap at the full cap. Replace documented interference, including foreign load above 0.5 busy core or host thermal throttling above 3% of wall time. Investigate harness failures separately. A slow valid run counts.
+- Keep errors and crashes. Three invalid attempts attributable to the cell mark it `broken` with reasons. Three consecutive top-up blocks without progress on short cells stop the pass. Report incomplete cells.
+- Retry a memory failure below the full cap at the full cap. Replace documented interference, including foreign load above 0.5 busy core or host thermal throttling above 3% of wall time. A slow valid run counts.
 - [Sustained vectors](streaming-vector.md#search-and-scoring) have a separate qualification rule. Stop a stream when its full-trace search p99 can no longer pass. The first valid failure ends that target's pair at that size and dataset. Do not apply this latency gate to other lanes.
 
 ## The lanes and their rule files
@@ -83,6 +89,8 @@ Each rule file starts from the lane's first registration and adds dated amendmen
 | lifecycle | [PREREG-lifecycle-lane.md](https://github.com/humemai/mmdbbench/blob/main/experiments/lifecycle_lane/PREREG-lifecycle-lane.md) |
 
 The table lanes also run the five TPC-C transactions, on 10 warehouses. The databases of each lane are in [The next design, 6.1](next-design.md#61-roster-per-lane), and what is tested in [coverage](coverage.md). Embedded and server databases are ranked apart ([deployment classes](preregistration-draft.md#deployment-classes)). The rules for [the databases we maintain](preregistration-draft.md#engines-we-maintain) also hold.
+
+The [26.12 instrument](https://github.com/humemai/mmdbbench/blob/30f235b0431d4f0316eb4c5ee7b173313e34fb36/docs/methodology.md#the-2026-11-instrument) describes the minimal HTTP client for served ArcadeDB. Its [cross-model declarations](https://github.com/humemai/mmdbbench/blob/30f235b0431d4f0316eb4c5ee7b173313e34fb36/docs/methodology.md#the-cross-model-transaction) define the `MODELS` vocabulary.
 
 ## Who makes this
 

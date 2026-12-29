@@ -612,7 +612,9 @@ Every query and base vector file was read completely. A row is non-finite when i
 
 ## The next small pass
 
-The next small pass is one kit, `research/studies/small-pass-20261227`. It runs the table, document, key-value, lifecycle, time series, text search, graph, cross-model, and vector lanes at the small size only, with every suite of [#993](https://github.com/humemai/mmdbbench/issues/993) (the graph lanes add LSQB, LDBC SNB Interactive v1, and LDBC SNB BI), in one [mixed parallel pass](#mixed-parallel-pass-one-queue-over-several-lanes). There is no solo pass. Every cell (one database, one operation or query) runs until it has 3 valid runs. Run 26.12.1 selects only one-client cells for calibration and timing, including TPC-C and YCSB. The lane planners can list other client counts. The kit filters them out of the dry run and runs the mixed queue with `--part one`. `config.env` of the kit names the commit it runs at. [Coverage](coverage.md) describes the capabilities of the lanes across studies.
+For the [26.12.1 answer checksums](../research/studies/small-pass-20261227/ANSWERS.sha256), hash the uncompressed contents of `golden.json.gz`. The time series `params.json` includes a manifest hash that can change with a local path even when answers match.
+
+The [26.12.1 kit](../research/studies/small-pass-20261227/README.txt) specifies the earlier small pass. It runs the table, document, key-value, lifecycle, time series, text search, graph, cross-model, and vector lanes at the small size only, with every suite of [#993](https://github.com/humemai/mmdbbench/issues/993) (the graph lanes add LSQB, LDBC SNB Interactive v1, and LDBC SNB BI), in one [mixed parallel pass](#mixed-parallel-pass-one-queue-over-several-lanes). There is no solo pass. Every cell (one database, one operation or query) runs until it has 3 valid runs. Run 26.12.1 selects only one-client cells for calibration and timing, including TPC-C and YCSB. The lane planners can list other client counts. The kit filters them out of the dry run and runs the mixed queue with `--part one`. `config.env` of the kit names the commit it runs at. [Coverage](coverage.md) describes the capabilities of the lanes across studies.
 
 `config.env` of the kit lists the databases of every lane, and `run_ab.sh` holds the steps: one label per step, `OUT=<label> bash run_ab.sh`, in the order that `README.txt` of the kit gives.
 
@@ -900,6 +902,8 @@ $CM analyze --data-root $ROOT --work $W --run-name 26.12.1
 `experiments/cross_model_lane/run_ab.sh` runs the same steps as one claim per phase for a host's Worker. The smoke runs every step on a tiny stand-in data root and prints one line per cell and engine from the rows it wrote (it is never a result of the study): `$CM smoke --work $HOME/build-scratch/cross_model_lane-smoke`. The adapter smoke of CI runs it per engine: `uv run --no-project python -I experiments/adapter_ci.py run --lane cross_model --backend humemdb`.
 
 ## Mixed parallel pass: one queue over several lanes
+
+The existing queue limits separate servers independently. For a fresh equal-budget comparison, [verify the whole deployment](methodology.md#memory-and-cores) before calibration. The driver checks one Docker snapshot for foreign containers. Label servers and helpers, including volume copies, with the study or the exact job under Humem Ops. A foreign container invalidates the attempt.
 
 For the first calibration of a new comparison, start with separate work directories for the mixed queue and each lane. Prepare and qualify the stores there. Build the first lane schedules with the memory cap as the fallback and no earlier solo or calibration measurements. The table driver marks these schedules as `unmeasured`. Rebuild older schedules that lack this marker.
 

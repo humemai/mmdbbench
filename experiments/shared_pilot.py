@@ -242,7 +242,8 @@ def relay(child, cid, args, mask):
             continue
         if row["backend"] != args.backend or (row["clients"], row["mode"]) != next(expected, None):
             raise ValueError("unexpected trial")
-        if row["ok"] and len(evidence) != (2 if args.backend == "humemdb_http" and not table else 1):
+        restart = args.backend == "humemdb_http" and (not table or bool(streams))
+        if row["ok"] and len(evidence) != (2 if restart else 1):
             raise ValueError("missing or extra budget checks")
         print(json.dumps({**row, "budget_checks": evidence}), flush=True)
         if not row["ok"]:

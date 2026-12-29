@@ -168,3 +168,20 @@ def test_private_store_lifetime(tmp_path, monkeypatch):
         pilot.launch(args, engines, "0-3")
     assert (stores[1] / "fixture.db").is_file()
     assert sentinel.read_text() == "keep"
+
+
+def test_http_stream_needs_budget_checks_for_load_and_reopen(monkeypatch, capsys):
+    args = Namespace(backend="humemdb_http", clients=[1], tpch_streams=["data", "bundle"])
+    messages = [{"driver": 2, "server": 3}, {"backend": args.backend, "clients": 1, "mode": "tpch", "ok": True}]
+    monkeypatch.setattr(pilot, "verify", lambda *a: a[-1])
+
+    def run():
+        child = Namespace(stdout=map(json.dumps, messages), stdin=io.StringIO(), wait=lambda: 0)
+        pilot.relay(child, CID, args, "0-3")
+
+    with pytest.raises(ValueError, match="budget checks"):
+        run()
+    messages.insert(1, {"driver": 2, "server": 4})
+    run()
+    row = json.loads(capsys.readouterr().out)
+    assert [c["server"] for c in row["budget_checks"]] == [3, 4]

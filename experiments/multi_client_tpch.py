@@ -1,7 +1,9 @@
 """Concurrent Q15 and Q17 correctness cases on a small, shared SQL fixture (#1138)."""
 
 from contextlib import closing, contextmanager, ExitStack
+import csv
 from hashlib import sha256
+from itertools import batched
 from pathlib import Path
 import sys
 import tempfile
@@ -78,6 +80,36 @@ class Session:
         return True
 
 
+def check_wal(engine):
+    if engine.query("PRAGMA journal_mode")[0][0] != "wal" or engine.query("PRAGMA synchronous")[0][0] != 1:
+        raise RuntimeError("expected WAL and synchronous=NORMAL")
+
+
+def upload(engine, data, root, counts):
+    """Upload the checked fixture via the server API, using the embedded loader's batch size."""
+    check_wal(engine)
+    for name in tc.tpch.LOAD_ORDER:
+        cols = tc.tpch.TABLES[name]
+        ddl = ", ".join(f"{col} {engine.TYPES[kind]}" for col, kind in cols)
+        engine.exec(f"CREATE TABLE {name} ({ddl})")
+        total = 0
+        for rows in batched(tc.tpch.read_text_rows(data / f"{name}.tbl", name), hdb.BATCH):
+            with tempfile.NamedTemporaryFile(mode="w", dir=root, suffix=".csv", newline="", encoding="utf-8") as f:
+                writer = csv.writer(f)
+                writer.writerow(col for col, _ in cols)
+                writer.writerows(rows)
+                f.flush()
+                if engine.cx.import_file(f.name, table=name).rows != len(rows):
+                    raise ValueError(f"{name}: server import count differs from batch")
+            total += len(rows)
+        if total != counts[name]:
+            raise ValueError(f"{name}: table load count differs from the reference")
+    for name, cols, unique in tc.tpch.INDEXES:
+        index = tc.tpch.index_name(name, cols, unique)
+        engine.exec(f"CREATE {'UNIQUE ' if unique else ''}INDEX {index} ON {name} ({', '.join(cols)})")
+    engine.exec("ANALYZE")
+
+
 @contextmanager
 def store(filename, backend, cell, initial, number, bindings, *, suite=None):
     if backend == "postgresql":
@@ -122,7 +154,13 @@ def store(filename, backend, cell, initial, number, bindings, *, suite=None):
     else:
         engine = tc.engines.SQLiteEngine() if sqlite else hdb.HumemDBEngine()
         filename = str(Path(filename).parent / engine.FILE)
-        if engine.load(str(suite.data), str(Path(filename).parent))["rows"] != initial:
+        if http:
+            with (
+                driver._http_server(filename, cell.check) as (url, token),
+                closing(humemdb.connect(url, token=token, timeout=driver.DEADLINE)) as engine.cx,
+            ):
+                upload(engine, suite.data, Path(filename).parent, initial)
+        elif engine.load(str(suite.data), str(Path(filename).parent))["rows"] != initial:
             raise ValueError("table load counts differ from the reference")
 
     with ExitStack() as stack:
@@ -141,8 +179,7 @@ def store(filename, backend, cell, initial, number, bindings, *, suite=None):
                     engine.exec("PRAGMA synchronous=NORMAL")
                 if not http:
                     engine.exec(f"PRAGMA busy_timeout={driver.DEADLINE * 1000}")
-                if engine.query("PRAGMA journal_mode")[0][0] != "wal" or engine.query("PRAGMA synchronous")[0][0] != 1:
-                    raise RuntimeError("expected WAL and synchronous=NORMAL")
+                check_wal(engine)
                 yield (Session(engine, number, bindings) if suite is None else suite.session(engine)), cx
 
         yield connect

@@ -165,12 +165,14 @@ def test_sf1_is_cold_only_and_never_accepts_crossed_inputs(tmp_path, monkeypatch
     large = tmp_path / "sf1.json"
     bundle = json.loads(small.read_text())
     bundle["rows"]["region"] = 1
+    bundle["answers"][2][15] = [["2"]] * 7
     large.write_text(json.dumps(bundle))
     monkeypatch.setattr(streams, "SF1_BUNDLE", streams.digest(bundle))
     table = data / "region.tbl"
     table.write_text("0|NORTH|test|\n")
     monkeypatch.setattr(streams, "SF1_DATA", streams.data_hash(data))
-    assert streams.Suite(data, large, "sqlite", cold=True).bundle == streams.SF1_BUNDLE
+    suite = streams.Suite(data, large, "sqlite", cold=True)
+    assert suite.bundle == streams.SF1_BUNDLE and suite.row_limit == 8
     with pytest.raises(ValueError, match="unexpected TPC-H"):
         streams.Suite(data, large, "sqlite")
     with pytest.raises(ValueError, match="unexpected TPC-H"):
@@ -178,7 +180,8 @@ def test_sf1_is_cold_only_and_never_accepts_crossed_inputs(tmp_path, monkeypatch
     table.write_bytes(b"")
     with pytest.raises(ValueError, match="unexpected TPC-H"):
         streams.Suite(data, large, "sqlite", cold=True)
-    assert streams.Suite(data, small, "sqlite", cold=True).bundle == streams.BUNDLE
+    small_suite = streams.Suite(data, small, "sqlite", cold=True)
+    assert small_suite.bundle == streams.BUNDLE and small_suite.row_limit is None
 
 
 def test_http_upload_survives_restart_without_an_embedded_load(tmp_path, monkeypatch):

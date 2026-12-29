@@ -98,6 +98,7 @@ def test_cold_query_requires_private_mount_and_one_client(monkeypatch, capsys):
 def test_first_binding_and_shared_meter(tmp_path, monkeypatch):
     suite = Namespace(
         bundle="checked",
+        row_limit=None,
         counts={"t": 1},
         data="tables",
         forms={1: "suite"},
@@ -170,10 +171,10 @@ def test_query_service_uses_the_executor_cap(monkeypatch):
     monkeypatch.setattr(cold.table.driver, "_http_server", server)
     monkeypatch.setattr(cold.table, "check_wal", Mock())
     monkeypatch.setattr(hdb, "connect", connect)
-    engine = cold.HTTP(Mock())
+    engine = cold.HTTP(Mock(), row_limit=18001)
     try:
         engine._connect("path")
-        server.assert_called_once_with("path", engine.check_budget, time_limit=cold.tc.core.CAP_S)
+        server.assert_called_once_with("path", engine.check_budget, time_limit=cold.tc.core.CAP_S, row_limit=18001)
         connect.assert_called_once_with("url", token="token", timeout=cold.tc.core.CAP_S)
     finally:
         engine.close()

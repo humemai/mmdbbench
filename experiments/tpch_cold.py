@@ -20,9 +20,10 @@ class HTTP(table.hdb.HumemDBEngine):
     has_txn = False
     TPCC = False
 
-    def __init__(self, check, **kwargs):
+    def __init__(self, check, *, row_limit=None, **kwargs):
         super().__init__(**kwargs)
         self.check_budget = check
+        self.row_limit = row_limit
         self.stack = ExitStack()
 
     def upload_store(self, suite, store):
@@ -45,7 +46,7 @@ class HTTP(table.hdb.HumemDBEngine):
 
         self.humemdb = humemdb
         url, token = self.stack.enter_context(
-            table.driver._http_server(path, self.check_budget, time_limit=tc.core.CAP_S)
+            table.driver._http_server(path, self.check_budget, time_limit=tc.core.CAP_S, row_limit=self.row_limit)
         )
         self.cx = self.stack.enter_context(closing(humemdb.connect(url, token=token, timeout=tc.core.CAP_S)))
         table.check_wal(self)
@@ -54,7 +55,7 @@ class HTTP(table.hdb.HumemDBEngine):
         self.stack.close()
 
 
-def engine_for(backend, cell):
+def engine_for(backend, cell, *, row_limit=None):
     options = dict(mem_gb=cell.memory_mib / 1024, durability="bounded")
     if backend == "duckdb":
         import duckdb
@@ -73,7 +74,7 @@ def engine_for(backend, cell):
     if humemdb.sqlite_version != sqlite_pin.VERSION or humemdb.__version__ != table.hdb.PINNED:
         raise ValueError("unexpected HumemDB or SQLite version")
     if backend == "humemdb_http":
-        return HTTP(cell.check, **options)
+        return HTTP(cell.check, row_limit=row_limit, **options)
     if backend == "humemdb":
         return table.hdb.HumemDBEngine(**options)
     raise ValueError("unsupported cold query deployment")
@@ -136,7 +137,7 @@ def pilot(backend, clients, *, cell, inputs, number):
         (work / f"q{number}.json").write_text(json.dumps(answers))
         row = tc.execute(
             desc,
-            engine_for(backend, cell),
+            engine_for(backend, cell, row_limit=suite.row_limit),
             str(store),
             str(run),
             {name: {"form": suite.forms[number]}},
@@ -166,6 +167,8 @@ def pilot(backend, clients, *, cell, inputs, number):
         report = {k: v for k, v in row.items() if k in fields or k.startswith(("cache_drop_", "mem_", "cpu_"))}
         report.pop("cpu_s", None)  # process lifetime, not the shared CPU window
         report.pop("cpu_ms_per_op", None)
+        if backend == "humemdb_http" and suite.row_limit is not None:
+            report["http_row_limit"] = suite.row_limit
     yield dict(
         backend=backend, clients=1, mode="tpch_cold", query=number, bundle=suite.bundle, ok=passed(row), report=report
     )

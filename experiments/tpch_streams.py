@@ -127,6 +127,11 @@ class Suite:
         if self.bundle not in allowed or data_hash(self.data) != allowed[self.bundle]:
             raise ValueError("unexpected TPC-H streams, answers, or tables")
         self.counts = bundle["rows"]
+        # Use the same ceiling across SF1 queries, one row beyond the longest
+        # checked answer so that an extra row remains observable.
+        self.row_limit = (
+            1 + max(len(rows) for refs in bundle["answers"] for rows in refs) if self.bundle == SF1_BUNDLE else None
+        )
         self.first_queries = bundle["queries"][0]
         self.bindings = {}
         if backend in ("duckdb", "postgresql"):

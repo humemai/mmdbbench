@@ -203,6 +203,8 @@ TMPDIR="$HOME/build-scratch" MMDB_CELL_CORES=1 uv run --no-project --python 3.13
 
 SF1 uses `qgen -s 1` with the same seed schedule. Preparation checks separate hashes for the data, SQL, and answer bundle at each scale. The cold check verifies the tables against the bundle before loading and records the bundle digest in its output. The queries use the first stream’s parameters and DuckDB references. These checks do not replace qualification on the validation queries or produce TPC Benchmark Results.
 
+The first SF1 Q16 answer exceeds the HumemDB HTTP server’s default row limit. For every SF1 cold check, the query server uses one row more than the longest reference across the four streams. The report records this as `http_row_limit`. The client still checks the entire answer. The server’s byte limit and the stand-in settings stay unchanged.
+
 Pick a template from 1 through 22. For example, this checks Q15.
 
 ```sh

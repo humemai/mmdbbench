@@ -7,8 +7,10 @@ import os
 from pathlib import Path
 import re
 import signal
+import shutil
 import subprocess
 import sys
+import tempfile
 from importlib.metadata import distribution
 
 HERE = Path(__file__).resolve().parent
@@ -17,6 +19,7 @@ import cell_budget  # noqa: E402
 import hostjob  # noqa: E402
 import memory_peak  # noqa: E402
 import multi_client  # noqa: E402
+import pagecache  # noqa: E402
 
 BASE = "python@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016"
 SERVED = {"redis", "postgresql", "humemdb_http"}
@@ -28,6 +31,7 @@ class Cell:
 
     memory_mib = MEMORY_MIB
     cpu_window = staticmethod(memory_peak.shared_cpu_window)
+    store_dir = None
 
     @staticmethod
     def check(server):
@@ -61,8 +65,22 @@ class Cell:
                     errors.append(f"server exit {child.returncode}")
 
 
+def store_mounted(mountinfo="/proc/self/mountinfo"):
+    # A bind mount can have the same device as the container root.
+    with open(mountinfo) as mounts:
+        return any(line.split()[4] == "/store" for line in mounts)
+
+
 def inside(args):
     os.nice(15)
+    cell = Cell()
+    if getattr(args, "bind_store", False):
+        root = Path("/store")
+        info = root.stat()
+        if not store_mounted() or info.st_uid != os.getuid() or info.st_mode & 0o077 or any(root.iterdir()):
+            raise RuntimeError("expected a fresh private store mount")
+        pagecache.check_placement(root)
+        cell.store_dir = root
     pilot = multi_client.pilot
     kwargs = {}
     if args.tpch_streams:
@@ -76,14 +94,14 @@ def inside(args):
         pilot = multi_client_tpch.pilot
         kwargs["directory"] = args.tpch_dir
     for count in args.clients:
-        for row in pilot(args.backend, count, cell=Cell(), **kwargs):
+        for row in pilot(args.backend, count, cell=cell, **kwargs):
             print(json.dumps(row), flush=True)
             if not row["ok"]:
                 return 1
     return 0
 
 
-def create_command(args, engines, mask):
+def create_command(args, engines, mask, store=None):
     image = {"redis": engines.KVRedis.IMAGE, "postgresql": engines.KVPostgres.IMAGE}.get(args.backend, BASE)
     if not re.fullmatch(r"[\w./:-]+@sha256:[0-9a-f]{64}", image):
         raise ValueError("the shared pilot requires a pinned image digest")
@@ -105,10 +123,11 @@ def create_command(args, engines, mask):
     ):
         raise ValueError("use a uv-managed Python and a separate environment for packages")
 
-    def bind(source, target):
+    def bind(source, target, *, writable=False):
         # Docker parses --mount as CSV, including the src= prefix.
         escaped = str(source).replace('"', '""')
-        return ["--mount", f'type=bind,"src={escaped}",dst={target},readonly']
+        mode = "" if writable else ",readonly"
+        return ["--mount", f'type=bind,"src={escaped}",dst={target}{mode}']
 
     mounts = []
     flags = []
@@ -122,6 +141,9 @@ def create_command(args, engines, mask):
     elif getattr(args, "tpch_dir", None):
         mounts = bind(Path(args.tpch_dir).resolve(strict=True), "/queries")
         flags = ["--tpch-dir", "/queries"]
+    if store is not None:
+        mounts += bind(store, "/store", writable=True)
+        flags.append("--bind-store")
     return [
         "docker",
         "create",
@@ -231,11 +253,19 @@ def relay(child, cid, args, mask):
 
 
 def launch(args, engines, mask):
-    cmd = create_command(args, engines, mask)
+    parent = getattr(args, "store_parent", None)
+    store = None
+    identity = None
     cid = None
     child = None
     try:
         with engines.tl.term_deferred():
+            if parent is not None:
+                parent = Path(parent).resolve(strict=True)
+                pagecache.check_placement(parent)
+                store = Path(tempfile.mkdtemp(prefix="mmdb-store-", dir=parent))
+                identity = store.lstat()
+            cmd = create_command(args, engines, mask, store)
             output = subprocess.check_output(cmd, text=True, start_new_session=True).strip()
             if not re.fullmatch("[0-9a-f]{64}", output):
                 raise ValueError("invalid container ID")
@@ -259,6 +289,13 @@ def launch(args, engines, mask):
                         timeout=30,
                         start_new_session=True,
                     )
+                if identity is not None:
+                    if not os.path.samestat(identity, store.lstat()):
+                        raise RuntimeError("private store changed during trial")
+                    if cid:
+                        shutil.rmtree(store)
+                    else:
+                        store.rmdir()
             finally:
                 if child:
                     child.kill()
@@ -272,12 +309,18 @@ def main():
     parser.add_argument("backend", choices=(*multi_client.PILOT, "duckdb"))
     parser.add_argument("--clients", type=int, choices=multi_client.COUNTS, nargs="+", default=multi_client.COUNTS)
     parser.add_argument("--inside", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--bind-store", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--store-parent", type=Path, help="place a private table store under this host directory")
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--tpch-dir", help="run table analytics using the directory of TPC-H validation queries")
     group.add_argument(
         "--tpch-streams", nargs=2, metavar=("TABLES", "ANSWERS"), help="run all TPC-H templates on the stand-in"
     )
     args = parser.parse_args()
+    if args.bind_store and not args.inside:
+        parser.error("--bind-store is internal")
+    if args.store_parent is not None and (args.inside or not (args.tpch_dir or args.tpch_streams)):
+        parser.error("--store-parent requires a host table pilot")
     if args.tpch_dir is not None or args.tpch_streams is not None:
         allowed = {"sqlite", "humemdb", "humemdb_http"}
         if args.tpch_streams:

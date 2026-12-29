@@ -3,6 +3,7 @@
 from argparse import Namespace
 import io
 import json
+import csv
 from pathlib import Path
 import signal
 import subprocess
@@ -110,3 +111,60 @@ def test_exiting_helper_is_optional_but_a_missing_server_is_fatal(tmp_path, monk
     gone.add(57)
     with pytest.raises(ValueError, match="missing"):
         pilot.verify(*args)
+
+
+def test_store_mount_uses_exact_mountpoint_on_same_device(tmp_path):
+    info = tmp_path / "mountinfo"
+    info.write_text("1 0 8:1 / / rw - ext4 /dev/sda1 rw\n2 1 8:1 /store /store2 rw - ext4 /dev/sda1 rw\n")
+    assert not pilot.store_mounted(info)
+    with info.open("a") as f:
+        f.write("3 1 8:1 /private /store rw - ext4 /dev/sda1 rw\n")
+    assert pilot.store_mounted(info)
+
+
+def test_private_store_lifetime(tmp_path, monkeypatch):
+    _, engines = pilot.multi_client.kv_modules()
+    parent = tmp_path / 'ssd,"quoted"'
+    parent.mkdir()
+    sentinel = parent / "existing"
+    sentinel.write_text("keep")
+    args = Namespace(backend="sqlite", clients=[1], store_parent=parent, tpch_dir=tmp_path)
+    monkeypatch.setattr(pilot.pagecache, "check_placement", lambda path: "ext4")
+    monkeypatch.setattr(pilot, "distribution", lambda _: Namespace(locate_file=lambda _: tmp_path / "site-packages"))
+    monkeypatch.setattr(sys, "base_prefix", str(tmp_path / "cpython-test"))
+    runtime = Path(sys.base_prefix) / "bin"
+    runtime.mkdir(parents=True)
+    (runtime / f"python{sys.version_info.major}.{sys.version_info.minor}").touch()
+    monkeypatch.setenv("MMDB_CELL_CORES", "1")
+    stores = []
+
+    def create(cmd, **kwargs):
+        (root,) = parent.glob("mmdb-store-*")
+        stores.append(root)
+        assert root.stat().st_mode & 0o777 == 0o700 and not list(root.iterdir())
+        mounts = [cmd[i + 1] for i, flag in enumerate(cmd) if flag == "--mount"]
+        writable = [fields for fields in csv.reader(mounts) if "readonly" not in fields]
+        assert writable == [["type=bind", f"src={root}", "dst=/store"]]
+        assert "--bind-store" in cmd
+        return CID
+
+    def cancel(*args, **kwargs):
+        (stores[-1] / "fixture.db").touch()
+        raise SystemExit(128 + signal.SIGTERM)
+
+    def remove(cmd, **kwargs):
+        assert cmd == ["docker", "rm", "-fv", CID]
+        assert (stores[-1] / "fixture.db").is_file()
+        if len(stores) == 2:
+            raise subprocess.CalledProcessError(1, cmd)
+
+    monkeypatch.setattr(subprocess, "check_output", create)
+    monkeypatch.setattr(subprocess, "Popen", cancel)
+    monkeypatch.setattr(subprocess, "run", remove)
+    with pytest.raises(SystemExit):
+        pilot.launch(args, engines, "0-3")
+    assert not stores[0].exists()
+    with pytest.raises(subprocess.CalledProcessError):
+        pilot.launch(args, engines, "0-3")
+    assert (stores[1] / "fixture.db").is_file()
+    assert sentinel.read_text() == "keep"

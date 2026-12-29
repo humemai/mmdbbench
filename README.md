@@ -108,4 +108,6 @@ The [SQLite table pilot](docs/multi-client.md#sqlite-table-oltp) checks indexed 
 
 The [table analytics pilot](docs/multi-client.md#concurrent-table-analytics) runs all 22 TPC-H templates on a small shared fixture with distinct inputs per client. It checks SQLite, PostgreSQL, HumemDB embedded, and HumemDB HTTP against DuckDB. DuckDB also runs as a concurrency control.
 
+Use `--store-parent` on a local SSD for a private writable table store outside the container overlay. The pilot checks the filesystem placement. It does not measure a cold start.
+
 The [SQLite document pilot](docs/multi-client.md#sqlite-document-oltp) checks reads, nested edits, appends, and upserts. Each connection verifies the final documents after all writers finish.

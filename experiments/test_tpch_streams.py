@@ -162,15 +162,27 @@ def test_scale_and_q18_parameters(tmp_path, monkeypatch):
 def test_http_upload_survives_restart_without_an_embedded_load(tmp_path, monkeypatch):
     inputs = fixture(tmp_path, monkeypatch)
     data, refs = inputs
-    (data / "region.tbl").write_text('0|NORTH|a, "quoted" comment|\n1|SOUTH|next|\n')
+    (data / "region.tbl").write_text('0|NORTH|a, "quoted" comment|\n1|SOUTH| 007 |\n')
     bundle = json.loads(refs.read_text())
     bundle["rows"]["region"] = 2
     for sql, answer in zip(bundle["queries"], bundle["answers"], strict=True):
         sql[0] = ["SELECT r_comment FROM region WHERE r_regionkey=0"]
         answer[0] = [['a, "quoted" comment']]
+        sql[1] = ["SELECT hex(r_comment) FROM region WHERE r_regionkey=1"]
+        answer[1] = [[" 007 ".encode().hex().upper()]]
     refs.write_text(json.dumps(bundle))
     monkeypatch.setattr(streams, "DATA", streams.data_hash(data))
     monkeypatch.setattr(streams, "BUNDLE", streams.digest(bundle))
+    import humemdb
+
+    real_connect = humemdb.connect
+    timeouts = []
+
+    def connect(*args, **kwargs):
+        timeouts.append(kwargs.get("timeout"))
+        return real_connect(*args, **kwargs)
+
+    monkeypatch.setattr(humemdb, "connect", connect)
     monkeypatch.setattr(streams.table.hdb, "BATCH", 1)
     monkeypatch.setattr(streams.table.hdb.HumemDBEngine, "load", lambda *a: pytest.fail("embedded load"))
     cell = Cell()
@@ -179,6 +191,7 @@ def test_http_upload_survives_restart_without_an_embedded_load(tmp_path, monkeyp
     assert row["load_path"] == "http_import_file"
     assert row["successful"] == 44 and row["final_snapshots_verified"] == 2
     assert len(cell.budgets) == 2 and all(cell.budgets)
+    assert timeouts[0] is None and set(timeouts[1:]) == {streams.table.driver.DEADLINE}
 
 
 def test_http_upload_rejects_an_incomplete_batch_and_removes_the_csv(tmp_path):

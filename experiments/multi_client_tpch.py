@@ -157,7 +157,8 @@ def store(filename, backend, cell, initial, number, bindings, *, suite=None):
         if http:
             with (
                 driver._http_server(filename, cell.check) as (url, token),
-                closing(humemdb.connect(url, token=token, timeout=driver.DEADLINE)) as engine.cx,
+                # Import and index creation use the SDK default. Only stream calls use the pilot deadline.
+                closing(humemdb.connect(url, token=token)) as engine.cx,
             ):
                 upload(engine, suite.data, Path(filename).parent, initial)
         elif engine.load(str(suite.data), str(Path(filename).parent))["rows"] != initial:

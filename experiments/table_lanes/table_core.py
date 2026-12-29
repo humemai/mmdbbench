@@ -1812,6 +1812,7 @@ def with_cap_peaks(stats, cell_ids, peak_mb, calibration=None):
                 "cores": cal["cores"] if cal else 0.0,
                 "heat": cal["heat"] if cal else 0.0,
                 "wall": cal["wall"] if cal else FALLBACK_WALL_S,
+                "unmeasured": cal is None,
                 "peak_source": "cap",
                 **({"answered": False} if cal and not cal.get("answered", True) else {}),
             }
@@ -1893,6 +1894,9 @@ def build_schedule(
         "aa": {"cell": aa, "copy": aa + AA_SUFFIX} if aa else None,
         **sq.rule_of(needed, needed_spread, spread_limit),
     }
+    # A solo row without RSS and a replan after calibration both use cap peaks too.
+    if all(s.get("unmeasured") is True for s in stats):
+        out["unmeasured"] = True
     if calibration_first_mb:
         out["calibration_first_mb"] = int(
             calibration_first_mb

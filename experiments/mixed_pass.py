@@ -818,6 +818,8 @@ def require_fresh_calibration(lanes, work):
                     rows,
                     lane.vm.changes.path_for(rows),
                     os.path.join(root, "queue_CALIBRATION.jsonl"),
+                    os.path.join(root, "queue_CALIBRATION_FALLBACK.jsonl"),
+                    os.path.join(root, "oppoints.json"),
                     lane.log_path,
                     lane.vm.changes.path_for(lane.rows_path),
                 )
@@ -830,6 +832,10 @@ def require_fresh_calibration(lanes, work):
                     raise sq.QueueError(
                         f"fresh calibration needs a cap for {key(lane.name, cell)}, found {sources.get(cell)!r}"
                     )
+            if lane.schedule.get("unmeasured") is not True:
+                raise sq.QueueError(
+                    f"fresh calibration needs an unmeasured schedule for {lane.name}. Rebuild it in a clean work directory"
+                )
         paths.extend((peaks, os.path.join(os.path.dirname(os.path.abspath(peaks)), sq.MARKS_FILE)))
     for path in paths:
         try:

@@ -901,7 +901,9 @@ $CM analyze --data-root $ROOT --work $W --run-name 26.12.1
 
 ## Mixed parallel pass: one queue over several lanes
 
-For the first calibration of a new comparison, start with separate work directories for the mixed queue and each lane. Prepare and qualify the stores there. Build the first lane schedules with the memory cap as the fallback and no earlier solo measurements. Use `calibrate --fresh` once. It checks all lanes before starting any calibration cell and refuses existing peaks, rows, vector queue logs, censor records, or exclusions. It also checks a vector lane’s explicit `--peaks` path and rejects table-driver schedules with solo peaks. It leaves the files in place. The check covers calibration state only. Verify input and store provenance separately.
+For the first calibration of a new comparison, start with separate work directories for the mixed queue and each lane. Prepare and qualify the stores there. Build the first lane schedules with the memory cap as the fallback and no earlier solo or calibration measurements. The table driver marks these schedules as `unmeasured`. Rebuild older schedules that lack this marker.
+
+Use `calibrate --fresh` once. It checks all lanes before starting any calibration cell and refuses existing peaks, rows, vector search settings, vector queue logs, censor records, or exclusions. It also checks a vector lane’s explicit `--peaks` path and the table driver’s schedule marker. It leaves the files in place. The check covers calibration state only. Verify input and store provenance separately.
 
 If that calibration is interrupted, resume with the same arguments minus `--fresh`. This retains completed work. A different run name or pass ID does not isolate a reused work directory.
 
@@ -914,6 +916,7 @@ mapfile -t W < <(uv run --no-project python experiments/mixed_pass.py deps "${LA
 MX=(uv run --no-project "${W[@]}" python -I experiments/mixed_pass.py)
 ARGS=(--work $MIXED --budget-gb 56 --margin-mb 1024 --part one "${LANES[@]}")
 "${MX[@]}" calibrate --fresh "${ARGS[@]}"   # first calibration only, no timed run
+# Repeat each non-vector lane's plan with the original arguments to include the new wall times.
 "${MX[@]}" plan      "${ARGS[@]}"   # the queue parallel will run (every peak is saved, so parallel rebuilds the same one)
 "${MX[@]}" balance --part one --work $MIXED    # is the shuffle even? the operator reads it; nothing is hardcoded
 "${MX[@]}" parallel  "${ARGS[@]}"

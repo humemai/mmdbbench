@@ -682,6 +682,8 @@ def fresh_lane(tmp_path):
         "vout/rows_CALIBRATION.jsonl",
         "vout/changes_rows_CALIBRATION.jsonl",
         "vout/queue_CALIBRATION.jsonl",
+        "vout/queue_CALIBRATION_FALLBACK.jsonl",
+        "vout/oppoints.json",
         "vout/peaks.json",
         "vout/peaks_censored.json",
     ],
@@ -716,6 +718,23 @@ def test_fresh_checks_all_lanes_before_calibrating(tmp_path, monkeypatch, relati
         mp.main(args + ["--fresh"])
     assert len(called) == 1 and old.read_bytes() == b"earlier run" and store.read_bytes() == b"prepared"
     assert mp.main(args) == 0 and len(called) == 2  # existing resume path
+
+
+@pytest.mark.parametrize("source", ["legacy", "solo", "calibration"])
+def test_fresh_rejects_replanned_schedules_even_when_every_peak_uses_the_cap(tmp_path, source):
+    lane = fresh_lane(tmp_path)
+    if source == "legacy":
+        del lane.schedule["unmeasured"]
+    else:
+        ids = list(lane.cbid)
+        # A measured duration may even coincide with the placeholder.
+        sample = dict(wall=core.FALLBACK_WALL_S, cores=0.0, io_rate=0.0, heat=0.0)
+        solo = [dict(sample, id=ids[0], rss=None)] if source == "solo" else []
+        cal = {ids[0]: sample} if source == "calibration" else {}
+        lane.schedule = core.build_schedule(core.plan_stats(solo, ids, 24, calibration=cal))
+    assert set(lane.schedule["peak_source"].values()) == {"cap"}
+    with pytest.raises(sq.QueueError, match="unmeasured schedule for table"):
+        mp.require_fresh_calibration([lane], tmp_path)
 
 
 def test_fresh_refuses_custom_vector_peaks_and_marks(tmp_path):

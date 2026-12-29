@@ -378,8 +378,9 @@ def test_a_lone_cell_on_one_worker_needs_no_neighbours():
     assert out["short"] == {} and out["valid"]["a"] == 2 and len(out["topups"]) == 1
 
 
-def test_blocks_without_a_new_valid_run_stop_the_pass():
-    # every run of d ends invalid (foreign load) whatever is run beside it, so the pass stops after MAX_STALL blocks with no progress (#589)
+@pytest.mark.parametrize("reason", ["foreign CPU 0.55 cores", sq.DRIVER_BUDGET])
+def test_blocks_without_a_new_valid_run_stop_the_pass(reason):
+    # A host failure stops the pass after MAX_STALL blocks without blaming the cell.
     cells = ["a", "b", "d"]
     q = {
         "seed": 1,
@@ -390,7 +391,7 @@ def test_blocks_without_a_new_valid_run_stop_the_pass():
     clk = Clock()
 
     def finish(job, proc, rec):
-        return "foreign CPU 0.55 cores" if job["cell"] == "d" else None
+        return reason if job["cell"] == "d" else None
 
     out = sq.run_queue(
         cfg(2),

@@ -41,7 +41,7 @@ def _host(monkeypatch, tmp_path_factory):
 PREREG = open(os.path.join(TL, "PREREG-pass-1.md"), encoding="utf-8").read()
 
 
-def test_wrong_driver_budget_stops_before_open_and_cannot_teach_a_peak(monkeypatch):
+def test_wrong_driver_budget_stops_before_open_and_cannot_teach_a_peak(monkeypatch, tmp_path):
     def denied():
         raise ValueError("unexpected memory.max")
 
@@ -49,7 +49,7 @@ def test_wrong_driver_budget_stops_before_open_and_cannot_teach_a_peak(monkeypat
     engine = SimpleNamespace(open=lambda *args: pytest.fail("opened before checking the driver"))
     rows = []
     cells.run_envelope(
-        {"durability_class": "-"},
+        dict(backend="sqlite", lane="table_olap", scale="tpch_small", workload="q01", durability_class="-"),
         engine,
         None,
         None,
@@ -61,6 +61,12 @@ def test_wrong_driver_budget_stops_before_open_and_cannot_teach_a_peak(monkeypat
     (row,) = rows
     assert row["error"] == "unexpected memory.max" and not row["metrics"]
     assert driver.judge(row, {}) == "driver budget"
+    assert row["harness"] == core.HARNESS and row["pid"] == os.getpid() and row["ts_utc"]
+    assert not analyze.own_invalid(row)
+    ctx = {"work": str(tmp_path), "run_name": "restart"}
+    for _ in range(3):
+        core.append_row(str(tmp_path / "rows.jsonl"), dict(row, mode="parallel", run="restart"))
+    assert driver.have_bad(ctx, {core.cell_id(row)}) == {}
     assert not driver.breached_cap(dict(row, cgroup_peak_mib=64, cgroup_limit_mb=64))
 
 

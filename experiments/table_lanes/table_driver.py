@@ -700,7 +700,7 @@ def have_bad(ctx, cells, mixed_pass=None):
             not r.get("valid")
             and reason
             and core.row_key(r) in cells
-            and not reason.startswith((sq.FOREIGN_PREFIX, sq.THROTTLE_PREFIX, sq.MEMORY_END_PREFIX))
+            and not reason.startswith((*sq.HOST_REASONS, sq.MEMORY_END_PREFIX))
         ):
             out.setdefault(core.row_key(r), []).append(reason)
     return out
@@ -945,10 +945,6 @@ def timed_needs(schedule, peaks, ctx=None, cbid=None):
     return out
 
 
-HOST_REASONS = (
-    "foreign",
-    sq.THROTTLE_PREFIX,
-)  # invalid reasons that name the host (`judge`: foreign CPU, foreign container; the throttle bound), never memory
 BREACH_FRACTION = 0.95  # a run whose cgroup peak reached this share of its memory limit hit the cap
 
 
@@ -956,7 +952,7 @@ def breached_cap(row):
     """True when a calibration run was stopped by its memory cap: it is not valid, and either its child was killed by SIGKILL (the kernel's out-of-memory kill:
     `child exit -9` or `137` in the error of a row the child could not write), or the cgroup peak it recorded reached the limit it ran in (an engine that
     refused an allocation at the cap and wrote an error row), or its served engine's container says it was OOM-killed."""
-    if row.get("valid") or row.get("invalid_reason") == "driver budget":
+    if row.get("valid") or row.get("invalid_reason") == sq.DRIVER_BUDGET:
         return False
     if row.get("server_oom_killed") in (True, "True", "true"):
         return True
@@ -965,7 +961,7 @@ def breached_cap(row):
         return True  # an engine that refused to start because its own memory settings do not fit the limit needs the cap (#883)
     if str(row.get("invalid_reason")).endswith("no row") and ("child exit -9" in err or "child exit 137" in err):
         return True
-    if str(row.get("invalid_reason") or "").startswith(HOST_REASONS):
+    if str(row.get("invalid_reason") or "").startswith(sq.HOST_REASONS):
         return False  # the host's load or heat made the run invalid, not memory: a peak near the limit is no evidence (#678)
     peak, limit = row.get("cgroup_peak_mib"), row.get("cgroup_limit_mb")
     return bool(peak and limit and peak >= BREACH_FRACTION * limit)

@@ -98,6 +98,10 @@ MEMORY_END_PREFIX = "ended for memory below the full cap"  # a reason that start
 FOREIGN_PREFIX = "foreign"  # a reason that starts so (foreign CPU, foreign container, foreign load) is the host's, not the cell's: it never breaks a cell
 
 
+DRIVER_BUDGET = "driver budget"
+HOST_REASONS = (FOREIGN_PREFIX, THROTTLE_PREFIX, DRIVER_BUDGET)
+
+
 class QueueError(Exception):
     """A config or a queue that the driver must refuse to start with."""
 
@@ -800,7 +804,7 @@ def run_queue(
                             )
                         else:
                             bad.append(reason)  # no higher cap to go to: the end counts as the cell's own
-                    elif not str(reason).startswith((FOREIGN_PREFIX, THROTTLE_PREFIX)):
+                    elif not str(reason).startswith(HOST_REASONS):
                         bad.append(reason)
                     if (len(bad) >= MAX_OWN_INVALID or str(reason).startswith(OVER_CAP_PREFIX)) and rec[
                         "cell"

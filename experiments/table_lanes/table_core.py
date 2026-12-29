@@ -1895,7 +1895,7 @@ def build_schedule(
         **sq.rule_of(needed, needed_spread, spread_limit),
     }
     # A solo row without RSS and a replan after calibration both use cap peaks too.
-    if all(s.get("unmeasured") is True for s in stats):
+    if stats and all(s.get("unmeasured") is True for s in stats):
         out["unmeasured"] = True
     if calibration_first_mb:
         out["calibration_first_mb"] = int(

@@ -720,6 +720,17 @@ def test_fresh_checks_all_lanes_before_calibrating(tmp_path, monkeypatch, relati
     assert mp.main(args) == 0 and len(called) == 2  # existing resume path
 
 
+def test_fresh_refuses_empty_schedules(tmp_path):
+    lane = fresh_lane(tmp_path)
+    lane.schedule = core.build_schedule(core.plan_stats([], list(lane.cbid), None))
+    assert "unmeasured" not in lane.schedule
+    vector = make_vector_lane(tmp_path)
+    vector.sched["cells"] = []
+    for empty in (lane, vector):
+        with pytest.raises(sq.QueueError, match=f"empty schedule for {empty.name}"):
+            mp.require_fresh_calibration([empty], tmp_path)
+
+
 @pytest.mark.parametrize("source", ["legacy", "solo", "calibration"])
 def test_fresh_rejects_replanned_schedules_even_when_every_peak_uses_the_cap(tmp_path, source):
     lane = fresh_lane(tmp_path)

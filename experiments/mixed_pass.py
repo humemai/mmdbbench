@@ -808,6 +808,9 @@ def require_fresh_calibration(lanes, work):
     """Check all lanes before any calibration starts. A run name does not isolate saved peaks."""
     paths = [excluded_path(work)]
     for lane in lanes:
+        cells = lane.sched["cells"] if isinstance(lane, VectorLane) else lane.schedule["needed"]
+        if not cells:
+            raise sq.QueueError(f"fresh calibration found an empty schedule for {lane.name}")
         root = lane.ctx["work"]
         paths.append(os.path.join(root, "rows.jsonl"))
         if isinstance(lane, VectorLane):

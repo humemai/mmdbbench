@@ -22,7 +22,7 @@ import multi_client  # noqa: E402
 import pagecache  # noqa: E402
 
 BASE = "python@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016"
-SERVED = {"redis", "postgresql", "humemdb_http", "surrealdb"}
+SERVED = {"redis", "postgresql", "humemdb_http", *multi_client.CONTAINER_KV}
 MEMORY_MIB = 2048
 
 
@@ -123,10 +123,12 @@ def inside(args):
     return 0
 
 
-def create_command(args, engines, mask, store=None):
+def create_command(args, engines, mask, store=None, *, libraries=None):
     image = {"redis": engines.KVRedis.IMAGE, "postgresql": engines.KVPostgres.IMAGE}.get(args.backend, BASE)
     if args.backend == "surrealdb":
         image = engines.SURREAL_IMAGE
+    elif args.backend == "arangodb":
+        image = engines.ARANGO_IMAGE
     if not re.fullmatch(r"[\w./:-]+@sha256:[0-9a-f]{64}", image):
         raise ValueError("the shared pilot requires a pinned image digest")
     version = f"python{sys.version_info.major}.{sys.version_info.minor}"
@@ -139,6 +141,7 @@ def create_command(args, engines, mask, store=None):
         "sqlite": "sqlean.py",
         "surrealdb_embedded": "surrealdb",
         "surrealdb": "surrealdb",
+        "arangodb": "python-arango",
     }.get(args.backend, "humemdb")
     packages = Path(distribution(wheel).locate_file("")).resolve()
     if (
@@ -171,6 +174,17 @@ def create_command(args, engines, mask, store=None):
     if store is not None:
         mounts += bind(store, "/store", writable=True)
         flags.append("--bind-store")
+    python = f"/runtime/bin/{version}"
+    entry = python
+    prefix = []
+    if args.backend == "arangodb":
+        # The server image uses musl. Give only the Python driver the pinned glibc loader.
+        if libraries is None:
+            raise ValueError("ArangoDB needs the Python base libraries")
+        # Docker can inject the host's HTTP proxy even with networking disabled.
+        mounts += bind(libraries, "/glibc") + ["--env", "NO_PROXY=127.0.0.1", "--env", "no_proxy=127.0.0.1"]
+        entry = "/glibc/ld-linux-x86-64.so.2"
+        prefix = ["--library-path", "/glibc:/runtime/lib", python]
     return [
         "docker",
         "create",
@@ -195,8 +209,9 @@ def create_command(args, engines, mask, store=None):
         *bind(HERE, "/bench"),
         *mounts,
         "--entrypoint",
-        f"/runtime/bin/{version}",
+        entry,
         image,
+        *prefix,
         "-I",
         "-B",
         "/bench/shared_pilot.py",
@@ -260,7 +275,7 @@ def relay(child, cid, args, mask):
             return ("tpch_cold",) if cold else ("tpch",)
         return ("q15", "q17") if table else (plan[0] for plan in multi_client.plans(count))
 
-    restart = args.backend in ("humemdb_http", "surrealdb") and (not table or bool(streams))
+    restart = args.backend in ("humemdb_http", *multi_client.CONTAINER_KV) and (not table or bool(streams))
     checks = 2 if restart else 1
 
     def identity(check, role):
@@ -289,8 +304,8 @@ def relay(child, cid, args, mask):
             raise ValueError("unexpected trial")
         if row["ok"] and len(evidence) != checks:
             raise ValueError("missing or extra budget checks")
-        if row["ok"] and args.backend == "surrealdb" and row.get("restart_verified") is not True:
-            raise ValueError("missing SurrealDB restart snapshot")
+        if row["ok"] and args.backend in multi_client.CONTAINER_KV and row.get("restart_verified") is not True:
+            raise ValueError(f"missing {args.backend} restart snapshot")
         print(json.dumps({**row, "budget_checks": evidence}), flush=True)
         if not row["ok"]:
             raise RuntimeError("shared check failed")
@@ -300,6 +315,33 @@ def relay(child, cid, args, mask):
 
 
 def launch(args, engines, mask):
+    if args.backend != "arangodb":
+        return _launch(args, engines, mask)
+    with tempfile.TemporaryDirectory(prefix="mmdb-python-") as temp:
+        libraries = Path(temp).resolve() / "libs"
+        with engines.tl.term_deferred():
+            source = subprocess.check_output(
+                ["docker", "create", *hostjob.JOB_LABEL, "--network=none", "--pull=never", BASE, "true"],
+                text=True,
+                start_new_session=True,
+            ).strip()
+            if not re.fullmatch("[0-9a-f]{64}", source):
+                raise ValueError("invalid Python container ID")
+            try:
+                subprocess.run(
+                    ["docker", "cp", f"{source}:/usr/lib/x86_64-linux-gnu", str(libraries)],
+                    check=True,
+                    start_new_session=True,
+                    timeout=60,
+                )
+            finally:
+                subprocess.run(
+                    ["docker", "rm", "-v", source], check=True, stdout=subprocess.DEVNULL, start_new_session=True
+                )
+        return _launch(args, engines, mask, libraries=libraries)
+
+
+def _launch(args, engines, mask, *, libraries=None):
     parent = getattr(args, "store_parent", None)
     store = None
     identity = None
@@ -312,7 +354,7 @@ def launch(args, engines, mask):
                 pagecache.check_placement(parent)
                 store = Path(tempfile.mkdtemp(prefix="mmdb-store-", dir=parent))
                 identity = store.lstat()
-            cmd = create_command(args, engines, mask, store)
+            cmd = create_command(args, engines, mask, store, libraries=libraries)
             output = subprocess.check_output(cmd, text=True, start_new_session=True).strip()
             if not re.fullmatch("[0-9a-f]{64}", output):
                 raise ValueError("invalid container ID")
@@ -353,12 +395,12 @@ def launch(args, engines, mask):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("backend", choices=(*multi_client.PILOT, "surrealdb", "duckdb"))
+    parser.add_argument("backend", choices=(*multi_client.PILOT, *multi_client.CONTAINER_KV, "duckdb"))
     parser.add_argument("--clients", type=int, choices=multi_client.COUNTS, nargs="+", default=multi_client.COUNTS)
     parser.add_argument("--inside", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--bind-store", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument(
-        "--store-parent", type=Path, help="place a private table or SurrealDB server store under this host directory"
+        "--store-parent", type=Path, help="place a private table, ArangoDB or SurrealDB store under this host directory"
     )
     parser.add_argument(
         "--cold-query", type=int, choices=range(1, 23), metavar="N", help="check one cold query from the first stream"
@@ -382,9 +424,9 @@ def main():
     if args.bind_store and not args.inside:
         parser.error("--bind-store is internal")
     if args.store_parent is not None and (
-        args.inside or not (args.tpch_dir or args.tpch_streams or args.backend == "surrealdb")
+        args.inside or not (args.tpch_dir or args.tpch_streams or args.backend in multi_client.CONTAINER_KV)
     ):
-        parser.error("--store-parent requires a host table or SurrealDB server pilot")
+        parser.error("--store-parent requires a host table, ArangoDB or SurrealDB pilot")
     if args.tpch_dir is not None or args.tpch_streams is not None:
         allowed = {"sqlite", "humemdb", "humemdb_http"}
         if args.tpch_streams:

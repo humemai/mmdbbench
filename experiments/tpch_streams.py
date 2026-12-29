@@ -119,6 +119,7 @@ class Suite:
         if digest(bundle) != BUNDLE or data_hash(self.data) != DATA:
             raise ValueError("unexpected TPC-H streams, answers, or tables")
         self.counts = bundle["rows"]
+        self.first_queries = bundle["queries"][0]
         self.bindings = {}
         if backend in ("duckdb", "postgresql"):
             self.forms = {n: "interval-precision" if n == 1 else "suite" for n in NUMBERS}

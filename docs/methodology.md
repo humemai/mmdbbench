@@ -1,6 +1,6 @@
 # Methodology
 
-For the [next small pass](https://github.com/humemai/mmdbbench/issues/794), freeze these rules and the lane registrations before timing. Each result names the measured commit. Record corrections in the [changelog](changelog.md) and rule changes in [Decisions](decisions.md). For older results use the [published 26.12 protocol](https://github.com/humemai/mmdbbench/blob/30f235b0431d4f0316eb4c5ee7b173313e34fb36/docs/methodology.md#the-published-2612-run) or the [26.12.1 registration](../research/studies/small-pass-20261227/README.txt).
+The [small pass](https://github.com/humemai/mmdbbench/issues/794) is in preparation. The [26.12.1 kit](../research/studies/small-pass-20261227/README.txt) records the setup with HumemDB 0.8.1. Register the fresh comparison separately before timing. Each result names the measured commit. See the [changelog](changelog.md), [decisions](decisions.md), and [published 26.12 protocol](https://github.com/humemai/mmdbbench/blob/30f235b0431d4f0316eb4c5ee7b173313e34fb36/docs/methodology.md#the-published-2612-run).
 
 ## The rules
 
@@ -29,11 +29,13 @@ In the table lanes each database stores a column in the type its own documentati
 
 ## Memory and cores
 
-**Eligibility for equal budgets.** The current mixed queue gives the driver and each separate server independent CPU and memory allowances. Before including a deployment, verify that the driver, clients, and services share both [cgroup limits](https://docs.kernel.org/admin-guide/cgroup-v2.html) with no swap. [Check placement](multi-client.md#one-budget-for-the-whole-test) at startup and after restart. The table and vector queues can [verify the driver](results-schema.md#shared-cgroup-accounting). That check alone cannot qualify a separate server ([#1112](https://github.com/humemai/mmdbbench/issues/1112)).
+**Existing queue.** The 26.12.1 kit and current mixed queue give the driver and each separate server two cores of CPU time apiece, with independent memory limits. Embedded engines share the driver allowance. The table and vector queues can [verify the driver](results-schema.md#shared-cgroup-accounting) alone.
 
-**Parallelism.** Allow two cores of CPU time per test (20 ms per 10 ms period) so a query can use parallel execution. Up to four tests share all eight performance cores, subject to memory. Keep efficiency cores out of the pass. The quota limits CPU time, not thread count. [Audit worker pools](decisions.md#two-cores-of-cpu-time-per-worker-for-the-small-mixed-pass-2026-12-27) separately. Record the CPU features and use the published builds, including their [SIMD differences](https://github.com/humemai/mmdbbench/issues/887). Compile SQLite `vec1` with AVX2 and FMA.
+**Fresh comparison.** Require the driver, clients, and services to share one two-core quota and one memory limit with no swap ([#1112](https://github.com/humemai/mmdbbench/issues/1112)). Verify [cgroup limits](https://docs.kernel.org/admin-guide/cgroup-v2.html) and [placement](multi-client.md#one-budget-for-the-whole-test) at startup and after restart. Exclude deployments with independent allowances from equal-budget results.
 
-**Memory.** Start [fresh calibration](reproduce-next.md#mixed-parallel-pass-one-queue-over-several-lanes) in new lane directories with the final roster, quotas, and heap settings. Use `calibrate --fresh` only at the start. For timing, estimate need from 1.2 times the calibrated peak plus the registered margin. This is scheduling headroom. The [queue](../experiments/shared_queue.py) reserves the margin even where the full cell cap limits what the test can use.
+**Parallelism.** Each two-core quota allows 20 ms per 10 ms period so a query can use parallel execution. Up to four tests share all eight performance cores, subject to memory. Keep efficiency cores out of the pass. The quota limits CPU time, not thread count. [Audit worker pools](decisions.md#two-cores-of-cpu-time-per-worker-for-the-small-mixed-pass-2026-12-27) separately. Record the CPU features and use the published builds, including their [SIMD differences](https://github.com/humemai/mmdbbench/issues/887). Compile SQLite `vec1` with AVX2 and FMA.
+
+**Memory.** Start [fresh calibration](reproduce-next.md#mixed-parallel-pass-one-queue-over-several-lanes) in new lane directories with the final roster, quotas, and heap settings. For a learned peak, round 1.2 times the peak up to whole MiB, clamp to the full cap, and apply any engine startup floor. Without a peak use the full cap. The [queue](../experiments/shared_queue.py) adds the registered margin for admission. It enforces the resulting limit up to the full cap. Any excess margin reserves host memory only.
 
 ### JVM heap policy for new runs
 

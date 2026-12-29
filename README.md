@@ -10,7 +10,7 @@ MMDBBench compares multi-model databases with specialized databases on the same 
 
 How much does it cost to combine several models in one database? Alongside individual workloads, MMDBBench tests operations such as finding a similar vector, following a graph edge, and updating a record. It also checks recovery after a crash.
 
-The [coverage table](docs/coverage.md) shows which workloads the harness implements for each database. The multi-model group includes ArcadeDB, ArangoDB, HumemDB, and SurrealDB. Compare results within a workload, scale, and deployment class. Embedded and server results are reported separately.
+The [coverage table](docs/coverage.md) shows the operations tested in each workload. The multi-model group includes ArcadeDB, ArangoDB, HumemDB, and SurrealDB. Compare results within a workload, scale, and deployment class. Embedded and server results are reported separately.
 
 ## Run the benchmark
 

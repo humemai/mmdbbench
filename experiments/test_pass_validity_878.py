@@ -930,3 +930,30 @@ def test_full_retry_uses_the_same_limits_as_the_launcher(source, peak, expected)
     cfg = sq.QueueConfig(2, 2, "0-3", 64000, 512)
     schedule = {"peaks_mb": {CELL: peak}, "peak_source": {CELL: source}}
     assert driver.full_limit_mb({"mem_gb": 24}, cfg, schedule, CELL) == expected
+
+
+def test_replan_checks_the_current_budget_instead_of_the_previous_full_limit(tmp_path):
+    ctx = {"work": str(tmp_path), "run_name": "r", "mem_gb": 8}
+    row = dict(
+        _killed_row(8192),
+        mode="calibration",
+        run="r",
+        valid=True,
+        outcome="out of memory",
+        peak_mb=24576,
+        full_limit_mb=8192,
+        calibration_peak_mib=8192,
+    )
+    (tmp_path / "rows.jsonl").write_text(json.dumps(row) + "\n")
+    (tmp_path / "peaks.json").write_text(json.dumps({CELL: 8192}))
+    sch = {"peaks_mb": {CELL: 24576}}
+    assert driver.read_peaks(ctx, sch) == {CELL: 8192}
+    assert driver.read_peaks(dict(ctx, mem_gb=24), sch) == {}
+
+
+def test_the_fallback_limit_respects_the_engine_startup_floor_inside_the_budget():
+    cfg = sq.QueueConfig(2, 2, "0-3", 64000, 512)
+    ctx = {"mem_gb": 24, "memory_floor": lambda backend: 23552}
+    schedule = {"peaks_mb": {CELL: 8192}, "peak_source": {CELL: "cap"}}
+    assert driver.full_limit_mb(ctx, cfg, schedule, CELL) == 23552
+    assert driver.full_limit_mb(dict(ctx, mem_gb=16), cfg, schedule, CELL) == 16384

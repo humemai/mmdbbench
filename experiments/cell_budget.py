@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import hostjob
 
 
-class Rejected(RuntimeError):
+class Rejected(ValueError):
     """A placement or limit check rejected a process before it could run the workload."""
 
 
@@ -80,9 +80,9 @@ def check(args, proc=Path("/proc"), root=Path("/sys/fs/cgroup")):
     for member in members:
         group = Path(member["group"])
         if not group.is_relative_to(parent):
-            raise ValueError(f"PID {member['pid']} in {group} is outside {parent}")
+            raise Rejected(f"PID {member['pid']} in {group} is outside {parent}")
         if _cpus(member["cpus"]) != mask:
-            raise ValueError(f"PID {member['pid']} has CPU mask {member['cpus']}, expected {args.cpus}")
+            raise Rejected(f"PID {member['pid']} has CPU mask {member['cpus']}, expected {args.cpus}")
         while group != parent:
             others.add(group)
             group = group.parent
@@ -100,17 +100,17 @@ def check(args, proc=Path("/proc"), root=Path("/sys/fs/cgroup")):
     }
     for key, value in expected.items():
         if limits[key] != value:
-            raise ValueError(f"{parent}/{key} is {limits[key]!r}, expected {value!r}")
+            raise Rejected(f"{parent}/{key} is {limits[key]!r}, expected {value!r}")
     for group in sorted(others):
         other = _limits(root, group, child=group.is_relative_to(parent))
         quota, interval = other.get("cpu.max", "max 1").split()
         if int(interval) <= 0 or (quota != "max" and int(quota) < args.cores * int(interval)):
-            raise ValueError(f"tighter cpu.max in {group}")
+            raise Rejected(f"tighter cpu.max in {group}")
         for key in ("memory.max", "memory.high"):
             if other.get(key, "max") != "max" and int(other[key]) < memory:
-                raise ValueError(f"tighter {key} in {group}")
+                raise Rejected(f"tighter {key} in {group}")
     if limits["memory.high"] != "max" and int(limits["memory.high"]) < memory:
-        raise ValueError(f"tighter memory.high in {parent}")
+        raise Rejected(f"tighter memory.high in {parent}")
     if members != [_member(proc, pid) for pid in pids]:
         raise ValueError("process identity, membership, or placement changed during the check")
     return {
@@ -121,12 +121,14 @@ def check(args, proc=Path("/proc"), root=Path("/sys/fs/cgroup")):
     }
 
 
-def check_driver(env, pid, proc=Path("/proc"), root=Path("/sys/fs/cgroup"), *, memory_key="TABLELANES_MEM_LIMIT_MB"):
-    """Verify only the run-one process. A server outside its scope has a separate allowance."""
+def check_driver(
+    env, pid, proc=Path("/proc"), root=Path("/sys/fs/cgroup"), *, memory_key="TABLELANES_MEM_LIMIT_MB", server_pid=None
+):
+    """Verify the run-one process and, when supplied, a server in the same scope."""
     expected = env[hostjob.DRIVER_SCOPE_ENV]
     parent = _member(proc, pid)["group"]
     if not expected.endswith(".scope") or Path(parent).name != expected:
-        raise ValueError(f"driver is in {parent}, expected {expected}")
+        raise Rejected(f"driver is in {parent}, expected {expected}")
     cpus = env[hostjob.HELPER_CPUS_ENV]
     args = argparse.Namespace(
         parent=parent,
@@ -135,8 +137,8 @@ def check_driver(env, pid, proc=Path("/proc"), root=Path("/sys/fs/cgroup"), *, m
         memory_mib=int(env[memory_key]),
         clients=1,
         client=[pid],
-        servers=0,
-        server=[],
+        servers=int(server_pid is not None),
+        server=[] if server_pid is None else [server_pid],
     )
     evidence = check(args, proc, root)
     return {"group": evidence["parent"], "cpus": evidence["clients"][0]["cpus"], "limits": evidence["limits"]}

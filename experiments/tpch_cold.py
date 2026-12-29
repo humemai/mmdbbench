@@ -29,12 +29,11 @@ class HTTP(table.hdb.HumemDBEngine):
         self.stack = ExitStack()
 
     def check_budget(self, pid):
-        # Only the host check gets this classification. A database startup,
-        # connection, or SQL failure must keep its own outcome.
-        try:
-            self._check(pid)
-        except (OSError, KeyError, ValueError, RuntimeError) as exc:
-            raise cell_budget.Rejected(f"HTTP server budget check failed: {exc}") from exc
+        self._check(pid)
+        # A scoped driver can read both host PIDs directly. The container pilot
+        # instead needs the host relay above to resolve the private namespace.
+        if cell_budget.hostjob.DRIVER_SCOPE_ENV in os.environ:
+            cell_budget.check_driver(os.environ, os.getpid(), server_pid=pid)
 
     def upload_store(self, suite, store):
         import humemdb

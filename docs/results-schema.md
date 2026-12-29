@@ -65,7 +65,7 @@ For scheduled, scoped embedded table runs, the driver checks the same allocation
 
 A separate service or helper needs its own [membership check](multi-client.md#one-budget-for-the-whole-test). Only after verifying every process can a caller pass `shared_group` to `table_cells.execute` or `memory_peak.start_meter`. The driver must run directly in that limited parent. Use its path in the driver’s namespace (`/` for a single container with a private cgroup namespace). The meter rejects separate server containers.
 
-In the [HumemDB HTTP cold check](multi-client.md#single-client-cold-query), a rejected host check at query server startup sets `valid=false` and `invalid_reason="driver budget"` before any query runs. Database startup and SQL errors retain their own outcomes.
+When the scoped table executor opens the HumemDB HTTP adapter, a confirmed placement or limit mismatch sets `valid=false` and `invalid_reason="driver budget"` before any query runs. A missing server process remains an execution error. The [container pilot](multi-client.md#single-client-cold-query) checks membership on the host and aborts on rejection without producing a query row.
 
 With `cpu_source: shared_cgroup`, each marked part reads the group's `cpu.stat` once at each boundary, including short calls. The meter adds only the deltas inside the marked parts. `cpu_window_s` includes all processes in the group. The row omits `cpu_window_client_s` and `cpu_window_server_s`. The group total supplies `cpu_ms_per_op` when operations were counted and `cores_used` over `cpu_window_wall_s`. The quota fields use the same boundaries. A short call can show zero until the kernel updates its counters. The sampler reads the group's memory once per tick.
 

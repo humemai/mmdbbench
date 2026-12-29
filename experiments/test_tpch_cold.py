@@ -167,7 +167,9 @@ def test_watchdog_emits_failed_query_before_stopping_driver(monkeypatch, capsys,
     )
 
 
-@pytest.mark.parametrize("failure", [ValueError("CPU mask"), RuntimeError("no budget verification"), None])
+@pytest.mark.parametrize(
+    "failure", [cold.cell_budget.Rejected("CPU mask"), FileNotFoundError("gone"), ValueError("not live"), None]
+)
 def test_http_host_rejection_is_distinct_from_an_engine_error(tmp_path, monkeypatch, failure):
     import table_driver
 
@@ -191,14 +193,33 @@ def test_http_host_rejection_is_distinct_from_an_engine_error(tmp_path, monkeypa
     check.assert_called_once_with(42)
     closed.assert_called_once()
     assert row["outcome"] == "error" and "exec_t0" not in row
-    if failure:
+    if isinstance(failure, cold.cell_budget.Rejected):
         assert not row["valid"] and str(failure) in row["error"]
         assert table_driver.judge(row, {}) == cold.tc.core.sq.DRIVER_BUDGET
         assert not table_driver.breached_cap(dict(row, cgroup_peak_mib=64, cgroup_limit_mb=64))
         assert json.loads(Path(slot + ".partial").read_text())["invalid_reason"] == row["invalid_reason"]
     else:
         assert table_driver.judge(row, {}) == "errored"
-        assert "database failed to open" in row["error"]
+        assert (str(failure) if failure else "database failed to open") in row["error"]
+
+
+def test_scoped_http_checks_the_new_server_on_each_open(monkeypatch):
+    seen = []
+    engine = cold.HTTP(seen.append)
+    budget = cold.cell_budget
+    scope = budget.hostjob.DRIVER_SCOPE_ENV
+    verify = Mock()
+    monkeypatch.setattr(budget, "check_driver", verify)
+    monkeypatch.delenv(scope, raising=False)
+    engine.check_budget(10)
+    verify.assert_not_called()
+    monkeypatch.setenv(scope, "mmdb-test.scope")
+    engine.check_budget(11)
+    verify.side_effect = budget.Rejected("outside")
+    with pytest.raises(budget.Rejected):
+        engine.check_budget(12)
+    assert [call.kwargs["server_pid"] for call in verify.call_args_list] == [11, 12]
+    assert seen == [10, 11, 12]
 
 
 def test_query_service_uses_the_executor_cap(monkeypatch):

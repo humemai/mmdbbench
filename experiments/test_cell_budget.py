@@ -62,6 +62,13 @@ def test_scheduled_driver_verifies_its_own_scope_only(cell):
     assert evidence["limits"]["memory.max"] == str(64 << 20)
     assert evidence["limits"]["cpu.max"] == "20000 10000"
     assert "servers" not in evidence
+    with pytest.raises(budget.Rejected, match="PID 3 .* outside"):
+        budget.check_driver(env, 1, proc, root, server_pid=3)
+    (proc / "3/cgroup").write_text(f"0::/app.slice/{scope}\n")
+    assert budget.check_driver(env, 1, proc, root, server_pid=3) == evidence
+    (proc / "3/status").write_text("Tgid: 3\nCpus_allowed_list: 0\n")
+    with pytest.raises(budget.Rejected, match="CPU mask"):
+        budget.check_driver(env, 1, proc, root, server_pid=3)
     for key, value, error in [
         (budget.hostjob.DRIVER_SCOPE_ENV, "mmdb-other.scope", "driver is in"),
         ("MMDB_HELPER_CPUS", "0-1", "CPU mask"),

@@ -95,12 +95,14 @@ def passed(row):
     )
 
 
-def watchdog(backend, number):
+def watchdog(backend, number, bundle):
     def emit(row, hard=False):
         if hard:
             # The table watchdog runs on a timer thread. Stop this disposable driver, not just the timer.
             report = {key: row[key] for key in ("outcome", "cap_s", "error") if key in row}
-            failure = dict(backend=backend, clients=1, mode="tpch_cold", query=number, ok=False, report=report)
+            failure = dict(
+                backend=backend, clients=1, mode="tpch_cold", query=number, bundle=bundle, ok=False, report=report
+            )
             try:
                 print(json.dumps(failure), flush=True)
             finally:
@@ -112,7 +114,7 @@ def watchdog(backend, number):
 def pilot(backend, clients, *, cell, inputs, number):
     if clients != 1 or cell.store_dir is None or number not in streams.NUMBERS:
         raise ValueError("expected one client, a private store, and a query from 1 to 22")
-    suite = streams.Suite(*inputs, backend)
+    suite = streams.Suite(*inputs, backend, cold=True)
     group = memory_peak._cgroup_of("self", "/proc")
     if not group:
         raise RuntimeError("missing driver cgroup")
@@ -143,7 +145,7 @@ def pilot(backend, clients, *, cell, inputs, number):
             None,
             str(work),
             ",".join(map(str, sorted(os.sched_getaffinity(0)))),
-            watchdog(backend, number),
+            watchdog(backend, number, suite.bundle),
             shared_group=group,
         )
         row["store_allocated_bytes"] = sum(f.stat().st_blocks * 512 for f in run.rglob("*") if f.is_file())
@@ -164,4 +166,6 @@ def pilot(backend, clients, *, cell, inputs, number):
         report = {k: v for k, v in row.items() if k in fields or k.startswith(("cache_drop_", "mem_", "cpu_"))}
         report.pop("cpu_s", None)  # process lifetime, not the shared CPU window
         report.pop("cpu_ms_per_op", None)
-    yield dict(backend=backend, clients=1, mode="tpch_cold", query=number, ok=passed(row), report=report)
+    yield dict(
+        backend=backend, clients=1, mode="tpch_cold", query=number, bundle=suite.bundle, ok=passed(row), report=report
+    )

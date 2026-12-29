@@ -97,6 +97,7 @@ def test_cold_query_requires_private_mount_and_one_client(monkeypatch, capsys):
 
 def test_first_binding_and_shared_meter(tmp_path, monkeypatch):
     suite = Namespace(
+        bundle="checked",
         counts={"t": 1},
         data="tables",
         forms={1: "suite"},
@@ -107,7 +108,7 @@ def test_first_binding_and_shared_meter(tmp_path, monkeypatch):
     loader = Mock()
     loader.load.return_value = {"rows": suite.counts}
     query = Mock()
-    monkeypatch.setattr(cold.streams, "Suite", lambda *a: suite)
+    monkeypatch.setattr(cold.streams, "Suite", lambda *a, cold: suite if cold else None)
     monkeypatch.setattr(cold, "engine_for", Mock(side_effect=[loader, query]))
     monkeypatch.setattr(cold.memory_peak, "_cgroup_of", lambda *a: "/driver")
 
@@ -122,7 +123,7 @@ def test_first_binding_and_shared_meter(tmp_path, monkeypatch):
     monkeypatch.setattr(cold.tc, "execute", execute)
     (row,) = cold.pilot("sqlite", 1, cell=cell, inputs=("a", "b"), number=1)
     cell.check.assert_called_once_with(None)
-    assert row["ok"] and not list(tmp_path.iterdir())
+    assert row["ok"] and row["bundle"] == "checked" and not list(tmp_path.iterdir())
     assert "cpu_s" not in row["report"] and "metrics" not in row["report"]
 
 
@@ -149,7 +150,7 @@ def test_watchdog_emits_failed_query_before_stopping_driver(monkeypatch, capsys)
         raise SystemExit(rc)
 
     monkeypatch.setattr(cold.os, "_exit", stop)
-    emit = cold.watchdog("sqlite", 15)
+    emit = cold.watchdog("sqlite", 15, "checked")
     emit({"outcome": "answered"})
     assert not capsys.readouterr().out
     report = {"outcome": "over cap", "cap_s": 300, "error": "over the cap"}
@@ -157,7 +158,9 @@ def test_watchdog_emits_failed_query_before_stopping_driver(monkeypatch, capsys)
         emit(dict(report, metrics={}), hard=True)
     assert exc.value.code == 124
     row = json.loads(capsys.readouterr().out)
-    assert row == dict(backend="sqlite", clients=1, mode="tpch_cold", query=15, ok=False, report=report)
+    assert row == dict(
+        backend="sqlite", clients=1, mode="tpch_cold", query=15, bundle="checked", ok=False, report=report
+    )
 
 
 def test_query_service_uses_the_executor_cap(monkeypatch):

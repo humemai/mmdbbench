@@ -148,15 +148,37 @@ def test_no_identical_query_substitutions(tmp_path, monkeypatch):
         streams.statements(tmp_path, tmp_path)
 
 
-def test_scale_and_q18_parameters(tmp_path, monkeypatch):
+@pytest.mark.parametrize("sf1,scale", [(False, "0.01"), (True, "1")])
+def test_scale_and_q18_parameters(tmp_path, monkeypatch, sf1, scale):
     def generate(cmd, **kwargs):
-        assert cmd[:3] == ["./qgen", "-s", "0.01"]
+        assert cmd[:3] == ["./qgen", "-s", scale]
         return ("select '" + " ".join(cmd[3:]) + "';").encode()
 
     monkeypatch.setattr(streams.subprocess, "check_output", generate)
-    queries = streams.statements(tmp_path, tmp_path)
+    queries = streams.statements(tmp_path, tmp_path, sf1=sf1)
     assert queries[0][17] == ["select '-d 18'"]
     assert queries[3][16] == ["select '-r 5 17'"]
+
+
+def test_sf1_is_cold_only_and_never_accepts_crossed_inputs(tmp_path, monkeypatch):
+    data, small = fixture(tmp_path, monkeypatch)
+    large = tmp_path / "sf1.json"
+    bundle = json.loads(small.read_text())
+    bundle["rows"]["region"] = 1
+    large.write_text(json.dumps(bundle))
+    monkeypatch.setattr(streams, "SF1_BUNDLE", streams.digest(bundle))
+    table = data / "region.tbl"
+    table.write_text("0|NORTH|test|\n")
+    monkeypatch.setattr(streams, "SF1_DATA", streams.data_hash(data))
+    assert streams.Suite(data, large, "sqlite", cold=True).bundle == streams.SF1_BUNDLE
+    with pytest.raises(ValueError, match="unexpected TPC-H"):
+        streams.Suite(data, large, "sqlite")
+    with pytest.raises(ValueError, match="unexpected TPC-H"):
+        streams.Suite(data, small, "sqlite", cold=True)
+    table.write_bytes(b"")
+    with pytest.raises(ValueError, match="unexpected TPC-H"):
+        streams.Suite(data, large, "sqlite", cold=True)
+    assert streams.Suite(data, small, "sqlite", cold=True).bundle == streams.BUNDLE
 
 
 def test_http_upload_survives_restart_without_an_embedded_load(tmp_path, monkeypatch):

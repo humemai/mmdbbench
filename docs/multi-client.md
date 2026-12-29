@@ -193,7 +193,17 @@ The `queries` list gives each template’s SQL form, reference row counts, outco
 
 #### Single-client cold query
 
-Use the same checked tables and answers as above. Pick a template from 1 through 22. For example, this checks Q15 with the first client’s parameters.
+Use the checked stand-in tables and answers above or prepare the SF1 pair below. The concurrent pilot accepts only the stand-in. For SF1, use the eight files from the TPC-H 3.0.1 generator and the same `KIT` as above. Choose a new output file. Preparation uses one DuckDB thread and a 3 GiB engine budget. The query check keeps the same 2 GiB container limit at both scales.
+
+```sh
+tables="$HOME/datasets/tpch-official-3.0.1/data"
+answers="$HOME/build-scratch/tpch-sf1-streams.json"
+TMPDIR="$HOME/build-scratch" MMDB_CELL_CORES=1 uv run --no-project --python 3.13 --managed-python --with duckdb==2.0.1 python -I experiments/tpch_streams.py "$KIT" "$tables" "$answers" --sf1
+```
+
+SF1 uses `qgen -s 1` with the same seed schedule. Preparation checks separate hashes for the data, SQL, and answer bundle at each scale. The cold check verifies the tables against the bundle before loading and records the bundle digest in its output. The queries use the first stream’s parameters and DuckDB references. These checks do not replace qualification on the validation queries or produce TPC Benchmark Results.
+
+Pick a template from 1 through 22. For example, this checks Q15.
 
 ```sh
 MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with duckdb==2.0.1 --with sqlean.py==3.55.0 --with humemdb==0.10.0 python -I experiments/shared_pilot.py humemdb_http --tpch-streams "$tables" "$answers" --clients 1 --store-parent "$HOME/build-scratch" --cold-query 15

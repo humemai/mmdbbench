@@ -7,6 +7,7 @@ JOB_LABEL. Empty when HUMEMOPS_JOB is not set (a run by hand, a test), so nothin
 
 import os
 
+DRIVER_SCOPE_ENV = "TABLELANES_DRIVER_SCOPE"
 HELPER_CPUS_ENV = "MMDB_HELPER_CPUS"  # set by the driver for the child of a cell: the cpus it is placed on
 CELL_CORES_ENV = (
     "MMDB_CELL_CORES"  # set by the shared queue for the child of a cell: its share, the number of cpus of its quota
@@ -86,7 +87,11 @@ def cell_cores():
 
 def cell_fields(cpus=None):
     """What a row says about its cell's CPU signals (mmdbbench#754): the cores of the cell and the CPU quota that equals them
-    (`CPUQuota=<cores>00%` on the scope, `docker --cpu-quota`), None for a queued run without a scope, which no quota holds. `cpus` is the cell's cpu list; None reads the affinity of this process."""
+    (`CPUQuota=<cores>00%` on the scope, `docker --cpu-quota`), None for a queued run without a scope. Without an explicit CPU list, a scoped table driver
+    uses the requested placement and verifies its live affinity separately. Other callers use the affinity of this process."""
+    # A narrower live affinity must reach the budget check, not exit here before it can record the failure.
+    if cpus is None and DRIVER_SCOPE_ENV in os.environ:
+        cpus = os.environ.get(HELPER_CPUS_ENV)
     n = cores_of(cpus) if cpus else cell_cores()
     return {"cell_cores": n, "cell_cpu_quota_pct": None if os.environ.get(NO_QUOTA_ENV) else n * 100}
 

@@ -92,9 +92,7 @@ def own_invalid(row):
     memory end that the queue repeats at the full cap: the runs `shared_queue.MAX_OWN_INVALID` counts."""
     if row.get("valid") or row.get("valid") is None:
         return False
-    return not str(row.get("invalid_reason") or "").startswith(
-        (sq.FOREIGN_PREFIX, sq.THROTTLE_PREFIX, sq.MEMORY_END_PREFIX)
-    )
+    return not str(row.get("invalid_reason") or "").startswith((*sq.HOST_REASONS, sq.MEMORY_END_PREFIX))
 
 
 def run_figure_of(row):

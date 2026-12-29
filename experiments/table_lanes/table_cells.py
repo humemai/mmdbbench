@@ -20,6 +20,7 @@ import table_native as nat
 import table_tpcc as tpcc
 import table_tpch as tpch
 import hostjob  # noqa: E402
+import cell_budget  # noqa: E402
 import humemdb_copy  # noqa: E402
 import humemdb_engine  # noqa: E402
 import memory_peak  # noqa: E402
@@ -880,18 +881,16 @@ def run_envelope(
     `cold_start` (rule T6): the engine's own files leave the page cache between the load and the engine's start, the outcome goes on the row as
     `cache_drop_*`, and a cell whose drop failed runs no queries (outcome `cache drop failed`). The lifecycle lane has its own cold reopen and passes False."""
     row = dict(cell)
+    row.update(harness=harness or core.HARNESS, ts_utc=core.now_utc(), pid=os.getpid(), **hostjob.cell_fields())
+    try:
+        row.update(cell_budget.driver_fields())
+    except (OSError, KeyError, ValueError) as exc:
+        row.update(outcome="error", valid=False, invalid_reason=core.sq.DRIVER_BUDGET, error=str(exc), metrics={})
+        emit(row, hard=False)
+        return row
     meter = memory_peak.start_meter(
         shared_group=shared_group
     )  # one reading of the client scope and of the server's container per second, from here to the close (#901)
-    row.update(
-        {
-            "harness": harness or core.HARNESS,
-            "ts_utc": core.now_utc(),
-            "durability_class": cell["durability_class"],
-            "pid": os.getpid(),
-            **hostjob.cell_fields(),  # the child's own affinity, also on the over-cap row the driver completes (mmdbbench#754)
-        }
-    )
     cell_class = cell["durability_class"]
     cov = Cov(claim_cpus)
     cov.start()

@@ -304,6 +304,7 @@ class DocElasticsearch(de.DocBase, tl.Engine):
                     )
                 time.sleep(1)
         self.port, self.es, self.cx = port, es, es
+        self.jvm_settings = vendor_memory.elasticsearch_heap(es, cname, heap)
         return es
 
     def _stop_container(self):
@@ -449,14 +450,7 @@ class DocElasticsearch(de.DocBase, tl.Engine):
             )
         }
         out["index.refresh_interval"] = out["index.refresh_interval"] or "1s (default)"
-        out["jvm_heap_max_mib"] = (
-            int(
-                next(iter(self.es.nodes.info(node_id="_local", metric="jvm")["nodes"].values()))["jvm"]["mem"][
-                    "heap_max_in_bytes"
-                ]
-            )
-            // 1048576
-        )
+        out.update(self.jvm_settings)
         out["allocated_processors"] = next(iter(self.es.nodes.info(node_id="_local", metric="os")["nodes"].values()))[
             "os"
         ]["allocated_processors"]

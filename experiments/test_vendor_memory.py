@@ -54,3 +54,31 @@ def test_table_equals_the_committed_tool_output(cap):
 def test_file_names_the_image_and_the_command():
     assert FILE["image"] == "neo4j@" + vm.NEO4J_IMAGE_DIGEST
     assert FILE["command"] == vm.NEO4J_RECOMMENDATION_COMMAND
+
+
+def test_elasticsearch_heap_checks_live_flags_and_reports_warning(monkeypatch):
+    from types import SimpleNamespace
+
+    jvm = {
+        "input_arguments": ["-Xmx1g", "-Dexample=true"],
+        "mem": {"heap_init_in_bytes": 8 << 20, "heap_max_in_bytes": 1 << 30},
+    }
+    node = {"nodes": {"local": {"jvm": jvm}}}
+    es = SimpleNamespace(nodes=SimpleNamespace(info=lambda **kw: node))
+    log = SimpleNamespace(
+        returncode=0, stdout=b"", stderr=b"initial heap size [8388608] not equal to maximum heap size"
+    )
+    monkeypatch.setattr(vm.subprocess, "run", lambda *args, **kw: log)
+    assert vm.elasticsearch_heap(es, "c", "1g") == {
+        "jvm_heap_flags": ["-Xmx1g"],
+        "jvm_heap_init_mib": 8,
+        "jvm_heap_max_mib": 1024,
+        "jvm_heap_resize_warning_seen": True,
+    }
+    log.returncode = 1
+    assert vm.elasticsearch_heap(es, "c", "1g")["jvm_heap_resize_warning_seen"] is None
+    with pytest.raises(RuntimeError, match="heap flags"):
+        vm.elasticsearch_heap(es, "c", "2g")
+    jvm["input_arguments"].append("-Xms1g")
+    with pytest.raises(RuntimeError, match="heap flags"):
+        vm.elasticsearch_heap(es, "c", "1g")

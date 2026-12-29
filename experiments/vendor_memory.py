@@ -49,6 +49,26 @@ def jvm_heap(mem_gb):
     return f"{mib}m" if mib % 1024 else f"{mib // 1024}g"
 
 
+def elasticsearch_heap(es, container, heap):
+    """Check only the heap arguments and retain the startup evidence, outside the query loop."""
+    (node,) = es.nodes.info(node_id="_local", metric="jvm")["nodes"].values()
+    jvm = node["jvm"]
+    flags = [x for x in jvm["input_arguments"] if x.startswith(("-Xms", "-Xmx"))]
+    if flags != [f"-Xmx{heap}"]:
+        raise RuntimeError(f"Elasticsearch heap flags {flags!r}, expected only -Xmx{heap}")
+    try:
+        log = subprocess.run(["docker", "logs", "--tail", "300", container], capture_output=True, timeout=10)
+        warned = b"initial heap size [" in (log.stdout + log.stderr) if log.returncode == 0 else None
+    except (OSError, subprocess.TimeoutExpired):
+        warned = None
+    return {
+        "jvm_heap_flags": flags,
+        "jvm_heap_init_mib": int(jvm["mem"]["heap_init_in_bytes"]) // 1048576,
+        "jvm_heap_max_mib": int(jvm["mem"]["heap_max_in_bytes"]) // 1048576,
+        "jvm_heap_resize_warning_seen": warned,
+    }
+
+
 def _gib(spec):
     m = re.fullmatch(r"(\d+)([gm])", str(spec))
     n = int(m.group(1))

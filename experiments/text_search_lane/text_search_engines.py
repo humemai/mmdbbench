@@ -1132,6 +1132,7 @@ class TextElasticsearch(TextMixin, tl.Engine):
                     )
                 time.sleep(1)
         self.port, self.es, self.cx = port, es, es
+        self.jvm_settings = vendor_memory.elasticsearch_heap(es, cname, heap)
         return es
 
     def client_connect(self, writes):
@@ -1197,7 +1198,7 @@ class TextElasticsearch(TextMixin, tl.Engine):
     def settings(self):
         s = self.es.indices.get_settings(index=ES_INDEX, flat_settings=True, include_defaults=True)[ES_INDEX]
         flat = {**s.get("defaults", {}), **s.get("settings", {})}
-        return {
+        out = {
             k: flat.get(k)
             for k in (
                 "index.translog.durability",
@@ -1206,6 +1207,7 @@ class TextElasticsearch(TextMixin, tl.Engine):
                 "index.number_of_replicas",
             )
         }
+        return {**out, **self.jvm_settings}
 
     def expected_settings(self):
         return dict(self.CLASS_SETTINGS[self.durability])

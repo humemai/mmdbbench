@@ -804,6 +804,52 @@ def excluded_path(work):
     return os.path.join(work, "excluded_cells.json")
 
 
+def require_fresh_calibration(lanes, work):
+    """Check all lanes before any calibration starts. A run name does not isolate saved peaks."""
+    paths = [excluded_path(work)]
+    for lane in lanes:
+        cells = lane.sched["cells"] if isinstance(lane, VectorLane) else lane.schedule["needed"]
+        if not cells:
+            raise sq.QueueError(f"fresh calibration found an empty schedule for {lane.name}")
+        root = lane.ctx["work"]
+        paths.append(os.path.join(root, "rows.jsonl"))
+        if isinstance(lane, VectorLane):
+            peaks = lane.peaks_path
+            rows = os.path.join(root, "rows_CALIBRATION.jsonl")
+            paths.extend(
+                (
+                    rows,
+                    lane.vm.changes.path_for(rows),
+                    os.path.join(root, "queue_CALIBRATION.jsonl"),
+                    os.path.join(root, "queue_CALIBRATION_FALLBACK.jsonl"),
+                    os.path.join(root, "oppoints.json"),
+                    lane.log_path,
+                    lane.vm.changes.path_for(lane.rows_path),
+                )
+            )
+        else:
+            peaks = os.path.join(root, "peaks.json")
+            sources = lane.schedule.get("peak_source", {})
+            for cell in lane.schedule["needed"]:
+                if sources.get(cell) != "cap":
+                    raise sq.QueueError(
+                        f"fresh calibration needs a cap for {key(lane.name, cell)}, found {sources.get(cell)!r}"
+                    )
+            if lane.schedule.get("unmeasured") is not True:
+                raise sq.QueueError(
+                    f"fresh calibration needs an unmeasured schedule for {lane.name}. Rebuild it in a clean work directory"
+                )
+        paths.extend((peaks, os.path.join(os.path.dirname(os.path.abspath(peaks)), sq.MARKS_FILE)))
+    for path in paths:
+        try:
+            os.lstat(path)
+        except FileNotFoundError:
+            continue
+        except OSError as exc:
+            raise sq.QueueError(f"cannot check calibration state at {path}: {exc}") from exc
+        raise sq.QueueError(f"fresh calibration found {path}. Use new work directories or resume without --fresh")
+
+
 def read_excluded(work):
     """The '<lane>|<cell>' keys that `calibrate --allow-missing` left out of the pass, kept next to the queue; empty when there are none."""
     path = excluded_path(work)
@@ -1016,6 +1062,9 @@ def main(argv=None):
     )
     ap.add_argument("--pass-id", help="the identity of the pass in its rows (default: its lanes and run names)")
     ap.add_argument(
+        "--fresh", action="store_true", help="calibrate only: refuse earlier peaks, rows, exclusions and solo estimates"
+    )
+    ap.add_argument(
         "--lane",
         action="append",
         help="NAME=PATH-TO-LANE-CLI and the lane's own arguments (see the top)",
@@ -1039,6 +1088,8 @@ def main(argv=None):
         help="calibrate, plan, balance and parallel: only the one-client cells (two physical cores of quota each), or only the several-client cells (on bigger workers, worker_sets.py); default: every cell, on one-client workers, which refuses several-client cells",
     )
     a = ap.parse_args(argv)
+    if a.fresh and a.cmd != "calibrate":
+        ap.error("--fresh applies only to calibrate")
     if a.cmd == "deps":  # before any lane is loaded: loading needs the packages
         try:
             specs = union_deps({s.partition("=")[0]: wrapper_deps(s.partition("=")[2].split(" ")[0]) for s in a.lane})
@@ -1079,6 +1130,8 @@ def main(argv=None):
         cfg = worker_sets.queue_config(a.budget_gb, a.margin_mb, cores)
         lanes = [load_lane(s) for s in a.lane]
         if a.cmd == "calibrate":
+            if a.fresh:
+                require_fresh_calibration(lanes, a.work)
             peaks = calibrate_all(lanes, cfg, allow_missing=a.allow_missing, work=a.work, part=a.part)
             print(f"calibrated: {', '.join(f'{n} {len(p)} peaks' for n, p in sorted(peaks.items()))}")
             return 0

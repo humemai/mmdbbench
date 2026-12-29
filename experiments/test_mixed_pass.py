@@ -663,6 +663,112 @@ def make_cap_lane(tmp_path, name, backend, prefix, n_cells):
     return mp.Lane(name, dict(lane.ctx, mem_gb=24), core.build_schedule(core.plan_stats(st, ids, 24)), cs), cs
 
 
+def fresh_lane(tmp_path):
+    lane, cells = make_lane(tmp_path, "table", "sqlite", "b", 6, 300.0)
+    stats = core.plan_stats([], [core.cell_id(c) for c in cells], 24)
+    return mp.Lane(lane.name, lane.ctx, core.build_schedule(stats), cells)
+
+
+@pytest.mark.parametrize(
+    "relative",
+    [
+        "mixed/excluded_cells.json",
+        "table/peaks.json",
+        "table/peaks_censored.json",
+        "table/rows.jsonl",
+        "vout/rows.jsonl",
+        "vout/changes_rows.jsonl",
+        "vout/queue.jsonl",
+        "vout/rows_CALIBRATION.jsonl",
+        "vout/changes_rows_CALIBRATION.jsonl",
+        "vout/queue_CALIBRATION.jsonl",
+        "vout/queue_CALIBRATION_FALLBACK.jsonl",
+        "vout/oppoints.json",
+        "vout/peaks.json",
+        "vout/peaks_censored.json",
+    ],
+)
+def test_fresh_checks_all_lanes_before_calibrating(tmp_path, monkeypatch, relative):
+    lanes = {"table": fresh_lane(tmp_path), "vector": make_vector_lane(tmp_path)}
+    work = tmp_path / "mixed"
+    work.mkdir()
+    store = tmp_path / "table/store/sqlite/loaded"
+    store.write_bytes(b"prepared")
+    monkeypatch.setattr(mp.worker_sets, "queue_config", lambda *a: cfg())
+    monkeypatch.setattr(mp, "load_lane", lanes.__getitem__)
+    called = []
+    monkeypatch.setattr(mp, "calibrate_all", lambda *a, **k: called.append(k) or {})
+    args = [
+        "calibrate",
+        "--work",
+        str(work),
+        "--pass-id",
+        "different",
+        "--part",
+        "one",
+        "--lane",
+        "table",
+        "--lane",
+        "vector",
+    ]
+    assert mp.main(args + ["--fresh"]) == 0
+    old = tmp_path / relative
+    old.write_bytes(b"earlier run")
+    with pytest.raises(SystemExit, match=relative):
+        mp.main(args + ["--fresh"])
+    assert len(called) == 1 and old.read_bytes() == b"earlier run" and store.read_bytes() == b"prepared"
+    assert mp.main(args) == 0 and len(called) == 2  # existing resume path
+
+
+def test_fresh_refuses_empty_schedules(tmp_path):
+    lane = fresh_lane(tmp_path)
+    lane.schedule = core.build_schedule(core.plan_stats([], list(lane.cbid), None))
+    assert "unmeasured" not in lane.schedule
+    vector = make_vector_lane(tmp_path)
+    vector.sched["cells"] = []
+    for empty in (lane, vector):
+        with pytest.raises(sq.QueueError, match=f"empty schedule for {empty.name}"):
+            mp.require_fresh_calibration([empty], tmp_path)
+
+
+@pytest.mark.parametrize("source", ["legacy", "solo", "calibration"])
+def test_fresh_rejects_replanned_schedules_even_when_every_peak_uses_the_cap(tmp_path, source):
+    lane = fresh_lane(tmp_path)
+    if source == "legacy":
+        del lane.schedule["unmeasured"]
+    else:
+        ids = list(lane.cbid)
+        # A measured duration may even coincide with the placeholder.
+        sample = dict(wall=core.FALLBACK_WALL_S, cores=0.0, io_rate=0.0, heat=0.0)
+        solo = [dict(sample, id=ids[0], rss=None)] if source == "solo" else []
+        cal = {ids[0]: sample} if source == "calibration" else {}
+        lane.schedule = core.build_schedule(core.plan_stats(solo, ids, 24, calibration=cal))
+    assert set(lane.schedule["peak_source"].values()) == {"cap"}
+    with pytest.raises(sq.QueueError, match="unmeasured schedule for table"):
+        mp.require_fresh_calibration([lane], tmp_path)
+
+
+def test_fresh_refuses_custom_vector_peaks_and_marks(tmp_path):
+    peaks = tmp_path / "external.json"
+    lane = make_vector_lane(tmp_path, extra=("--peaks", str(peaks)))
+    peaks.symlink_to(tmp_path / "missing")
+    with pytest.raises(sq.QueueError, match="external.json"):
+        mp.require_fresh_calibration([lane], tmp_path)
+    peaks.unlink()
+    (tmp_path / sq.MARKS_FILE).write_text("{}")
+    with pytest.raises(sq.QueueError, match=sq.MARKS_FILE):
+        mp.require_fresh_calibration([lane], tmp_path)
+
+
+def test_fresh_rejects_an_inherited_solo_schedule_and_other_commands(tmp_path):
+    lane, _ = make_cap_lane(tmp_path, "table", "sqlite", "b", 6)
+    with pytest.raises(sq.QueueError, match="needs a cap for table"):
+        mp.require_fresh_calibration([lane], tmp_path)
+    with pytest.raises(SystemExit) as exc:
+        mp.main(["parallel", "--fresh"])
+    assert exc.value.code == 2
+
+
 def test_calibrate_measures_the_capped_cells_without_a_timed_run_and_parallel_then_runs_the_planned_queue(
     tmp_path, monkeypatch
 ):

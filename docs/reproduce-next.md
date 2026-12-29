@@ -901,6 +901,12 @@ $CM analyze --data-root $ROOT --work $W --run-name 26.12.1
 
 ## Mixed parallel pass: one queue over several lanes
 
+For the first calibration of a new comparison, start with separate work directories for the mixed queue and each lane. Prepare and qualify the stores there. Build the first lane schedules with the memory cap as the fallback and no earlier solo or calibration measurements. The table driver marks these schedules as `unmeasured`. Rebuild older schedules that lack this marker.
+
+Use `calibrate --fresh` once. It checks all lanes before starting any calibration cell and refuses existing peaks, rows, vector search settings, vector queue logs, censor records, or exclusions. It also checks a vector lane’s explicit `--peaks` path and the table driver’s schedule marker. It leaves the files in place. The check covers calibration state only. Verify input and store provenance separately.
+
+If that calibration is interrupted, resume with the same arguments minus `--fresh`. This retains completed work. A different run name or pass ID does not isolate a reused work directory.
+
 One whole-host pass can run the cells of several lanes at once (humemai/mmdbbench#588), so a memory-heavy cell of one modality runs beside light cells of another instead of the end of a pass waiting on a few heavy cells of one kind. `experiments/mixed_pass.py` takes each lane's own arguments (the ones its `run_ab.sh` gives `parallel`), merges the lanes' schedules into one queue (one random permutation over all cells, the best of 300 seeded shuffles by `neighbour_score`, with the modality as one more balance term), and runs it on one memory budget. Each lane keeps its schedule, its A/A copy, its work folder, its rows file and its `analyze`. The table, document, key-value, lifecycle, time-series, text-search, cross-model, graph and vector lanes take part. The vector lane is given as its `run-plan --phase queue` arguments (`--lane "vector=experiments/vector_lane/__main__.py run-plan --schedule ... --out-dir ... --data-root ... --workdir ... --phase queue --run-name YY.MM"`); it calibrates its cells without a learned peak first, as its own pass does, and its rows (`rows.jsonl` of its `--out-dir`) carry `modality` and `mixed_pass`; its `analyze` is its `verdict` (give `--work`: it reports the mixed pass result for the lane's cells). It has no solo pass, so the queue takes the wall time of a vector cell from the start and end of its calibration run, as the queue recorded it (#794). That run also searches for the operating point, which a timed run does not, so the vector part of the hour estimate is an upper bound. A cell with no logged calibration run has the placeholder, which `balance` refuses. Run 26.12.1 uses `--part one` for calibration, planning, balance checks, and timing. Independent cells share the performance cores. On EX63, four workers share all eight performance cores. The quota for each client and each server is two cores over a 10 ms period. Embedded engines share the client quota. Use the same allocation for calibration, planning, and timing, starting with fresh peaks and rows. The queue also enforces a memory budget.
 
 ```
@@ -909,7 +915,8 @@ LANES=(--lane "document=experiments/document_lanes/document_cli.py parallel --da
 mapfile -t W < <(uv run --no-project python experiments/mixed_pass.py deps "${LANES[@]}")   # the union of the lanes' --with packages, read from their run_ab.sh
 MX=(uv run --no-project "${W[@]}" python -I experiments/mixed_pass.py)
 ARGS=(--work $MIXED --budget-gb 56 --margin-mb 1024 --part one "${LANES[@]}")
-"${MX[@]}" calibrate "${ARGS[@]}"   # the calibration block alone: peaks are written, no timed run
+"${MX[@]}" calibrate --fresh "${ARGS[@]}"   # first calibration only, no timed run
+# Repeat each non-vector lane's plan with the original arguments to include the new wall times.
 "${MX[@]}" plan      "${ARGS[@]}"   # the queue parallel will run (every peak is saved, so parallel rebuilds the same one)
 "${MX[@]}" balance --part one --work $MIXED    # is the shuffle even? the operator reads it; nothing is hardcoded
 "${MX[@]}" parallel  "${ARGS[@]}"

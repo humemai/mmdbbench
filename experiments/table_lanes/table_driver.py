@@ -17,7 +17,6 @@ import uuid
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # experiments/: shared_queue.py
 import hostjob
-import cell_budget  # noqa: E402
 import memory_peak  # noqa: E402
 import row_provenance  # noqa: E402
 import vendor_memory  # noqa: E402
@@ -179,9 +178,9 @@ class Run:
         )  # the helper containers of the run get these cpus (`hostjob.JOB_LABEL`, #878)
         env.pop(hostjob.CELL_CORES_ENV, None)
         env.pop(hostjob.NO_QUOTA_ENV, None)
-        env.pop(cell_budget.DRIVER_SCOPE_ENV, None)
+        env.pop(hostjob.DRIVER_SCOPE_ENV, None)
         if self.limit_mb:
-            env[cell_budget.DRIVER_SCOPE_ENV] = f"mmdb-{self.run_id}.scope"
+            env[hostjob.DRIVER_SCOPE_ENV] = f"mmdb-{self.run_id}.scope"
         if share:  # a queued run is placed on the shared cpus and may use this many of them (the solo pass uses all it is placed on)
             env[hostjob.CELL_CORES_ENV] = str(share)
             if not self.limit_mb:
@@ -249,7 +248,7 @@ class Run:
         env = {
             k: v
             for k, v in self.env.items()
-            if k not in (core.CAP_SLOT_ENV, "TABLELANES_MEM_LIMIT_MB", cell_budget.DRIVER_SCOPE_ENV)
+            if k not in (core.CAP_SLOT_ENV, "TABLELANES_MEM_LIMIT_MB", hostjob.DRIVER_SCOPE_ENV)
         }
         self.check_limit_s = core.check_limit_s(self.cell.get("scale"))
         self.check_t0 = time.time()

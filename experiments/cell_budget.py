@@ -10,8 +10,6 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import hostjob
 
-DRIVER_SCOPE_ENV = "TABLELANES_DRIVER_SCOPE"
-
 
 def _group(raw):
     if not raw.startswith("/") or raw.startswith("//") or ".." in Path(raw).parts or str(Path(raw)) != raw:
@@ -121,7 +119,7 @@ def check(args, proc=Path("/proc"), root=Path("/sys/fs/cgroup")):
 
 def check_driver(env, pid, proc=Path("/proc"), root=Path("/sys/fs/cgroup")):
     """Verify only the run-one process. A server outside its scope has a separate allowance."""
-    expected = env[DRIVER_SCOPE_ENV]
+    expected = env[hostjob.DRIVER_SCOPE_ENV]
     parent = _member(proc, pid)["group"]
     if not expected.endswith(".scope") or Path(parent).name != expected:
         raise ValueError(f"driver is in {parent}, expected {expected}")
@@ -141,7 +139,7 @@ def check_driver(env, pid, proc=Path("/proc"), root=Path("/sys/fs/cgroup")):
 
 
 def driver_fields():
-    if DRIVER_SCOPE_ENV not in os.environ:
+    if hostjob.DRIVER_SCOPE_ENV not in os.environ:
         return {}
     return {"driver_budget": check_driver(os.environ, os.getpid())}
 

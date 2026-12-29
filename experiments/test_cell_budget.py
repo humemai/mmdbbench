@@ -51,7 +51,7 @@ def test_scheduled_driver_verifies_its_own_scope_only(cell):
     (root / args.parent[1:]).rename(root / "app.slice" / scope)
     (proc / "1/cgroup").write_text(f"0::/app.slice/{scope}\n")
     env = {
-        budget.DRIVER_SCOPE_ENV: scope,
+        budget.hostjob.DRIVER_SCOPE_ENV: scope,
         "MMDB_HELPER_CPUS": "0-3",
         "MMDB_CELL_CORES": "2",
         "TABLELANES_MEM_LIMIT_MB": "64",
@@ -62,7 +62,7 @@ def test_scheduled_driver_verifies_its_own_scope_only(cell):
     assert evidence["limits"]["cpu.max"] == "20000 10000"
     assert "servers" not in evidence
     for key, value, error in [
-        (budget.DRIVER_SCOPE_ENV, "mmdb-other.scope", "driver is in"),
+        (budget.hostjob.DRIVER_SCOPE_ENV, "mmdb-other.scope", "driver is in"),
         ("MMDB_HELPER_CPUS", "0-1", "CPU mask"),
         ("MMDB_CELL_CORES", "1", "cpu.max"),
         ("TABLELANES_MEM_LIMIT_MB", "128", "memory.max"),
@@ -74,8 +74,16 @@ def test_scheduled_driver_verifies_its_own_scope_only(cell):
         budget.check_driver(env, 1, proc, root)
 
 
+def test_placement_smaller_than_quota_can_still_emit_a_budget_failure(monkeypatch):
+    monkeypatch.setenv(budget.hostjob.DRIVER_SCOPE_ENV, "mmdb-abcd.scope")
+    monkeypatch.setenv("MMDB_HELPER_CPUS", "0-3")
+    monkeypatch.setenv("MMDB_CELL_CORES", "2")
+    monkeypatch.setattr(budget.os, "sched_getaffinity", lambda _: {0})
+    assert budget.hostjob.cell_fields()["cell_cores"] == 2
+
+
 def test_unscoped_smoke_has_no_driver_evidence(monkeypatch):
-    monkeypatch.delenv(budget.DRIVER_SCOPE_ENV, raising=False)
+    monkeypatch.delenv(budget.hostjob.DRIVER_SCOPE_ENV, raising=False)
     assert budget.driver_fields() == {}
 
 

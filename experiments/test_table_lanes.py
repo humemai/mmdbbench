@@ -1317,11 +1317,11 @@ def _cap_children(monkeypatch, clock, real_peak_mb, dur=10.0):
                 stdout.flush()
             self.limit = float(env["TABLELANES_MEM_LIMIT_MB"])
             if "systemd-run" in cmd:
-                scope = env[driver.cell_budget.DRIVER_SCOPE_ENV]
+                scope = env[driver.hostjob.DRIVER_SCOPE_ENV]
                 assert scope == f"mmdb-{env['TABLELANES_RUN_ID']}.scope"
                 assert f"--unit={scope.removesuffix('.scope')}" in cmd
             else:
-                assert driver.cell_budget.DRIVER_SCOPE_ENV not in env
+                assert driver.hostjob.DRIVER_SCOPE_ENV not in env
             clock.procs.append(self)
 
         def poll(self):

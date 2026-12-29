@@ -853,7 +853,7 @@ def run_limited(
     with core.cell_limit(limit) as guard:
 
         def emit_checked(row, hard):
-            if guard.passed():
+            if guard.passed() and row.get("invalid_reason") != core.sq.DRIVER_BUDGET:
                 row.update(core.over_limit_fields(limit))
             return emit(row, hard)
 
@@ -883,14 +883,29 @@ def run_envelope(
     row = dict(cell)
     row.update(harness=harness or core.HARNESS, ts_utc=core.now_utc(), pid=os.getpid(), **hostjob.cell_fields())
     try:
-        row.update(cell_budget.driver_fields())
+        allocation = cell_budget.driver_fields()
+        row.update(allocation)
+        # A wrapper (including a served subclass) can use a separate process. Only
+        # the registered in-process table adapters run entirely in this driver.
+        embedded_scope = (
+            "driver_budget" in allocation
+            and cell.get("lane") in (LANE_OLAP, LANE_OLTP)
+            and type(eng) is engines.ENGINES.get(cell.get("backend"))
+            and eng.klass == "in-process"
+        )
+        if embedded_scope:
+            group = row["driver_budget"]["group"]
+            if shared_group is not None and shared_group != group:
+                raise ValueError("explicit group differs from the verified driver scope")
+            shared_group = group
+        meter = memory_peak.start_meter(shared_group=shared_group)
+        if embedded_scope:
+            meter.embedded = True
     except (OSError, KeyError, ValueError) as exc:
         row.update(outcome="error", valid=False, invalid_reason=core.sq.DRIVER_BUDGET, error=str(exc), metrics={})
+        core.publish_cap_row(row)
         emit(row, hard=False)
         return row
-    meter = memory_peak.start_meter(
-        shared_group=shared_group
-    )  # one reading of the client scope and of the server's container per second, from here to the close (#901)
     cell_class = cell["durability_class"]
     cov = Cov(claim_cpus)
     cov.start()
@@ -935,10 +950,21 @@ def run_envelope(
             # a write row says what the engine ran at: the class, the setting as read back, the loss window and the flag (design 3.0, 6.6)
             row.update(eng.durability_fields())
         row["settings_ok"] = ok
+        if embedded_scope:
+            try:
+                if cell_budget.driver_fields() != allocation:
+                    raise ValueError("driver budget changed during engine open")
+                row["driver_budget_rechecked"] = True
+            except (OSError, KeyError, ValueError) as exc:
+                row.update(
+                    outcome="error", valid=False, invalid_reason=core.sq.DRIVER_BUDGET, error=str(exc), metrics={}
+                )
         core.publish_cap_row(
             row
         )  # untimed, once: the driver completes it into the over-cap row if it has to end the run (#725)
-        if not ok:
+        if row.get("invalid_reason") == core.sq.DRIVER_BUDGET:
+            pass  # Skip execution, still close the engine and meter.
+        elif not ok:
             row.update({"outcome": "not run", "error": f"settings read back differ: {bad}", "metrics": {}})
         elif cold_start and not pagecache.DROPS.ok():
             # a repetition never reports a cold figure when the drop failed, or when the engine's open dropped nothing (T6)

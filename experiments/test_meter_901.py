@@ -456,6 +456,103 @@ def test_failed_shared_window_discards_earlier_totals(tmp_path, fault):
     assert all(stopped[k] is None for k in mp.QUOTA_KEYS)
 
 
+@pytest.mark.parametrize("clients,wall", [(False, 0.001), (True, 0.001), (False, 0.1)])
+def test_embedded_clock_requires_one_process_and_short_parts(tmp_path, monkeypatch, clients, wall):
+    counters = _shared_group(tmp_path)
+    meter = _shared_meter(tmp_path)
+    meter.embedded = True
+    meter.live_children = clients
+    clock = iter([0, wall])
+    cpu = iter([0.0, 0.0007])
+    monkeypatch.setattr(mp.time, "perf_counter", lambda: next(clock))
+    monkeypatch.setattr(mp, "cpu_self_s", lambda: next(cpu))
+    meter.mark("start")
+    counters.write_text("usage_usec 510\nnr_periods 6\nnr_throttled 2\nthrottled_usec 20\n")
+    meter.mark("end", 2)
+    fields = meter.cpu_fields()
+    process = not clients and wall < 0.1
+    used = 0.0007 if process else 0.0005
+    assert fields["cpu_source"] == ("rusage" if process else "shared_cgroup")
+    assert fields["cpu_window_s"] == used and fields["cores_used"] == used / wall
+    assert fields["cpu_ms_per_op"] == used * 500
+    assert meter.quota_parts == 1
+
+
+@pytest.mark.parametrize("case", ["ok", "changed", "missing", "served", "wrapper", "unscoped", "elsewhere"])
+def test_scheduled_table_scope(tmp_path, monkeypatch, case):
+    monkeypatch.syspath_prepend(os.path.join(os.path.dirname(__file__), "table_lanes"))
+    import table_cells as tc
+    import table_driver as driver
+
+    counters = _shared_group(tmp_path)
+    monkeypatch.setattr(mp, "METER", None)
+    start = mp.start_meter
+    monkeypatch.setattr(
+        mp, "start_meter", lambda **kw: start(proc_root=str(tmp_path / "proc"), cgroup_root=str(tmp_path / "cg"), **kw)
+    )
+    events = []
+
+    def allocation():
+        events.append("check")
+        if case == "unscoped":
+            return {}
+        if case == "missing" and "open" in events:
+            raise OSError("no cpu.max")
+        changed = case == "changed" and "open" in events
+        return {"driver_budget": {"group": "/other" if changed or case == "elsewhere" else "/"}}
+
+    monkeypatch.setattr(tc.cell_budget, "driver_fields", allocation)
+
+    class Adapter(tc.engines.Engine):
+        klass = "served" if case == "served" else "in-process"
+
+        def open(self, *args):
+            events.append("open")
+
+        def version(self):
+            return "test"
+
+        def close(self):
+            events.append("close")
+
+    class Wrapper(Adapter):
+        pass
+
+    def query(row, on_cap):
+        events.append("query")
+        mp.window_mark("start")
+        counters.write_text("usage_usec 510\nnr_periods 6\nnr_throttled 2\nthrottled_usec 20\n")
+        mp.window_mark("end", 1)
+        row.update(outcome="answered")
+
+    monkeypatch.setitem(tc.engines.ENGINES, "fixture", Adapter)
+    cell = dict(lane=tc.LANE_OLTP, backend="fixture", durability_class="-")
+    engine = Wrapper() if case == "wrapper" else Adapter()
+    failed = case in ("changed", "missing", "elsewhere")
+    slot = str(tmp_path / "cap")
+    monkeypatch.setenv(tc.core.CAP_SLOT_ENV, slot)
+    monkeypatch.setattr(tc.core, "child_slot", lambda: None)
+    monkeypatch.setattr(tc.core.cell_limit, "passed", lambda self: failed)
+    monkeypatch.setattr(mp.Meter, "SCOPE_MIN_PART_S", 0)
+    row = tc.run_limited(cell, engine, None, None, "0", lambda *a, **kw: None, False, query, cold_start=False)
+    if case in ("changed", "missing", "elsewhere"):
+        assert events == (["check"] if case == "elsewhere" else ["check", "open", "check", "close"])
+        assert not row["valid"] and row["invalid_reason"] == tc.core.sq.DRIVER_BUDGET
+        assert "cpu_window_s" not in row and "driver_budget_rechecked" not in row
+        run = object.__new__(driver.Run)
+        run.slot_path, run.capped, run.capped_scope = slot, 1, "cell"
+        partial = run.capped_row()
+        assert not partial["valid"] and driver.judge(partial, {}) == tc.core.sq.DRIVER_BUDGET
+    elif case == "ok":
+        assert events == ["check", "open", "check", "query", "close"]
+        assert row["driver_budget_rechecked"] and row["valid"]
+        assert row["cpu_source"] == "shared_cgroup" and row["cpu_window_s"] == 0.0005
+        assert "cpu_window_client_s" not in row and "cpu_window_server_s" not in row
+    else:
+        assert events == ["check", "open", "query", "close"]
+        assert "driver_budget_rechecked" not in row and row["cpu_source"] != "shared_cgroup"
+
+
 @pytest.mark.parametrize("fault", [None, "lost", "external", "wrong", "memory", "pending-pass", "pending-fail"])
 def test_shared_table_query_reports_one_total_or_rejects_the_row(tmp_path, monkeypatch, fault):
     monkeypatch.syspath_prepend(os.path.join(os.path.dirname(__file__), "table_lanes"))

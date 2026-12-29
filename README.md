@@ -16,7 +16,7 @@ The [coverage table](docs/coverage.md) shows the operations tested in each workl
 
 1. Choose a [workload and database](docs/next-design.md#61-roster-per-lane) and check the [engine settings](experiments/COMPARATORS.md).
 2. Follow the [reproduction guide](docs/reproduce-next.md) to prepare and [verify the datasets](experiments/tools/CHECKS.md). The harness and adapters are in [`experiments/`](experiments/).
-3. Check answers and interpret latency, memory, and disk measurements using the [result schema](docs/results-schema.md).
+3. Use the [result schema](docs/results-schema.md) to check answers, latency, memory, disk use, and [CPU accounting](docs/results-schema.md#shared-cgroup-accounting).
 
 The next small pass uses one client per test. [Concurrent client checks](docs/multi-client.md#concurrent-workload-coverage) and [sustained vector updates](docs/streaming-vector.md) are separate studies.
 

@@ -135,7 +135,7 @@ def check_driver(env, pid, proc=Path("/proc"), root=Path("/sys/fs/cgroup"), *, m
         server=[],
     )
     evidence = check(args, proc, root)
-    return {"cpus": evidence["clients"][0]["cpus"], "limits": evidence["limits"]}
+    return {"group": evidence["parent"], "cpus": evidence["clients"][0]["cpus"], "limits": evidence["limits"]}
 
 
 def driver_fields(*, memory_key="TABLELANES_MEM_LIMIT_MB"):

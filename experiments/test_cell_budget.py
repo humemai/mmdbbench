@@ -57,6 +57,7 @@ def test_scheduled_driver_verifies_its_own_scope_only(cell):
         "TABLELANES_MEM_LIMIT_MB": "64",
     }
     evidence = budget.check_driver(env, 1, proc, root)
+    assert evidence["group"] == "/app.slice/mmdb-abcd.scope"
     assert evidence["cpus"] == "0,1,2,3"
     assert evidence["limits"]["memory.max"] == str(64 << 20)
     assert evidence["limits"]["cpu.max"] == "20000 10000"

@@ -342,7 +342,10 @@ def main():
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--tpch-dir", help="run table analytics using the directory of TPC-H validation queries")
     group.add_argument(
-        "--tpch-streams", nargs=2, metavar=("TABLES", "ANSWERS"), help="run all TPC-H templates on the stand-in"
+        "--tpch-streams",
+        nargs=2,
+        metavar=("TABLES", "ANSWERS"),
+        help="use checked TPC-H inputs (SF1 requires --cold-query)",
     )
     args = parser.parse_args()
     if args.cold_query and (

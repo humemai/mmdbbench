@@ -26,6 +26,9 @@ def digest(value):
 DATA = "5bc85ffcca137eba9402bfb5bf6a26be50ffc26543c09b2097c4a267b429be19"
 SQL = "63a746463257fa65c0cf0f59d0ec3720bdf570a71ac8434ae8b2654267945e3c"
 BUNDLE = "0603cd92a5b2c619bec41a34b1e428eb49bddb79cedbf498c38f1cdb0e8665f1"
+SF1_DATA = "0858929ebe9893c2b85afec8fa3a686516721cdcd4fe67b7c165bee5d616760b"
+SF1_SQL = "d71e636cbb0089d1b61b4195a39bc4efd275fb6ae656480e68df517b3da1a720"
+SF1_BUNDLE = "b289696c16676caf13e20fc5f87f1a257f59ca77796ec7c93578dc06f3adfd2a"
 
 
 def data_hash(root):
@@ -36,15 +39,16 @@ def data_hash(root):
     return digest(hashes)
 
 
-def statements(kit, work):
+def statements(kit, work, *, sf1=False):
     streams = []
     for index in range(4):
         for n in NUMBERS:
             seed = SEEDS.get(n, (1, 2, 3, 4))[index]
-            # The random Q18 thresholds all exceed the largest order on this fixture.
+            # Keep the same seed schedule at both scales. The random Q18 thresholds
+            # all exceed the largest order on the small fixture.
             flags = ["-d"] if n == 18 and index == 0 else ["-r", str(seed)]
             sql = subprocess.check_output(
-                ["./qgen", "-s", "0.01", *flags, str(n)], cwd=kit, env={"DSS_QUERY": "queries"}
+                ["./qgen", "-s", "1" if sf1 else "0.01", *flags, str(n)], cwd=kit, env={"DSS_QUERY": "queries"}
             )
             (work / f"q{n}.sql").write_bytes(sql)
         queries = tc.tpch.load_queries(work)
@@ -66,19 +70,19 @@ def reference(engine, stream):
     return answers
 
 
-def prepare(kit, data, output):
+def prepare(kit, data, output, *, sf1=False):
     import duckdb
 
     if duckdb.__version__ != VERSION:
         raise ValueError(f"expected DuckDB {VERSION}")
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp)
-        streams = statements(kit, work)
-        if digest(streams) != SQL or data_hash(data) != DATA:
-            raise ValueError("unexpected qgen statements or SF 0.01 tables")
+        streams = statements(kit, work, sf1=sf1)
+        if digest(streams) != (SF1_SQL if sf1 else SQL) or data_hash(data) != (SF1_DATA if sf1 else DATA):
+            raise ValueError("unexpected qgen statements or tables for this scale")
         # Give the lane's CSV reader a private, fixed path regardless of input directory spelling.
         (work / "tables").symlink_to(data.resolve(), target_is_directory=True)
-        engine = tc.engines.DuckDBEngine(mem_gb=0.5)
+        engine = tc.engines.DuckDBEngine(mem_gb=3 if sf1 else 0.5)
         counts = engine.load(str(work / "tables"), tmp)["rows"]
         engine.reopen(tmp, None)
         try:
@@ -86,7 +90,7 @@ def prepare(kit, data, output):
         finally:
             engine.close()
         bundle = dict(data=data_hash(data), queries=streams, answers=answers, rows=counts, duckdb=VERSION)
-        if digest(bundle) != BUNDLE:
+        if digest(bundle) != (SF1_BUNDLE if sf1 else BUNDLE):
             raise ValueError("reference differs from the checked DuckDB answers")
         with output.open("x") as file:
             json.dump(bundle, file, allow_nan=False)
@@ -113,12 +117,21 @@ def checked_postgres(root, cell, loader):
 
 
 class Suite:
-    def __init__(self, data, answers, backend):
+    def __init__(self, data, answers, backend, *, cold=False):
         self.data = Path(data)
         bundle = json.loads(Path(answers).read_bytes())
-        if digest(bundle) != BUNDLE or data_hash(self.data) != DATA:
+        self.bundle = digest(bundle)
+        allowed = {BUNDLE: DATA}
+        if cold:
+            allowed[SF1_BUNDLE] = SF1_DATA
+        if self.bundle not in allowed or data_hash(self.data) != allowed[self.bundle]:
             raise ValueError("unexpected TPC-H streams, answers, or tables")
         self.counts = bundle["rows"]
+        # Use the same ceiling across SF1 queries, one row beyond the longest
+        # checked answer so that an extra row remains observable.
+        self.row_limit = (
+            1 + max(len(rows) for refs in bundle["answers"] for rows in refs) if self.bundle == SF1_BUNDLE else None
+        )
         self.first_queries = bundle["queries"][0]
         self.bindings = {}
         if backend in ("duckdb", "postgresql"):
@@ -254,5 +267,6 @@ if __name__ == "__main__":
     parser.add_argument("kit", type=Path)
     parser.add_argument("data", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--sf1", action="store_true", help="prepare SF1 references for single-client cold checks")
     args = parser.parse_args()
-    prepare(args.kit, args.data, args.output)
+    prepare(args.kit, args.data, args.output, sf1=args.sf1)

@@ -20,9 +20,10 @@ class HTTP(table.hdb.HumemDBEngine):
     has_txn = False
     TPCC = False
 
-    def __init__(self, check, **kwargs):
+    def __init__(self, check, *, row_limit=None, **kwargs):
         super().__init__(**kwargs)
         self.check_budget = check
+        self.row_limit = row_limit
         self.stack = ExitStack()
 
     def upload_store(self, suite, store):
@@ -45,7 +46,7 @@ class HTTP(table.hdb.HumemDBEngine):
 
         self.humemdb = humemdb
         url, token = self.stack.enter_context(
-            table.driver._http_server(path, self.check_budget, time_limit=tc.core.CAP_S)
+            table.driver._http_server(path, self.check_budget, time_limit=tc.core.CAP_S, row_limit=self.row_limit)
         )
         self.cx = self.stack.enter_context(closing(humemdb.connect(url, token=token, timeout=tc.core.CAP_S)))
         table.check_wal(self)
@@ -54,7 +55,7 @@ class HTTP(table.hdb.HumemDBEngine):
         self.stack.close()
 
 
-def engine_for(backend, cell):
+def engine_for(backend, cell, *, row_limit=None):
     options = dict(mem_gb=cell.memory_mib / 1024, durability="bounded")
     if backend == "duckdb":
         import duckdb
@@ -73,7 +74,7 @@ def engine_for(backend, cell):
     if humemdb.sqlite_version != sqlite_pin.VERSION or humemdb.__version__ != table.hdb.PINNED:
         raise ValueError("unexpected HumemDB or SQLite version")
     if backend == "humemdb_http":
-        return HTTP(cell.check, **options)
+        return HTTP(cell.check, row_limit=row_limit, **options)
     if backend == "humemdb":
         return table.hdb.HumemDBEngine(**options)
     raise ValueError("unsupported cold query deployment")
@@ -95,12 +96,16 @@ def passed(row):
     )
 
 
-def watchdog(backend, number):
+def watchdog(backend, number, bundle, row_limit=None):
     def emit(row, hard=False):
         if hard:
             # The table watchdog runs on a timer thread. Stop this disposable driver, not just the timer.
             report = {key: row[key] for key in ("outcome", "cap_s", "error") if key in row}
-            failure = dict(backend=backend, clients=1, mode="tpch_cold", query=number, ok=False, report=report)
+            if row_limit is not None:
+                report["http_row_limit"] = row_limit
+            failure = dict(
+                backend=backend, clients=1, mode="tpch_cold", query=number, bundle=bundle, ok=False, report=report
+            )
             try:
                 print(json.dumps(failure), flush=True)
             finally:
@@ -112,7 +117,8 @@ def watchdog(backend, number):
 def pilot(backend, clients, *, cell, inputs, number):
     if clients != 1 or cell.store_dir is None or number not in streams.NUMBERS:
         raise ValueError("expected one client, a private store, and a query from 1 to 22")
-    suite = streams.Suite(*inputs, backend)
+    suite = streams.Suite(*inputs, backend, cold=True)
+    row_limit = suite.row_limit if backend == "humemdb_http" else None
     group = memory_peak._cgroup_of("self", "/proc")
     if not group:
         raise RuntimeError("missing driver cgroup")
@@ -134,7 +140,7 @@ def pilot(backend, clients, *, cell, inputs, number):
         (work / f"q{number}.json").write_text(json.dumps(answers))
         row = tc.execute(
             desc,
-            engine_for(backend, cell),
+            engine_for(backend, cell, row_limit=row_limit),
             str(store),
             str(run),
             {name: {"form": suite.forms[number]}},
@@ -143,7 +149,7 @@ def pilot(backend, clients, *, cell, inputs, number):
             None,
             str(work),
             ",".join(map(str, sorted(os.sched_getaffinity(0)))),
-            watchdog(backend, number),
+            watchdog(backend, number, suite.bundle, row_limit),
             shared_group=group,
         )
         row["store_allocated_bytes"] = sum(f.stat().st_blocks * 512 for f in run.rglob("*") if f.is_file())
@@ -164,4 +170,8 @@ def pilot(backend, clients, *, cell, inputs, number):
         report = {k: v for k, v in row.items() if k in fields or k.startswith(("cache_drop_", "mem_", "cpu_"))}
         report.pop("cpu_s", None)  # process lifetime, not the shared CPU window
         report.pop("cpu_ms_per_op", None)
-    yield dict(backend=backend, clients=1, mode="tpch_cold", query=number, ok=passed(row), report=report)
+        if row_limit is not None:
+            report["http_row_limit"] = row_limit
+    yield dict(
+        backend=backend, clients=1, mode="tpch_cold", query=number, bundle=suite.bundle, ok=passed(row), report=report
+    )

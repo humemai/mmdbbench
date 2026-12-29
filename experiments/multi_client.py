@@ -232,13 +232,15 @@ def _stop_http(server, tl, token, pending):
 
 
 @contextmanager
-def _http_server(filename, check=None, *, time_limit=None):
+def _http_server(filename, check=None, *, time_limit=None, row_limit=None):
     """Start a loopback child with a private token and an OS-assigned port. It inherits the driver's cgroup."""
     token = secrets.token_hex(32)
     env = {k: v for k, v in os.environ.items() if not k.startswith("HUMEMDB_")}
     cmd = [sys.executable, "-I", "-m", "humemdb", "serve", str(filename), "--listen", "127.0.0.1:0"]
     if time_limit is not None:
         cmd.extend(["--time-limit", str(time_limit)])
+    if row_limit is not None:
+        cmd.extend(["--row-limit", str(row_limit)])
     # A killed driver cannot run cleanup. Check for an earlier exit after installing the parent-death signal.
     parent_check = 'test "$PPID" = "$1" && shift && exec "$@"'
     cmd = ["setpriv", "--pdeathsig", "KILL", "--", "sh", "-c", parent_check, "check-parent", str(os.getpid()), *cmd]

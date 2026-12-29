@@ -165,7 +165,7 @@ def checked_trial(backend, cell, initial, streams, number=None, bindings=None, *
     options = {} if suite is None else {"suite": suite}
     try:
         with (
-            tempfile.TemporaryDirectory() as root,
+            tempfile.TemporaryDirectory(dir=getattr(cell, "store_dir", None)) as root,
             store(str(Path(root) / "fixture.db"), backend, cell, initial, number, bindings, **options) as connect,
         ):
             try:

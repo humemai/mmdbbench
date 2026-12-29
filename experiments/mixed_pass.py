@@ -839,6 +839,19 @@ def require_fresh_calibration(lanes, work):
                 raise sq.QueueError(
                     f"fresh calibration needs an unmeasured schedule for {lane.name}. Rebuild it in a clean work directory"
                 )
+            # calibration_todo takes the intersection. A new comparison must cover the whole runnable roster.
+            requested = set(lane.cbid)
+            planned = set(cells)
+            if requested != planned:
+                details = []
+                if requested - planned:
+                    details.append(f"missing from schedule: {min(requested - planned)}")
+                if planned - requested:
+                    details.append(f"no longer runnable: {min(planned - requested)}")
+                raise sq.QueueError(
+                    f"fresh calibration roster mismatch for {lane.name} ({', '.join(details)}). "
+                    "Rebuild the lane plan with the same arguments"
+                )
         paths.extend((peaks, os.path.join(os.path.dirname(os.path.abspath(peaks)), sq.MARKS_FILE)))
     for path in paths:
         try:

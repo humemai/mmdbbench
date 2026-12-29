@@ -539,7 +539,7 @@ def cmd_plan(a):
     sched = core.build_schedule(
         core.plan_stats(
             analyze.solo_stats(core.without_over_cap_loads(a.work, rows)),
-            lambda: [core.cell_id(c) for c, f in study_cells(a) if not f.get("load_over_cap")],
+            lambda: [core.cell_id(c) for c, f in study_cells(a) if not f.get("load_over_cap") and f.get("method")],
             getattr(a, "peak_fallback_gb", None),
             calibration=core.calibration_stats(rows),
         ),

@@ -60,6 +60,20 @@ def prepared(root):
     return params, golden, cc.Grader(root, params, golden)
 
 
+def test_plan_picks_the_control_from_runnable_cells_and_keeps_static_outcomes(tmp_path, lanes):
+    (tmp_path / "inputs.json").write_text(json.dumps({"profile": "small"}))
+    (tmp_path / "forms_sqlite.json").write_text(json.dumps({"CM01": {}, "CM02": {"method": "sql"}}))
+    args = ["--data-root", str(tmp_path), "--work", str(tmp_path), "--backends", "sqlite", "--only", "CM01,CM02"]
+    parser = cross_model_cli.parser()
+    assert cross_model_cli.cmd_plan(parser.parse_args(["plan", *args, "--peak-fallback-gb", "2"])) == 0
+    ctx, schedule, cells = cross_model_cli.parallel_lane(parser.parse_args(["parallel", *args]))
+    assert [c["workload"] for c, _ in ctx["static"]] == ["CM01"]
+    assert [c["workload"] for c in cells] == ["CM02"]
+    cid = core.cell_id(cells[0])
+    assert schedule["aa"]["cell"] == cid
+    assert set(schedule["needed"]) == {cid, cid + core.AA_SUFFIX}
+
+
 # ---------------------------------------------------------------- the cells against the design
 
 

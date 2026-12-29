@@ -1050,3 +1050,15 @@ def test_calibrate_of_a_part_runs_only_the_cells_of_that_part(tmp_path, monkeypa
     assert set(a.read_peaks()) == capped - eight
     mp.calibrate_all([a], cfg(), log=lambda *_: None, part="clients")
     assert set(a.read_peaks()) == capped
+
+
+def test_excluded_table_cells_must_fit_the_startup_floor_in_both_calibration_paths(tmp_path):
+    lane, _ = make_cap_lane(tmp_path, "graph", "neo4j", "a", 4)
+    lane.ctx["memory_floor"] = lambda backend: 23552
+    caps = lane.schedule["peaks_mb"]
+    lane.schedule["peaks_mb"] = dict.fromkeys(caps, 8192)
+    small = cfg(n=1, budget_gb=20, margin=1024)
+    excluded = set(caps)
+    assert lane.calibration_plan(small, exclude=excluded) == {}
+    assert lane.calibrate(small, print, exclude=excluded) == {}
+    assert lane.calibration_plan(cfg(), exclude=excluded)

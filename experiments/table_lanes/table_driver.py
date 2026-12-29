@@ -1065,7 +1065,9 @@ def calibration_todo(ctx, cfg, schedule, cbid, exclude=()):
         and not c.endswith(core.AA_SUFFIX)
         and c not in peaks
         and schedule["peaks_mb"][c] > 0
-        and not (c in set(exclude) and sq.need_mb(cfg, schedule["peaks_mb"][c]) > cfg.budget_mb)
+        and not (
+            c in set(exclude) and sq.need_mb(cfg, max(schedule["peaks_mb"][c], memory_floor_mb(ctx, c))) > cfg.budget_mb
+        )
     )
 
 
@@ -1119,7 +1121,9 @@ def calibrate(ctx, cfg, schedule, cbid, log=print, exclude=()):
         and not c.endswith(core.AA_SUFFIX)
         and c not in peaks
         and schedule["peaks_mb"][c] > 0
-        and not (c in set(exclude) and sq.need_mb(cfg, schedule["peaks_mb"][c]) > cfg.budget_mb)
+        and not (
+            c in set(exclude) and sq.need_mb(cfg, max(schedule["peaks_mb"][c], memory_floor_mb(ctx, c))) > cfg.budget_mb
+        )
     )
     if not todo:
         log("calibration: every cell has a peak, nothing to calibrate")

@@ -31,6 +31,8 @@ The [memory figures](docs/results-schema.md) add the client and server readings 
 
 For equal-budget comparisons, the driver, all clients, and every service must share one CPU quota and one memory ceiling. The [live budget check](docs/multi-client.md#one-budget-for-the-whole-test) accepts a single container for the whole test and detects separate Docker allowances. Existing runs retain their original limits. The [table cell meter](docs/results-schema.md#shared-cgroup-accounting) can report one CPU total for a verified shared group. This option requires a launcher that verifies placement. The existing queue still uses separate limits. Each limit stops at the cell cap even when the queue reserves an additional memory margin.
 
+Before engine open, scoped cells using the table driver [verify the driver's live limits](docs/results-schema.md#shared-cgroup-accounting). This check covers the driver only. Separate database containers still need a common parent before the result qualifies for an equal-budget comparison.
+
 ## Lanes
 
 Run 26.12.1 uses one client per test. Up to four independent tests share the eight performance cores on EX63. Each client and each database server gets two cores of CPU time. Embedded databases share the client’s quota. This run measures latency and throughput at one client and does not measure how throughput scales with concurrent clients. The [run instructions](research/studies/small-pass-20261227/README.txt) describe the thread audit and memory calibration. See the [EX63 audit findings](docs/decisions.md#two-cores-of-cpu-time-per-worker-for-the-small-mixed-pass-2026-12-27) and the [separate multi-client study proposal](docs/multi-client.md).

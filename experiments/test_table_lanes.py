@@ -41,6 +41,29 @@ def _host(monkeypatch, tmp_path_factory):
 PREREG = open(os.path.join(TL, "PREREG-pass-1.md"), encoding="utf-8").read()
 
 
+def test_wrong_driver_budget_stops_before_open_and_cannot_teach_a_peak(monkeypatch):
+    def denied():
+        raise ValueError("unexpected memory.max")
+
+    monkeypatch.setattr(cells.cell_budget, "driver_fields", denied)
+    engine = SimpleNamespace(open=lambda *args: pytest.fail("opened before checking the driver"))
+    rows = []
+    cells.run_envelope(
+        {"durability_class": "-"},
+        engine,
+        None,
+        None,
+        "0-3",
+        lambda row, hard: rows.append(row),
+        False,
+        None,
+    )
+    (row,) = rows
+    assert row["error"] == "unexpected memory.max" and not row["metrics"]
+    assert driver.judge(row, {}) == "driver budget"
+    assert not driver.breached_cap(dict(row, cgroup_peak_mib=64, cgroup_limit_mb=64))
+
+
 # ---------------------------------------------------------------- the registration and the code agree
 
 
@@ -1287,6 +1310,12 @@ def _cap_children(monkeypatch, clock, real_peak_mb, dur=10.0):
                 stdout.write("ROW " + json.dumps(dict(cell, outcome="answered", metrics={"median_ms": 1.0})) + "\n")
                 stdout.flush()
             self.limit = float(env["TABLELANES_MEM_LIMIT_MB"])
+            if "systemd-run" in cmd:
+                scope = env[driver.cell_budget.DRIVER_SCOPE_ENV]
+                assert scope == f"mmdb-{env['TABLELANES_RUN_ID']}.scope"
+                assert f"--unit={scope.removesuffix('.scope')}" in cmd
+            else:
+                assert driver.cell_budget.DRIVER_SCOPE_ENV not in env
             clock.procs.append(self)
 
         def poll(self):

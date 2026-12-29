@@ -2,12 +2,15 @@
 
 import argparse
 import json
+import os
 from pathlib import Path
 import re
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import hostjob
+
+DRIVER_SCOPE_ENV = "TABLELANES_DRIVER_SCOPE"
 
 
 def _group(raw):
@@ -114,6 +117,33 @@ def check(args, proc=Path("/proc"), root=Path("/sys/fs/cgroup")):
         "clients": members[: args.clients],
         "servers": members[args.clients :],
     }
+
+
+def check_driver(env, pid, proc=Path("/proc"), root=Path("/sys/fs/cgroup")):
+    """Verify only the run-one process. A server outside its scope has a separate allowance."""
+    expected = env[DRIVER_SCOPE_ENV]
+    parent = _member(proc, pid)["group"]
+    if not expected.endswith(".scope") or Path(parent).name != expected:
+        raise ValueError(f"driver is in {parent}, expected {expected}")
+    cpus = env[hostjob.HELPER_CPUS_ENV]
+    args = argparse.Namespace(
+        parent=parent,
+        cpus=cpus,
+        cores=int(env.get(hostjob.CELL_CORES_ENV, hostjob.cpus_in(cpus))),
+        memory_mib=int(env["TABLELANES_MEM_LIMIT_MB"]),
+        clients=1,
+        client=[pid],
+        servers=0,
+        server=[],
+    )
+    evidence = check(args, proc, root)
+    return {"cpus": evidence["clients"][0]["cpus"], "limits": evidence["limits"]}
+
+
+def driver_fields():
+    if DRIVER_SCOPE_ENV not in os.environ:
+        return {}
+    return {"driver_budget": check_driver(os.environ, os.getpid())}
 
 
 def main(argv=None):

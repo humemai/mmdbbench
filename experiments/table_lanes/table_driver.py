@@ -17,6 +17,7 @@ import uuid
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # experiments/: shared_queue.py
 import hostjob
+import cell_budget  # noqa: E402
 import memory_peak  # noqa: E402
 import row_provenance  # noqa: E402
 import vendor_memory  # noqa: E402
@@ -178,6 +179,9 @@ class Run:
         )  # the helper containers of the run get these cpus (`hostjob.JOB_LABEL`, #878)
         env.pop(hostjob.CELL_CORES_ENV, None)
         env.pop(hostjob.NO_QUOTA_ENV, None)
+        env.pop(cell_budget.DRIVER_SCOPE_ENV, None)
+        if self.limit_mb:
+            env[cell_budget.DRIVER_SCOPE_ENV] = f"mmdb-{self.run_id}.scope"
         if share:  # a queued run is placed on the shared cpus and may use this many of them (the solo pass uses all it is placed on)
             env[hostjob.CELL_CORES_ENV] = str(share)
             if not self.limit_mb:
@@ -242,7 +246,11 @@ class Run:
         cmd += [child_python(self.cell), self.cli, "check-one", "--cell-json", json.dumps(self.cell)]
         cmd += ["--work", self.ctx["work"], "--data-root", self.ctx["data_root"], "--cpus", self.cpus]
         cmd += ["--mem-gb", str(self.ctx["mem_gb"]), "--pending", json.dumps(row["pending_check"])]
-        env = {k: v for k, v in self.env.items() if k not in (core.CAP_SLOT_ENV, "TABLELANES_MEM_LIMIT_MB")}
+        env = {
+            k: v
+            for k, v in self.env.items()
+            if k not in (core.CAP_SLOT_ENV, "TABLELANES_MEM_LIMIT_MB", cell_budget.DRIVER_SCOPE_ENV)
+        }
         self.check_limit_s = core.check_limit_s(self.cell.get("scale"))
         self.check_t0 = time.time()
         self.check = subprocess.Popen(
@@ -948,7 +956,7 @@ def breached_cap(row):
     """True when a calibration run was stopped by its memory cap: it is not valid, and either its child was killed by SIGKILL (the kernel's out-of-memory kill:
     `child exit -9` or `137` in the error of a row the child could not write), or the cgroup peak it recorded reached the limit it ran in (an engine that
     refused an allocation at the cap and wrote an error row), or its served engine's container says it was OOM-killed."""
-    if row.get("valid"):
+    if row.get("valid") or row.get("invalid_reason") == "driver budget":
         return False
     if row.get("server_oom_killed") in (True, "True", "true"):
         return True

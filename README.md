@@ -38,7 +38,7 @@ Run 26.12.1 uses one client per test. Up to four independent tests share the eig
 The [multi-client pilot](docs/multi-client.md#untimed-correctness-pilot) checks key-value reads and updates with one, two, and four clients, including separate HumemDB embedded and HTTP trials. The HTTP trial also verifies the store after a clean server restart.
 The [single-container pilot](docs/multi-client.md#single-container-key-value-pilot) checks the combined CPU and memory limit on the host before exercising each store. It reads CPU usage once for the whole group, including short requests. Both pilots are untimed.
 
-For new runs, each JVM database gets the [same maximum heap at the same memory budget](docs/methodology.md#jvm-heap-policy-for-new-runs). The JVM chooses its starting size except on Elasticsearch, which requires equal initial and maximum heaps. The memory figures include costs outside the heap.
+For new runs, each JVM database gets the [same maximum heap at the same memory budget](docs/methodology.md#jvm-heap-policy-for-new-runs). The harness leaves `-Xms` unset for all three JVM databases and for ArcadeDB Native. Elasticsearch warns that resizing the heap can cause pauses. The memory figures include costs outside the heap.
 
 MMDBBench has twelve lanes. A lane is one shape of data and one kind of workload, and engines are compared only inside a lane, never across lanes. An engine appears only in the lanes it is built for. See [workload coverage](docs/coverage.md) for what the harness can run across studies.
 

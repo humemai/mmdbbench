@@ -246,4 +246,8 @@ For new runs, [#1104](https://github.com/humemai/mmdbbench/issues/1104) supersed
 
 ## Amendment of 2026-12-28 for new runs
 
-For new measurements, the [JVM heap policy](../../docs/methodology.md#jvm-heap-policy-for-new-runs) sets `-Xmx` to half the nominal per-cell budget rounded down to whole MiB, capped at 26 GiB. ArcadeDB uses this ceiling in embedded and served deployments, including the native builds for parity. The harness sets `-Xms` only for Elasticsearch, equal to `-Xmx`. Earlier measurements retain their original settings. All other protocol settings stay in force.
+For new measurements, the [JVM heap policy](../../docs/methodology.md#jvm-heap-policy-for-new-runs) sets `-Xmx` to half the nominal per-cell budget rounded down to whole MiB, capped at 26 GiB. ArcadeDB uses this ceiling in embedded and served deployments, including the native builds for parity. The original amendment set `-Xms` for Elasticsearch alone. Earlier measurements retain their original settings. All other protocol settings stay in force.
+
+## Amendment of 2026-12-29 for new runs
+
+Under [#1153](https://github.com/humemai/mmdbbench/issues/1153), the harness omits `-Xms` for Elasticsearch too. Keep the same `-Xmx` and total budget. Record the single-node startup warning about possible heap resize pauses and include such pauses in measurements. Recalibrate before timing.

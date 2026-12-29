@@ -29,20 +29,11 @@ During a mixed pass the driver checks running containers and their labels in one
 
 The [memory figures](docs/results-schema.md) add the client and server readings at each sample before taking the peak. Readings that start during setup are excluded even if they finish during the test. The scheduler uses a separate, conservative estimate for admission.
 
-For equal-budget comparisons, the driver, all clients, and every service must share one CPU quota and one memory ceiling. The [live budget check](docs/multi-client.md#one-budget-for-the-whole-test) accepts a single container for the whole test and detects separate Docker allowances. Existing runs retain their original limits. The [table cell meter](docs/results-schema.md#shared-cgroup-accounting) can report one CPU total for a verified shared group. This option requires a launcher that verifies placement. The existing queue still uses separate limits. Each limit stops at the cell cap even when the queue reserves an additional memory margin.
+The [small pass](docs/methodology.md) measures one client. Each eligible test shares one CPU and memory budget across the driver and database. [Check the deployment](docs/results-schema.md#shared-cgroup-accounting) before [fresh calibration](docs/reproduce-next.md#mixed-parallel-pass-one-queue-over-several-lanes). A driver check alone cannot qualify a separate server.
 
-Before opening the database, scoped cells in the table and vector queues [verify the driver's live limits](docs/results-schema.md#shared-cgroup-accounting). This check covers the driver only. Separate database containers still need a common parent before the result qualifies for an equal-budget comparison.
+The [multi-client pilots](docs/multi-client.md) check correctness and resource sharing with one, two, and four clients. They produce no timing results.
 
 ## Lanes
-
-Run 26.12.1 uses one client per test. Up to four independent tests share the eight performance cores on EX63. Each client and each database server gets two cores of CPU time. Embedded databases share the client’s quota. This run measures latency and throughput at one client and does not measure how throughput scales with concurrent clients. The [run instructions](research/studies/small-pass-20261227/README.txt) describe the thread audit and memory calibration. See the [EX63 audit findings](docs/decisions.md#two-cores-of-cpu-time-per-worker-for-the-small-mixed-pass-2026-12-27) and the [separate multi-client study proposal](docs/multi-client.md).
-
-For a [fresh mixed calibration](docs/reproduce-next.md#mixed-parallel-pass-one-queue-over-several-lanes), use `calibrate --fresh` after preparing new lane directories. Changing the pass ID alone can reuse earlier memory measurements. Rebuild the lane plans if the engine list or eligible workloads change. Omit `--fresh` when resuming the same calibration.
-
-The [multi-client pilot](docs/multi-client.md#untimed-correctness-pilot) checks key-value reads and updates with one, two, and four clients, including separate HumemDB embedded and HTTP trials. The HTTP trial also verifies the store after a clean server restart.
-The [single-container pilot](docs/multi-client.md#single-container-key-value-pilot) checks the combined CPU and memory limit on the host before exercising each store. It reads CPU usage once for the whole group, including short requests. The SurrealDB server check opens a WebSocket per client and verifies the store after a clean restart. Both pilots are untimed.
-
-For new runs, each JVM database gets the [same maximum heap at the same memory budget](docs/methodology.md#jvm-heap-policy-for-new-runs). The harness leaves `-Xms` unset for all three JVM databases and for ArcadeDB Native. Elasticsearch warns that resizing the heap can cause pauses. The memory figures include costs outside the heap.
 
 MMDBBench has twelve lanes. A lane is one shape of data and one kind of workload, and engines are compared only inside a lane, never across lanes. An engine appears only in the lanes it is built for. See [workload coverage](docs/coverage.md) for what the harness can run across studies.
 

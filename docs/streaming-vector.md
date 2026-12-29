@@ -75,10 +75,15 @@ Use the [protocol check](../experiments/check_paired_vector.py) on each 1M answe
 ```bash
 set -euo pipefail
 uv run --no-project python experiments/check_paired_vector.py sift window "$out/window.truth"
-uv run --no-project python experiments/check_paired_vector.py sift window "$out/window.truth" --result "$result"
+uv run --no-project python experiments/check_paired_vector.py sift window "$out/window.truth" \
+    --result "$result" --replay "$build/check-live-ids"
 ```
 
-The check compares the answer headers and lengths with the frozen settings. It checks the driver's recorded truth header, pacing, absence of a per-operation cutoff, worker request, initial timing count, and presence of scheduled and call p99. For example, 300 operations per second or a 30-second cutoff rejects the record. A scheduled p99 above 100 ms is a workload failure under the scoring rule. Keep that attempt even when its settings pass this check.
+With `--result` alone, the check compares the answer headers and lengths with the frozen settings and checks the driver's recorded truth header, pacing, absence of a per-operation cutoff, worker request, initial timing count, and presence of scheduled and call p99. For example, 300 operations per second or a 30-second cutoff rejects the record.
+
+For the [outcome check](https://github.com/humemai/mmdbbench/issues/1149), use both flags as above. Build the current replay helper before checking older files. It checks the live IDs in the answer files and replays the seeded operations through the reported stopping point. The checker compares operation counts, live population, checkpoint order, and minimum recall. The window's unpaced delete burst counts toward completed operations but has no entries in the paced delete timings. A stop on a checkpoint operation occurs before the driver scores that checkpoint.
+
+The checker uses the planned search count to decide when the scheduled p99 can no longer recover. It checks the reported slow count against the completed searches, their p99 and maximum, and whether the stopping operation was a search. The aggregate record cannot identify the latency of every individual search. A consistent record exits successfully and prints JSON. Keep attempts with `passed: false` and their failure reasons. A nonzero exit indicates a problem checking the record or inputs. The driver combines invalid, duplicate, and deleted returns in one counter. Separate counts need adapter evidence.
 
 The driver verifies input fingerprints against the actual data. Check file hashes separately. A settings check cannot establish which binary ran, validate the resource limits, or qualify a deployment. Preserve crashes and incomplete records for adjudication. This check is specific to the single-client 1M stream.
 

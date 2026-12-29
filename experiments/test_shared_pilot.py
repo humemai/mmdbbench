@@ -96,6 +96,14 @@ def test_restart_requires_second_approval(monkeypatch, capsys, backend):
     assert not capsys.readouterr().out
 
 
+def test_early_server_exit_includes_the_startup_error(tmp_path, capsys):
+    errors = []
+    cmd = [sys.executable, "-c", "import sys; sys.exit('store unavailable')"]
+    with (tmp_path / "log").open("w+b") as log, pilot.Cell.process(tmp_path, cmd, errors, log=log) as server:
+        assert server.wait(timeout=10) == 1
+    assert errors and "store unavailable" in capsys.readouterr().err
+
+
 def test_failed_preflight_never_releases_the_driver(monkeypatch):
     def reject(*args):
         raise ValueError("outside budget")

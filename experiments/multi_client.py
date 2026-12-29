@@ -367,14 +367,15 @@ def surreal_server(root, count, cleanup_errors, cell):
     @contextmanager
     def connect():
         # Use the SDK directly so a lost socket or write conflict cannot trigger a harness retry.
-        with Surreal("ws://127.0.0.1:8000/rpc", timeout=DEADLINE) as cx:
+        with Surreal("ws://127.0.0.1:8000/rpc", timeout=DEADLINE, reconnect=False) as cx:
             cx.signin({"username": "root", "password": "root"})
             cx.use(engines.SURREAL_NS, engines.SURREAL_DB)
             yield Client(cx), id(cx)
 
     path = f"rocksdb:{root / 'db'}?sync={engines.SURREAL_SYNC['bounded']}"
     command = ["/surreal", "start", "--user", "root", "--pass", "root", "--log", "info", "--no-banner", path]
-    with tempfile.TemporaryFile() as log, cell.service(root, command, cleanup_errors, log=log) as pid:
+    env = surreal_common.query_memory_env(cell.memory_mib / 1024)
+    with tempfile.TemporaryFile() as log, cell.process(root, command, cleanup_errors, log=log, extra_env=env) as server:
         deadline = time.monotonic() + surreal_common.SETUP_TIMEOUT_S
         # Retry only the readiness probe. Every client operation below gets a single attempt.
         while True:
@@ -382,13 +383,13 @@ def surreal_server(root, count, cleanup_errors, cell):
                 with connect():
                     break
             except Exception:
-                if time.monotonic() >= deadline:
+                if server.poll() is not None or time.monotonic() >= deadline:
                     raise
                 time.sleep(0.1)
         startup = os.pread(log.fileno(), os.fstat(log.fileno()).st_size, 0).decode(errors="replace")
         if surreal_common.sync_readback(startup) != ("background syncing on interval", 1000):
             raise RuntimeError("SurrealDB did not confirm the requested RocksDB sync interval")
-        cell.check(pid)
+        cell.check(server.pid)
         if count:
             with connect() as (loader, _):
                 loader._q("DEFINE TABLE usertable SCHEMALESS")
@@ -709,9 +710,13 @@ def run_trial(connect, mode, initial, streams, expected, *, shared_handle=False,
                             result = "busy"
                         pg_timeout = getattr(exc, "sqlstate", None) == "57014" and "statement timeout" in str(exc)
                         http_timeout = type(exc).__module__ == "humemdb" and getattr(exc, "code", None) == "timeout"
+                        ws_timeout = (
+                            type(exc).__module__ == "surrealdb.errors" and type(exc).__name__ == "TransportTimeoutError"
+                        )
                         if (
                             pg_timeout
                             or http_timeout
+                            or ws_timeout
                             or isinstance(exc, TimeoutError)
                             or type(exc).__name__ == "TimeoutError"
                         ):

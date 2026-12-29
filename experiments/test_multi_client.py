@@ -254,20 +254,22 @@ def test_surreal_server_verifies_sync_and_uses_independent_connections(tmp_path,
             raise RuntimeError("transaction conflict, try again")
 
     @contextmanager
-    def open_ws(url, timeout):
+    def open_ws(url, timeout, reconnect):
+        assert reconnect is False
         assert url == "ws://127.0.0.1:8000/rpc" and timeout == pilot.DEADLINE
         yield Socket()
 
     @contextmanager
-    def service(root, command, errors, log):
+    def process(root, command, errors, log, extra_env):
+        assert extra_env == {"SURREAL_MEMORY_LIMIT": "1024MiB"}
         assert command[-1] == f"rocksdb:{tmp_path}/db?sync=1s"
         line = "background syncing on interval (1000ms)" if sync else "never"
         log.write(f"Sync mode: {line}\n".encode())
         log.flush()
-        yield 123
+        yield SimpleNamespace(pid=123)
 
     checks = []
-    cell = SimpleNamespace(service=service, check=checks.append)
+    cell = SimpleNamespace(process=process, check=checks.append, memory_mib=2048)
     monkeypatch.setattr(sdk, "Surreal", open_ws)
     store = pilot.surreal_server(tmp_path, 0, [], cell)
     if not sync:
@@ -323,8 +325,10 @@ def test_independent_but_private_stores_fail_checkpoint():
     assert all("final snapshot mismatch" in error for error in result["errors"])
 
 
-@pytest.mark.parametrize("kind", ["busy", "humemdb", "http_timeout", "socket", "pg_timeout", "pg_cancel"])
+@pytest.mark.parametrize("kind", ["busy", "humemdb", "http_timeout", "socket", "pg_timeout", "pg_cancel", "ws_timeout"])
 def test_failed_operation_is_not_retried(kind):
+    if kind == "ws_timeout":
+        ws = pytest.importorskip("surrealdb.errors")
     if kind in ("humemdb", "http_timeout"):
         humemdb = pytest.importorskip("humemdb")
 
@@ -333,6 +337,8 @@ def test_failed_operation_is_not_retried(kind):
             return [("a", {"v": 0})]
 
         def update(self, key, fields):
+            if kind == "ws_timeout":
+                raise ws.TransportTimeoutError("no response")
             if kind == "busy":
                 import sqlean
 
@@ -360,7 +366,7 @@ def test_failed_operation_is_not_retried(kind):
     assert not result["ok"]
     assert result["attempted"] == result["failed"] == result["unfinished"] == 1
     assert result["busy"] == (kind in ("busy", "humemdb"))
-    assert result["timeouts"] == (kind in ("pg_timeout", "http_timeout"))
+    assert result["timeouts"] == (kind in ("pg_timeout", "http_timeout", "ws_timeout"))
     assert result["final_snapshots_verified"] == 0
     assert len(result["errors"]) == 1
     assert result["successful"] == 0

@@ -41,9 +41,16 @@ class Cell:
 
     @staticmethod
     @contextmanager
-    def service(root, command, errors, *, log=None):
+    def service(root, command, errors):
+        with Cell.process(root, command, errors) as child:
+            yield child.pid
+
+    @staticmethod
+    @contextmanager
+    def process(root, command, errors, *, log=None, extra_env=None):
         pg = command[0] == "postgres"
         env = os.environ.copy()
+        env.update(extra_env or {})
         if pg:
             env.update(PGDATA=str(root / "data"), POSTGRES_PASSWORD="bench", PGHOST=str(root / "pg"))
             # The official entry point initializes a temporary cluster before exec'ing postgres.
@@ -57,7 +64,7 @@ class Cell:
             stderr=log,
         ) as child:
             try:
-                yield child.pid
+                yield child
                 if child.poll() is not None:
                     errors.append(f"server exited during trial ({child.returncode})")
             finally:
@@ -70,6 +77,9 @@ class Cell:
                         errors.append("shutdown timed out")
                 if child.wait():
                     errors.append(f"server exit {child.returncode}")
+                if log is not None and (errors or sys.exc_info()[0] is not None):
+                    end = os.fstat(log.fileno()).st_size
+                    print(os.pread(log.fileno(), 2048, max(0, end - 2048)).decode(errors="replace"), file=sys.stderr)
 
 
 def store_mounted(mountinfo="/proc/self/mountinfo"):
@@ -115,12 +125,8 @@ def inside(args):
 
 def create_command(args, engines, mask, store=None):
     image = {"redis": engines.KVRedis.IMAGE, "postgresql": engines.KVPostgres.IMAGE}.get(args.backend, BASE)
-    options = []
     if args.backend == "surrealdb":
-        import surreal_common
-
         image = engines.SURREAL_IMAGE
-        options = surreal_common.query_memory_args(MEMORY_MIB / 1024)
     if not re.fullmatch(r"[\w./:-]+@sha256:[0-9a-f]{64}", image):
         raise ValueError("the shared pilot requires a pinned image digest")
     version = f"python{sys.version_info.major}.{sys.version_info.minor}"
@@ -188,7 +194,6 @@ def create_command(args, engines, mask, store=None):
         *bind(packages, f"/runtime/lib/{version}/site-packages"),
         *bind(HERE, "/bench"),
         *mounts,
-        *options,
         "--entrypoint",
         f"/runtime/bin/{version}",
         image,

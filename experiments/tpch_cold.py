@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import tempfile
 
+import cell_budget
 import memory_peak
 import sqlite_pin
 import tpch_streams as streams
@@ -19,12 +20,21 @@ class HTTP(table.hdb.HumemDBEngine):
 
     has_txn = False
     TPCC = False
+    klass = "served"
 
     def __init__(self, check, *, row_limit=None, **kwargs):
         super().__init__(**kwargs)
-        self.check_budget = check
+        self._check = check
         self.row_limit = row_limit
         self.stack = ExitStack()
+
+    def check_budget(self, pid):
+        # Only the host check gets this classification. A database startup,
+        # connection, or SQL failure must keep its own outcome.
+        try:
+            self._check(pid)
+        except (OSError, KeyError, ValueError, RuntimeError) as exc:
+            raise cell_budget.Rejected(f"HTTP server budget check failed: {exc}") from exc
 
     def upload_store(self, suite, store):
         import humemdb

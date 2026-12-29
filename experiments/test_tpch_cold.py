@@ -167,6 +167,40 @@ def test_watchdog_emits_failed_query_before_stopping_driver(monkeypatch, capsys,
     )
 
 
+@pytest.mark.parametrize("failure", [ValueError("CPU mask"), RuntimeError("no budget verification"), None])
+def test_http_host_rejection_is_distinct_from_an_engine_error(tmp_path, monkeypatch, failure):
+    import table_driver
+
+    check = Mock(side_effect=failure)
+    engine = cold.HTTP(check)
+    closed = Mock()
+
+    def open_store(*args):
+        engine.check_budget(42)
+        raise RuntimeError("database failed to open")
+
+    monkeypatch.setattr(engine, "open", open_store)
+    monkeypatch.setattr(engine, "close", closed)
+    monkeypatch.setattr(cold.memory_peak, "METER", None)
+    slot = str(tmp_path / "cap")
+    monkeypatch.setenv(cold.tc.core.CAP_SLOT_ENV, slot)
+    cell = dict(backend="humemdb_http", lane="table_olap", workload="q06", durability_class="-")
+    row = cold.tc.run_envelope(
+        cell, engine, None, None, "0", lambda *a, **kw: None, False, lambda *a: pytest.fail("query after failed open")
+    )
+    check.assert_called_once_with(42)
+    closed.assert_called_once()
+    assert row["outcome"] == "error" and "exec_t0" not in row
+    if failure:
+        assert not row["valid"] and str(failure) in row["error"]
+        assert table_driver.judge(row, {}) == cold.tc.core.sq.DRIVER_BUDGET
+        assert not table_driver.breached_cap(dict(row, cgroup_peak_mib=64, cgroup_limit_mb=64))
+        assert json.loads(Path(slot + ".partial").read_text())["invalid_reason"] == row["invalid_reason"]
+    else:
+        assert table_driver.judge(row, {}) == "errored"
+        assert "database failed to open" in row["error"]
+
+
 def test_query_service_uses_the_executor_cap(monkeypatch):
     hdb = pytest.importorskip("humemdb")
     server = Mock(return_value=nullcontext(("url", "token")))

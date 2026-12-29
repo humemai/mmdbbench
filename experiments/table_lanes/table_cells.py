@@ -984,6 +984,9 @@ def run_envelope(
                 on_cap(time.perf_counter())
             except client_runner.WrongAnswer as e:
                 row.update({"outcome": "wrong", "answer_ok": False, "answer_note": str(e)[:600], "metrics": {}})
+    except cell_budget.Rejected as exc:
+        row.update(outcome="error", valid=False, invalid_reason=core.sq.DRIVER_BUDGET, error=str(exc), metrics={})
+        core.publish_cap_row(row)
     except SystemExit:
         # the run is being stopped (a SIGTERM turned into SystemExit): the engine still closes, so a container does not outlive the run (#370)
         try:

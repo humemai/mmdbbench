@@ -11,6 +11,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import hostjob
 
 
+class Rejected(RuntimeError):
+    """A placement or limit check rejected a process before it could run the workload."""
+
+
 def _group(raw):
     if not raw.startswith("/") or raw.startswith("//") or ".." in Path(raw).parts or str(Path(raw)) != raw:
         raise ValueError(f"invalid host cgroup {raw!r}")

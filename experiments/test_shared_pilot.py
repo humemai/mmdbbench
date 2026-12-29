@@ -40,6 +40,34 @@ def test_map_only_live_container_processes(tmp_path, monkeypatch):
         pilot.verify(CID, "redis", "0-3", request, proc, tmp_path)
 
 
+def verified(cid, backend, mask, request):
+    return {
+        "clients": [{"pid": request["driver"], "start_ticks": request.get("driver_start", 10)}],
+        "servers": [{"pid": request["server"], "start_ticks": request.get("server_start", 20)}],
+    }
+
+
+@pytest.mark.parametrize("streams", [None, ["data", "bundle"]])
+@pytest.mark.parametrize(
+    ("change", "error"),
+    [
+        ({"server": 3}, "server did not change"),
+        ({"driver": 5}, "driver changed"),
+        ({"driver_start": 11}, "driver changed"),
+        ({"server": 3, "server_start": 21}, None),
+    ],
+)
+def test_restart_checks_host_identities_before_approval(monkeypatch, streams, change, error):
+    args = Namespace(backend="humemdb_http", clients=[1], tpch_streams=streams)
+    checks = [{"driver": 2, "server": 3}, {"driver": 2, "server": 4, **change}]
+    child = Namespace(stdout=map(json.dumps, checks), stdin=io.StringIO(), wait=lambda: 0)
+    monkeypatch.setattr(pilot, "verify", verified)
+    # A reused PID with a new start time passes both checks. No trial result follows.
+    with pytest.raises(ValueError if error else RuntimeError, match=error or "incomplete shared pilot"):
+        pilot.relay(child, CID, args, "0-3")
+    assert child.stdin.getvalue() == "ok\n" * (1 if error else 2)
+
+
 def test_restart_requires_second_approval(monkeypatch, capsys):
     args = Namespace(backend="humemdb_http", clients=[1])
     messages = []
@@ -52,10 +80,10 @@ def test_restart_requires_second_approval(monkeypatch, capsys):
         pilot.relay(child, CID, args, "0-3")
         return child.stdin.getvalue()
 
-    monkeypatch.setattr(pilot, "verify", lambda *a: a[-1])
+    monkeypatch.setattr(pilot, "verify", verified)
     assert run() == "ok\n" * 6
     rows = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
-    assert all([c["server"] for c in r["budget_checks"]] == [3, 4] for r in rows)
+    assert all([c["servers"][0]["pid"] for c in r["budget_checks"]] == [3, 4] for r in rows)
     del messages[1]
     with pytest.raises(ValueError, match="budget checks"):
         run()
@@ -173,7 +201,7 @@ def test_private_store_lifetime(tmp_path, monkeypatch):
 def test_http_stream_needs_budget_checks_for_load_and_reopen(monkeypatch, capsys):
     args = Namespace(backend="humemdb_http", clients=[1], tpch_streams=["data", "bundle"])
     messages = [{"driver": 2, "server": 3}, {"backend": args.backend, "clients": 1, "mode": "tpch", "ok": True}]
-    monkeypatch.setattr(pilot, "verify", lambda *a: a[-1])
+    monkeypatch.setattr(pilot, "verify", verified)
 
     def run():
         child = Namespace(stdout=map(json.dumps, messages), stdin=io.StringIO(), wait=lambda: 0)
@@ -184,4 +212,4 @@ def test_http_stream_needs_budget_checks_for_load_and_reopen(monkeypatch, capsys
     messages.insert(1, {"driver": 2, "server": 4})
     run()
     row = json.loads(capsys.readouterr().out)
-    assert [c["server"] for c in row["budget_checks"]] == [3, 4]
+    assert [c["servers"][0]["pid"] for c in row["budget_checks"]] == [3, 4]

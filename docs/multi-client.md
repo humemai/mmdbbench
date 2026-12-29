@@ -201,7 +201,7 @@ MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with duck
 
 The check supports `sqlite`, `duckdb`, `humemdb`, and `humemdb_http`. Each invocation loads a fresh store. The HTTP loader imports through the server and checkpoints the WAL before shutdown. The host checks both the loader and the replacement query server. The table executor copies the store, evicts the copy’s file pages, verifies zero resident pages before open, and checks cold and repeated answers against DuckDB. Other files on the host can remain cached.
 
-The executor checks every answer against the reference and accepts a different order within ties. The order-sensitive digest is diagnostic only. The `tpch_cold` row records the shared CPU and memory checks and allocated bytes of the query copy after close. This last number excludes the original store and does not measure peak disk use. The fixture checks correctness and accounting only. Keep it separate from scored runs.
+The table executor limits each cold or repeated query to 300 seconds, including all its statements. The HTTP query server and client use the same limit per request. Setup is separate. The executor checks every answer against the reference and accepts a different order within ties. The order-sensitive digest is diagnostic only. The `tpch_cold` row records the shared CPU and memory checks and allocated bytes of the query copy after close. This last number excludes the original store and does not measure peak disk use. The fixture checks correctness and accounting only. Keep it separate from scored runs.
 
 #### Focused Q15 and Q17 checks
 

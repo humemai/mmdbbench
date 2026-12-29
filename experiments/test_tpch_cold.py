@@ -142,3 +142,35 @@ def test_http_checkpoint_before_copy(tmp_path, monkeypatch, busy, wal):
     with pytest.raises(RuntimeError, match="checkpoint") if busy or wal else nullcontext():
         engine.upload_store(Namespace(data="tables", counts={}), tmp_path)
     checked.assert_called_once()
+
+
+def test_watchdog_emits_failed_query_before_stopping_driver(monkeypatch, capsys):
+    def stop(rc):
+        raise SystemExit(rc)
+
+    monkeypatch.setattr(cold.os, "_exit", stop)
+    emit = cold.watchdog("sqlite", 15)
+    emit({"outcome": "answered"})
+    assert not capsys.readouterr().out
+    report = {"outcome": "over cap", "cap_s": 300, "error": "over the cap"}
+    with pytest.raises(SystemExit) as exc:
+        emit(dict(report, metrics={}), hard=True)
+    assert exc.value.code == 124
+    row = json.loads(capsys.readouterr().out)
+    assert row == dict(backend="sqlite", clients=1, mode="tpch_cold", query=15, ok=False, report=report)
+
+
+def test_query_service_uses_the_executor_cap(monkeypatch):
+    hdb = pytest.importorskip("humemdb")
+    server = Mock(return_value=nullcontext(("url", "token")))
+    connect = Mock()
+    monkeypatch.setattr(cold.table.driver, "_http_server", server)
+    monkeypatch.setattr(cold.table, "check_wal", Mock())
+    monkeypatch.setattr(hdb, "connect", connect)
+    engine = cold.HTTP(Mock())
+    try:
+        engine._connect("path")
+        server.assert_called_once_with("path", engine.check_budget, time_limit=cold.tc.core.CAP_S)
+        connect.assert_called_once_with("url", token="token", timeout=cold.tc.core.CAP_S)
+    finally:
+        engine.close()

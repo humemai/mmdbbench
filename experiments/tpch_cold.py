@@ -44,8 +44,10 @@ class HTTP(table.hdb.HumemDBEngine):
         import humemdb
 
         self.humemdb = humemdb
-        url, token = self.stack.enter_context(table.driver._http_server(path, self.check_budget))
-        self.cx = self.stack.enter_context(closing(humemdb.connect(url, token=token, timeout=table.driver.DEADLINE)))
+        url, token = self.stack.enter_context(
+            table.driver._http_server(path, self.check_budget, time_limit=tc.core.CAP_S)
+        )
+        self.cx = self.stack.enter_context(closing(humemdb.connect(url, token=token, timeout=tc.core.CAP_S)))
         table.check_wal(self)
 
     def close(self):
@@ -93,10 +95,18 @@ def passed(row):
     )
 
 
-def emit(row, hard=False):
-    if hard:
-        # The table watchdog runs on a timer thread. Stop this disposable driver, not just the timer.
-        os._exit(124)
+def watchdog(backend, number):
+    def emit(row, hard=False):
+        if hard:
+            # The table watchdog runs on a timer thread. Stop this disposable driver, not just the timer.
+            report = {key: row[key] for key in ("outcome", "cap_s", "error") if key in row}
+            failure = dict(backend=backend, clients=1, mode="tpch_cold", query=number, ok=False, report=report)
+            try:
+                print(json.dumps(failure), flush=True)
+            finally:
+                os._exit(124)
+
+    return emit
 
 
 def pilot(backend, clients, *, cell, inputs, number):
@@ -133,7 +143,7 @@ def pilot(backend, clients, *, cell, inputs, number):
             None,
             str(work),
             ",".join(map(str, sorted(os.sched_getaffinity(0)))),
-            emit,
+            watchdog(backend, number),
             shared_group=group,
         )
         row["store_allocated_bytes"] = sum(f.stat().st_blocks * 512 for f in run.rglob("*") if f.is_file())
@@ -142,6 +152,7 @@ def pilot(backend, clients, *, cell, inputs, number):
             "outcome",
             "valid",
             "answer_ok",
+            "answer_note",
             "answer_cold_ok",
             "digest_stable",
             "settings_ok",

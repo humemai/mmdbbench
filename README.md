@@ -29,7 +29,7 @@ During a mixed pass the driver checks running containers and their labels in one
 
 The [memory figures](docs/results-schema.md) add the client and server readings at each sample before taking the peak. Readings that start during setup are excluded even if they finish during the test. The scheduler uses a separate, conservative estimate for admission.
 
-For equal-budget comparisons, the driver, all clients, and every service must share one CPU quota and one memory ceiling. The [live budget check](docs/multi-client.md#one-budget-for-the-whole-test) accepts a single container for the whole test and detects separate Docker allowances. Existing runs retain their original limits. The [table cell meter](docs/results-schema.md#shared-cgroup-accounting) can report one CPU total for a verified shared group. This option requires a launcher that verifies placement. The existing queue still uses separate limits.
+For equal-budget comparisons, the driver, all clients, and every service must share one CPU quota and one memory ceiling. The [live budget check](docs/multi-client.md#one-budget-for-the-whole-test) accepts a single container for the whole test and detects separate Docker allowances. Existing runs retain their original limits. The [table cell meter](docs/results-schema.md#shared-cgroup-accounting) can report one CPU total for a verified shared group. This option requires a launcher that verifies placement. The existing queue still uses separate limits. Each limit stops at the cell cap even when the queue reserves an additional memory margin.
 
 ## Lanes
 

@@ -660,7 +660,7 @@ def make_cap_lane(tmp_path, name, backend, prefix, n_cells):
         {"id": i, "rss": 0.0 if k % 2 else 200.0, "io_rate": float(k), "cores": 1.0, "heat": 1.0, "wall": 1.0 + k}
         for k, i in enumerate(ids)
     ]
-    return mp.Lane(name, lane.ctx, core.build_schedule(core.plan_stats(st, ids, 24)), cs), cs
+    return mp.Lane(name, dict(lane.ctx, mem_gb=24), core.build_schedule(core.plan_stats(st, ids, 24)), cs), cs
 
 
 def test_calibrate_measures_the_capped_cells_without_a_timed_run_and_parallel_then_runs_the_planned_queue(
@@ -1050,3 +1050,15 @@ def test_calibrate_of_a_part_runs_only_the_cells_of_that_part(tmp_path, monkeypa
     assert set(a.read_peaks()) == capped - eight
     mp.calibrate_all([a], cfg(), log=lambda *_: None, part="clients")
     assert set(a.read_peaks()) == capped
+
+
+def test_excluded_table_cells_must_fit_the_startup_floor_in_both_calibration_paths(tmp_path):
+    lane, _ = make_cap_lane(tmp_path, "graph", "neo4j", "a", 4)
+    lane.ctx["memory_floor"] = lambda backend: 23552
+    caps = lane.schedule["peaks_mb"]
+    lane.schedule["peaks_mb"] = dict.fromkeys(caps, 8192)
+    small = cfg(n=1, budget_gb=20, margin=1024)
+    excluded = set(caps)
+    assert lane.calibration_plan(small, exclude=excluded) == {}
+    assert lane.calibrate(small, print, exclude=excluded) == {}
+    assert lane.calibration_plan(cfg(), exclude=excluded)

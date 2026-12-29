@@ -569,7 +569,7 @@ def test_memory_ends_are_not_counted_toward_breaking_a_cell_even_after_three():
 def _hooks(tmp_path, full=8000, learned=1000):
     cfg = sq.QueueConfig(2, 2, "0-3", 20_000, 100)
     sch = {"classes": {CELL: "light"}, "peaks_mb": {CELL: full}}
-    ctx = {"work": str(tmp_path), "claim_cpus": "0-3", "run_name": "r", "no_cgroup": True}
+    ctx = {"work": str(tmp_path), "claim_cpus": "0-3", "run_name": "r", "no_cgroup": True, "mem_gb": 24}
     start, finish = driver.lane_hooks(
         ctx, cfg, sch, {CELL: {"backend": "sqlite"}}, {CELL: learned}, log=lambda *_: None
     )
@@ -612,17 +612,17 @@ def test_a_timed_run_killed_for_memory_below_the_full_cap_is_queued_again(tmp_pa
 
 def test_a_timed_run_killed_for_memory_at_the_full_cap_is_the_outcome_out_of_memory(tmp_path):
     cfg, finish = _hooks(tmp_path)
-    row = _killed_row(8100)
+    row = _killed_row(8000)
     rec = {
         "worker": 0,
         "extra": False,
-        "need_mb": 8100,
+        "need_mb": 8050,  # the margin took a learned limit to the cap
         "overlaps": [],
         "busy_fraction": 0.0,
         "window": lambda a, b: ([], 0.0),
         "throttle_reason": None,
     }
-    proc = SimpleNamespace(run=SimpleNamespace(finish=lambda ctx: dict(row), limit_mb=8100))
+    proc = SimpleNamespace(run=SimpleNamespace(finish=lambda ctx: dict(row), limit_mb=8000))
     assert finish({"job": "q1", "cell": CELL, "rep": 1, "block": 1}, proc, rec) is None
     stored = core.read_rows(str(tmp_path / "rows.jsonl"))[-1]
     assert (
@@ -696,6 +696,7 @@ def test_vector_run_killed_for_memory_is_queued_again_at_the_full_cap_and_counte
     assert finish(job, child, dict(rec, need_mb=4100)) is None
     last = json.loads(open(tmp_path / "q.jsonl").read().strip().splitlines()[-1])
     assert last["outcome"] == "out of memory"
+    assert last["need_mb"] == 4000 and last["reservation_mb"] == 4100
 
 
 # ---------------------------------------------------------------- a served cell is charged for its client and its server in every lane
@@ -873,3 +874,86 @@ def test_the_vector_verdict_has_no_number_for_a_broken_cell_and_keeps_not_reache
     res = json.loads(capsys.readouterr().out)["cells"]
     assert res["x/d"]["outcome"] == "broken" and res["x/d"]["index_mean"] is None and res["x/d"]["reasons"]
     assert res["y/d"]["outcome"] == "not reached" and res["y/d"]["recall10"]["min"] == 0.5
+
+
+@pytest.mark.parametrize("peak,limit", [(8192, 9216), (24000, 24576), (24576, 24576)])
+def test_host_margin_cannot_raise_either_launcher_above_the_cell_cap(tmp_path, monkeypatch, peak, limit):
+    from vector_lane import queue_run
+
+    cfg = sq.QueueConfig(2, 2, "0-3", 64000, 1024)
+    need = sq.need_mb(cfg, peak)
+    assert sq.charge_mb(cfg, peak) == need == peak + 1024
+    assert sq.charge_mb(cfg, peak, 2) == need * 2
+
+    class Intercepted(Exception):
+        pass
+
+    def capture(argv, *, env, **kwargs):
+        assert f"MemoryMax={limit}M" in argv and "MemorySwapMax=0" in argv
+        assert env[key] == str(limit)
+        raise Intercepted
+
+    monkeypatch.setattr(subprocess, "Popen", capture)
+    monkeypatch.setattr(core, "CapSlot", lambda *a, **k: None)
+    ctx = {"work": str(tmp_path), "data_root": str(tmp_path), "mem_gb": 24, "allow_foreign": True}
+    key = "TABLELANES_MEM_LIMIT_MB"
+    with pytest.raises(Intercepted):
+        driver.Run(
+            {"backend": "sqlite"}, "0-1", "0-1", ctx, "data", "parallel", {"need_mb": need, "cgroup": True}, share=2
+        )
+    key = "VECLANE_MEM_LIMIT_MB"
+    start, _ = queue_run.queue_hooks(
+        cfg,
+        lambda job: ["child"],
+        lambda: [],
+        str(tmp_path / "log"),
+        gate=lambda: (True, 50.0),
+        cgroup=True,
+        read_stat=lambda: "cpu0 1 0 0 1\n",
+        full_mb=24576,
+    )
+    with pytest.raises(Intercepted):
+        start({"job": "q1", "worker": 0, "cell": "a/b"}, "0-1", need)
+
+
+def test_calibration_that_filled_the_full_cap_thanks_to_the_margin_needs_no_larger_retry():
+    row = {"valid": True, "peak_mb": 7950, "cgroup_limit_mb": 8000, "cgroup_peak_mib": 7999}
+    assert not driver.filled_smaller_cap(row, 8000)
+    assert driver.filled_smaller_cap(row, 9000)
+
+
+@pytest.mark.parametrize(
+    "source,peak,expected",
+    [("cap", 8192, 8192), ("cap", 32768, 24576), ("solo", 3000.4, 3513), ("solo", 24696, 24576)],
+)
+def test_full_retry_uses_the_same_limits_as_the_launcher(source, peak, expected):
+    cfg = sq.QueueConfig(2, 2, "0-3", 64000, 512)
+    schedule = {"peaks_mb": {CELL: peak}, "peak_source": {CELL: source}}
+    assert driver.full_limit_mb({"mem_gb": 24}, cfg, schedule, CELL) == expected
+
+
+def test_replan_checks_the_current_budget_instead_of_the_previous_full_limit(tmp_path):
+    ctx = {"work": str(tmp_path), "run_name": "r", "mem_gb": 8}
+    row = dict(
+        _killed_row(8192),
+        mode="calibration",
+        run="r",
+        valid=True,
+        outcome="out of memory",
+        peak_mb=24576,
+        full_limit_mb=8192,
+        calibration_peak_mib=8192,
+    )
+    (tmp_path / "rows.jsonl").write_text(json.dumps(row) + "\n")
+    (tmp_path / "peaks.json").write_text(json.dumps({CELL: 8192}))
+    sch = {"peaks_mb": {CELL: 24576}}
+    assert driver.read_peaks(ctx, sch) == {CELL: 8192}
+    assert driver.read_peaks(dict(ctx, mem_gb=24), sch) == {}
+
+
+def test_the_fallback_limit_respects_the_engine_startup_floor_inside_the_budget():
+    cfg = sq.QueueConfig(2, 2, "0-3", 64000, 512)
+    ctx = {"mem_gb": 24, "memory_floor": lambda backend: 23552}
+    schedule = {"peaks_mb": {CELL: 8192}, "peak_source": {CELL: "cap"}}
+    assert driver.full_limit_mb(ctx, cfg, schedule, CELL) == 23552
+    assert driver.full_limit_mb(dict(ctx, mem_gb=16), cfg, schedule, CELL) == 16384

@@ -1334,7 +1334,7 @@ def _cap_schedule(cs, first_gb):
 
 def _cap_ctx(ctx):
     os.environ["HUMEM_HOST_CPUS"] = "0-11"  # 6 workers
-    return dict(ctx, queue={"budget_gb": 45, "margin_mb": 1024})
+    return dict(ctx, mem_gb=24, queue={"budget_gb": 45, "margin_mb": 1024})  # match _cap_schedule
 
 
 def test_without_a_first_cap_the_calibration_block_runs_one_run_at_a_time_and_the_schedule_has_no_new_key(
@@ -1392,6 +1392,7 @@ def test_a_calibration_run_that_goes_over_the_first_cap_is_calibrated_again_at_t
         (8192.0, False),
         (24576.0, True),
     ]  # one run at the first cap, no repeat there
+    assert [(r["need_mb"], r["cgroup_limit_mb"]) for r in mine] == [(9216, 9216), (25600, 24576)]
     assert driver.breached_cap(mine[0]) and not driver.breached_cap(mine[1])
     assert len([r for r in rows if r["query"] != big]) == 5 and all(
         r["valid"] and r["peak_mb"] == 8192.0 for r in rows if r["query"] != big

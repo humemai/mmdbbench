@@ -9,7 +9,7 @@ The rules (issue #378, design decided with the owner on 2026-12-06):
   has cores of its own (2026-12-24). The number of slots, the share, and the placement follow from the job's cores (`worker_sets.py`).
 * Memory: one budget for the host. A run starts only when its need (the measured solo peak of its cell plus a margin) fits the free part of the
   budget given what runs now. If the next run in the queue does not fit, the first later run that does is taken. Each run also gets a cgroup limit
-  of its need (`cgroup_prefix`), so one under-declared cell cannot take its neighbours' memory (that run is invalid and is repeated).
+  of its need up to the registered cell cap (`cgroup_prefix`), so one under-declared cell cannot take its neighbours' memory (that run is invalid and is repeated).
 * Order: a seeded balanced shuffle. `build_queue` draws many seeded shuffles and keeps the one with the lowest neighbour-balance score. Two runs of
   one cell never run at once: the queue builder minimises the predicted conflicts and the runner never starts a cell that is already running.
 * Runs: three valid repetitions per cell and independently per A/A copy. A spare is a possible replacement for an invalid
@@ -173,6 +173,11 @@ class QueueConfig:
 
 def need_mb(cfg, peak_mb):
     return int(math.ceil(peak_mb)) + cfg.margin_mb
+
+
+def cell_limit_mb(need, full_mb):
+    """The host reserves the margin even when the cell cannot spend it (#1154)."""
+    return int(need if full_mb is None else min(need, full_mb))
 
 
 def charge_mb(cfg, peak_mb, weight=1):

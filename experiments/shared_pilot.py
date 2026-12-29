@@ -87,6 +87,11 @@ def inside(args):
         import tpch_streams
 
         pilot = tpch_streams.pilot
+        if args.cold_query:
+            import tpch_cold
+
+            pilot = tpch_cold.pilot
+            kwargs["number"] = args.cold_query
         kwargs["inputs"] = args.tpch_streams
     elif args.tpch_dir:
         import multi_client_tpch
@@ -138,6 +143,8 @@ def create_command(args, engines, mask, store=None):
             Path(bundle).resolve(strict=True), "/streams.json"
         )
         flags = ["--tpch-streams", target, "/streams.json"]
+        if getattr(args, "cold_query", None):
+            flags.extend(["--cold-query", str(args.cold_query)])
     elif getattr(args, "tpch_dir", None):
         mounts = bind(Path(args.tpch_dir).resolve(strict=True), "/queries")
         flags = ["--tpch-dir", "/queries"]
@@ -226,10 +233,11 @@ def relay(child, cid, args, mask):
     evidence = []
     streams = getattr(args, "tpch_streams", None)
     table = bool(getattr(args, "tpch_dir", None) or streams)
+    cold = getattr(args, "cold_query", None)
 
     def modes(count):
         if streams:
-            return ("tpch",)
+            return ("tpch_cold",) if cold else ("tpch",)
         return ("q15", "q17") if table else (plan[0] for plan in multi_client.plans(count))
 
     restart = args.backend == "humemdb_http" and (not table or bool(streams))
@@ -255,6 +263,8 @@ def relay(child, cid, args, mask):
             child.stdin.write("ok\n")
             child.stdin.flush()
             continue
+        if cold and row.get("query") != cold:
+            raise ValueError("unexpected cold query")
         if row["backend"] != args.backend or (row["clients"], row["mode"]) != next(expected, None):
             raise ValueError("unexpected trial")
         if row["ok"] and len(evidence) != checks:
@@ -326,12 +336,22 @@ def main():
     parser.add_argument("--inside", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--bind-store", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--store-parent", type=Path, help="place a private table store under this host directory")
+    parser.add_argument(
+        "--cold-query", type=int, choices=range(1, 23), metavar="N", help="check one cold query from the first stream"
+    )
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--tpch-dir", help="run table analytics using the directory of TPC-H validation queries")
     group.add_argument(
         "--tpch-streams", nargs=2, metavar=("TABLES", "ANSWERS"), help="run all TPC-H templates on the stand-in"
     )
     args = parser.parse_args()
+    if args.cold_query and (
+        not args.tpch_streams
+        or args.clients != [1]
+        or args.backend not in ("sqlite", "duckdb", "humemdb", "humemdb_http")
+        or not (args.bind_store if args.inside else args.store_parent)
+    ):
+        parser.error("--cold-query needs --tpch-streams, --clients 1, --store-parent and SQLite, DuckDB or HumemDB")
     if args.bind_store and not args.inside:
         parser.error("--bind-store is internal")
     if args.store_parent is not None and (args.inside or not (args.tpch_dir or args.tpch_streams)):

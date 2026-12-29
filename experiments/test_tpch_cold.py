@@ -1,0 +1,137 @@
+"""Cold checks must go through the table executor and reject incomplete evidence."""
+
+from argparse import Namespace
+from contextlib import nullcontext
+import io
+import json
+from pathlib import Path
+import sys
+from unittest.mock import Mock
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import shared_pilot as shared
+import tpch_cold as cold
+
+
+def valid():
+    return dict(
+        outcome="answered",
+        valid=True,
+        answer_ok=True,
+        answer_cold_ok=True,
+        digest_stable=True,
+        settings_ok=True,
+        cache_drop_outcome="dropped",
+        cache_drop_pages_after=0,
+        cache_drop_restart_done=True,
+        cpu_source="shared_cgroup",
+        cpu_window_s=0.1,
+        mem_source="cgroup",
+        mem_owned_mib=1,
+        store_allocated_bytes=4096,
+    )
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"answer_ok": False},
+        {"answer_cold_ok": False},
+        {"outcome": "over cap"},
+        {"cache_drop_pages_after": 1},
+        {"cache_drop_restart_done": False},
+        {"cache_drop_outcome": "failed"},
+        {"digest_stable": False},
+        {"cpu_source": "client"},
+        {"cpu_window_s": None},
+        {"mem_source": "rss"},
+        {"mem_owned_mib": None},
+        {"settings_ok": False},
+        {"valid": False},
+        {"close_error": "server"},
+        {"store_allocated_bytes": 0},
+    ],
+)
+def test_bad_cold_evidence(bad):
+    assert cold.passed(valid())
+    assert not cold.passed({**valid(), **bad})
+
+
+def test_relay_requires_requested_number_and_cold_mode(monkeypatch, capsys):
+    args = Namespace(backend="sqlite", clients=[1], tpch_streams=["t", "a"], cold_query=6)
+    monkeypatch.setattr(shared, "verify", lambda *a: {})
+
+    def run(number, mode):
+        row = dict(backend="sqlite", clients=1, ok=True, query=number, mode=mode)
+        child = Namespace(
+            stdout=map(json.dumps, [{"driver": 1, "server": None}, row]), stdin=io.StringIO(), wait=lambda: 0
+        )
+        shared.relay(child, "a" * 64, args, "0-3")
+
+    with pytest.raises(ValueError, match="cold query"):
+        run(7, "tpch_cold")
+    with pytest.raises(ValueError, match="trial"):
+        run(6, "tpch")
+    assert not capsys.readouterr().out
+    run(6, "tpch_cold")
+    assert json.loads(capsys.readouterr().out)["query"] == 6
+
+
+def test_cold_query_requires_private_mount_and_one_client(monkeypatch, capsys):
+    base = ["pilot", "humemdb_http", "--tpch-streams", "tables", "refs", "--cold-query", "1"]
+    for extra in [["--clients", "1"], ["--store-parent", "ssd"], ["--store-parent", "ssd", "--clients", "2"]]:
+        monkeypatch.setattr(sys, "argv", base + extra)
+        with pytest.raises(SystemExit) as exc:
+            shared.main()
+        assert exc.value.code == 2 and "--cold-query needs" in capsys.readouterr().err
+
+
+def test_first_binding_and_shared_meter(tmp_path, monkeypatch):
+    suite = Namespace(
+        counts={"t": 1},
+        data="tables",
+        forms={1: "suite"},
+        bindings={(0, 1): (["select 1"], [["1"]])},
+        first_queries=[["select 1"]],
+    )
+    cell = Mock(store_dir=tmp_path)
+    loader = Mock()
+    loader.load.return_value = {"rows": suite.counts}
+    query = Mock()
+    monkeypatch.setattr(cold.streams, "Suite", lambda *a: suite)
+    monkeypatch.setattr(cold, "engine_for", Mock(side_effect=[loader, query]))
+    monkeypatch.setattr(cold.memory_peak, "_cgroup_of", lambda *a: "/driver")
+
+    def execute(desc, eng, store, run, forms, queries, ws, answers, refs, cpus, emit, *, shared_group):
+        assert shared_group == "/driver" and eng is query and desc["workload"] == "q01"
+        assert Path(store).is_dir() and forms["q01"]["form"] == "suite"
+        assert queries[1]["stmts"] == ["select 1"]
+        assert json.loads((Path(refs) / "q1.json").read_text()) == [["1"]]
+        (Path(run) / "db").write_bytes(b"x" * 8192)
+        return dict(valid(), cpu_s=1, metrics={"p99": 1})
+
+    monkeypatch.setattr(cold.tc, "execute", execute)
+    (row,) = cold.pilot("sqlite", 1, cell=cell, inputs=("a", "b"), number=1)
+    cell.check.assert_called_once_with(None)
+    assert row["ok"] and not list(tmp_path.iterdir())
+    assert "cpu_s" not in row["report"] and "metrics" not in row["report"]
+
+
+@pytest.mark.parametrize("busy,wal", [(True, False), (False, True), (False, False)])
+def test_http_checkpoint_before_copy(tmp_path, monkeypatch, busy, wal):
+    hdb = pytest.importorskip("humemdb")
+    engine = cold.HTTP(lambda pid: None)
+    monkeypatch.setattr(cold.table.driver, "_http_server", lambda *a: nullcontext(("url", "token")))
+    monkeypatch.setattr(hdb, "connect", lambda *a, **kw: Mock())
+    checked = Mock()
+    monkeypatch.setattr(cold.table, "upload", checked)
+    monkeypatch.setattr(engine, "query", lambda sql: [[int(busy), 0, 0]])
+    db = tmp_path / engine.FILE
+    db.write_bytes(b"fixture")
+    if wal:
+        Path(str(db) + "-wal").write_bytes(b"uncheckpointed")
+    with pytest.raises(RuntimeError, match="checkpoint") if busy or wal else nullcontext():
+        engine.upload_store(Namespace(data="tables", counts={}), tmp_path)
+    checked.assert_called_once()

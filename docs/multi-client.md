@@ -191,6 +191,18 @@ The query phase uses the same client count rules for every deployment. One, two,
 
 The `queries` list gives each template’s SQL form, reference row counts, outcomes in client order, and peak overlapping calls to that template. A failed client leaves its remaining requests unfinished. The overall peak across templates can be higher. These counts include waits and answer checking. DuckDB is a control for concurrency against its own serial answers. [Qualification on the benchmark data and remaining deployments](https://github.com/humemai/mmdbbench/issues/1138) is separate.
 
+#### Single-client cold query
+
+Use the same checked tables and answers as above. Pick a template from 1 through 22. For example, this checks Q15 with the first client’s parameters.
+
+```sh
+MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with duckdb==2.0.1 --with sqlean.py==3.55.0 --with humemdb==0.10.0 python -I experiments/shared_pilot.py humemdb_http --tpch-streams "$tables" "$answers" --clients 1 --store-parent "$HOME/build-scratch" --cold-query 15
+```
+
+The check supports `sqlite`, `duckdb`, `humemdb`, and `humemdb_http`. Each invocation loads a fresh store. The HTTP loader imports through the server and checkpoints the WAL before shutdown. The host checks both the loader and the replacement query server. The table executor copies the store, evicts the copy’s file pages, verifies zero resident pages before open, and checks cold and repeated answers against DuckDB. Other files on the host can remain cached.
+
+The `tpch_cold` row records the shared CPU and memory checks and allocated bytes of the query copy after close. This last number excludes the original store and does not measure peak disk use. The fixture checks correctness and accounting only. Keep it separate from scored runs.
+
 #### Focused Q15 and Q17 checks
 
 Use the [single-container setup](#single-container-key-value-pilot) with the original TPC-H 3.0.1 validation query directory. Only the queries are mounted, read-only. The pilot checks the parsed Q15 and Q17 statements against their digests before substituting the fixture parameters.

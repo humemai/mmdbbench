@@ -225,6 +225,7 @@ def queue_hooks(
     used = set(cpu_list(cfg.placement))  # the pass's own cpus: every run is placed on all of them
 
     def start(job, cpus, need):
+        need = sq.cell_limit_mb(need, full_mb)
         exec_id = uuid.uuid4().hex  # one id per start: a restart or another pass that reuses the job id never shares it
         env = dict(
             os.environ,
@@ -272,13 +273,14 @@ def queue_hooks(
         # the kernel killed the served engine at its limit: the run's row says it, or the queue read it before it stopped the run
         stopped_oom = getattr(child, "server_oom", False)
         flagged = stopped_oom or bool(mine and mine[-1].get("server_oom_killed"))
-        at_cap = full_mb is not None and rec["need_mb"] >= sq.need_mb(cfg, full_mb)
+        limit = sq.cell_limit_mb(rec["need_mb"], full_mb)
+        at_cap = full_mb is not None and limit >= full_mb
         second = [r for r in (change_rows() if change_rows else []) if r.get("exec_id") == child.exec_id]
         memory_end = (
             (
                 not child.timed_out
                 and (not mine or outcome in ("error", None))
-                and memory_peak.ended_for_memory(child.p.returncode, child.peak_mib, rec["need_mb"], flagged=flagged)
+                and memory_peak.ended_for_memory(child.p.returncode, child.peak_mib, limit, flagged=flagged)
             )
             # over cap or stopped at the run cap behind a killed server is a memory end too
             or memory_peak.killed_without_answer(None if child.timed_out else outcome, flagged)
@@ -294,7 +296,8 @@ def queue_hooks(
             "rep": job["rep"],
             "worker": rec["worker"],
             "cpus": rec["cpus"],
-            "need_mb": rec["need_mb"],
+            "need_mb": limit,
+            "reservation_mb": rec["need_mb"],
             "extra": rec["extra"],
             "block": job["block"],
             "start": rec["t0"],
@@ -351,7 +354,7 @@ def queue_hooks(
                 return None
             # below the cap a calibration run is not repeated at the same limit: the block ends the cell and the cap decides
             prefix = sq.OVER_CAP_PREFIX if calibration else sq.MEMORY_END_PREFIX
-            return f"{prefix}: the run was killed at {rec['need_mb']} MiB (exit {child.p.returncode})"
+            return f"{prefix}: the run was killed at {limit} MiB (exit {child.p.returncode})"
         if not mine:
             return "no row"
         if mine[-1].get("outcome") == "wrong":

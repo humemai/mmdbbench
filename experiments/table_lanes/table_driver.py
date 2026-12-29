@@ -148,7 +148,9 @@ class Run:
         cmd = ["taskset", "-c", cpus]
         if ctx.get("nice") is not None:
             cmd = ["nice", "-n", str(ctx["nice"])] + cmd
-        self.limit_mb = self.extra.get("need_mb") if self.extra.get("cgroup") else None
+        need = self.extra.get("need_mb")
+        limit = sq.cell_limit_mb(need, ctx["mem_gb"] * 1024) if need else None
+        self.limit_mb = limit if self.extra.get("cgroup") else None
         if self.limit_mb:
             cmd = sq.cgroup_prefix(self.limit_mb, "mmdb-" + self.run_id, share or hostjob.cpus_in(cpus)) + cmd
         cmd += [
@@ -183,10 +185,8 @@ class Run:
         self.slot_path = os.path.join(ctx["work"], "logs", self.run_id + ".cap")
         self.slot = core.CapSlot(self.slot_path, create=True)
         env[core.CAP_SLOT_ENV] = self.slot_path
-        if self.extra.get(
-            "need_mb"
-        ):  # a served engine's container gets the run's need as its `--memory` (table_engines.docker_memory), never above the cap
-            env["TABLELANES_MEM_LIMIT_MB"] = str(int(self.extra["need_mb"]))
+        if limit:
+            env["TABLELANES_MEM_LIMIT_MB"] = str(limit)
         self.foreign0 = foreign_containers() if not ctx.get("allow_foreign") else []
         self.t0 = time.time()
         self.env, self.share = env, share
@@ -807,18 +807,18 @@ def lane_hooks(ctx, cfg, schedule, cells_by_id, peaks, calibration=False, row_ex
             reason = (
                 memory_peak.SERVER_KILLED
             )  # `over cap` or `not finished` behind a server killed for memory is a memory end (#794)
+        full = schedule["peaks_mb"].get(job["cell"])
+        limit = proc.run.limit_mb or sq.cell_limit_mb(rec["need_mb"], full)
+        at_cap = full is not None and limit >= full
         if calibration:
             row["calibration_peak_mib"] = run_peak_mib(row)
             if (
-                reason
-                and peaks[job["cell"]] < schedule["peaks_mb"][job["cell"]]
-                and breached_cap(dict(row, valid=False, invalid_reason=reason))
+                reason and not at_cap and breached_cap(dict(row, valid=False, invalid_reason=reason))
             ):  # the child's own `valid` is not the decision: `reason` is
                 reason = f"{sq.OVER_CAP_PREFIX}: {reason}"  # the first, smaller cap of a two-step calibration: no repeat at this cap (#676)
         # a calibration run below the cap is already marked over its cap above, so only one at the cap ends here as out of memory
         if reason and ended_for_memory(row, reason):
-            full = schedule["peaks_mb"].get(job["cell"])
-            if full is not None and rec["need_mb"] < sq.need_mb(cfg, full):
+            if full is not None and not at_cap:
                 reason = f"{sq.MEMORY_END_PREFIX}: {reason}"  # the learned limit was a guess: the queue runs the cell again at its full cap, for every engine alike (#878)
             else:
                 reason = None  # at the full cap: the cell's outcome is `out of memory`, a finished run with no figure, never repeated
@@ -826,11 +826,10 @@ def lane_hooks(ctx, cfg, schedule, cells_by_id, peaks, calibration=False, row_ex
                 row.update(
                     outcome="out of memory",
                     metrics={},
-                    error=f"the run ended for memory at its full cap of {rec['need_mb']} MiB",
+                    error=f"the run ended for memory at its full cap of {limit} MiB",
                 )
         if calibration and reason is None:
-            cap = peaks[job["cell"]]
-            at_cap = cap >= schedule["peaks_mb"][job["cell"]]
+            cap = full if at_cap else peaks[job["cell"]]
             censored = row.get("outcome") in sq.SETTLING_OUTCOMES
             # a served run at the cap whose server's peak was not read has the cap as its figure: without one it would stop the pass (#794)
             unread = row.get("engine_class") == "served" and row.get("server_mem_peak_mib") is None and at_cap
@@ -963,7 +962,7 @@ def filled_smaller_cap(row, full_mb):
     limit was below the cell's cap `full_mb` (MiB). The peak counts the file cache, so a run can fill the limit and still pass: the figure is the limit, not the need, and the cell is measured again at
     the cap (#858). The rule reads the row only, so it is the same for every engine."""
     cap, limit = row.get("peak_mb"), row.get("cgroup_limit_mb")
-    if not (row.get("valid") and cap and limit and full_mb and cap < full_mb):
+    if not (row.get("valid") and cap and limit and full_mb and cap < full_mb and limit < full_mb):
         return False
     return memory_peak.filled_limit(
         row.get("cgroup_peak_mib"),

@@ -98,6 +98,20 @@ def prepare(kit, data, output):
 FORM = (2, 0, 2, 2, 2, 4, 3, 3, 3, 2, 0, 2, 5, 2, 2, 0, 0, 0, 0, 2, 0, 3)
 
 
+@contextmanager
+def checked_postgres(root, cell, loader):
+    errors = []
+    try:
+        with table.driver.postgres_server(root, errors, cell, memory_flags=loader.memory_flags()) as open_pg:
+            yield open_pg
+    except BaseException as exc:
+        for error in errors:
+            exc.add_note(error)
+        raise
+    if errors:
+        raise RuntimeError("; ".join(errors))
+
+
 class Suite:
     def __init__(self, data, answers, backend):
         self.data = Path(data)
@@ -106,7 +120,7 @@ class Suite:
             raise ValueError("unexpected TPC-H streams, answers, or tables")
         self.counts = bundle["rows"]
         self.bindings = {}
-        if backend == "duckdb":
+        if backend in ("duckdb", "postgresql"):
             self.forms = {n: "interval-precision" if n == 1 else "suite" for n in NUMBERS}
         else:
             forms = tc.engines.SQLiteEngine().forms()
@@ -136,6 +150,30 @@ class Suite:
 
             yield connect
 
+    @contextmanager
+    def postgres_store(self, root, cell):
+        if self.data != Path("/data"):
+            raise ValueError("the PostgreSQL loader requires the verified /data mount")
+        loader = tc.engines.PostgresEngine(mem_gb=cell.memory_mib / 1024, durability="bounded")
+        with checked_postgres(root, cell, loader) as open_pg:
+            with open_pg() as (cx, _):
+                # The request deadline applies to client streams, not to the loader's checkpoint.
+                cx.execute("SET statement_timeout = 0")
+                if loader.load_tables(cx) != self.counts:
+                    raise ValueError("table load counts differ from the reference")
+
+            @contextmanager
+            def connect():
+                with open_pg() as (cx, pid):
+                    engine = tc.engines.PostgresEngine(mem_gb=loader.mem_gb, durability=loader.durability)
+                    engine.cx = cx
+                    settings = engine.settings()
+                    if any(settings.get(k) != v for k, v in engine.expected_settings().items()):
+                        raise ValueError("unexpected PostgreSQL settings")
+                    yield self.session(engine), pid
+
+            yield connect
+
     def session(self, engine):
         return Session(engine, self.bindings)
 
@@ -147,7 +185,12 @@ class Session:
     def all_rows(self):
         for name in tc.tpch.LOAD_ORDER:
             yield name, self.engine.query(f"SELECT count(*) FROM {name}")[0][0]
-        if self.engine.query("SELECT name FROM sqlite_master WHERE type='view' AND name LIKE 'revenue%'"):
+        views = (
+            "SELECT viewname FROM pg_views WHERE schemaname = current_schema() AND viewname LIKE 'revenue%'"
+            if self.engine.name == "postgresql"
+            else "SELECT name FROM sqlite_master WHERE type='view' AND name LIKE 'revenue%'"
+        )
+        if self.engine.query(views):
             raise ValueError("Q15 view leaked")
 
     def read(self, key):
@@ -191,7 +234,10 @@ def report(trace, clients, suite):
 
 
 def pilot(backend, clients, *, cell, inputs):
-    if backend not in ("sqlite", "humemdb", "humemdb_http", "duckdb") or clients not in table.driver.COUNTS:
+    if (
+        backend not in ("sqlite", "humemdb", "humemdb_http", "duckdb", "postgresql")
+        or clients not in table.driver.COUNTS
+    ):
         raise ValueError("unsupported deployment or client count")
     suite = Suite(*inputs, backend)
     streams = [[((i, n), True) for n in NUMBERS] for i in range(clients)]

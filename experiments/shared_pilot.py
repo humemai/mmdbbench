@@ -26,6 +26,7 @@ MEMORY_MIB = 2048
 class Cell:
     """Inside Docker. The host must approve the actual processes before a trial can proceed."""
 
+    memory_mib = MEMORY_MIB
     cpu_window = staticmethod(memory_peak.shared_cpu_window)
 
     @staticmethod
@@ -113,10 +114,11 @@ def create_command(args, engines, mask):
     flags = []
     if getattr(args, "tpch_streams", None):
         data, bundle = args.tpch_streams
-        mounts = bind(Path(data).resolve(strict=True), "/tables") + bind(
+        target = "/data" if args.backend == "postgresql" else "/tables"
+        mounts = bind(Path(data).resolve(strict=True), target) + bind(
             Path(bundle).resolve(strict=True), "/streams.json"
         )
-        flags = ["--tpch-streams", "/tables", "/streams.json"]
+        flags = ["--tpch-streams", target, "/streams.json"]
     elif getattr(args, "tpch_dir", None):
         mounts = bind(Path(args.tpch_dir).resolve(strict=True), "/queries")
         flags = ["--tpch-dir", "/queries"]
@@ -276,13 +278,14 @@ def main():
         "--tpch-streams", nargs=2, metavar=("TABLES", "ANSWERS"), help="run all TPC-H templates on the stand-in"
     )
     args = parser.parse_args()
-    if args.backend == "duckdb" and not args.tpch_streams:
-        parser.error("DuckDB requires --tpch-streams")
     if args.tpch_dir is not None or args.tpch_streams is not None:
-        if args.backend not in ("sqlite", "humemdb", "humemdb_http", "duckdb") or not all(
-            args.tpch_streams or [args.tpch_dir]
-        ):
+        allowed = {"sqlite", "humemdb", "humemdb_http"}
+        if args.tpch_streams:
+            allowed.update(("duckdb", "postgresql"))
+        if args.backend not in allowed or not all(args.tpch_streams or [args.tpch_dir]):
             parser.error("table checks require input paths and a supported table backend")
+    elif args.backend == "duckdb":
+        parser.error("DuckDB requires --tpch-streams")
     _, engines = multi_client.kv_modules()
     engines.tl.install_term_handlers()
     if args.inside:

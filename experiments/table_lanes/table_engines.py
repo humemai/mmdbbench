@@ -819,6 +819,23 @@ class PostgresEngine(Engine):
         cx = psycopg.connect(
             host="127.0.0.1", port=self.port, user="postgres", password="bench", dbname=self.DBNAME, autocommit=True
         )
+        counts = self.load_tables(cx)
+        cx.close()
+        _sh("docker", "stop", "-t", "120", self.cname)
+        remove_container(self.cname, check=True)
+        import json
+
+        with open(os.path.join(store, "store.json"), "w") as fh:
+            json.dump({"volume": vol, "image": PG_IMAGE}, fh)
+        return {
+            "build_s": time.time() - t0,
+            "rows": counts,
+            "volume": vol,
+            "ingest_path": f"`{'COPY ... FROM PROGRAM' if self.schema is tpch else 'COPY ... FROM'}` (PostgreSQL's documented bulk-load path), server flags as shipped for the load",
+        }
+
+    def load_tables(self, cx):
+        """Load the read-only /data mount into an empty database on an existing server."""
         counts = {}
         for t in self.schema.LOAD_ORDER:
             cols = self.schema.TABLES[t]
@@ -836,19 +853,7 @@ class PostgresEngine(Engine):
         memory_peak.stage("finish")
         self.finish_load(cx)
         memory_peak.stage("check")
-        cx.close()
-        _sh("docker", "stop", "-t", "120", self.cname)
-        remove_container(self.cname, check=True)
-        import json
-
-        with open(os.path.join(store, "store.json"), "w") as fh:
-            json.dump({"volume": vol, "image": PG_IMAGE}, fh)
-        return {
-            "build_s": time.time() - t0,
-            "rows": counts,
-            "volume": vol,
-            "ingest_path": f"`{'COPY ... FROM PROGRAM' if self.schema is tpch else 'COPY ... FROM'}` (PostgreSQL's documented bulk-load path), server flags as shipped for the load",
-        }
+        return counts
 
     def open(self, store, run_dir, writable):
         vol = check_store_image(store, getattr(self, "IMAGE", None) or PG_IMAGE)["volume"]

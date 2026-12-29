@@ -100,7 +100,7 @@ Each row counts deployments in one suite of the [small study](../research/studie
 | Lane | Suite | Deployments | Any concurrent path | Pilot |
 | --- | --- | ---: | ---: | ---: |
 | `table` | OLTP | 7 | 7 | 1 |
-| `table` | OLAP | 7 | 3 | 3 |
+| `table` | OLAP | 7 | 4 | 4 |
 | `document` | OLTP | 11 | 11 | 1 |
 | `document` | OLAP | 11 | 0 | 0 |
 | `kv` | YCSB | 10 | 10 | 4 |
@@ -114,9 +114,9 @@ Each row counts deployments in one suite of the [small study](../research/studie
 | `graph_snb_bi` | SNB BI | 10 | 0 | 0 |
 | `cross_model` | linked | 10 | 0 | 0 |
 | `vector` | vector | 11 | 0 | 0 |
-| Total | | 151 | 41 | 9 |
+| Total | | 151 | 42 | 10 |
 
-The table analytics row counts the [stand-in check](#concurrent-table-analytics) for SQLite, HumemDB embedded, and DuckDB. The separate HumemDB HTTP checks and the PostgreSQL key-value pilot fall outside this roster.
+The table analytics row counts the [stand-in check](#concurrent-table-analytics) for SQLite, PostgreSQL, HumemDB embedded, and DuckDB. The separate HumemDB HTTP checks and the PostgreSQL key-value pilot fall outside this roster.
 
 Regenerate the table from the repository root with the first command. The second prints each deployment’s operations, restrictions, and missing paths. Update the table when the inventory changes. The test in [test_multi_client.py](../experiments/test_multi_client.py) compares it with the generated rows.
 
@@ -176,7 +176,10 @@ for engine in sqlite humemdb humemdb_http duckdb
 do
     MMDB_CELL_CORES=1 uv run --no-project --python 3.13 --managed-python --with duckdb==2.0.1 --with sqlean.py==3.55.0 --with humemdb==0.10.0 python -I experiments/shared_pilot.py "$engine" --tpch-streams "$tables" "$answers"
 done
+MMDB_CELL_CORES=1 uv run --no-project --python 3.13 --managed-python --with 'psycopg[binary]==3.3.11' python -I experiments/shared_pilot.py postgresql --tpch-streams "$tables" "$answers"
 ```
+
+PostgreSQL uses the pinned server image and a private Unix socket inside the same container as the clients. The table adapter loads the read-only files from `/data`, builds the indexes, runs `VACUUM (ANALYZE)`, and checkpoints. Each client checks the bounded durability and memory settings on its own connection. This local socket check excludes TCP transport costs.
 
 [Preparation](../experiments/tpch_streams.py) invokes `qgen -s 0.01` separately for each query and client so the Q11 fraction matches the fixture scale. Seeds 1 through 4 give distinct parameters except where the generator repeats a binding (Q6 and Q13) or the answer is null (Q17). For those queries use the first four distinct bindings that give non-null answers. For Q18 the first client uses the validation parameters because the generated thresholds exceed every order on the stand-in. That client should get rows and the others should get empty answers. DuckDB generates a reference per binding. The harness pins the hashes of the tables, parsed queries, and complete answer file. Use the checked inputs unchanged.
 

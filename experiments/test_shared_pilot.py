@@ -166,6 +166,7 @@ def test_arango_loader_is_private_and_cleaned(monkeypatch, tmp_path, failed):
             "/glibc:/runtime/lib",
         ]
         assert not any("LD_LIBRARY_PATH" in a for a in cmd)
+        assert "NO_PROXY=127.0.0.1" in cmd and "no_proxy=127.0.0.1" in cmd
 
     monkeypatch.setattr(subprocess, "check_output", create)
     monkeypatch.setattr(subprocess, "run", run)

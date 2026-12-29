@@ -181,7 +181,8 @@ def create_command(args, engines, mask, store=None, *, libraries=None):
         # The server image uses musl. Give only the Python driver the pinned glibc loader.
         if libraries is None:
             raise ValueError("ArangoDB needs the Python base libraries")
-        mounts += bind(libraries, "/glibc")
+        # Docker can inject the host's HTTP proxy even with networking disabled.
+        mounts += bind(libraries, "/glibc") + ["--env", "NO_PROXY=127.0.0.1", "--env", "no_proxy=127.0.0.1"]
         entry = "/glibc/ld-linux-x86-64.so.2"
         prefix = ["--library-path", "/glibc:/runtime/lib", python]
     return [

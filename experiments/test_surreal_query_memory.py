@@ -16,6 +16,7 @@ for d in ("", "table_lanes", "document_lanes"):
 import surreal_common  # noqa: E402
 
 STARTS = (
+    "multi_client.py",
     "table_lanes/table_engine_surrealdb.py",
     "document_lanes/document_engine_surrealdb.py",
     "key_value_lane/key_value_engines.py",
@@ -48,7 +49,8 @@ def test_every_start_of_a_server_passes_it():
 @pytest.mark.parametrize("lane", ["table", "document"])
 def test_the_start_of_the_server_has_it_before_the_image(lane, monkeypatch):
     if lane == "table":
-        import table_engines  # noqa: F401 - the registry first: table_engine_surrealdb imports it and it imports table_engine_surrealdb back (a circular import when this file runs alone)
+        # Load the registry first to resolve the circular import when this file runs alone.
+        __import__("table_engines")
         import table_engine_surrealdb as m
 
         cls, image = m.SurrealEngine, m.SURREAL_IMAGE

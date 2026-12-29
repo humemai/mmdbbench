@@ -40,7 +40,7 @@ Run 26.12.1 uses one client per test. Up to four independent tests share the eig
 For a [fresh mixed calibration](docs/reproduce-next.md#mixed-parallel-pass-one-queue-over-several-lanes), use `calibrate --fresh` after preparing new lane directories. Changing the pass ID alone can reuse earlier memory measurements. Rebuild the lane plans if the engine list or eligible workloads change. Omit `--fresh` when resuming the same calibration.
 
 The [multi-client pilot](docs/multi-client.md#untimed-correctness-pilot) checks key-value reads and updates with one, two, and four clients, including separate HumemDB embedded and HTTP trials. The HTTP trial also verifies the store after a clean server restart.
-The [single-container pilot](docs/multi-client.md#single-container-key-value-pilot) checks the combined CPU and memory limit on the host before exercising each store. It reads CPU usage once for the whole group, including short requests. Both pilots are untimed.
+The [single-container pilot](docs/multi-client.md#single-container-key-value-pilot) checks the combined CPU and memory limit on the host before exercising each store. It reads CPU usage once for the whole group, including short requests. The SurrealDB server check opens a WebSocket per client and verifies the store after a clean restart. Both pilots are untimed.
 
 For new runs, each JVM database gets the [same maximum heap at the same memory budget](docs/methodology.md#jvm-heap-policy-for-new-runs). The harness leaves `-Xms` unset for all three JVM databases and for ArcadeDB Native. Elasticsearch warns that resizing the heap can cause pauses. The memory figures include costs outside the heap.
 

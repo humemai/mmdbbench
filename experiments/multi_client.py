@@ -121,7 +121,7 @@ def matrix():
                 if view_repeat:
                     missing = "G01-G05 point reads"
                 checked = "unverified"
-                if lane == "kv" and backend in PILOT:
+                if lane == "kv" and backend in (*PILOT, "surrealdb"):
                     checked = "read, disjoint update, hot row update"
                 elif (lane, suite, backend) == ("table", "OLTP", "sqlite"):
                     checked = "point_read, disjoint and hot read_modify_write"
@@ -320,22 +320,26 @@ def embedded_store(root, count, backend):
     yield connect
 
 
-@contextmanager
-def surreal_store(root, count):
-    from surrealdb import Surreal
-    import surreal_common
-
-    data, engines = kv_modules()
-
+def _surreal_client(engines):
     class Client(engines.SurrealSession):
         # The lane retries transaction conflicts. Here each failed request must be visible.
         def _q(self, sql, vars=None):
             return self.cx.query(sql, vars).execute()[-1]
 
         def close(self):
-            # The outer context owns the handle for the lifetime of every worker.
+            # The context that opened the SDK connection owns it.
             pass
 
+    return Client
+
+
+@contextmanager
+def surreal_store(root, count):
+    from surrealdb import Surreal
+    import surreal_common
+
+    data, engines = kv_modules()
+    Client = _surreal_client(engines)
     url = surreal_common.with_sync(f"surrealkv://{root / 'surrealkv'}", "bounded")
     with Surreal(url) as cx:
         cx.use(engines.SURREAL_NS, engines.SURREAL_DB)
@@ -347,6 +351,50 @@ def surreal_store(root, count):
         def connect():
             yield Client(cx), id(cx)
 
+        yield connect
+
+
+@contextmanager
+def surreal_server(root, count, cleanup_errors, cell):
+    """Only inside the isolated server image. A restart opens the same store without loading it."""
+    from surrealdb import Surreal
+    import surreal_common
+
+    data, engines = kv_modules()
+    Client = _surreal_client(engines)
+    surreal_common._apply_ws_options()
+
+    @contextmanager
+    def connect():
+        # Use the SDK directly so a lost socket or write conflict cannot trigger a harness retry.
+        with Surreal("ws://127.0.0.1:8000/rpc", timeout=DEADLINE, reconnect=False) as cx:
+            cx.signin({"username": "root", "password": "root"})
+            cx.use(engines.SURREAL_NS, engines.SURREAL_DB)
+            yield Client(cx), id(cx)
+
+    path = f"rocksdb:{root / 'db'}?sync={engines.SURREAL_SYNC['bounded']}"
+    command = ["/surreal", "start", "--user", "root", "--pass", "root", "--log", "info", "--no-banner", path]
+    env = surreal_common.query_memory_env(cell.memory_mib / 1024)
+    with tempfile.TemporaryFile() as log, cell.process(root, command, cleanup_errors, log=log, extra_env=env) as server:
+        deadline = time.monotonic() + surreal_common.SETUP_TIMEOUT_S
+        # Retry only the readiness probe. Every client operation below gets a single attempt.
+        while True:
+            try:
+                with connect():
+                    break
+            except Exception:
+                if server.poll() is not None or time.monotonic() >= deadline:
+                    raise
+                time.sleep(0.1)
+        startup = os.pread(log.fileno(), os.fstat(log.fileno()).st_size, 0).decode(errors="replace")
+        if surreal_common.sync_readback(startup) != ("background syncing on interval", 1000):
+            raise RuntimeError("SurrealDB did not confirm the requested RocksDB sync interval")
+        cell.check(server.pid)
+        if count:
+            with connect() as (loader, _):
+                loader._q("DEFINE TABLE usertable SCHEMALESS")
+                for _, key, values in data.iter_records(count):
+                    loader.insert(key, dict(zip(data.FIELDS, values)))
         yield connect
 
 
@@ -662,9 +710,13 @@ def run_trial(connect, mode, initial, streams, expected, *, shared_handle=False,
                             result = "busy"
                         pg_timeout = getattr(exc, "sqlstate", None) == "57014" and "statement timeout" in str(exc)
                         http_timeout = type(exc).__module__ == "humemdb" and getattr(exc, "code", None) == "timeout"
+                        ws_timeout = (
+                            type(exc).__module__ == "surrealdb.errors" and type(exc).__name__ == "TransportTimeoutError"
+                        )
                         if (
                             pg_timeout
                             or http_timeout
+                            or ws_timeout
                             or isinstance(exc, TimeoutError)
                             or type(exc).__name__ == "TimeoutError"
                         ):
@@ -725,25 +777,30 @@ def run_trial(connect, mode, initial, streams, expected, *, shared_handle=False,
 
 
 def pilot(backend, clients, *, cell=None):
-    if backend not in PILOT:
+    if backend not in PILOT and not (cell and backend == "surrealdb"):
         raise ValueError(f"unknown pilot backend {backend}")
     if clients not in COUNTS:
         raise ValueError(f"client count must be one of {COUNTS}")
     for mode, initial, streams, expected in plans(clients):
         cleanup_errors = []
         try:
-            with tempfile.TemporaryDirectory(dir="/tmp") as temp:
+            parent = cell.store_dir if backend == "surrealdb" else None
+            with tempfile.TemporaryDirectory(dir=parent or "/tmp") as temp:
                 servers = {"redis": redis_store, "postgresql": postgres_store}
                 shared = backend == "surrealdb_embedded"
+                restart = backend in ("humemdb_http", "surrealdb")
                 if shared:
                     store = surreal_store(Path(temp), len(initial))
-                elif backend == "humemdb_http":
-                    filename = _load_sql_store(Path(temp), len(initial), "humemdb")
+                elif restart:
+                    if backend == "humemdb_http":
+                        filename = _load_sql_store(Path(temp), len(initial), "humemdb")
 
-                    def open_http():
-                        return http_sessions(filename, cell.check) if cell else http_sessions(filename)
+                    def open_store(load):
+                        if backend == "humemdb_http":
+                            return http_sessions(filename, cell.check) if cell else http_sessions(filename)
+                        return surreal_server(Path(temp), len(initial) if load else 0, cleanup_errors, cell)
 
-                    store = open_http()
+                    store = open_store(True)
                 elif backend in servers:
                     store = servers[backend](Path(temp), len(initial), cleanup_errors, cell)
                 else:
@@ -751,30 +808,32 @@ def pilot(backend, clients, *, cell=None):
                 trial = result = None
                 try:
                     with store as connect:
-                        if cell and backend not in servers and backend != "humemdb_http":
+                        if cell and backend not in servers and not restart:
                             cell.check(None)
                         with cell.cpu_window() if cell else nullcontext() as cpu:
                             trial = run_trial(connect, mode, initial, streams, expected, shared_handle=shared)
-                        # Only a complete trial can be followed by an HTTP shutdown or restart failure.
+                        # Only a complete trial can be followed by a shutdown or restart failure.
                         result = trial
                         if cell:
                             result["shared_cpu"] = cpu
-                    if backend == "humemdb_http":
+                    if restart:
                         result["restart_verified"] = False
-                        if result["ok"]:
-                            with open_http() as reopened, reopened() as (session, _):
+                        if result["ok"] and not cleanup_errors:
+                            with open_store(False) as reopened, reopened() as (session, _):
                                 if snapshot(session) != expected:
-                                    raise ValueError("HumemDB HTTP snapshot changed after restart")
-                            result["restart_verified"] = True
+                                    name = "HumemDB HTTP" if backend == "humemdb_http" else "SurrealDB"
+                                    raise ValueError(f"{name} snapshot changed after restart")
+                            result["restart_verified"] = not cleanup_errors
                 except Exception as exc:
                     if trial is not None and result is None:
                         # A late operation can fail a trial without adding a worker error.
                         exc.add_note(json.dumps({"backend": backend, "trial": trial}))
-                    if backend != "humemdb_http" or result is None:
+                    if not restart or result is None:
                         raise
                     # Keep completed operations and any worker errors even if shutdown or restart failed.
                     result["restart_verified"] = False
-                    cleanup_errors.append(f"HTTP shutdown or restart: {type(exc).__name__}: {exc}")
+                    label = "HTTP" if backend == "humemdb_http" else "SurrealDB"
+                    cleanup_errors.append(f"{label} shutdown or restart: {type(exc).__name__}: {exc}")
                     cleanup_errors.extend(getattr(exc, "__notes__", ()))
         except BaseException as exc:
             if isinstance(exc, subprocess.CalledProcessError) and exc.stderr:

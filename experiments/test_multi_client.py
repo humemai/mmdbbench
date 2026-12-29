@@ -37,6 +37,7 @@ def test_matrix_matches_kit_deployments():
         "postgresql",
         "redis",
         "surrealdb_embedded",
+        "surrealdb",
     }
     assert "postgresql" in pilot.PILOT and "postgresql" not in config["KV_BACKENDS"].split(",")
     assert {
@@ -231,6 +232,58 @@ def test_surreal_pilot_exposes_the_first_conflict(tmp_path, monkeypatch):
     assert len(calls) == 1
 
 
+def test_served_surreal_requires_the_shared_launcher():
+    with pytest.raises(ValueError, match="unknown pilot backend"):
+        list(pilot.pilot("surrealdb", 1))
+
+
+@pytest.mark.parametrize("sync", [False, True])
+def test_surreal_server_verifies_sync_and_uses_independent_connections(tmp_path, monkeypatch, sync):
+    sdk = pytest.importorskip("surrealdb")
+    calls = []
+
+    class Socket:
+        def signin(self, creds):
+            pass
+
+        def use(self, ns, db):
+            pass
+
+        def query(self, sql, params):
+            calls.append(sql)
+            raise RuntimeError("transaction conflict, try again")
+
+    @contextmanager
+    def open_ws(url, timeout, reconnect):
+        assert reconnect is False
+        assert url == "ws://127.0.0.1:8000/rpc" and timeout == pilot.DEADLINE
+        yield Socket()
+
+    @contextmanager
+    def process(root, command, errors, log, extra_env):
+        assert extra_env == {"SURREAL_MEMORY_LIMIT": "1024MiB"}
+        assert command[-1] == f"rocksdb:{tmp_path}/db?sync=1s"
+        line = "background syncing on interval (1000ms)" if sync else "never"
+        log.write(f"Sync mode: {line}\n".encode())
+        log.flush()
+        yield SimpleNamespace(pid=123)
+
+    checks = []
+    cell = SimpleNamespace(process=process, check=checks.append, memory_mib=2048)
+    monkeypatch.setattr(sdk, "Surreal", open_ws)
+    store = pilot.surreal_server(tmp_path, 0, [], cell)
+    if not sync:
+        with pytest.raises(RuntimeError, match="sync interval"), store:
+            pytest.fail("accepted an unverified sync interval")
+        assert not checks
+        return
+    with store as connect, connect() as (first, a), connect() as (_, b):
+        assert a != b and checks == [123]
+        with pytest.raises(RuntimeError, match="transaction conflict"):
+            first.update("key", {"field0": "v"})
+    assert len(calls) == 1
+
+
 @pytest.mark.parametrize("shared", [False, True])
 def test_clients_must_use_the_declared_connection_model(shared):
     class Empty:
@@ -272,8 +325,10 @@ def test_independent_but_private_stores_fail_checkpoint():
     assert all("final snapshot mismatch" in error for error in result["errors"])
 
 
-@pytest.mark.parametrize("kind", ["busy", "humemdb", "http_timeout", "socket", "pg_timeout", "pg_cancel"])
+@pytest.mark.parametrize("kind", ["busy", "humemdb", "http_timeout", "socket", "pg_timeout", "pg_cancel", "ws_timeout"])
 def test_failed_operation_is_not_retried(kind):
+    if kind == "ws_timeout":
+        ws = pytest.importorskip("surrealdb.errors")
     if kind in ("humemdb", "http_timeout"):
         humemdb = pytest.importorskip("humemdb")
 
@@ -282,6 +337,8 @@ def test_failed_operation_is_not_retried(kind):
             return [("a", {"v": 0})]
 
         def update(self, key, fields):
+            if kind == "ws_timeout":
+                raise ws.TransportTimeoutError("no response")
             if kind == "busy":
                 import sqlean
 
@@ -309,7 +366,7 @@ def test_failed_operation_is_not_retried(kind):
     assert not result["ok"]
     assert result["attempted"] == result["failed"] == result["unfinished"] == 1
     assert result["busy"] == (kind in ("busy", "humemdb"))
-    assert result["timeouts"] == (kind in ("pg_timeout", "http_timeout"))
+    assert result["timeouts"] == (kind in ("pg_timeout", "http_timeout", "ws_timeout"))
     assert result["final_snapshots_verified"] == 0
     assert len(result["errors"]) == 1
     assert result["successful"] == 0

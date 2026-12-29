@@ -22,7 +22,7 @@ import multi_client  # noqa: E402
 import pagecache  # noqa: E402
 
 BASE = "python@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016"
-SERVED = {"redis", "postgresql", "humemdb_http"}
+SERVED = {"redis", "postgresql", "humemdb_http", "surrealdb"}
 MEMORY_MIB = 2048
 
 
@@ -42,15 +42,29 @@ class Cell:
     @staticmethod
     @contextmanager
     def service(root, command, errors):
+        with Cell.process(root, command, errors) as child:
+            yield child.pid
+
+    @staticmethod
+    @contextmanager
+    def process(root, command, errors, *, log=None, extra_env=None):
         pg = command[0] == "postgres"
         env = os.environ.copy()
+        env.update(extra_env or {})
         if pg:
             env.update(PGDATA=str(root / "data"), POSTGRES_PASSWORD="bench", PGHOST=str(root / "pg"))
             # The official entry point initializes a temporary cluster before exec'ing postgres.
             command = ["docker-entrypoint.sh", *command, "-c", f"unix_socket_directories={root}/pg,/var/run/postgresql"]
-        with subprocess.Popen(command, env=env, cwd=root, stdin=subprocess.DEVNULL, stdout=sys.stderr) as child:
+        with subprocess.Popen(
+            command,
+            env=env,
+            cwd=root,
+            stdin=subprocess.DEVNULL,
+            stdout=log if log is not None else sys.stderr,
+            stderr=log,
+        ) as child:
             try:
-                yield child.pid
+                yield child
                 if child.poll() is not None:
                     errors.append(f"server exited during trial ({child.returncode})")
             finally:
@@ -63,6 +77,9 @@ class Cell:
                         errors.append("shutdown timed out")
                 if child.wait():
                     errors.append(f"server exit {child.returncode}")
+                if log is not None and (errors or sys.exc_info()[0] is not None):
+                    end = os.fstat(log.fileno()).st_size
+                    print(os.pread(log.fileno(), 2048, max(0, end - 2048)).decode(errors="replace"), file=sys.stderr)
 
 
 def store_mounted(mountinfo="/proc/self/mountinfo"):
@@ -108,6 +125,8 @@ def inside(args):
 
 def create_command(args, engines, mask, store=None):
     image = {"redis": engines.KVRedis.IMAGE, "postgresql": engines.KVPostgres.IMAGE}.get(args.backend, BASE)
+    if args.backend == "surrealdb":
+        image = engines.SURREAL_IMAGE
     if not re.fullmatch(r"[\w./:-]+@sha256:[0-9a-f]{64}", image):
         raise ValueError("the shared pilot requires a pinned image digest")
     version = f"python{sys.version_info.major}.{sys.version_info.minor}"
@@ -119,6 +138,7 @@ def create_command(args, engines, mask, store=None):
         "postgresql": "psycopg",
         "sqlite": "sqlean.py",
         "surrealdb_embedded": "surrealdb",
+        "surrealdb": "surrealdb",
     }.get(args.backend, "humemdb")
     packages = Path(distribution(wheel).locate_file("")).resolve()
     if (
@@ -240,7 +260,7 @@ def relay(child, cid, args, mask):
             return ("tpch_cold",) if cold else ("tpch",)
         return ("q15", "q17") if table else (plan[0] for plan in multi_client.plans(count))
 
-    restart = args.backend == "humemdb_http" and (not table or bool(streams))
+    restart = args.backend in ("humemdb_http", "surrealdb") and (not table or bool(streams))
     checks = 2 if restart else 1
 
     def identity(check, role):
@@ -269,6 +289,8 @@ def relay(child, cid, args, mask):
             raise ValueError("unexpected trial")
         if row["ok"] and len(evidence) != checks:
             raise ValueError("missing or extra budget checks")
+        if row["ok"] and args.backend == "surrealdb" and row.get("restart_verified") is not True:
+            raise ValueError("missing SurrealDB restart snapshot")
         print(json.dumps({**row, "budget_checks": evidence}), flush=True)
         if not row["ok"]:
             raise RuntimeError("shared check failed")
@@ -331,11 +353,13 @@ def launch(args, engines, mask):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("backend", choices=(*multi_client.PILOT, "duckdb"))
+    parser.add_argument("backend", choices=(*multi_client.PILOT, "surrealdb", "duckdb"))
     parser.add_argument("--clients", type=int, choices=multi_client.COUNTS, nargs="+", default=multi_client.COUNTS)
     parser.add_argument("--inside", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--bind-store", action="store_true", help=argparse.SUPPRESS)
-    parser.add_argument("--store-parent", type=Path, help="place a private table store under this host directory")
+    parser.add_argument(
+        "--store-parent", type=Path, help="place a private table or SurrealDB server store under this host directory"
+    )
     parser.add_argument(
         "--cold-query", type=int, choices=range(1, 23), metavar="N", help="check one cold query from the first stream"
     )
@@ -357,8 +381,10 @@ def main():
         parser.error("--cold-query needs --tpch-streams, --clients 1, --store-parent and SQLite, DuckDB or HumemDB")
     if args.bind_store and not args.inside:
         parser.error("--bind-store is internal")
-    if args.store_parent is not None and (args.inside or not (args.tpch_dir or args.tpch_streams)):
-        parser.error("--store-parent requires a host table pilot")
+    if args.store_parent is not None and (
+        args.inside or not (args.tpch_dir or args.tpch_streams or args.backend == "surrealdb")
+    ):
+        parser.error("--store-parent requires a host table or SurrealDB server pilot")
     if args.tpch_dir is not None or args.tpch_streams is not None:
         allowed = {"sqlite", "humemdb", "humemdb_http"}
         if args.tpch_streams:

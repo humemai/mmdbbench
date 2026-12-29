@@ -68,12 +68,13 @@ def test_restart_checks_host_identities_before_approval(monkeypatch, streams, ch
     assert child.stdin.getvalue() == "ok\n" * (1 if error else 2)
 
 
-def test_restart_requires_second_approval(monkeypatch, capsys):
-    args = Namespace(backend="humemdb_http", clients=[1])
+@pytest.mark.parametrize("backend", ["humemdb_http", "surrealdb"])
+def test_restart_requires_second_approval(monkeypatch, capsys, backend):
+    args = Namespace(backend=backend, clients=[1])
     messages = []
     for mode, *_ in pilot.multi_client.plans(1):
         messages.extend([{"driver": 2, "server": 3}, {"driver": 2, "server": 4}])
-        messages.append({"backend": args.backend, "clients": 1, "mode": mode, "ok": True})
+        messages.append({"backend": args.backend, "clients": 1, "mode": mode, "ok": True, "restart_verified": True})
 
     def run():
         child = Namespace(stdout=map(json.dumps, messages), stdin=io.StringIO(), wait=lambda: 0)
@@ -84,10 +85,23 @@ def test_restart_requires_second_approval(monkeypatch, capsys):
     assert run() == "ok\n" * 6
     rows = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
     assert all([c["servers"][0]["pid"] for c in r["budget_checks"]] == [3, 4] for r in rows)
+    if backend == "surrealdb":
+        messages[2]["restart_verified"] = False
+        with pytest.raises(ValueError, match="restart snapshot"):
+            run()
+        messages[2]["restart_verified"] = True
     del messages[1]
     with pytest.raises(ValueError, match="budget checks"):
         run()
     assert not capsys.readouterr().out
+
+
+def test_early_server_exit_includes_the_startup_error(tmp_path, capsys):
+    errors = []
+    cmd = [sys.executable, "-c", "import sys; sys.exit('store unavailable')"]
+    with (tmp_path / "log").open("w+b") as log, pilot.Cell.process(tmp_path, cmd, errors, log=log) as server:
+        assert server.wait(timeout=10) == 1
+    assert errors and "store unavailable" in capsys.readouterr().err
 
 
 def test_failed_preflight_never_releases_the_driver(monkeypatch):

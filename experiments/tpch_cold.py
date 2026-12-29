@@ -80,7 +80,7 @@ def engine_for(backend, cell):
 def passed(row):
     return (
         row.get("outcome") in ("answered", "rewrite")
-        and all(row.get(field) for field in ("valid", "answer_ok", "answer_cold_ok", "digest_stable", "settings_ok"))
+        and all(row.get(field) for field in ("valid", "answer_ok", "answer_cold_ok", "settings_ok"))
         and "close_error" not in row
         and row.get("cache_drop_outcome") == "dropped"
         and row.get("cache_drop_pages_after") == 0

@@ -43,7 +43,6 @@ def valid():
         {"cache_drop_pages_after": 1},
         {"cache_drop_restart_done": False},
         {"cache_drop_outcome": "failed"},
-        {"digest_stable": False},
         {"cpu_source": "client"},
         {"cpu_window_s": None},
         {"mem_source": "rss"},
@@ -57,6 +56,14 @@ def valid():
 def test_bad_cold_evidence(bad):
     assert cold.passed(valid())
     assert not cold.passed({**valid(), **bad})
+
+
+def test_ties_use_the_executor_verdict_instead_of_the_order_sensitive_digest():
+    rows = [["A", "1.00"], ["B", "1.00"]]
+    ok, note = cold.tc.check_answer(rows[::-1], rows, 5, rows)
+    assert ok and note == "order_tied"
+    assert cold.tc.core.digest_rows(rows) != cold.tc.core.digest_rows(rows[::-1])
+    assert cold.passed(dict(valid(), digest_stable=False))
 
 
 def test_relay_requires_requested_number_and_cold_mode(monkeypatch, capsys):

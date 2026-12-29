@@ -157,3 +157,49 @@ def test_scale_and_q18_parameters(tmp_path, monkeypatch):
     queries = streams.statements(tmp_path, tmp_path)
     assert queries[0][17] == ["select '-d 18'"]
     assert queries[3][16] == ["select '-r 5 17'"]
+
+
+def test_http_upload_survives_restart_without_an_embedded_load(tmp_path, monkeypatch):
+    inputs = fixture(tmp_path, monkeypatch)
+    data, refs = inputs
+    (data / "region.tbl").write_text('0|NORTH|a, "quoted" comment|\n1|SOUTH| 007 |\n')
+    bundle = json.loads(refs.read_text())
+    bundle["rows"]["region"] = 2
+    for sql, answer in zip(bundle["queries"], bundle["answers"], strict=True):
+        sql[0] = ["SELECT r_comment FROM region WHERE r_regionkey=0"]
+        answer[0] = [['a, "quoted" comment']]
+        sql[1] = ["SELECT hex(r_comment) FROM region WHERE r_regionkey=1"]
+        answer[1] = [[" 007 ".encode().hex().upper()]]
+    refs.write_text(json.dumps(bundle))
+    monkeypatch.setattr(streams, "DATA", streams.data_hash(data))
+    monkeypatch.setattr(streams, "BUNDLE", streams.digest(bundle))
+    import humemdb
+
+    real_connect = humemdb.connect
+    timeouts = []
+
+    def connect(*args, **kwargs):
+        timeouts.append(kwargs.get("timeout"))
+        return real_connect(*args, **kwargs)
+
+    monkeypatch.setattr(humemdb, "connect", connect)
+    monkeypatch.setattr(streams.table.hdb, "BATCH", 1)
+    monkeypatch.setattr(streams.table.hdb.HumemDBEngine, "load", lambda *a: pytest.fail("embedded load"))
+    cell = Cell()
+    (row,) = streams.pilot("humemdb_http", 2, cell=cell, inputs=inputs)
+    assert row["ok"], row
+    assert row["load_path"] == "http_import_file"
+    assert row["successful"] == 44 and row["final_snapshots_verified"] == 2
+    assert len(cell.budgets) == 2 and all(cell.budgets)
+    assert timeouts[0] is None and set(timeouts[1:]) == {streams.table.driver.DEADLINE}
+
+
+def test_http_upload_rejects_an_incomplete_batch_and_removes_the_csv(tmp_path):
+    (tmp_path / "region.tbl").write_text("0|NORTH|test|\n")
+    engine = streams.table.hdb.HumemDBEngine()
+    engine.cx = Mock()
+    engine.cx.execute.return_value.fetchall.side_effect = [[("wal",)], [(1,)]]
+    engine.cx.import_file.return_value.rows = 0
+    with pytest.raises(ValueError, match="server import count"):
+        streams.table.upload(engine, tmp_path, tmp_path, {"region": 1})
+    assert not list(tmp_path.glob("*.csv"))

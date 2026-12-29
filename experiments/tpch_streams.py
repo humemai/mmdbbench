@@ -243,6 +243,8 @@ def pilot(backend, clients, *, cell, inputs):
     streams = [[((i, n), True) for n in NUMBERS] for i in range(clients)]
     trace = []
     row = table.checked_trial(backend, cell, suite.counts, streams, suite=suite, trace=trace)
+    if backend == "humemdb_http":
+        row["load_path"] = "http_import_file"
     yield dict(row, backend=backend, mode="tpch", bundle=BUNDLE, queries=report(trace, clients, suite))
 
 

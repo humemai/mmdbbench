@@ -748,6 +748,32 @@ def test_fresh_rejects_replanned_schedules_even_when_every_peak_uses_the_cap(tmp
         mp.require_fresh_calibration([lane], tmp_path)
 
 
+@pytest.mark.parametrize("change", ["added", "removed", "swapped"])
+def test_fresh_refuses_a_changed_runnable_roster_before_any_lane_starts(tmp_path, monkeypatch, change):
+    lane = fresh_lane(tmp_path)
+    original = lane.cells[-1]
+    new = dict(original, backend="another")
+    current = list(lane.cells)
+    if change != "added":
+        current.pop()
+    if change != "removed":
+        current.append(new)
+    lanes = {"vector": make_vector_lane(tmp_path), "table": mp.Lane(lane.name, lane.ctx, lane.schedule, current)}
+    monkeypatch.setattr(mp.worker_sets, "queue_config", lambda *a: cfg())
+    monkeypatch.setattr(mp, "load_lane", lanes.__getitem__)
+    called = []
+    monkeypatch.setattr(mp, "calibrate_all", lambda *a, **k: called.append(k) or {})
+    args = ["calibrate", "--work", str(tmp_path), "--part", "one", "--lane", "vector", "--lane", "table"]
+    with pytest.raises(SystemExit, match="roster mismatch for table") as exc:
+        mp.main(args + ["--fresh"])
+    if change != "removed":
+        assert f"missing from schedule: {core.cell_id(new)}" in str(exc.value)
+    if change != "added":
+        assert f"no longer runnable: {core.cell_id(original)}" in str(exc.value)
+    assert not called
+    assert mp.main(args) == 0 and len(called) == 1
+
+
 def test_fresh_refuses_custom_vector_peaks_and_marks(tmp_path):
     peaks = tmp_path / "external.json"
     lane = make_vector_lane(tmp_path, extra=("--peaks", str(peaks)))

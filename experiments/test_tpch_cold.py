@@ -146,12 +146,13 @@ def test_http_checkpoint_before_copy(tmp_path, monkeypatch, busy, wal):
     checked.assert_called_once()
 
 
-def test_watchdog_emits_failed_query_before_stopping_driver(monkeypatch, capsys):
+@pytest.mark.parametrize("backend,limit", [("sqlite", None), ("humemdb_http", 18001)])
+def test_watchdog_emits_failed_query_before_stopping_driver(monkeypatch, capsys, backend, limit):
     def stop(rc):
         raise SystemExit(rc)
 
     monkeypatch.setattr(cold.os, "_exit", stop)
-    emit = cold.watchdog("sqlite", 15, "checked")
+    emit = cold.watchdog(backend, 15, "checked", limit)
     emit({"outcome": "answered"})
     assert not capsys.readouterr().out
     report = {"outcome": "over cap", "cap_s": 300, "error": "over the cap"}
@@ -159,8 +160,10 @@ def test_watchdog_emits_failed_query_before_stopping_driver(monkeypatch, capsys)
         emit(dict(report, metrics={}), hard=True)
     assert exc.value.code == 124
     row = json.loads(capsys.readouterr().out)
+    if limit is not None:
+        report["http_row_limit"] = limit
     assert row == dict(
-        backend="sqlite", clients=1, mode="tpch_cold", query=15, bundle="checked", ok=False, report=report
+        backend=backend, clients=1, mode="tpch_cold", query=15, bundle="checked", ok=False, report=report
     )
 
 

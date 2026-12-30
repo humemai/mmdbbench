@@ -154,6 +154,11 @@ def test_surreal_build_checks_follow_the_copy(toy, monkeypatch):
     store.write_meta(root, meta)
     with pytest.raises(store.StoreError, match="readiness"):
         store.read_meta(root, arm="surrealdb")
+    schedule = toy[0] / "schedule.json"
+    schedule.write_text(json.dumps({"cells": ["sqlite_vec1/toy5", "surrealdb/toy5"]}))
+    command = Namespace(one=False, schedule=str(schedule), arcadedb="", store_root=str(toy[0] / "stores"))
+    with pytest.raises(SystemExit, match="readiness"):
+        cli.cmd_build(command)
 
 
 def test_the_row_records_the_build_apart_from_the_measured_time(toy):

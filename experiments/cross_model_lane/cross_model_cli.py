@@ -558,6 +558,18 @@ def cmd_plan(a):
     return 1 if probs and not a.allow_problems else 0
 
 
+def store_of_cell(work, cell):
+    """Reject stale SurrealDB stores during the mixed pass preflight."""
+    backend = cell["backend"]
+    store = p(work, "store", backend)
+    if backend in (ce.CmSurreal.name, ce.CmSurrealEmbedded.name) and os.path.isdir(store):
+        try:
+            ce.CmSurreal._check_hnsw_load(store)
+        except (OSError, ValueError, RuntimeError) as exc:
+            raise core.sq.QueueError(f"{store}: {exc}") from exc
+    return store
+
+
 def parallel_lane(a):
     """(ctx, schedule, cells) of this lane's parallel pass: what `driver.parallel_pass` takes, and what a mixed pass (experiments/mixed_pass.py) merges."""
     sched = read_json(p(a.work, "schedule.json"))

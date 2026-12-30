@@ -23,14 +23,20 @@ import table_driver as driver  # noqa: E402
 
 
 def test_surreal_reopen_requires_index_evidence(tmp_path):
-    load = tmp_path / "load.json"
     for engine in (ce.CmSurreal, ce.CmSurrealEmbedded):
+        store = tmp_path / "store" / engine.name
+        load = store / "load.json"
+        cell = {"backend": engine.name}
+        assert cross_model_cli.store_of_cell(tmp_path, cell) == str(store)
+        store.mkdir(parents=True)
         for stale in ({}, {"hnsw_settle": {"settle_index_checks": 0}}):
             load.write_text(json.dumps(stale))
             with pytest.raises(RuntimeError, match="readiness check"):
-                engine._check_hnsw_load(tmp_path)
+                engine._check_hnsw_load(store)
+            with pytest.raises(core.sq.QueueError, match="readiness check"):
+                cross_model_cli.store_of_cell(tmp_path, cell)
         load.write_text(json.dumps({"hnsw_settle": {"settle_index_checks": 1}}))
-        engine._check_hnsw_load(tmp_path)
+        assert cross_model_cli.store_of_cell(tmp_path, cell) == str(store)
 
 
 class _Fake(ceff.EffortMixin):

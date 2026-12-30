@@ -13,6 +13,23 @@ import table_engine_surrealdb as sr  # noqa: E402
 import table_stream_queries as native  # noqa: E402
 
 
+def test_reference_files_fail_together(tmp_path):
+    answers = tmp_path / "answers"
+    draws = tmp_path / "draws"
+    with pytest.raises(FileNotFoundError):
+        streams.write_references(answers, {}, tmp_path / "missing" / "draws", [])
+    assert not answers.exists()
+    with pytest.raises(ValueError):
+        streams.write_references(answers, {}, draws, [float("nan")])
+    assert not answers.exists() and not draws.exists()
+    draws.write_text("existing")
+    with pytest.raises(FileExistsError):
+        streams.write_references(answers, {}, draws, [])
+    assert not answers.exists() and draws.read_text() == "existing"
+    streams.write_references(answers, {}, None, None)
+    assert answers.read_text() == "{}"
+
+
 def test_draws_are_logged_with_the_sql(tmp_path, monkeypatch):
     def generate(cmd, **kwargs):
         assert cmd[:4] == ["./qgen", "-s", "0.01", "-l"]

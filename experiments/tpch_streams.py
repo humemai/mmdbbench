@@ -1,7 +1,7 @@
 """Build separate DuckDB answers for four concurrent TPC-H correctness streams."""
 
 import argparse
-from contextlib import closing, contextmanager
+from contextlib import closing, contextmanager, ExitStack
 from hashlib import file_digest, sha256
 import json
 from pathlib import Path
@@ -133,6 +133,18 @@ def reference(engine, stream):
     return answers
 
 
+def write_references(output, bundle, native_draws, draws):
+    """Leave no partial pair if either exclusive create or write fails."""
+    with ExitStack() as cleanup:
+        for target, payload in ((output, bundle), (native_draws, draws)):
+            if target is None:
+                continue
+            with target.open("x") as file:
+                cleanup.callback(target.unlink, missing_ok=True)
+                json.dump(payload, file, allow_nan=False)
+        cleanup.pop_all()
+
+
 def prepare(kit, data, output, *, sf1=False, native_draws=None):
     import duckdb
 
@@ -161,11 +173,7 @@ def prepare(kit, data, output, *, sf1=False, native_draws=None):
         bundle = dict(data=data_hash(data), queries=streams, answers=answers, rows=counts, duckdb=VERSION)
         if digest(bundle) != (SF1_BUNDLE if sf1 else BUNDLE):
             raise ValueError("reference differs from the checked DuckDB answers")
-        with output.open("x") as file:
-            json.dump(bundle, file, allow_nan=False)
-        if native_draws is not None:
-            with native_draws.open("x") as file:
-                json.dump(draws, file, allow_nan=False)
+        write_references(output, bundle, native_draws, draws)
         print(digest(bundle), flush=True)
 
 

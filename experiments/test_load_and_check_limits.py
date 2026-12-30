@@ -293,6 +293,26 @@ def test_an_untimed_step_is_started_again_in_a_scope_at_the_cell_cap(tmp_path, m
     assert seen["env"][core.STEP_LIMIT_ENV] == "24576"
 
 
+def test_step_cpu_quota_uses_only_an_explicit_share(monkeypatch):
+    monkeypatch.delenv("MMDB_CELL_CORES", raising=False)
+    assert not any(arg.startswith("CPUQuota") for arg in core.step_scope_prefix(512, "test"))
+    monkeypatch.setattr(core.os, "sched_getaffinity", lambda pid: set(range(8)), raising=False)
+    monkeypatch.setenv("MMDB_CELL_CORES", "2")
+    cmd = core.step_scope_prefix(512, "test")
+    assert {"CPUQuota=200%", "CPUQuotaPeriodSec=10ms", "MemoryMax=512M", "OOMPolicy=continue"} <= set(cmd)
+
+
+@pytest.mark.parametrize("actual", [None, "max 100000", "200000 100000", "10000 10000"])
+def test_scoped_step_refuses_wrong_cpu_before_work(tmp_path, monkeypatch, actual):
+    monkeypatch.setenv("MMDB_CELL_CORES", "2")
+    monkeypatch.setattr(core.os, "sched_getaffinity", lambda pid: set(range(8)), raising=False)
+    monkeypatch.setattr(core.memory_peak, "own_cpu_max", lambda: actual)
+    a, ran = _step(tmp_path)
+    with pytest.raises(RuntimeError, match="step cpu.max"):
+        core._run_watched(a)
+    assert not ran
+
+
 def test_a_step_with_no_scope_runs_here_and_its_record_says_so(tmp_path, monkeypatch):
     monkeypatch.setenv(core.STEP_LIMIT_ENV, "x")
     monkeypatch.delenv(core.STEP_LIMIT_ENV)
@@ -533,6 +553,17 @@ def test_a_scope_that_cannot_be_made_prints_what_systemd_said(capsys):
     refused = types.SimpleNamespace(returncode=1, stderr="Unknown assignment: OOMPolicy=continue")
     assert not core.can_scope(run=lambda *a, **k: refused)
     assert "Unknown assignment: OOMPolicy=continue" in capsys.readouterr().out
+
+
+def test_load_scope_reapplies_the_cpu_share(tmp_path, monkeypatch):
+    monkeypatch.setenv("MMDB_CELL_CORES", "1")
+    if not core.can_scope():
+        pytest.skip("no cgroup scope can be created here")
+    cmd, env = _step_script(tmp_path, "    return 0", cmd="load")
+    p = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=30)
+    assert p.returncode == 0, p.stdout + p.stderr
+    rec = json.loads((tmp_path / "step_load_e.json").read_text())
+    assert rec["cpu_max"] == "10000 10000" and rec["mem_limit_enforced"]
 
 
 def _step_script(tmp_path, body, cmd="sample-check", mb=200):

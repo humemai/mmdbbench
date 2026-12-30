@@ -887,12 +887,12 @@ def run_envelope(
         row.update(allocation)
         # A wrapper (including a served subclass) can use a separate process. Only
         # the registered in-process table adapters run entirely in this driver.
-        embedded_scope = (
+        registered_table = (
             "driver_budget" in allocation
             and cell.get("lane") in (LANE_OLAP, LANE_OLTP)
             and type(eng) is engines.ENGINES.get(cell.get("backend"))
-            and eng.klass == "in-process"
         )
+        embedded_scope = registered_table and eng.klass == "in-process"
         scoped_service = "driver_budget" in allocation and getattr(eng, "server_in_scope", False) is True
         if embedded_scope or scoped_service:
             group = row["driver_budget"]["group"]
@@ -966,7 +966,9 @@ def run_envelope(
             if current != {**row["driver_budget"], "server": expected}:
                 raise cell_budget.Rejected("driver or server budget changed during engine open")
             row["driver_budget_rechecked"] = True
-        if embedded_scope:
+        elif registered_table:
+            # A separate Docker server does not exempt its driver from the recheck.
+            # Only in-process adapters above use this as a whole-cell budget.
             try:
                 if cell_budget.driver_fields() != allocation:
                     raise ValueError("driver budget changed during engine open")

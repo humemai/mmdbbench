@@ -233,7 +233,15 @@ Pick a template from 1 through 22. For example, this checks Q15.
 MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with duckdb==2.0.1 --with sqlean.py==3.55.0 --with humemdb==0.10.0 python -I experiments/shared_pilot.py humemdb_http --tpch-streams "$tables" "$answers" --clients 1 --store-parent "$HOME/build-scratch" --cold-query 15
 ```
 
-The check supports `sqlite`, `duckdb`, `humemdb`, and `humemdb_http`. Each invocation loads a fresh store. The HTTP loader imports through the server and checkpoints the WAL before shutdown. The host checks both the loader and the replacement query server. The table executor copies the store, evicts the copy’s file pages, verifies zero resident pages before open, and checks cold and repeated answers against DuckDB. Other files on the host can remain cached.
+The check supports `sqlite`, `duckdb`, `humemdb`, `humemdb_http`, and `postgresql`. Each invocation loads a fresh store. The HTTP loader imports through the server and checkpoints the WAL before shutdown. The host checks both the loader and the replacement query server. The table executor copies the store, evicts the copy’s file pages, verifies zero resident pages before open, and checks cold and repeated answers against DuckDB. Opening the database can bring pages back into memory.
+
+For PostgreSQL, use the same tables and answers with the pinned image already present.
+
+```sh
+MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with 'psycopg[binary]==3.3.11' python -I experiments/shared_pilot.py postgresql --tpch-streams "$tables" "$answers" --clients 1 --store-parent "$HOME/build-scratch" --cold-query 15
+```
+
+Both PostgreSQL table pilots verify the scheduled 1 GiB `/dev/shm` capacity and record it in `shm_bytes`. It counts against the same container limit when used. The cold check uses loopback TCP inside the container. Each entry in `budget_checks` covers the driver, postmaster, and connection process before loading or querying. The query opens a private copy even for Q15, which creates and drops a view. The scheduled Docker deployment still gives the driver and server separate limits.
 
 The table executor limits each cold or repeated query to 300 seconds, including all its statements. The HTTP query server and client use the same limit per request. Setup is separate. The executor checks every answer against the reference and accepts a different order within ties. The order-sensitive digest is diagnostic only. The `tpch_cold` row records the shared CPU and memory checks and allocated bytes of the query copy after close. This last number excludes the original store and does not measure peak disk use. The fixture checks correctness and accounting only. Keep it separate from scored runs.
 

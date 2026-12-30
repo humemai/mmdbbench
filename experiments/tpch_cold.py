@@ -5,9 +5,11 @@ import json
 import os
 from pathlib import Path
 import tempfile
+import time
 
 import cell_budget
 import memory_peak
+import pagecache
 import sqlite_pin
 import tpch_streams as streams
 
@@ -66,8 +68,94 @@ class HTTP(table.hdb.HumemDBEngine):
         self.stack.close()
 
 
+class Postgres(tc.engines.PostgresEngine):
+    """Run the pinned server beside the client, on loopback inside the private cell."""
+
+    def __init__(self, cell, **kwargs):
+        import psycopg
+
+        super().__init__(**kwargs)
+        self.psycopg = psycopg
+        self.cell = cell
+        self.stack = ExitStack()
+        self.errors = []
+
+    def start(self, root, *, load):
+        # The image's temporary initialization server does not listen on TCP.
+        (root / "pg").mkdir(mode=0o700)
+        commit = self.CLASS_SETTINGS[self.durability]["synchronous_commit"]
+        command = [
+            "postgres",
+            "-p",
+            "5433",
+            "-c",
+            "listen_addresses=127.0.0.1",
+            "-c",
+            f"synchronous_commit={commit}",
+            *self.memory_flags(),
+        ]
+        self.server = self.stack.enter_context(self.cell.process(root, command, self.errors))
+        deadline = time.monotonic() + 30
+        while True:
+            try:
+                cx = self.psycopg.connect(
+                    host="127.0.0.1",
+                    port=5433,
+                    dbname="postgres",
+                    user="postgres",
+                    password="bench",
+                    autocommit=True,
+                    connect_timeout=2,
+                )
+                break
+            except self.psycopg.OperationalError:
+                if self.server.poll() is not None or time.monotonic() >= deadline:
+                    raise
+                time.sleep(0.1)
+        with closing(cx):
+            if load:
+                cx.execute(f"CREATE DATABASE {self.DBNAME}")
+        self.port = 5433
+        self.client_connect(writes=load)
+        self.stack.callback(self.client_close)
+
+    def settings_ok(self):
+        result = super().settings_ok()
+        # PostgreSQL forks a backend for the query connection. Check it as
+        # well as the postmaster after setup, before COPY or the first query.
+        self.cell.check(self.server.pid, connection=self.cx.info.backend_pid)
+        return result
+
+    def upload_store(self, suite, store):
+        if suite.data != Path("/data"):
+            raise ValueError("the PostgreSQL loader requires the verified /data mount")
+        try:
+            self.start(store, load=True)
+            if not self.settings_ok()[0]:
+                raise ValueError("unexpected PostgreSQL loader settings")
+            if self.load_tables(self.cx) != suite.counts:
+                raise ValueError("table load counts differ from the reference")
+        finally:
+            self.close()
+
+    def open(self, store, run_dir, writable):
+        # PostgreSQL writes on startup and Q15 also creates and drops a view.
+        pagecache.copytree(str(Path(store) / "data"), str(Path(run_dir) / "data"))
+        self.start(Path(run_dir), load=False)
+
+    def run_stats(self):
+        return {}  # No separate server container to add to the shared meter.
+
+    def close(self):
+        self.stack.close()
+        if self.errors:
+            raise RuntimeError("; ".join(self.errors))
+
+
 def engine_for(backend, cell, *, row_limit=None):
     options = dict(mem_gb=cell.memory_mib / 1024, durability="bounded")
+    if backend == "postgresql":
+        return Postgres(cell, **options)
     if backend == "duckdb":
         import duckdb
 
@@ -141,7 +229,7 @@ def pilot(backend, clients, *, cell, inputs, number):
         store.mkdir()
         run.mkdir()
         loader = engine_for(backend, cell)
-        if backend == "humemdb_http":
+        if backend in ("humemdb_http", "postgresql"):
             loader.upload_store(suite, store)
         else:
             cell.check(None)

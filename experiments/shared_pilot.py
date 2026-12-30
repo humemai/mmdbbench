@@ -34,8 +34,11 @@ class Cell:
     store_dir = None
 
     @staticmethod
-    def check(server):
-        print(json.dumps({"driver": os.getpid(), "server": server}), flush=True)
+    def check(server, *, connection=None):
+        request = {"driver": os.getpid(), "server": server}
+        if connection is not None:
+            request["connection"] = connection
+        print(json.dumps(request), flush=True)
         if sys.stdin.readline() != "ok\n":
             raise RuntimeError("no budget verification from the host")
 
@@ -100,9 +103,15 @@ def inside(args):
         cell.store_dir = root
     pilot = multi_client.pilot
     kwargs = {}
+    shm_bytes = None
     if args.tpch_streams:
         import tpch_streams
 
+        if args.backend == "postgresql":
+            shm = os.statvfs("/dev/shm")
+            shm_bytes = shm.f_frsize * shm.f_blocks
+            if shm_bytes != tpch_streams.tc.engines.PG_TABLE_SHM_BYTES:
+                raise RuntimeError(f"unexpected PostgreSQL /dev/shm capacity: {shm_bytes}")
         pilot = tpch_streams.pilot
         if args.cold_query:
             import tpch_cold
@@ -117,6 +126,8 @@ def inside(args):
         kwargs["directory"] = args.tpch_dir
     for count in args.clients:
         for row in pilot(args.backend, count, cell=cell, **kwargs):
+            if shm_bytes is not None:
+                row["shm_bytes"] = shm_bytes
             print(json.dumps(row), flush=True)
             if not row["ok"]:
                 return 1
@@ -166,6 +177,8 @@ def create_command(args, engines, mask, store=None, *, libraries=None):
             Path(bundle).resolve(strict=True), "/streams.json"
         )
         flags = ["--tpch-streams", target, "/streams.json"]
+        if args.backend == "postgresql":
+            mounts += ["--shm-size", str(engines.tl.PG_TABLE_SHM_BYTES)]
         if getattr(args, "cold_query", None):
             flags.extend(["--cold-query", str(args.cold_query)])
     elif getattr(args, "tpch_dir", None):
@@ -230,9 +243,10 @@ def verify(cid, backend, mask, request, proc=Path("/proc"), root=Path("/sys/fs/c
     service = request["server"]
     if (service is not None) != (backend in SERVED):
         raise ValueError("unexpected service count")
-    wanted = {request["driver"]}
-    if service is not None:
-        wanted.add(service)
+    services = [] if service is None else [service]
+    if "connection" in request:
+        services.append(request["connection"])
+    wanted = {request["driver"], *services}
     members = {}
     for raw in (group / "cgroup.procs").read_text().split():
         try:
@@ -256,8 +270,8 @@ def verify(cid, backend, mask, request, proc=Path("/proc"), root=Path("/sys/fs/c
             memory_mib=MEMORY_MIB,
             clients=1,
             client=[members[request["driver"]]],
-            servers=int(service is not None),
-            server=[] if service is None else [members[service]],
+            servers=len(services),
+            server=[members[pid] for pid in services],
         ),
         proc=proc,
         root=root,
@@ -276,10 +290,11 @@ def relay(child, cid, args, mask):
         return ("q15", "q17") if table else (plan[0] for plan in multi_client.plans(count))
 
     restart = args.backend in ("humemdb_http", *multi_client.CONTAINER_KV) and (not table or bool(streams))
-    checks = 2 if restart else 1
+    cold_pg = bool(cold and args.backend == "postgresql")
+    checks = 2 if restart or cold_pg else 1
 
     def identity(check, role):
-        (member,) = check[role]
+        member = check[role][0]
         return member["pid"], member["start_ticks"]
 
     expected = iter((count, mode) for count in args.clients for mode in modes(count))
@@ -288,6 +303,8 @@ def relay(child, cid, args, mask):
         if "driver" in row:
             if len(evidence) >= checks:
                 raise ValueError("extra budget checks")
+            if ("connection" in row) != cold_pg:
+                raise ValueError("unexpected PostgreSQL connection count")
             check = verify(cid, args.backend, mask, row)
             if evidence:
                 if identity(evidence[0], "clients") != identity(check, "clients"):
@@ -417,10 +434,10 @@ def main():
     if args.cold_query and (
         not args.tpch_streams
         or args.clients != [1]
-        or args.backend not in ("sqlite", "duckdb", "humemdb", "humemdb_http")
+        or args.backend not in ("sqlite", "duckdb", "humemdb", "humemdb_http", "postgresql")
         or not (args.bind_store if args.inside else args.store_parent)
     ):
-        parser.error("--cold-query needs --tpch-streams, --clients 1, --store-parent and SQLite, DuckDB or HumemDB")
+        parser.error("--cold-query needs --tpch-streams, --clients 1, --store-parent and a supported table backend")
     if args.bind_store and not args.inside:
         parser.error("--bind-store is internal")
     if args.store_parent is not None and (

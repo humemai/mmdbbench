@@ -4,9 +4,14 @@ from contextlib import closing, contextmanager, ExitStack
 import csv
 from hashlib import sha256
 from itertools import batched
+import os
 from pathlib import Path
+import select
+import signal
+import stat
 import sys
 import tempfile
+import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "table_lanes"))
 import table_cells as tc  # noqa: E402
@@ -85,6 +90,81 @@ def check_wal(engine):
         raise RuntimeError("expected WAL and synchronous=NORMAL")
 
 
+@contextmanager
+def load_guard(limit_s):
+    """Bound the entire disposable pilot load, even if a driver holds the GIL."""
+    if limit_s is None:
+        yield
+        return
+    import table_driver
+
+    deadline = time.monotonic() + limit_s
+    # The pipe closes on completion or driver exit. A pidfd prevents signaling a reused PID.
+    parent = table_driver._pidfd_open(os.getpid())
+    read, write = os.pipe()
+    try:
+        child = os.fork()
+    except BaseException:
+        os.close(read)
+        os.close(write)
+        os.close(parent)
+        raise
+    if child == 0:
+        os.close(write)
+        try:
+            signal.signal(signal.SIGINT, signal.SIG_IGN)
+            signal.signal(signal.SIGTERM, signal.SIG_IGN)
+            events = select.poll()
+            events.register(read, select.POLLIN)
+            if not events.poll(max(0, deadline - time.monotonic()) * 1000):
+                # Container init may exit as soon as the driver is killed.
+                # Try its log pipe first without blocking or changing the
+                # driver's descriptor flags. Logging must never delay the kill.
+                message = f"TPC-H load over cap ({limit_s} s)\n".encode()
+                regular = False
+                try:
+                    mode = os.fstat(2).st_mode
+                    regular = stat.S_ISREG(mode)
+                    if stat.S_ISFIFO(mode):
+                        pipe = os.open("/proc/self/fd/2", os.O_WRONLY | os.O_NONBLOCK)
+                        try:
+                            os.write(pipe, message)
+                        finally:
+                            os.close(pipe)
+                except OSError:
+                    pass
+                table_driver._pidfd_send_signal(parent, signal.SIGKILL)
+                if regular:
+                    os.write(2, message)
+        except BaseException:
+            os._exit(1)
+        os._exit(0)
+    os.close(parent)
+    os.close(read)
+    try:
+        yield
+        if time.monotonic() >= deadline:
+            raise TimeoutError(f"TPC-H load over cap ({limit_s} s)")
+    finally:
+        os.close(write)
+        if os.waitpid(child, 0)[1] and sys.exc_info()[0] is None:
+            raise RuntimeError("TPC-H load watchdog failed")
+
+
+@contextmanager
+def http_loader(filename, check, limit_s):
+    """Use the load envelope on both sides of the HTTP connection, only during setup."""
+    import humemdb
+
+    server = {"time_limit": limit_s} if limit_s is not None else {}
+    client = {"timeout": limit_s} if limit_s is not None else {}
+    with (
+        driver._http_server(filename, check, **server) as (url, token),
+        closing(humemdb.connect(url, token=token, **client)) as cx,
+    ):
+        yield cx
+
+
 def upload(engine, data, root, counts):
     """Upload the checked fixture via the server API, using the embedded loader's batch size."""
     check_wal(engine)
@@ -154,15 +234,12 @@ def store(filename, backend, cell, initial, number, bindings, *, suite=None):
     else:
         engine = tc.engines.SQLiteEngine() if sqlite else hdb.HumemDBEngine()
         filename = str(Path(filename).parent / engine.FILE)
-        if http:
-            with (
-                driver._http_server(filename, cell.check) as (url, token),
-                # Import and index creation use the SDK default. Only stream calls use the pilot deadline.
-                closing(humemdb.connect(url, token=token)) as engine.cx,
-            ):
-                upload(engine, suite.data, Path(filename).parent, initial)
-        elif engine.load(str(suite.data), str(Path(filename).parent))["rows"] != initial:
-            raise ValueError("table load counts differ from the reference")
+        with load_guard(suite.load_cap_s):
+            if http:
+                with http_loader(filename, cell.check, suite.load_cap_s) as engine.cx:
+                    upload(engine, suite.data, Path(filename).parent, initial)
+            elif engine.load(str(suite.data), str(Path(filename).parent))["rows"] != initial:
+                raise ValueError("table load counts differ from the reference")
 
     with ExitStack() as stack:
         if http:

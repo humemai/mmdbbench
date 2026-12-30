@@ -207,6 +207,7 @@ class Suite:
         if self.bundle not in allowed or data_hash(self.data) != allowed[self.bundle]:
             raise ValueError("unexpected TPC-H streams, answers, or tables")
         self.deadline_s = tc.core.CAP_S if self.bundle == SF1_BUNDLE else table.driver.DEADLINE
+        self.load_cap_s = tc.core.load_cap_s(size="small") if self.bundle == SF1_BUNDLE else None
         self.counts = bundle["rows"]
         # Use the same ceiling across SF1 queries, one row beyond the longest
         # checked answer so that an extra row remains observable.
@@ -234,8 +235,9 @@ class Suite:
             raise ValueError(f"expected DuckDB {VERSION}")
         cell.check(None)
         with closing(tc.engines.DuckDBEngine(mem_gb=2)) as engine:
-            if engine.load(str(self.data), str(root))["rows"] != self.counts:
-                raise ValueError("table load counts differ from the reference")
+            with table.load_guard(self.load_cap_s):
+                if engine.load(str(self.data), str(root))["rows"] != self.counts:
+                    raise ValueError("table load counts differ from the reference")
             engine.reopen(str(root), None)
 
             @contextmanager
@@ -251,7 +253,7 @@ class Suite:
             raise ValueError("the PostgreSQL loader requires the verified /data mount")
         loader = tc.engines.PostgresEngine(mem_gb=cell.memory_mib / 1024, durability="bounded")
         with checked_postgres(root, cell, loader) as open_pg:
-            with open_pg() as (cx, _):
+            with table.load_guard(self.load_cap_s), open_pg() as (cx, _):
                 # The request deadline applies to client streams, not to the loader's checkpoint.
                 cx.execute("SET statement_timeout = 0")
                 if loader.load_tables(cx) != self.counts:
@@ -347,6 +349,8 @@ def pilot(backend, clients, *, cell, inputs):
     streams = [[((i, n), True) for n in NUMBERS] for i in range(clients)]
     trace = []
     row = table.checked_trial(backend, cell, suite.counts, streams, suite=suite, trace=trace)
+    if suite.load_cap_s is not None:
+        row["load_cap_s"] = suite.load_cap_s
     if backend == "humemdb_http":
         row["load_path"] = "http_import_file"
         if suite.row_limit is not None:

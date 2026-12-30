@@ -50,9 +50,20 @@ _loaded = None
 # arguments before the first call: heap_size -> -Xmx<heap>, and the -D<system property> and -Xms/-Xmx entries of jvm_args as they are
 # (the engine reads its settings, such as arcadedb.txWalFlush, from system properties; checked on the 26.10.2 native wheel: -Darcadedb.txWalFlush=1
 # in the isolate args shows value 1 in `SELECT settings FROM schema:database`). Other JVM flags (-XX:...) have no native meaning and are left out;
-# they are recorded in `native_dropped`. An argument already present in the variable wins, as it does inside the package.
+# they are recorded in `native_dropped`. A lane's explicit heap replaces inherited heap options before the first open.
 NATIVE_ENV = "ARCADEDB_NATIVE_ISOLATE_ARGS"
 _PASS_PREFIXES = ("-D", "-Xms", "-Xmx")
+_HEAP_OPTIONS = (
+    "-Xms",
+    "-Xmx",
+    "-Xmn",
+    "-XX:MinHeapSize=",
+    "-XX:MaxHeapSize=",
+    "-XX:MaximumHeapSizePercent=",
+    "-XX:MaxRAM=",
+    "-XX:MaxNewSize=",
+    "-XX:MaximumYoungGenerationSizePercent=",
+)
 native_dropped = []
 _isolate_created = False
 
@@ -148,13 +159,16 @@ def native_isolate_args(heap_size=None, jvm_args=None):
 def apply_native(jvm_kwargs=None, environ=None):
     """Put the isolate arguments for `jvm_kwargs` into ARCADEDB_NATIVE_ISOLATE_ARGS and return the effective string.
 
-    Merge rule: a setting already in the variable wins (the caller or the package's own default is not overridden), a new one is appended,
-    two entries for one setting in `jvm_kwargs` keep the first. Meaningful only before the isolate exists; see `_wrap_native`.
+    When the lane sets a maximum, use only its heap settings. Otherwise keep inherited options.
+    Existing system properties still win and duplicate arguments in `jvm_kwargs` keep the first.
+    Meaningful only before the isolate exists; see `_wrap_native`.
     """
     env = os.environ if environ is None else environ
     kw = jvm_kwargs or {}
     new, dropped = native_isolate_args(kw.get("heap_size"), kw.get("jvm_args"))
     have = env.get(NATIVE_ENV, "").split()
+    if any(t.startswith("-Xmx") for t in new):
+        have = [t for t in have if not t.startswith(_HEAP_OPTIONS)]
     keys = {_arg_key(t) for t in have}
     for t in new:
         if _arg_key(t) not in keys:

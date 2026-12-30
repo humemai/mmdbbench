@@ -14,7 +14,7 @@ The [coverage table](docs/coverage.md) shows the operations tested in each workl
 
 ## Run the benchmark
 
-1. Choose a [workload and database](docs/next-design.md#61-roster-per-lane) and check the [engine settings](experiments/COMPARATORS.md).
+1. Choose a [workload and database](docs/next-design.md#61-roster-per-lane) and check the [engine settings](experiments/COMPARATORS.md) and [heap limits](docs/methodology.md#jvm-heap-policy-for-new-runs).
 2. Follow the [reproduction guide](docs/reproduce-next.md) to [verify the datasets](experiments/tools/CHECKS.md) and [start or resume calibration](docs/reproduce-next.md#mixed-parallel-pass-one-queue-over-several-lanes). The harness and adapters are in [`experiments/`](experiments/).
 3. Use the [result schema](docs/results-schema.md) to check answers, latency, memory, disk use, and [CPU accounting](docs/results-schema.md#shared-cgroup-accounting). See how to [interpret vector timeouts](docs/reproduce-vector.md#reading-the-result).
 

@@ -124,13 +124,13 @@ Each row counts deployments in one suite of the [small study](../research/studie
 | `ts` | time series | 11 | 0 | 0 |
 | `text` | search | 10 | 10 | 0 |
 | `graph` | OLTP | 11 | 2 | 2 |
-| `graph` | OLAP | 11 | 0 | 0 |
+| `graph` | OLAP | 11 | 2 | 2 |
 | `graph_lsqb` | LSQB | 11 | 0 | 0 |
 | `graph_snb` | SNB interactive | 10 | 0 | 0 |
 | `graph_snb_bi` | SNB BI | 10 | 0 | 0 |
 | `cross_model` | linked | 10 | 0 | 0 |
 | `vector` | vector | 11 | 2 | 2 |
-| Total | | 151 | 46 | 16 |
+| Total | | 151 | 48 | 18 |
 
 The table analytics row counts the [stand-in check](#concurrent-table-analytics) for SQLite, PostgreSQL, HumemDB embedded, and DuckDB. The separate HumemDB HTTP checks and the PostgreSQL key-value pilot fall outside this roster.
 
@@ -186,7 +186,7 @@ uv run --no-project --with humemdb==0.10.0 --with numpy==2.5.5 python -I experim
 uv run --no-project --with apsw==3.55.0.0 --with numpy==2.5.5 python -I experiments/multi_client_vector.py --backend sqlite_vec1
 ```
 
-The graph check uses the graph lane’s micro dataset. For G01 through G05, each client issues one query with a distinct starting vertex and expected answer from the graph reference implementation.
+The graph check uses the graph lane’s micro dataset. For G01 through G05, each client issues one query with a distinct starting vertex. In a separate analytical trial, each client runs all four queries from G06 through G09. These queries take no parameters, so each client starts at a different query and wraps around. The report records each client’s planned order. The driver checks every answer against the graph reference implementation. This trial covers the base graph suite only. LSQB and SNB have their own queries.
 
 The vector check builds an L2 index over 128 synthetic vectors. Each client issues 16 distinct queries. The pilot checks IDs against exhaustive distances and rejects any result with more hits for another query than for the intended one. HumemDB uses the static lane’s mean recall@10 target of 0.95. SQLite vec1 uses its flat index and must return every exact neighbor. The [streaming study](streaming-vector.md) has its own protocol.
 

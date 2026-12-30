@@ -22,14 +22,35 @@ def test_graph_clients(count, backend, monkeypatch):
         monkeypatch.setattr(graph.os, "sched_getaffinity", lambda pid: {4, 6, 8})
         monkeypatch.setenv("MMDB_CELL_CORES", "2")
     results = list(graph.pilot(count, backend))
-    assert [row["cell"] for row in results] == ["G01", "G02", "G03", "G04", "G05"]
+    assert [row["cell"] for row in results] == ["G01", "G02", "G03", "G04", "G05", "G06-G09"]
     for row in results:
         assert row["ok"], row
         assert row["backend"] == backend
         assert row["connections"] == row["final_snapshots_verified"] == count
-        assert row["planned"] == row["attempted"] == row["successful"] == count
-        assert len({binding[0] for binding in row["bindings"]}) == count
+        if row["cell"] == "G06-G09":
+            queries = ["G06", "G07", "G08", "G09"]
+            assert row["query_order"] == [queries[i:] + queries[:i] for i in range(count)]
+            assert row["planned"] == row["attempted"] == row["successful"] == 4 * count
+        else:
+            assert row["planned"] == row["attempted"] == row["successful"] == count
+            assert len({binding[0] for binding in row["bindings"]}) == count
         assert 1 <= row["peak_in_flight"] <= count
+
+
+def test_missing_aggregate_row_fails(tmp_path, monkeypatch, humemdb):
+    connect, initial, oracle = graph.store(tmp_path, graph.ANALYTICS)
+    plans = graph.streams(oracle, graph.ANALYTICS, 2)
+    read = graph.Session.read
+
+    def truncate(self, query):
+        rows = read(self, query)
+        return rows[:-1] if query == "G09" else rows
+
+    monkeypatch.setattr(graph.Session, "read", truncate)
+    result = graph.driver.run_trial(connect, "read", initial, plans, initial)
+    assert not result["ok"]
+    assert result["failed"] == 2
+    assert all("wrong read of G09" in error for error in result["errors"])
 
 
 def test_swapped_answers_fail(tmp_path, monkeypatch, humemdb):

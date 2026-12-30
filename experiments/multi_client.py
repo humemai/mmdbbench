@@ -119,10 +119,12 @@ def matrix():
                 )
                 if analytics:
                     reads, missing = "TPC-H Q1-Q22 (stand-in)", ""
-                graph = (lane, suite) == ("graph", "OLTP") and backend in ("humemdb", "ladybugdb")
+                graph = lane == "graph" and backend in ("humemdb", "ladybugdb")
                 vector = lane == "vector" and backend in ("humemdb", "sqlite_vec1")
-                if graph:
+                if graph and suite == "OLTP":
                     reads, missing = "G01-G05 (micro)", "G10-G14 writes"
+                if graph and suite == "OLAP":
+                    reads, missing = "G06-G09 (micro)", ""
                 if vector:
                     reads, missing = "indexed L2 search (synthetic)", "add, replace and visibility"
                 read_pilot = analytics or graph or vector

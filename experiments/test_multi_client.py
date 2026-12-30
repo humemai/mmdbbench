@@ -56,6 +56,8 @@ def test_matrix_matches_kit_deployments():
         ("table", "OLAP", "postgresql"): "TPC-H Q1-Q22 (stand-in)",
         ("graph", "OLTP", "humemdb"): "G01-G05 (micro)",
         ("graph", "OLTP", "ladybugdb"): "G01-G05 (micro)",
+        ("graph", "OLAP", "humemdb"): "G06-G09 (micro)",
+        ("graph", "OLAP", "ladybugdb"): "G06-G09 (micro)",
         ("vector", "vector", "sqlite_vec1"): "indexed L2 search (synthetic)",
         ("vector", "vector", "humemdb"): "indexed L2 search (synthetic)",
     }
@@ -71,7 +73,9 @@ def test_matrix_matches_kit_deployments():
             assert r["restriction"]
             assert not r["concurrent_writes"]
         if r["suite"] == "OLAP":
-            if r["lane"] == "table" and r["backend"] in {"sqlite", "humemdb", "duckdb", "postgresql"}:
+            if (r["lane"] == "table" and r["backend"] in {"sqlite", "humemdb", "duckdb", "postgresql"}) or (
+                r["lane"] == "graph" and r["backend"] in {"humemdb", "ladybugdb"}
+            ):
                 assert r["adapter"] == "path present" and not r["missing_concurrent_path"]
                 assert r["client_model"] == (
                     "threads, independent cursors" if r["backend"] == "duckdb" else "threads, independent sessions"

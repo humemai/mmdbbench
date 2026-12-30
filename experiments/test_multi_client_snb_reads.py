@@ -113,7 +113,10 @@ def test_bi_clients(backend, clients):
     sql = {"BI1", "BI4", "BI13", "BI16"} if backend == "humemdb" else set()
     assert row["ok"] and row["lane"] == "graph_snb_bi", row
     assert row["excluded_queries"] == excluded
-    assert row["cell_cores"] == min(2, len(os.sched_getaffinity(0)))
+    threads = min(2, len(os.sched_getaffinity(0))) if backend == "ladybugdb" else None
+    assert row["worker_pool_threads"] == threads
+    empty = {q for q, sizes in row["reference_rows"].items() if not any(sizes)}
+    assert empty == {"BI16", "BI17", "BI20"} - set(excluded)
     assert row["forms"] == {q: "sql" if q in sql else "cypher" for q in ids}
     assert row["binding_counts"] == dict.fromkeys(ids, 3)
     assert row["connections"] == row["final_snapshots_verified"] == clients
@@ -136,6 +139,13 @@ def test_bi_unexpected_refusal_fails(monkeypatch):
     assert not row["ok"] and row["failed"] == 1
     assert "refused BI1" in row["errors"][0]
     assert "BI1" not in row["excluded_queries"]
+
+
+def test_invalid_share_stops_before_load(tmp_path, monkeypatch):
+    monkeypatch.setenv("MMDB_CELL_CORES", "0")
+    with pytest.raises(SystemExit, match="MMDB_CELL_CORES"):
+        reads.trial(tmp_path / "trial", "humemdb", 1)
+    assert not (tmp_path / "trial").exists()
 
 
 def test_preexisting_path_is_preserved(tmp_path):

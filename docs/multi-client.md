@@ -205,7 +205,7 @@ MMDB_CELL_CORES=2 uv run --no-project --with sqlean.py==3.55.0 --with ladybug==0
 
 Both SNB pilots check node IDs and directed edge endpoints by type, including repeated edges, before and after the reads and after reopening. They do not check every property, run updates, or produce LDBC benchmark results.
 
-The examples assume two CPUs. `MMDB_CELL_CORES` tells the adapters how to size their worker pools. Set the actual CPU quota separately. Without this hint, LadybugDB sizes its pool from every CPU in the affinity mask, even under a smaller quota.
+The examples assume a separate two-CPU quota. `MMDB_CELL_CORES` sets LadybugDB’s worker pool size, recorded in `worker_pool_threads`. Without this hint, LadybugDB uses every CPU in the affinity mask to size its pool. The HumemDB adapter leaves thread management to the engine and records `null`.
 
 ### SNB BI reads
 
@@ -217,6 +217,8 @@ MMDB_CELL_CORES=2 uv run --no-project --with sqlean.py==3.55.0 --with ladybug==0
 ```
 
 HumemDB runs `BI1`, `BI4`, `BI13`, and `BI16` in SQL. LadybugDB prepares weight relationships for `BI19` and `BI20` during load. Those extra relationships are outside the source snapshot check.
+
+The `reference_rows` field gives the expected row count for each binding. On this fixture all answers are empty for `BI16`, `BI17`, and LadybugDB’s `BI20`. Those checks can catch unexpected rows but cannot detect missing rows.
 
 ### Time-series queries and appends
 

@@ -124,6 +124,7 @@ def snapshot_summary(rows):
 
 
 def trial(root, backend, clients, suite="interactive"):
+    cores = driver.hostjob.cell_cores()
     root.mkdir()
     source = root / "source"
     source.mkdir()
@@ -185,9 +186,10 @@ def trial(root, backend, clients, suite="interactive"):
         "generator_kind": "standin",
         "client_model": "one thread per connection",
         "deadline_s": driver.DEADLINE,
-        "cell_cores": driver.hostjob.cell_cores(),
+        "worker_pool_threads": cores if backend == "ladybugdb" else None,
         "forms": forms,
         "binding_counts": {q: len(params[q]) for q in ids},
+        "reference_rows": {q: [len(answer) for answer in golden[q]] for q in ids},
         "bindings_sha256": digest({q: params[q] for q in ids}),
         "answers_sha256": digest({q: golden[q] for q in ids}),
         "snapshot_scope": "concrete node IDs and directed edge endpoints by source file, with multiplicity",

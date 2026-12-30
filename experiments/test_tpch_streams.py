@@ -266,20 +266,24 @@ def test_http_loader_uses_large_cap_only_for_setup(monkeypatch):
         connect.assert_called_once_with("url", token="token", timeout=36000)
 
 
-def test_load_guard_stops_blocked_driver():
+@pytest.mark.parametrize("close_stderr", [False, True])
+def test_load_guard_stops_blocked_driver(close_stderr):
     result = subprocess.run(
         [
             sys.executable,
             "-B",
             "-c",
-            "from multi_client_tpch import load_guard\nimport time\nwith load_guard(0.1): time.sleep(10)",
+            "from multi_client_tpch import load_guard\nimport os, time\n"
+            f"if {close_stderr}: os.close(2)\n"
+            "with load_guard(0.1): time.sleep(10)",
         ],
         cwd=Path(__file__).resolve().parent,
         capture_output=True,
         timeout=15,
     )
     assert result.returncode == -signal.SIGKILL, result.stderr
-    assert b"TPC-H load over cap" in result.stderr
+    if not close_stderr:
+        assert b"TPC-H load over cap" in result.stderr
 
 
 def test_http_upload_rejects_an_incomplete_batch_and_removes_the_csv(tmp_path):

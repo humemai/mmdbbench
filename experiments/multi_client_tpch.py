@@ -111,11 +111,13 @@ def load_guard(limit_s):
     if child == 0:
         os.close(write)
         try:
+            signal.signal(signal.SIGINT, signal.SIG_IGN)
+            signal.signal(signal.SIGTERM, signal.SIG_IGN)
             events = select.poll()
             events.register(read, select.POLLIN)
             if not events.poll(max(0, deadline - time.monotonic()) * 1000):
-                os.write(2, f"TPC-H load over cap ({limit_s} s)\n".encode())
                 table_driver._pidfd_send_signal(parent, signal.SIGKILL)
+                os.write(2, f"TPC-H load over cap ({limit_s} s)\n".encode())
         except BaseException:
             os._exit(1)
         os._exit(0)
@@ -127,7 +129,7 @@ def load_guard(limit_s):
             raise TimeoutError(f"TPC-H load over cap ({limit_s} s)")
     finally:
         os.close(write)
-        if os.waitpid(child, 0)[1]:
+        if os.waitpid(child, 0)[1] and sys.exc_info()[0] is None:
             raise RuntimeError("TPC-H load watchdog failed")
 
 

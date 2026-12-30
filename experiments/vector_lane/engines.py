@@ -638,7 +638,7 @@ class SurrealDB(Engine):
             {
                 "surrealdb_" + k: v
                 for k, v in surreal_common.await_hnsw_settled(
-                    self.db, self.TABLE, "embedding", int(self.cfg.dim)
+                    self.db, self.TABLE, "embedding", int(self.cfg.dim), index="ix"
                 ).items()
             }
         )

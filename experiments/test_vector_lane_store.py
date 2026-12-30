@@ -138,6 +138,29 @@ def test_a_measure_run_on_a_copy_gives_the_answers_of_a_monolithic_run(toy):
     assert row["n"] == mono["n"] == meta["n"] == 300 and row["error"] is None
 
 
+def test_surreal_build_checks_follow_the_copy(toy, monkeypatch):
+    class CheckedStore(FileEngine):
+        def build_index(self):
+            super().build_index()
+            self.extra["surrealdb_settle_index_checks"] = 2
+
+    monkeypatch.setitem(engines.ENGINES, "surrealdb", CheckedStore)
+    meta = build(toy, arm="surrealdb")
+    assert meta["surrealdb_settle_index_checks"] == 2
+    row = cell.run_cell("surrealdb", "toy5", 1, "solo", store_root=str(toy[0] / "stores"), **args(toy))
+    assert row["surrealdb_settle_index_checks"] == 2
+    root = store.store_dir(str(toy[0] / "stores"), "surrealdb", "toy5")
+    del meta["surrealdb_settle_index_checks"]
+    store.write_meta(root, meta)
+    with pytest.raises(store.StoreError, match="readiness"):
+        store.read_meta(root, arm="surrealdb")
+    schedule = toy[0] / "schedule.json"
+    schedule.write_text(json.dumps({"cells": ["sqlite_vec1/toy5", "surrealdb/toy5"]}))
+    command = Namespace(one=False, schedule=str(schedule), arcadedb="", store_root=str(toy[0] / "stores"))
+    with pytest.raises(SystemExit, match="readiness"):
+        cli.cmd_build(command)
+
+
 def test_the_row_records_the_build_apart_from_the_measured_time(toy):
     meta = build(toy)
     row = measure(toy, store_root=str(toy[0] / "stores"))

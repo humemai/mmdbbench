@@ -1208,6 +1208,19 @@ class CmSurreal(EffortMixin, DocSurreal):
 
     IMAGE = SURREAL_IMAGE
 
+    @staticmethod
+    def _check_hnsw_load(store):
+        with open(os.path.join(store, "load.json"), encoding="utf-8") as file:
+            info = json.load(file)
+        settle = info.get("hnsw_settle") if isinstance(info, dict) else None
+        checks = settle.get("settle_index_checks") if isinstance(settle, dict) else None
+        if type(checks) is not int or checks < 1:
+            raise RuntimeError("missing SurrealDB readiness check, rebuild the cross-model store in a fresh directory")
+
+    def open(self, store, run_dir, writable):
+        self._check_hnsw_load(store)
+        return super().open(store, run_dir, writable)
+
     def _rid(self, key):
         from surrealdb import RecordID
 
@@ -1263,7 +1276,7 @@ class CmSurreal(EffortMixin, DocSurreal):
             t1 = time.time()
             memory_peak.stage("index")
             self._define_index("ix_year", "year")
-            settle = surreal_common.await_hnsw_settled(self.cx, "records", "embedding", self.dim)
+            settle = surreal_common.await_hnsw_settled(self.cx, "records", "embedding", self.dim, index="ix_emb")
             index_s = time.time() - t1
             build_s = time.time() - t0
             memory_peak.stage("check")
@@ -1970,7 +1983,7 @@ class CmSurrealEmbedded(CmSurreal):
         t1 = time.time()
         memory_peak.stage("index")
         self._define_index("ix_year", "year")
-        settle = surreal_common.await_hnsw_settled(self.cx, "records", "embedding", self.dim)
+        settle = surreal_common.await_hnsw_settled(self.cx, "records", "embedding", self.dim, index="ix_emb")
         index_s = time.time() - t1
         memory_peak.stage("check")
         rows = self.counts()
@@ -1989,6 +2002,7 @@ class CmSurrealEmbedded(CmSurreal):
         }
 
     def open(self, store, run_dir, writable):
+        self._check_hnsw_load(store)
         os.makedirs(run_dir, exist_ok=True)
         dst = os.path.join(run_dir, self.DIRNAME)
         shutil.rmtree(dst, ignore_errors=True)

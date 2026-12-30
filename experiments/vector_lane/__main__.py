@@ -373,10 +373,10 @@ def cmd_build(a):
         raise SystemExit("build needs --schedule (every copyable cell of the plan) or --one with --arm and --dataset")
     s = json.load(open(a.schedule, encoding="utf-8"))
     spec = f"=={a.arcadedb}" if a.arcadedb else ""
-    # A stale release requires a fresh root. Check it before building any other arm.
+    # Stale releases and missing index evidence require a fresh root.
     for cid in s["cells"]:
         arm, ds = schedule.split_cell(cid)
-        if arm == "humemdb":
+        if arm in ("humemdb", "surrealdb"):
             try:
                 cellmod.store.read_meta(cellmod.store.store_dir(a.store_root, arm, ds), arm=arm)
             except cellmod.store.StoreError as exc:

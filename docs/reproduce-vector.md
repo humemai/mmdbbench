@@ -114,6 +114,10 @@ uv run --no-project --with numpy --with apsw==3.55.0.0 --with h5py python -m vec
 
 An engine with no copy (pgvector, until a volume snapshot is built) keeps building inside its own claim, and the build phase says so. Rules: section 10 of `PREREG-vector-lane.md`. The other lane kits (key-value, document, time series, text search) already load once into a store and copy it per run; what this pattern adds, and they take over, is the two SHA-256 of the store, the build time on the row and the `after` ordering.
 
+## SurrealDB index readiness
+
+For new runs, the build timer includes both the KNN latency probes and a check of `INFO FOR INDEX` on the vector index. The engine can [report ready during compaction](https://github.com/humemai/mmdbbench/issues/1220). Require no active, compacting, or queued work and zero armed shards and pending rows before calibrating. An unrecognized response fails the check. The vector lane checks `ix` on `items` and cross-model search checks `ix_emb` on `records`. The settle record includes the number of catalog checks. Rebuild older embedded vector stores in a fresh directory for this check. Use the original kit to reproduce older studies.
+
 ## Reading the result
 
 A cell has its mixed-load figure: the geometric mean of the median latency, the throughput and the load time over its first 3 valid runs, with the spread of the run index. There is no solo figure and no PASS or FAIL per cell. The A/A control (`sqlite_vec1/sift1m` against its copy in the same queue) is PASS when the 90 percent interval of the ratio lies inside its bound `max(3 percent, exp(3.2 s) - 1)`, FAIL when the 95 percent interval lies wholly outside it, NOT-DECIDABLE when the bound is above 10 percent, and UNDECIDED otherwise. A cell that does not reach recall 0.95 or fails has no speed to show.

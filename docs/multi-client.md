@@ -118,7 +118,7 @@ Each row counts deployments in one suite of the [small study](../research/studie
 | `table` | OLTP | 7 | 7 | 1 |
 | `table` | OLAP | 7 | 4 | 4 |
 | `document` | OLTP | 11 | 11 | 1 |
-| `document` | OLAP | 11 | 0 | 0 |
+| `document` | OLAP | 11 | 2 | 2 |
 | `kv` | YCSB | 10 | 10 | 6 |
 | `lifecycle` | steady state | 10 | 0 | 0 |
 | `ts` | time series | 11 | 2 | 2 |
@@ -130,7 +130,7 @@ Each row counts deployments in one suite of the [small study](../research/studie
 | `graph_snb_bi` | SNB BI | 10 | 0 | 0 |
 | `cross_model` | linked | 10 | 0 | 0 |
 | `vector` | vector | 11 | 2 | 2 |
-| Total | | 151 | 52 | 22 |
+| Total | | 151 | 54 | 24 |
 
 The table analytics row counts the [stand-in and SF1 checks](#concurrent-table-analytics) for SQLite, PostgreSQL, HumemDB embedded, and DuckDB. The separate HumemDB HTTP checks and the PostgreSQL key-value pilot fall outside this roster.
 
@@ -312,6 +312,15 @@ The table pilot uses the same driver and the table lane’s `point_read` and `re
 
 Each transaction takes the writer lock with `BEGIN IMMEDIATE`, looks up the customer by order key, adds one to the order price, and subtracts one from the customer balance. The driver compares every order and customer against the expected state after all requests succeed. Separate tests hold the writer lock to check that each blocked client stops at its first busy response and reject the second update to check rollback of the first. The small fixture covers these two table operations. TPC-C needs a separate pilot.
 
+### Document analytics
+
+The SQLite and HumemDB pilots run `D08` through `D19` on a shared store of synthetic works. Each client uses an independent connection, starts at a different point in the query list, and checks every result against the Python reference. The driver also checks the documents on every connection and after reopening. These trials cover reads on a fixed snapshot.
+
+```sh
+uv run --no-project --with sqlean.py==3.55.0 python -I experiments/multi_client_document_reads.py --backend sqlite --clients 1 2 4
+uv run --no-project --with humemdb==0.10.0 python -I experiments/multi_client_document_reads.py --backend humemdb --clients 1 2 4
+```
+
 ### SQLite document OLTP
 
 ```sh
@@ -325,4 +334,4 @@ The document pilot uses the lane’s SQLite loader, indexes, and operations. Eac
 - `D05` appends a unique keyword and increments the citation count in one statement, on disjoint works or one shared work. The check preserves the original keyword order and each client’s append order while allowing interleaving across clients.
 - `D06` upserts disjoint keys. Each client updates eight existing works and inserts eight new ones.
 
-Each client compares every key and full JSON document with the expected state before and after the requests. Tests also check that the driver catches an unrelated field deletion and stops each blocked writer on its first busy response. Same-field write races, the other document operations, and document OLAP require separate checks.
+Each client compares every key and full JSON document with the expected state before and after the requests. Tests also check that the driver catches an unrelated field deletion and stops each blocked writer on its first busy response. Same-field write races and the other document writes require separate checks.

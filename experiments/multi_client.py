@@ -130,7 +130,10 @@ def matrix():
                     reads, missing = "LSQB Q1-Q9 (smoke)", ""
                 if vector:
                     reads, missing = "indexed L2 search (synthetic)", "add, replace and visibility"
-                read_pilot = analytics or graph or lsqb or vector
+                document = lane == "document" and suite == "OLAP" and backend in ("humemdb", "sqlite")
+                if document:
+                    reads, missing = "D08-D19 (synthetic)", ""
+                read_pilot = analytics or graph or lsqb or vector or document
                 time_series = lane == "ts" and backend in ("humemdb", "sqlite")
                 if time_series:
                     reads = "time windows (stand-in)"

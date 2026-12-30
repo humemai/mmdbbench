@@ -580,7 +580,11 @@ def parallel_lane(a):
 
 
 def cmd_parallel(a):
-    driver.parallel_pass(*parallel_lane(a))
+    ctx, schedule, cells = parallel_lane(a)
+    for cell in cells:
+        if core.cell_id(cell) in schedule["needed"]:
+            store_of_cell(a.work, cell)
+    driver.parallel_pass(ctx, schedule, cells)
     return 0
 
 

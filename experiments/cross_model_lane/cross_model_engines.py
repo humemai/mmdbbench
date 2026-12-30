@@ -1211,7 +1211,9 @@ class CmSurreal(EffortMixin, DocSurreal):
     @staticmethod
     def _check_hnsw_load(store):
         with open(os.path.join(store, "load.json"), encoding="utf-8") as file:
-            checks = json.load(file).get("hnsw_settle", {}).get("settle_index_checks")
+            info = json.load(file)
+        settle = info.get("hnsw_settle") if isinstance(info, dict) else None
+        checks = settle.get("settle_index_checks") if isinstance(settle, dict) else None
         if type(checks) is not int or checks < 1:
             raise RuntimeError("missing SurrealDB readiness check, rebuild the cross-model store in a fresh directory")
 

@@ -968,6 +968,7 @@ def calibrate_all(lanes, cfg, log=print, allow_missing=(), work=None, part=None)
     peaks that were written stay, so a rerun calibrates only the missing cells. `allow_missing` ('<lane>|<cell>' keys, e.g. cells the driver
     reported broken) may stay out; with `work` they are written to `excluded_cells.json` there (together with the ones an earlier call kept, as far as
     they still have no peak), and `plan` and `parallel` leave them out of the queue."""
+    check_stores(lanes)
     check_env(lanes)
     allowed = set(allow_missing) | (read_excluded(work) if work else set())
     out = calibrate_together(lanes, cfg, log, {ln.name: lane_exclusions(ln, allowed) for ln in lanes}, part)

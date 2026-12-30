@@ -29,7 +29,7 @@ def test_surreal_reopen_requires_index_evidence(tmp_path):
         cell = {"backend": engine.name}
         assert cross_model_cli.store_of_cell(tmp_path, cell) == str(store)
         store.mkdir(parents=True)
-        for stale in ({}, {"hnsw_settle": {"settle_index_checks": 0}}):
+        for stale in (None, [], {}, {"hnsw_settle": None}, {"hnsw_settle": {"settle_index_checks": 0}}):
             load.write_text(json.dumps(stale))
             with pytest.raises(RuntimeError, match="readiness check"):
                 engine._check_hnsw_load(store)

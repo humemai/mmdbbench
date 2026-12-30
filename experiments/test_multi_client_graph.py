@@ -16,8 +16,11 @@ def humemdb():
 
 @pytest.mark.parametrize("count", graph.driver.COUNTS)
 @pytest.mark.parametrize("backend", ["humemdb", "ladybugdb"])
-def test_graph_clients(count, backend):
+def test_graph_clients(count, backend, monkeypatch):
     pytest.importorskip("ladybug" if backend == "ladybugdb" else "humemdb")
+    if backend == "ladybugdb":
+        monkeypatch.setattr(graph.os, "sched_getaffinity", lambda pid: {4, 6, 8})
+        monkeypatch.setenv("MMDB_CELL_CORES", "2")
     results = list(graph.pilot(count, backend))
     assert [row["cell"] for row in results] == ["G01", "G02", "G03", "G04", "G05"]
     for row in results:

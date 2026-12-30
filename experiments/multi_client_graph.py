@@ -4,6 +4,7 @@ import argparse
 from contextlib import contextmanager, nullcontext
 from importlib.metadata import version
 import json
+import os
 from pathlib import Path
 import random
 import sys
@@ -105,7 +106,9 @@ def ladybug_store(root, cell):
 
     initial, graph = fixture(root)
     engine = ENGINES["ladybugdb"]
-    loader = engine(cpus="0", mem_gb=1)
+    # The adapter sizes its worker pool from the cell quota within this placement.
+    cpus = ",".join(map(str, sorted(os.sched_getaffinity(0))))
+    loader = engine(cpus=cpus, mem_gb=1)
     try:
         loader.load(root, root)
     finally:
@@ -118,7 +121,7 @@ def ladybug_store(root, cell):
 
         @contextmanager
         def connect():
-            eng = engine(cpus="0", mem_gb=1)
+            eng = engine(cpus=cpus, mem_gb=1)
             eng.cx = ladybug.Connection(db)
             try:
                 yield LadybugSession(eng, cell), eng.cx

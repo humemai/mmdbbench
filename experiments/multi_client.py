@@ -99,7 +99,9 @@ def restriction(lane, backend, candidate):
         return "one opening process, shared SDK handle, calls may serialize under the GIL"
     if backend == "duckdb":
         return "one writer process"
-    if backend in ("sqlite", "humemdb"):
+    if backend == "ladybugdb":
+        return "one shared read-only database, one connection per thread"
+    if backend in ("sqlite", "sqlite_vec1", "humemdb"):
         return "one writer at a time"
     return ""
 
@@ -810,7 +812,11 @@ def run_trial(connect, mode, initial, streams, expected, *, shared_handle=False,
                                 )
                             )
                         )
-                        if sqlite_name.startswith(("SQLITE_BUSY", "SQLITE_LOCKED")) or humemdb_busy:
+                        apsw_busy = type(exc).__module__ == "apsw" and type(exc).__name__ in (
+                            "BusyError",
+                            "LockedError",
+                        )
+                        if sqlite_name.startswith(("SQLITE_BUSY", "SQLITE_LOCKED")) or humemdb_busy or apsw_busy:
                             result = "busy"
                         pg_timeout = getattr(exc, "sqlstate", None) == "57014" and "statement timeout" in str(exc)
                         http_timeout = type(exc).__module__ == "humemdb" and getattr(exc, "code", None) == "timeout"

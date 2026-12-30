@@ -1,4 +1,4 @@
-"""Untimed G01-G05 reads with independent connections to one embedded graph."""
+"""Untimed G01-G09 reads with independent connections to one embedded graph."""
 
 import argparse
 from contextlib import contextmanager, nullcontext
@@ -21,10 +21,16 @@ import graph_engine_humemdb as humem  # noqa: E402
 import table_engines  # noqa: E402
 
 CELLS = ("G01", "G02", "G03", "G04", "G05")
+ANALYTICS = "G06-G09"
 
 
 def streams(graph, cell, clients):
-    """Use distinct starts and answers so a swapped response cannot pass the check."""
+    """Vary the starting vertex for point reads and the query order for analytics."""
+    if cell == ANALYTICS:
+        # These queries have no parameters. Every client runs the same work.
+        queries = graph_cells.OLAP
+        answers = {q: getattr(graph, graph_cells.BY_ID[q]["oracle"])() for q in queries}
+        return [[(q, answers[q]) for q in queries[i:] + queries[:i]] for i in range(clients)]
     starts = sorted(graph.adj)
     random.Random(data.PARAM_SEED).shuffle(starts)
     oracle = getattr(graph, graph_cells.BY_ID[cell]["oracle"])
@@ -71,6 +77,8 @@ class Session:
         yield from snapshot(tables)
 
     def read(self, binding):
+        if self.cell == ANALYTICS:
+            return self.eng.cypher(binding, ())
         return self.eng.cypher(self.cell, binding)
 
 
@@ -166,7 +174,7 @@ def pilot(clients, backend="humemdb"):
     if backend not in ("humemdb", "ladybugdb"):
         raise ValueError(f"unknown graph pilot backend {backend}")
     release = version("ladybug") if backend == "ladybugdb" else humem.PINNED
-    for cell in CELLS:
+    for cell in (*CELLS, ANALYTICS):
         with tempfile.TemporaryDirectory(dir="/tmp") as temp:
             root = Path(temp)
             opened = ladybug_store(root, cell) if backend == "ladybugdb" else nullcontext(store(root, cell))
@@ -181,7 +189,11 @@ def pilot(clients, backend="humemdb"):
             "profile": "micro",
             "client_model": "one thread per connection",
             "deadline_s": driver.DEADLINE,
-            "bindings": [stream[0][0] for stream in plans],
+            **(
+                {"query_order": [[q for q, _ in stream] for stream in plans]}
+                if cell == ANALYTICS
+                else {"bindings": [stream[0][0] for stream in plans]}
+            ),
             **result,
         }
 

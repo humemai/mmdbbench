@@ -14,7 +14,7 @@ The [coverage table](docs/coverage.md) shows the operations tested in each workl
 
 ## Run the benchmark
 
-1. Choose a [workload and database](docs/next-design.md#61-roster-per-lane) and check the [engine settings](experiments/COMPARATORS.md), [heap limits](docs/methodology.md#jvm-heap-policy-for-new-runs), and [table load limits](docs/multi-client.md#concurrent-table-analytics).
+1. Choose a [workload and database](docs/next-design.md#61-roster-per-lane) and check the [setup CPU budget](docs/methodology.md#memory-and-cores), [engine settings](experiments/COMPARATORS.md), [heap limits](docs/methodology.md#jvm-heap-policy-for-new-runs), and [table load limits](docs/multi-client.md#concurrent-table-analytics).
 2. Follow the [reproduction guide](docs/reproduce-next.md) to [verify the datasets](experiments/tools/CHECKS.md) and [start or resume calibration](docs/reproduce-next.md#mixed-parallel-pass-one-queue-over-several-lanes). The harness and adapters are in [`experiments/`](experiments/).
 3. Use the [result schema](docs/results-schema.md) to check answers, latency, memory, and disk use. For server runs, check [which processes share the budget](docs/results-schema.md#shared-cgroup-accounting). Verify [native query inputs](docs/multi-client.md#native-table-requests), [table answers, and connection placement](docs/multi-client.md#single-client-cold-query) before timing. Check [vector index readiness](docs/reproduce-vector.md#surrealdb-index-readiness) and [interpret vector timeouts](docs/reproduce-vector.md#reading-the-result).
 

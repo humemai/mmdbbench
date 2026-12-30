@@ -24,6 +24,7 @@ sys.path.insert(
 )  # experiments/: shared_queue.py (stdlib only)
 import memory_peak  # noqa: E402
 import pagecache  # noqa: E402
+import hostjob  # noqa: E402
 import shared_queue as sq  # noqa: E402
 
 HARNESS = "table_lanes/2"
@@ -480,7 +481,9 @@ def step_limit_mb():
 def step_scope_prefix(limit_mb, name):
     """The scope of a timed run (`shared_queue.cgroup_prefix`: `MemoryMax`, no swap), with one difference: an out-of-memory kill takes the process the kernel picks and leaves
     the rest of the scope running (`OOMPolicy=continue`), so the step's supervisor stays and records the outcome."""
-    return [*sq.cgroup_prefix(limit_mb, name), "-p", "OOMPolicy=continue"]
+    # The user manager creates a sibling of the job unit, outside its CPU quota.
+    cores = hostjob.cell_cores() if hostjob.CELL_CORES_ENV in os.environ else None
+    return [*sq.cgroup_prefix(limit_mb, name, cores=cores), "-p", "OOMPolicy=continue"]
 
 
 def can_scope(run=subprocess.run):
@@ -619,6 +622,12 @@ def _run_watched(a):
         _signal_descendants(signum)
         signal.alarm(STOP_GRACE_S)
 
+    if hostjob.CELL_CORES_ENV in os.environ:
+        period = hostjob.CPU_PERIOD_US
+        expected = f"{hostjob.cell_cores() * period} {period}"
+        actual = memory_peak.own_cpu_max()
+        if actual != expected:
+            raise RuntimeError(f"step cpu.max is {actual!r}, expected {expected!r}")
     stops = _stop_signals()
     for n in stops:
         signal.signal(n, forward)
@@ -662,6 +671,7 @@ def write_step_record(a, rc, outcome=None, limit=None):
             "backend": getattr(a, "backend", None),
             "mem_limit_mb": limit,
             "mem_limit_enforced": limit is not None,
+            "cpu_max": memory_peak.own_cpu_max() if inside and limit is not None else None,
             "mem_peak_mib": memory_peak.own_peak_mib() if inside and limit is not None else None,
             # whose out-of-memory kills name this step `out of memory` (`killed_for_memory` reads the cgroup of the process that asks): in a scope of its own, the
             # step's processes only; with no scope, everything in the cgroup the harness was started in

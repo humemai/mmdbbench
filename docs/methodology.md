@@ -29,6 +29,8 @@ In the table lanes each database stores a column in the type its own documentati
 
 ## Memory and cores
 
+**Untimed setup.** A load or qualification step can start in a separate systemd scope. Set `MMDB_CELL_CORES` to the intended whole-core allowance. The new scope applies that quota and checks `cpu.max` before starting the database. Check the recorded `cpu_max` in the step file. A missing value gives no evidence of a separate limit. A Docker service still has its own budget.
+
 **Existing queue.** The 26.12.1 kit and current mixed queue give the driver and each separate server two cores of CPU time apiece, with independent memory limits. Embedded engines share the driver allowance. The table and vector queues can [verify the driver](results-schema.md#shared-cgroup-accounting) alone.
 
 **Fresh comparison.** Require the driver, clients, and services to share one [CPU quota per test](multi-client.md#independent-tests-on-ex63) and one memory limit with no swap ([#1112](https://github.com/humemai/mmdbbench/issues/1112)). Verify [cgroup limits](https://docs.kernel.org/admin-guide/cgroup-v2.html) and [placement](multi-client.md#one-budget-for-the-whole-test) at startup and after restart. Exclude deployments with independent allowances from equal-budget results.

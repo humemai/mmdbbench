@@ -58,6 +58,13 @@ def cgroup_peak_mib(pid, proc_root="/proc", cgroup_root=CGROUP_ROOT):
     return _mib(_read(d + "/memory.peak")) if d else None
 
 
+def own_cpu_max(proc_root="/proc", cgroup_root=CGROUP_ROOT):
+    """The calling process's cgroup v2 CPU quota and period, in microseconds."""
+    cg = _cgroup_of("self", proc_root)
+    text = _read(f"{cgroup_root}{cg}/cpu.max") if cg else None
+    return text.strip() if text else None
+
+
 def own_peak_mib(proc_root="/proc", cgroup_root=CGROUP_ROOT):
     """`memory.peak` in MiB of the cgroup this process is in; None when it cannot be read. For a process that was started in a scope of its own."""
     cg = _cgroup_of("self", proc_root)

@@ -39,6 +39,8 @@ def test_matrix_matches_kit_deployments():
         "surrealdb_embedded",
         "surrealdb",
         "arangodb",
+        "ladybugdb",
+        "sqlite_vec1",
     }
     assert "postgresql" in pilot.PILOT and "postgresql" not in config["KV_BACKENDS"].split(",")
     assert {
@@ -53,12 +55,20 @@ def test_matrix_matches_kit_deployments():
         ("table", "OLAP", "humemdb"): "TPC-H Q1-Q22 (stand-in)",
         ("table", "OLAP", "postgresql"): "TPC-H Q1-Q22 (stand-in)",
         ("graph", "OLTP", "humemdb"): "G01-G05 (micro)",
+        ("graph", "OLTP", "ladybugdb"): "G01-G05 (micro)",
+        ("vector", "vector", "sqlite_vec1"): "indexed L2 search (synthetic)",
         ("vector", "vector", "humemdb"): "indexed L2 search (synthetic)",
     }
     for r in rows:
-        if (r["lane"], r["suite"], r["backend"]) in {("graph", "OLTP", "humemdb"), ("vector", "vector", "humemdb")}:
+        if (r["lane"], r["suite"], r["backend"]) in {
+            ("graph", "OLTP", "humemdb"),
+            ("graph", "OLTP", "ladybugdb"),
+            ("vector", "vector", "humemdb"),
+            ("vector", "vector", "sqlite_vec1"),
+        }:
             assert r["adapter"] == "path present" and r["missing_concurrent_path"]
             assert r["client_model"] == "threads, independent sessions"
+            assert r["restriction"]
             assert not r["concurrent_writes"]
         if r["suite"] == "OLAP":
             if r["lane"] == "table" and r["backend"] in {"sqlite", "humemdb", "duckdb", "postgresql"}:
@@ -360,7 +370,9 @@ def test_independent_but_private_stores_fail_checkpoint():
     assert all("final snapshot mismatch" in error for error in result["errors"])
 
 
-@pytest.mark.parametrize("kind", ["busy", "humemdb", "http_timeout", "socket", "pg_timeout", "pg_cancel", "ws_timeout"])
+@pytest.mark.parametrize(
+    "kind", ["busy", "apsw", "humemdb", "http_timeout", "socket", "pg_timeout", "pg_cancel", "ws_timeout"]
+)
 def test_failed_operation_is_not_retried(kind):
     if kind == "ws_timeout":
         ws = pytest.importorskip("surrealdb.errors")
@@ -374,6 +386,8 @@ def test_failed_operation_is_not_retried(kind):
         def update(self, key, fields):
             if kind == "ws_timeout":
                 raise ws.TransportTimeoutError("no response")
+            if kind == "apsw":
+                raise type("BusyError", (Exception,), {"__module__": "apsw"})("database is locked")
             if kind == "busy":
                 import sqlean
 
@@ -400,7 +414,7 @@ def test_failed_operation_is_not_retried(kind):
     result = pilot.run_trial(connect, "hot", initial, [[("a", {"v": 1}), ("a", {"v": 2})]], {"a": {"v": 2}})
     assert not result["ok"]
     assert result["attempted"] == result["failed"] == result["unfinished"] == 1
-    assert result["busy"] == (kind in ("busy", "humemdb"))
+    assert result["busy"] == (kind in ("busy", "apsw", "humemdb"))
     assert result["timeouts"] == (kind in ("pg_timeout", "http_timeout", "ws_timeout"))
     assert result["final_snapshots_verified"] == 0
     assert len(result["errors"]) == 1

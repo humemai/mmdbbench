@@ -1,8 +1,10 @@
-"""Untimed G01-G05 reads on the graph lane's micro fixture with independent HumemDB connections."""
+"""Untimed G01-G05 reads with independent connections to one embedded graph."""
 
 import argparse
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
+from importlib.metadata import version
 import json
+import os
 from pathlib import Path
 import random
 import sys
@@ -11,7 +13,8 @@ import tempfile
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import multi_client as driver  # noqa: E402
 
-HumemDB = driver.small_pass.registry("graph")["humemdb"]
+ENGINES = driver.small_pass.registry("graph")
+HumemDB = ENGINES["humemdb"]
 import graph_cells  # noqa: E402
 import graph_data as data  # noqa: E402
 import graph_engine_humemdb as humem  # noqa: E402
@@ -71,7 +74,22 @@ class Session:
         return self.eng.cypher(self.cell, binding)
 
 
-def store(root, cell):
+class LadybugSession(Session):
+    def all_rows(self):
+        query = self.eng._rows
+        yield from snapshot(
+            {
+                "person": query("MATCH (p:Person) RETURN p.id,p.first_name,p.city"),
+                "knows": query("MATCH (p:Person)-[r:KNOWS]->(q:Person) RETURN p.id,q.id,r.since"),
+                "message": query("MATCH (m:Message) RETURN m.id"),
+                "has_creator": query("MATCH (m:Message)-[:HAS_CREATOR]->(p:Person) RETURN m.id,p.id"),
+                "tag": query("MATCH (t:Tag) RETURN t.id"),
+                "has_tag": query("MATCH (m:Message)-[:HAS_TAG]->(t:Tag) RETURN m.id,t.id"),
+            }
+        )
+
+
+def fixture(root):
     data.generate(root, "micro")
     tables = data.read_tables(root)
     expected = {
@@ -79,7 +97,45 @@ def store(root, cell):
         "message": [(mid,) for mid, _ in tables["message"]],
         "has_creator": tables["message"],
     }
-    initial = dict(snapshot(expected))
+    return dict(snapshot(expected)), data.Graph(tables)
+
+
+@contextmanager
+def ladybug_store(root, cell):
+    import ladybug
+
+    initial, graph = fixture(root)
+    engine = ENGINES["ladybugdb"]
+    # The adapter sizes its worker pool from the cell quota within this placement.
+    cpus = ",".join(map(str, sorted(os.sched_getaffinity(0))))
+    loader = engine(cpus=cpus, mem_gb=1)
+    try:
+        loader.load(root, root)
+    finally:
+        loader.close()
+    loader._db(str(root / loader.FILE), read_only=True)
+    db = loader.db
+    try:
+        loader.cx.close()
+        loader.cx = None
+
+        @contextmanager
+        def connect():
+            eng = engine(cpus=cpus, mem_gb=1)
+            eng.cx = ladybug.Connection(db)
+            try:
+                yield LadybugSession(eng, cell), eng.cx
+            finally:
+                eng.cx.close()
+
+        yield connect, initial, graph
+    finally:
+        db.close()
+        loader.close()
+
+
+def store(root, cell):
+    initial, graph = fixture(root)
     loader = HumemDB(durability="bounded")
     try:
         loader.load(root, root)
@@ -101,20 +157,25 @@ def store(root, cell):
         finally:
             eng.close()
 
-    return connect, initial, data.Graph(tables)
+    return connect, initial, graph
 
 
-def pilot(clients):
+def pilot(clients, backend="humemdb"):
     if clients not in driver.COUNTS:
         raise ValueError(f"client count must be one of {driver.COUNTS}")
+    if backend not in ("humemdb", "ladybugdb"):
+        raise ValueError(f"unknown graph pilot backend {backend}")
+    release = version("ladybug") if backend == "ladybugdb" else humem.PINNED
     for cell in CELLS:
         with tempfile.TemporaryDirectory(dir="/tmp") as temp:
-            connect, initial, graph = store(Path(temp), cell)
-            plans = streams(graph, cell, clients)
-            result = driver.run_trial(connect, "read", initial, plans, initial)
+            root = Path(temp)
+            opened = ladybug_store(root, cell) if backend == "ladybugdb" else nullcontext(store(root, cell))
+            with opened as (connect, initial, graph):
+                plans = streams(graph, cell, clients)
+                result = driver.run_trial(connect, "read", initial, plans, initial)
         yield {
-            "backend": "humemdb",
-            "version": humem.PINNED,
+            "backend": backend,
+            "version": release,
             "lane": "graph",
             "cell": cell,
             "profile": "micro",
@@ -127,12 +188,13 @@ def pilot(clients):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--backend", choices=("humemdb", "ladybugdb"), default="humemdb")
     parser.add_argument("--clients", type=int, choices=driver.COUNTS, nargs="+", default=driver.COUNTS)
     args = parser.parse_args()
     table_engines.install_term_handlers()
     ok = True
     for count in args.clients:
-        for result in pilot(count):
+        for result in pilot(count, args.backend):
             print(json.dumps(result), flush=True)
             ok &= result["ok"]
     return 0 if ok else 1

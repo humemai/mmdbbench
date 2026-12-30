@@ -99,7 +99,9 @@ def restriction(lane, backend, candidate):
         return "one opening process, shared SDK handle, calls may serialize under the GIL"
     if backend == "duckdb":
         return "one writer process"
-    if backend in ("sqlite", "humemdb"):
+    if backend == "ladybugdb":
+        return "one shared read-only database, one connection per thread"
+    if backend in ("sqlite", "sqlite_vec1", "humemdb"):
         return "one writer at a time"
     return ""
 
@@ -117,8 +119,8 @@ def matrix():
                 )
                 if analytics:
                     reads, missing = "TPC-H Q1-Q22 (stand-in)", ""
-                graph = (lane, suite, backend) == ("graph", "OLTP", "humemdb")
-                vector = lane == "vector" and backend == "humemdb"
+                graph = (lane, suite) == ("graph", "OLTP") and backend in ("humemdb", "ladybugdb")
+                vector = lane == "vector" and backend in ("humemdb", "sqlite_vec1")
                 if graph:
                     reads, missing = "G01-G05 (micro)", "G10-G14 writes"
                 if vector:
@@ -810,7 +812,11 @@ def run_trial(connect, mode, initial, streams, expected, *, shared_handle=False,
                                 )
                             )
                         )
-                        if sqlite_name.startswith(("SQLITE_BUSY", "SQLITE_LOCKED")) or humemdb_busy:
+                        apsw_busy = type(exc).__module__ == "apsw" and type(exc).__name__ in (
+                            "BusyError",
+                            "LockedError",
+                        )
+                        if sqlite_name.startswith(("SQLITE_BUSY", "SQLITE_LOCKED")) or humemdb_busy or apsw_busy:
                             result = "busy"
                         pg_timeout = getattr(exc, "sqlstate", None) == "57014" and "statement timeout" in str(exc)
                         http_timeout = type(exc).__module__ == "humemdb" and getattr(exc, "code", None) == "timeout"

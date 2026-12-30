@@ -112,14 +112,14 @@ Each row counts deployments in one suite of the [small study](../research/studie
 | `lifecycle` | steady state | 10 | 0 | 0 |
 | `ts` | time series | 11 | 0 | 0 |
 | `text` | search | 10 | 10 | 0 |
-| `graph` | OLTP | 11 | 1 | 1 |
+| `graph` | OLTP | 11 | 2 | 2 |
 | `graph` | OLAP | 11 | 0 | 0 |
 | `graph_lsqb` | LSQB | 11 | 0 | 0 |
 | `graph_snb` | SNB interactive | 10 | 0 | 0 |
 | `graph_snb_bi` | SNB BI | 10 | 0 | 0 |
 | `cross_model` | linked | 10 | 0 | 0 |
-| `vector` | vector | 11 | 1 | 1 |
-| Total | | 151 | 44 | 14 |
+| `vector` | vector | 11 | 2 | 2 |
+| Total | | 151 | 46 | 16 |
 
 The table analytics row counts the [stand-in check](#concurrent-table-analytics) for SQLite, PostgreSQL, HumemDB embedded, and DuckDB. The separate HumemDB HTTP checks and the PostgreSQL key-value pilot fall outside this roster.
 
@@ -166,16 +166,20 @@ This pilot produces correctness and overlap records only. The driver uses thread
 
 ### Concurrent graph and vector reads
 
-These untimed checks use one, two, and four independent connections to the same embedded HumemDB store. Each connection checks the complete fixture before and after the reads. The checks cover a fixed snapshot. Writes, HTTP, and full-size runs need separate verification.
+These untimed checks use one, two, and four independent connections to one embedded store per trial. Each connection checks the complete fixture before and after the reads. Writes, HTTP, and full-size runs need separate verification.
 
 ```sh
 uv run --no-project --with humemdb==0.10.0 python -I experiments/multi_client_graph.py
+uv run --no-project --with ladybug==0.24.0 python -I experiments/multi_client_graph.py --backend ladybugdb
 uv run --no-project --with humemdb==0.10.0 --with numpy==2.5.5 python -I experiments/multi_client_vector.py
+uv run --no-project --with apsw==3.55.0.0 --with numpy==2.5.5 python -I experiments/multi_client_vector.py --backend sqlite_vec1
 ```
 
 The graph check uses the graph lane’s micro dataset. For G01 through G05, each client issues one query with a distinct starting vertex and expected answer from the graph reference implementation.
 
-The vector check builds an L2 index over 128 synthetic vectors. Each client issues 16 distinct queries. The pilot checks IDs and compares mean recall@10 against the static vector lane’s 0.95 target using exhaustive distances. As a check for mixed-up responses on this fixture, it rejects any result with more hits for another query than for the intended one. The [streaming study](streaming-vector.md) has its own protocol.
+The vector check builds an L2 index over 128 synthetic vectors. Each client issues 16 distinct queries. The pilot checks IDs against exhaustive distances and rejects any result with more hits for another query than for the intended one. HumemDB uses the static lane’s mean recall@10 target of 0.95. SQLite vec1 uses its flat index and must return every exact neighbor. The [streaming study](streaming-vector.md) has its own protocol.
+
+The vec1 command downloads and verifies the pinned SQLite source and needs a C compiler. It opens connections one at a time to avoid competing WAL setup calls. Each thread then searches through its own connection after the shared start signal.
 
 ### Concurrent table analytics
 

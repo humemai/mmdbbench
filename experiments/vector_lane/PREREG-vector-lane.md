@@ -367,3 +367,7 @@ Apply the tenant and 1% filter tests to Cohere, with exact answers over the elig
 ## Amendment of 2026-12-28 for new runs
 
 For new measurements, the [JVM heap policy](../../docs/methodology.md#jvm-heap-policy-for-new-runs) sets `-Xmx` to half the nominal per-cell budget rounded down to whole MiB, capped at 26 GiB. ArcadeDB uses this ceiling in embedded and served deployments, including the native builds for parity. The harness leaves `-Xms` unset. Earlier measurements retain their original settings. All other protocol settings stay in force.
+
+## Watchdog stops in new runs (#1189)
+
+Apply the existing host checks before counting a watchdog stop. Mean foreign load above 0.5 busy core voids the attempt. Use the timed interval when available and record `whole run` when the child left no usable start sample. Package throttling above 3% of elapsed time voids timed attempts only. Save the reason in `queue.jsonl` before learning a peak or settling a cell. An invalid stop supplies neither a calibration duration nor a valid run. A confirmed memory kill at the full cap remains terminal even under throttling.

@@ -277,7 +277,8 @@ def queue_hooks(
         outcome = mine[-1].get("outcome") if mine else None
         # A failed preflight is never a measured timeout or an engine OOM, even at a near-cap peak.
         bad_budget = bool(mine and mine[-1].get("invalid_reason") == sq.DRIVER_BUDGET)
-        timed_out = child.timed_out and not bad_budget
+        # A hang on shutdown cannot erase a wrong answer that the child already wrote.
+        timed_out = child.timed_out and not bad_budget and outcome != "wrong"
         # the kernel killed the served engine at its limit: the run's row says it, or the queue read it before it stopped the run
         stopped_oom = getattr(child, "server_oom", False)
         flagged = stopped_oom or bool(mine and mine[-1].get("server_oom_killed"))
@@ -291,7 +292,7 @@ def queue_hooks(
                 and memory_peak.ended_for_memory(child.p.returncode, child.peak_mib, limit, flagged=flagged)
             )
             # over cap or stopped at the run cap behind a killed server is a memory end too
-            or memory_peak.killed_without_answer(None if child.timed_out else outcome, flagged)
+            or memory_peak.killed_without_answer(None if timed_out else outcome, flagged)
             # killed in the changes: below the cap the run is repeated at it; at the cap the search's own row stands
             or (not at_cap and any(r.get("server_oom_killed") for r in second))
         )
@@ -335,8 +336,11 @@ def queue_hooks(
             record["memory_end"] = True  # the run is repeated at the cap: it counts for nothing (`verdict.run_valid`)
         if stopped_oom:
             record["server_oom_killed"] = True  # there may be no row to carry it
-        if not timed_out and not memory_end and mine:
-            ok, why = verdict.run_valid(mine[-1], record if throttle_voids else None, foreign)
+        if not memory_end and (timed_out or mine):
+            # A watchdog stop can leave no row, or a partial row from before teardown.
+            # Judge the stop itself before saving it for calibration, resume, and analysis.
+            result = {"outcome": record["outcome"]} if timed_out else mine[-1]
+            ok, why = verdict.run_valid(result, record if throttle_voids else None, foreign)
             if not ok:
                 record["invalid_reason"] = (
                     why  # on disk before `after_run` reads the log: an invalid run saves no peak (#794)
@@ -348,12 +352,15 @@ def queue_hooks(
             after_run(job, record)
         mine = [r for r in rows() if r.get("exec_id") == child.exec_id]  # read again: the queue log is a row source too
         if timed_out and not memory_end:
+            if record.get("invalid_reason"):
+                return record["invalid_reason"]
             rec["settled"] = (
                 "did not finish"  # the run cap passed: a finished run with no figure; the first one settles the cell (#878)
             )
             return None
         if memory_end:
             if at_full:
+                rec["throttle_reason"] = None  # heat cannot undo a confirmed memory end at the lane cap
                 rec["settled"] = (
                     "out of memory"  # out of memory at the full cap: the cell's outcome, no figure, no repeat
                 )

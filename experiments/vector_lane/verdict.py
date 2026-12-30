@@ -306,8 +306,10 @@ def run_valid(row, rec, foreign_busy_cores=0.0):
             False,
             sq.MEMORY_END_PREFIX,
         )  # ended for memory below the cap and repeated at it, whatever its row says (#794)
-    if rec is not None and rec.get("timeout"):
-        return True, ""
+    if rec is not None and rec.get("outcome") == "out of memory":
+        return True, ""  # the queue confirmed a memory end at the full cap
+    if rec is not None and rec.get("timeout") and rec.get("invalid_reason"):
+        return False, rec["invalid_reason"]
     if row.get("cpus_ok") is False:
         return False, "wrong cpus"
     if row.get("outcome") == "wrong":
@@ -325,7 +327,7 @@ def run_valid(row, rec, foreign_busy_cores=0.0):
         )  # #596: read from the logged record, so a restart and the verdict agree with the queue
         if why:
             return False, why
-    if row.get("outcome") in CENSORED:
+    if row.get("outcome") in CENSORED or (rec is not None and rec.get("timeout")):
         return True, ""
     if row.get("error") or row.get("outcome") in ("error", None):
         return False, "error"

@@ -133,10 +133,7 @@ def matrix():
                 document = lane == "document" and suite == "OLAP" and backend in ("humemdb", "sqlite")
                 if document:
                     reads, missing = "D08-D19 (synthetic)", ""
-                text_search = lane == "text" and backend in ("humemdb", "sqlite")
-                if text_search:
-                    reads = "aligned T01-T07 (synthetic)"
-                read_pilot = analytics or graph or lsqb or vector or document or text_search
+                read_pilot = analytics or graph or lsqb or vector or document
                 time_series = lane == "ts" and backend in ("humemdb", "sqlite")
                 if time_series:
                     reads = "time windows (stand-in)"
@@ -151,6 +148,8 @@ def matrix():
                     checked = "read, disjoint update, hot row update"
                 elif (lane, suite, backend) == ("table", "OLTP", "sqlite"):
                     checked = "point_read, disjoint and hot read_modify_write"
+                elif lane == "text" and backend in ("humemdb", "sqlite"):
+                    checked = "aligned T01-T07 (synthetic)"
                 elif (lane, suite, backend) == ("document", "OLTP", "sqlite"):
                     checked = "D01, disjoint D04a and D06, disjoint and hot D04b and D05"
                 yield {

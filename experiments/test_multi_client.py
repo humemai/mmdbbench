@@ -75,13 +75,15 @@ def test_matrix_matches_kit_deployments():
             ("graph", "OLTP", "ladybugdb"),
             ("vector", "vector", "humemdb"),
             ("vector", "vector", "sqlite_vec1"),
-            ("text", "search", "sqlite"),
-            ("text", "search", "humemdb"),
         }:
             assert r["adapter"] == "path present" and r["missing_concurrent_path"]
             assert r["client_model"] == "threads, independent sessions"
             assert r["restriction"]
             assert not r["concurrent_writes"]
+        if r["lane"] == "text" and r["backend"] in {"sqlite", "humemdb"}:
+            assert r["concurrent_reads"] == "aligned T02"
+            assert r["client_model"] == "processes, independent sessions"
+            assert not r["concurrent_writes"] and r["missing_concurrent_path"]
         if r["lane"] == "ts" and r["backend"] in {"sqlite", "humemdb"}:
             assert r["adapter"] == "path present" and r["concurrent_reads"] and r["concurrent_writes"]
             assert r["client_model"] == "threads, independent sessions"

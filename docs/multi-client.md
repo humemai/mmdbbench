@@ -314,7 +314,7 @@ Each transaction takes the writer lock with `BEGIN IMMEDIATE`, looks up the cust
 
 ### Text search
 
-Each client runs the aligned queries `T01` through `T07` on a shared synthetic corpus. The pilot checks the returned IDs and counts against the reference and compares the full set of matches for each query. It checks the stored documents again after reopening. Both adapters use SQLite FTS5 in this configuration. The pilot does not score ranking quality or cover vendor analyzers, hybrid retrieval, or visibility after writes.
+The existing `T02` adapter uses separate processes. This pilot gives each thread its own connection to the same store. Each client runs the aligned queries `T01` through `T07` on a shared synthetic corpus. The pilot checks the returned IDs and counts against the reference and compares the full set of matches for each query. It checks the stored documents again after reopening. Both adapters use SQLite FTS5 in this configuration. The pilot does not score ranking quality or cover vendor analyzers, hybrid retrieval, or visibility after writes.
 
 ```sh
 uv run --no-project --with sqlean.py==3.55.0 python -I experiments/multi_client_text_reads.py --backend sqlite --clients 1 2 4

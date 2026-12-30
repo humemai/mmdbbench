@@ -133,7 +133,10 @@ def matrix():
                 document = lane == "document" and suite == "OLAP" and backend in ("humemdb", "sqlite")
                 if document:
                     reads, missing = "D08-D19 (synthetic)", ""
-                read_pilot = analytics or graph or lsqb or vector or document
+                interactive = lane == "graph_snb" and backend in ("humemdb", "ladybugdb")
+                if interactive:
+                    reads, missing = "IC1-IC14 and IS1-IS7 (micro)", "INS1-INS8 updates"
+                read_pilot = analytics or graph or lsqb or vector or document or interactive
                 time_series = lane == "ts" and backend in ("humemdb", "sqlite")
                 if time_series:
                     reads = "time windows (stand-in)"

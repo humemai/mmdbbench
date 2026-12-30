@@ -126,11 +126,11 @@ Each row counts deployments in one suite of the [small study](../research/studie
 | `graph` | OLTP | 11 | 2 | 2 |
 | `graph` | OLAP | 11 | 2 | 2 |
 | `graph_lsqb` | LSQB | 11 | 2 | 2 |
-| `graph_snb` | SNB interactive | 10 | 0 | 0 |
+| `graph_snb` | SNB interactive | 10 | 2 | 2 |
 | `graph_snb_bi` | SNB BI | 10 | 0 | 0 |
 | `cross_model` | linked | 10 | 0 | 0 |
 | `vector` | vector | 11 | 2 | 2 |
-| Total | | 151 | 54 | 26 |
+| Total | | 151 | 56 | 28 |
 
 The table analytics row counts the [stand-in and SF1 checks](#concurrent-table-analytics) for SQLite, PostgreSQL, HumemDB embedded, and DuckDB. The separate HumemDB HTTP checks and the PostgreSQL key-value pilot fall outside this roster.
 
@@ -193,6 +193,17 @@ Add `--suite lsqb` to either graph command to run LSQB Q1 through Q9 in rotating
 The vector check builds an L2 index over 128 synthetic vectors. Each client issues 16 distinct queries. The pilot checks IDs against exhaustive distances and rejects any result with more hits for another query than for the intended one. HumemDB uses the static lane’s mean recall@10 target of 0.95. SQLite vec1 uses its flat index and must return every exact neighbor. The [streaming study](streaming-vector.md) has its own protocol.
 
 The vec1 command downloads and verifies the pinned SQLite source and needs a C compiler. It opens connections one at a time to avoid competing WAL setup calls. Each thread then searches through its own connection after the shared start signal.
+
+### SNB Interactive reads
+
+Each client runs the complex reads `IC1` through `IC14` and the short reads `IS1` through `IS7` on a shared generated micro graph. The SQLite reference supplies answers for the loaded state. HumemDB uses the lane’s SQL traversal for `IC14`. LadybugDB uses a separate connection per thread to one read-only database.
+
+```sh
+uv run --no-project --with sqlean.py==3.55.0 --with humemdb==0.10.0 python -I experiments/multi_client_snb_reads.py --backend humemdb --clients 1 2 4
+uv run --no-project --with sqlean.py==3.55.0 --with ladybug==0.24.1 python -I experiments/multi_client_snb_reads.py --backend ladybugdb --clients 1 2 4
+```
+
+The snapshot check compares node IDs and directed edge endpoints by type, including repeated edges, before and after the reads and after reopening. It does not check every property. Updates and the BI suite are separate workloads. This fixture provides no LDBC benchmark result.
 
 ### Time-series queries and appends
 

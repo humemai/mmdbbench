@@ -170,7 +170,8 @@ def test_scale_and_q18_parameters(tmp_path, monkeypatch, sf1, scale):
     assert queries[3][16] == ["select '-r 5 17'"]
 
 
-def test_sf1_allows_postgres_streams_and_cold_checks_but_rejects_crossed_inputs(tmp_path, monkeypatch):
+@pytest.mark.parametrize("backend", ["postgresql", "duckdb", "sqlite", "humemdb", "humemdb_http"])
+def test_sf1_streams_reject_crossed_inputs(tmp_path, monkeypatch, backend):
     data, small = fixture(tmp_path, monkeypatch)
     large = tmp_path / "sf1.json"
     bundle = json.loads(small.read_text())
@@ -187,25 +188,24 @@ def test_sf1_allows_postgres_streams_and_cold_checks_but_rejects_crossed_inputs(
         return {"ok": True}
 
     monkeypatch.setattr(streams.table, "checked_trial", trial)
-    (report,) = streams.pilot("postgresql", 2, cell=Cell(), inputs=(data, large))
+    (report,) = streams.pilot(backend, 2, cell=Cell(), inputs=(data, large))
     assert report["bundle"] == streams.SF1_BUNDLE
     assert report["deadline_s"] == streams.tc.core.CAP_S
+    if backend == "humemdb_http":
+        assert report["http_row_limit"] == 8
+    else:
+        assert "http_row_limit" not in report
     with pytest.raises(ValueError, match="unexpected TPC-H"):
-        streams.Suite(data, small, "postgresql")
-    suite = streams.Suite(data, large, "sqlite", cold=True)
-    assert suite.bundle == streams.SF1_BUNDLE and suite.row_limit == 8
-    with pytest.raises(ValueError, match="unexpected TPC-H"):
-        streams.Suite(data, large, "sqlite")
-    with pytest.raises(ValueError, match="unexpected TPC-H"):
-        streams.Suite(data, small, "sqlite", cold=True)
+        streams.Suite(data, small, backend)
     table.write_bytes(b"")
     with pytest.raises(ValueError, match="unexpected TPC-H"):
-        streams.Suite(data, large, "sqlite", cold=True)
-    small_suite = streams.Suite(data, small, "sqlite", cold=True)
+        streams.Suite(data, large, backend)
+    small_suite = streams.Suite(data, small, backend)
     assert small_suite.bundle == streams.BUNDLE and small_suite.row_limit is None
 
 
-def test_http_upload_survives_restart_without_an_embedded_load(tmp_path, monkeypatch):
+@pytest.mark.parametrize("sf1", [False, True])
+def test_http_upload_survives_restart_without_an_embedded_load(tmp_path, monkeypatch, sf1):
     inputs = fixture(tmp_path, monkeypatch)
     data, refs = inputs
     (data / "region.tbl").write_text('0|NORTH|a, "quoted" comment|\n1|SOUTH| 007 |\n')
@@ -217,8 +217,9 @@ def test_http_upload_survives_restart_without_an_embedded_load(tmp_path, monkeyp
         sql[1] = ["SELECT hex(r_comment) FROM region WHERE r_regionkey=1"]
         answer[1] = [[" 007 ".encode().hex().upper()]]
     refs.write_text(json.dumps(bundle))
-    monkeypatch.setattr(streams, "DATA", streams.data_hash(data))
-    monkeypatch.setattr(streams, "BUNDLE", streams.digest(bundle))
+    prefix = "SF1_" if sf1 else ""
+    monkeypatch.setattr(streams, prefix + "DATA", streams.data_hash(data))
+    monkeypatch.setattr(streams, prefix + "BUNDLE", streams.digest(bundle))
     import humemdb
 
     real_connect = humemdb.connect
@@ -229,6 +230,8 @@ def test_http_upload_survives_restart_without_an_embedded_load(tmp_path, monkeyp
         return real_connect(*args, **kwargs)
 
     monkeypatch.setattr(humemdb, "connect", connect)
+    server = Mock(wraps=streams.table.driver._http_server)
+    monkeypatch.setattr(streams.table.driver, "_http_server", server)
     monkeypatch.setattr(streams.table.hdb, "BATCH", 1)
     monkeypatch.setattr(streams.table.hdb.HumemDBEngine, "load", lambda *a: pytest.fail("embedded load"))
     cell = Cell()
@@ -237,7 +240,12 @@ def test_http_upload_survives_restart_without_an_embedded_load(tmp_path, monkeyp
     assert row["load_path"] == "http_import_file"
     assert row["successful"] == 44 and row["final_snapshots_verified"] == 2
     assert len(cell.budgets) == 2 and all(cell.budgets)
-    assert timeouts[0] is None and set(timeouts[1:]) == {streams.table.driver.DEADLINE}
+    limit = streams.tc.core.CAP_S if sf1 else streams.table.driver.DEADLINE
+    assert timeouts[0] is None and set(timeouts[1:]) == {limit}
+    assert [call.kwargs for call in server.call_args_list] == [
+        {},
+        {"time_limit": limit, "row_limit": 2} if sf1 else {},
+    ]
 
 
 def test_http_upload_rejects_an_incomplete_batch_and_removes_the_csv(tmp_path):
@@ -249,3 +257,18 @@ def test_http_upload_rejects_an_incomplete_batch_and_removes_the_csv(tmp_path):
     with pytest.raises(ValueError, match="server import count"):
         streams.table.upload(engine, tmp_path, tmp_path, {"region": 1})
     assert not list(tmp_path.glob("*.csv"))
+
+
+def test_sf1_q15_counts_the_whole_request_and_preserves_unfinished_work(tmp_path, monkeypatch):
+    inputs = fixture(tmp_path, monkeypatch)
+    monkeypatch.setattr(streams, "SF1_DATA", streams.DATA)
+    monkeypatch.setattr(streams, "SF1_BUNDLE", streams.BUNDLE)
+    # The first fourteen calls finish immediately. The three-statement Q15 returns late.
+    clock = Mock()
+    clock.monotonic.side_effect = [0] * 29 + [streams.tc.core.CAP_S + 1]
+    monkeypatch.setattr(streams.table.driver, "time", clock)
+    (row,) = streams.pilot("sqlite", 1, cell=Cell(), inputs=inputs)
+    assert not row["ok"] and not row["errors"]
+    assert row["late"] == 1 and row["successful"] == 14 and row["unfinished"] == 7
+    assert row["queries"][14]["clients"] == [{"outcome": "deadline", "late": True}]
+    assert all(query["clients"] == [{"outcome": "unfinished"}] for query in row["queries"][15:])

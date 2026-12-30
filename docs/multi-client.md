@@ -228,7 +228,7 @@ The `queries` list gives each template’s SQL form, reference row counts, outco
 
 #### Single-client cold query
 
-Use the checked stand-in tables and answers above or prepare the SF1 pair below. The PostgreSQL stream pilot also accepts SF1. Other concurrent deployments use the stand-in. For SF1, use the eight files from the TPC-H 3.0.1 generator and the same `KIT` as above. Choose a new output file. Preparation uses one DuckDB thread and a 3 GiB engine budget. The query check keeps the same 2 GiB container limit at both scales.
+Use the checked stand-in tables and answers above or prepare the SF1 pair below. Both checks accept either scale. Mount the directory containing the actual table files. Absolute file links to paths outside the mount break inside Docker. For SF1, use the eight files from the TPC-H 3.0.1 generator and the same `KIT` as above. Choose a new output file. Preparation uses one DuckDB thread and a 3 GiB engine budget. The query check keeps the same 2 GiB container limit at both scales.
 
 ```sh
 tables="$HOME/datasets/tpch-official-3.0.1/data"
@@ -254,9 +254,9 @@ For PostgreSQL, use the same tables and answers with the pinned image already pr
 MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with 'psycopg[binary]==3.3.11' python -I experiments/shared_pilot.py postgresql --tpch-streams "$tables" "$answers" --clients 1 --store-parent "$HOME/build-scratch" --cold-query 15
 ```
 
-For concurrent PostgreSQL queries, omit `--cold-query 15` and use `--clients 1 2 4`. Each count gets a fresh store. Each connection runs a distinct stream against that store over a private Unix socket. The output identifies the verified answer bundle and the request limit in `deadline_s`.
+For concurrent queries on any of these deployments, omit `--cold-query 15` and use `--clients 1 2 4`. Each count gets a fresh store. Each connection runs a distinct stream against that store. PostgreSQL uses a private Unix socket. The output identifies the verified answer bundle and the request limit in `deadline_s`.
 
-At SF1 the driver uses the table query limit at every client count, including one. PostgreSQL applies that limit to each statement. The driver also flags a complete request that returns late, including multi-statement Q15. A failure stops that stream. The short stand-in retains the five-second pilot limit. These are correctness checks.
+The stream driver checks elapsed time through answer validation when the call returns. The threshold is 300 seconds at SF1 and five seconds on the stand-in at every client count. It does not interrupt an embedded call. PostgreSQL applies the limit per statement and HumemDB HTTP per request, so a multi-statement Q15 can finish late even if every statement succeeds. The SF1 HTTP query server uses the same row ceiling as the cold check. SQLite lock waits still have a five-second limit. A failure stops that stream. These checks do not qualify a deployment for timing.
 
 Both PostgreSQL table pilots verify the scheduled 1 GiB `/dev/shm` capacity and record it in `shm_bytes`. It counts against the same container limit when used. The cold check uses loopback TCP inside the container. Each entry in `budget_checks` covers the driver, postmaster, and connection process before loading or querying. The query opens a private copy even for Q15, which creates and drops a view. The scheduled Docker deployment still gives the driver and server separate limits.
 

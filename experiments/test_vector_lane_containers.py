@@ -151,20 +151,20 @@ def test_sigterm_ends_a_cell_through_its_finally(tmp_path):
     """The failure of 2026-12-04: a SIGTERM ended the python process before any `finally` ran."""
     marker = tmp_path / "closed"
     script = textwrap.dedent(f"""
-        import sys, time
+        import signal, sys
         sys.path.insert(0, {HERE!r})
         from vector_lane import containers
         containers.install_term_handlers()
         try:
-            print("ready", flush=True)
-            time.sleep(60)
+            # The child may inherit a blocked SIGTERM from the test runner.
+            signal.pthread_sigmask(signal.SIG_UNBLOCK, {{signal.SIGTERM}})
+            signal.raise_signal(signal.SIGTERM)
         finally:
             open({str(marker)!r}, "w").write("closed")
     """)
-    p = subprocess.Popen([sys.executable, "-c", script], stdout=subprocess.PIPE, text=True)
-    assert p.stdout.readline().strip() == "ready"
-    p.send_signal(signal.SIGTERM)
-    assert p.wait(timeout=20) == 128 + signal.SIGTERM and marker.read_text() == "closed"
+    result = subprocess.run([sys.executable, "-c", script], timeout=20)
+    assert result.returncode == 128 + signal.SIGTERM
+    assert marker.read_text() == "closed"
 
 
 def test_the_queue_driver_stops_a_run_through_its_whole_process_group(tmp_path):

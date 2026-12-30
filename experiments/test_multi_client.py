@@ -62,6 +62,8 @@ def test_matrix_matches_kit_deployments():
         ("graph_lsqb", "LSQB", "ladybugdb"): "LSQB Q1-Q9 (smoke)",
         ("vector", "vector", "sqlite_vec1"): "indexed L2 search (synthetic)",
         ("vector", "vector", "humemdb"): "indexed L2 search (synthetic)",
+        ("ts", "time series", "sqlite"): "time windows (stand-in), disjoint append steps",
+        ("ts", "time series", "humemdb"): "time windows (stand-in), disjoint append steps",
     }
     for r in rows:
         if (r["lane"], r["suite"], r["backend"]) in {
@@ -74,6 +76,11 @@ def test_matrix_matches_kit_deployments():
             assert r["client_model"] == "threads, independent sessions"
             assert r["restriction"]
             assert not r["concurrent_writes"]
+        if r["lane"] == "ts" and r["backend"] in {"sqlite", "humemdb"}:
+            assert r["adapter"] == "path present" and r["concurrent_reads"] and r["concurrent_writes"]
+            assert r["client_model"] == "threads, independent sessions"
+            assert r["missing_concurrent_path"] == "visibility during ordered appends"
+            assert r["restriction"] == "one writer at a time"
         if r["suite"] == "OLAP":
             if (r["lane"] == "table" and r["backend"] in {"sqlite", "humemdb", "duckdb", "postgresql"}) or (
                 r["lane"] == "graph" and r["backend"] in {"humemdb", "ladybugdb"}
@@ -87,7 +94,7 @@ def test_matrix_matches_kit_deployments():
     assert all("threads" in r["client_model"] for r in rows if r["lane"] == "kv" and r["backend"] == "arcadedb")
     assert all("processes" in r["client_model"] for r in rows if r["lane"] == "kv" and r["backend"] == "redis")
     writers = [r for r in rows if r["backend"] == "humemdb" and r["concurrent_writes"]]
-    assert {r["lane"] for r in writers} == {"table", "document", "kv"}
+    assert {r["lane"] for r in writers} == {"table", "document", "kv", "ts"}
     assert all(r["restriction"] == "one writer at a time" for r in writers)
     repeat = [r for r in rows if r["backend"].endswith("_nogav") and r["suite"] == "OLTP"]
     assert repeat and all(r["inapplicable"] == "writes" and "G10" not in r["missing_concurrent_path"] for r in repeat)

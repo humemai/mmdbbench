@@ -112,14 +112,14 @@ Each row counts deployments in one suite of the [small study](../research/studie
 | `lifecycle` | steady state | 10 | 0 | 0 |
 | `ts` | time series | 11 | 0 | 0 |
 | `text` | search | 10 | 10 | 0 |
-| `graph` | OLTP | 11 | 0 | 0 |
+| `graph` | OLTP | 11 | 1 | 1 |
 | `graph` | OLAP | 11 | 0 | 0 |
 | `graph_lsqb` | LSQB | 11 | 0 | 0 |
 | `graph_snb` | SNB interactive | 10 | 0 | 0 |
 | `graph_snb_bi` | SNB BI | 10 | 0 | 0 |
 | `cross_model` | linked | 10 | 0 | 0 |
-| `vector` | vector | 11 | 0 | 0 |
-| Total | | 151 | 42 | 12 |
+| `vector` | vector | 11 | 1 | 1 |
+| Total | | 151 | 44 | 14 |
 
 The table analytics row counts the [stand-in check](#concurrent-table-analytics) for SQLite, PostgreSQL, HumemDB embedded, and DuckDB. The separate HumemDB HTTP checks and the PostgreSQL key-value pilot fall outside this roster.
 
@@ -163,6 +163,19 @@ Each client checks the initial snapshot before the start barrier, issues 16 oper
 The driver makes no retries. It uses five-second limits on SQLite busy waits, Redis socket calls, and PostgreSQL statements, and flags calls that finish past five seconds. HumemDB can wait for its shared writer outside the SQLite busy handler. The deadline check records late completions and does not interrupt an in-flight call. A failed operation stops that stream. Failed, unfinished, busy, timeout, and late counts are visible together with errors and checkpoint failures. A failed check gives a nonzero exit status. `peak_in_flight` counts overlapping request intervals in the driver. It includes waiting and scheduling, so it cannot establish simultaneous execution inside the engine. A single client can finish before the next starts even after a barrier.
 
 This pilot produces correctness and overlap records only. The driver uses threads even where the existing harness defaults to processes. The pilot does not measure saturation, resource pressure, throughput, or latency distributions. The full trial still needs the workload-specific oracles, fixed total resource limits, and registration above.
+
+### Concurrent graph and vector reads
+
+These untimed checks use one, two, and four independent connections to the same embedded HumemDB store. Each connection checks the complete fixture before and after the reads. The checks cover a fixed snapshot. Writes, HTTP, and full-size runs need separate verification.
+
+```sh
+uv run --no-project --with humemdb==0.10.0 python -I experiments/multi_client_graph.py
+uv run --no-project --with humemdb==0.10.0 --with numpy==2.5.5 python -I experiments/multi_client_vector.py
+```
+
+The graph check uses the graph lane’s micro dataset. For G01 through G05, each client issues one query with a distinct starting vertex and expected answer from the graph reference implementation.
+
+The vector check builds an L2 index over 128 synthetic vectors. Each client issues 16 distinct queries. The pilot checks IDs and compares mean recall@10 against the static vector lane’s 0.95 target using exhaustive distances. As a check for mixed-up responses on this fixture, it rejects any result with more hits for another query than for the intended one. The [streaming study](streaming-vector.md) has its own protocol.
 
 ### Concurrent table analytics
 

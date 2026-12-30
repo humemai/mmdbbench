@@ -292,25 +292,37 @@ def relay(child, cid, args, mask):
 
     restart = args.backend in ("humemdb_http", *multi_client.CONTAINER_KV) and (not table or bool(streams))
     cold_pg = bool(cold and args.backend == "postgresql")
-    checks = 2 if restart or cold_pg else 1
+    stream_pg = bool(streams and not cold and args.backend == "postgresql")
 
-    def identity(check, role):
-        member = check[role][0]
+    def identity(check, role, index=0):
+        member = check[role][index]
         return member["pid"], member["start_ticks"]
 
     expected = iter((count, mode) for count in args.clients for mode in modes(count))
+    current = next(expected, None)
     for line in child.stdout:
+        if current is None:
+            raise ValueError("unexpected trial")
+        # A PostgreSQL stream trial also opens a loader and a final snapshot connection.
+        checks = current[0] + 2 if stream_pg else (2 if restart or cold_pg else 1)
         row = json.loads(line)
         if "driver" in row:
             if len(evidence) >= checks:
                 raise ValueError("extra budget checks")
-            if ("connection" in row) != cold_pg:
+            if ("connection" in row) != (cold_pg or stream_pg):
                 raise ValueError("unexpected PostgreSQL connection count")
             check = verify(cid, args.backend, mask, row)
             if evidence:
                 if identity(evidence[0], "clients") != identity(check, "clients"):
-                    raise ValueError("driver changed during restart")
-                if identity(evidence[0], "servers") == identity(check, "servers"):
+                    raise ValueError("driver changed during trial")
+                same_server = identity(evidence[0], "servers") == identity(check, "servers")
+                if stream_pg:
+                    if not same_server:
+                        raise ValueError("postmaster changed during streams")
+                    connection = identity(check, "servers", 1)
+                    if any(identity(prev, "servers", 1) == connection for prev in evidence):
+                        raise ValueError("repeated PostgreSQL connection")
+                elif same_server:
                     raise ValueError("server did not change during restart")
             evidence.append(check)
             child.stdin.write("ok\n")
@@ -318,7 +330,7 @@ def relay(child, cid, args, mask):
             continue
         if cold and row.get("query") != cold:
             raise ValueError("unexpected cold query")
-        if row["backend"] != args.backend or (row["clients"], row["mode"]) != next(expected, None):
+        if row["backend"] != args.backend or (row["clients"], row["mode"]) != current:
             raise ValueError("unexpected trial")
         if row["ok"] and len(evidence) != checks:
             raise ValueError("missing or extra budget checks")
@@ -328,7 +340,8 @@ def relay(child, cid, args, mask):
         if not row["ok"]:
             raise RuntimeError("shared check failed")
         evidence = []
-    if child.wait() or evidence or next(expected, None) is not None:
+        current = next(expected, None)
+    if child.wait() or evidence or current is not None:
         raise RuntimeError("incomplete shared pilot")
 
 

@@ -94,7 +94,8 @@ def test_postgres_streams_check_server_counts_settings_and_exit(tmp_path, monkey
     cx = Mock()
 
     @contextmanager
-    def server(root, errors, budget, *, memory_flags):
+    def server(root, errors, budget, *, memory_flags, check_connections):
+        assert check_connections
         assert memory_flags == streams.tc.engines.pg_memory_flags(2)
         assert budget is cell
 

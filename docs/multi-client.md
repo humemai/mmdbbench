@@ -132,7 +132,7 @@ Each row counts deployments in one suite of the [small study](../research/studie
 | `vector` | vector | 11 | 2 | 2 |
 | Total | | 151 | 50 | 20 |
 
-The table analytics row counts the [stand-in check](#concurrent-table-analytics) for SQLite, PostgreSQL, HumemDB embedded, and DuckDB. The separate HumemDB HTTP checks and the PostgreSQL key-value pilot fall outside this roster.
+The table analytics row counts the [stand-in and SF1 checks](#concurrent-table-analytics) for SQLite, PostgreSQL, HumemDB embedded, and DuckDB. The separate HumemDB HTTP checks and the PostgreSQL key-value pilot fall outside this roster.
 
 Regenerate the table from the repository root with the first command. The second prints each deployment’s operations, restrictions, and missing paths. Update the table when the inventory changes. The test in [test_multi_client.py](../experiments/test_multi_client.py) compares it with the generated rows.
 
@@ -198,7 +198,7 @@ The vec1 command downloads and verifies the pinned SQLite source and needs a C c
 
 #### All 22 templates
 
-This is an untimed correctness check on the DuckDB SF 0.01 stand-in. Results are not comparable to TPC Benchmark Results. Use the [single-container setup](#single-container-key-value-pilot) and a local build of the [TPC-H 3.0.1 tools](reproduce-next.md). Set `KIT` to the directory containing the Oracle-output `qgen`, `dists.dss`, and `queries/`. Keep generated queries and answers local.
+Use the DuckDB SF 0.01 stand-in or the [SF1 inputs below](#single-client-cold-query) for untimed correctness checks. Results are not comparable to TPC Benchmark Results. Use the [single-container setup](#single-container-key-value-pilot) and a local build of the [TPC-H 3.0.1 tools](reproduce-next.md). Set `KIT` to the directory containing the Oracle-output `qgen`, `dists.dss`, and `queries/`. Keep generated queries and answers local.
 
 Use the existing stand-in’s eight `.tbl` files. To create them if absent, run `uv run --no-project --with duckdb==2.0.1 python experiments/table_lanes/table_cli.py standin-data --data-root "$HOME/datasets/tpch-standin-001"` in a new directory. The following commands take the table directory and create a fresh answer file. Point `tables` at the existing directory if it is elsewhere.
 
@@ -258,7 +258,7 @@ For concurrent queries on any of these deployments, omit `--cold-query 15` and u
 
 The stream driver checks elapsed time through answer validation when the call returns. The threshold is 300 seconds at SF1 and five seconds on the stand-in at every client count. It does not interrupt an embedded call. PostgreSQL applies the limit per statement and HumemDB HTTP per request, so a multi-statement Q15 can finish late even if every statement succeeds. The SF1 HTTP query server uses the same row ceiling as the cold check. SQLite lock waits still have a five-second limit. A failure stops that stream. These checks do not qualify a deployment for timing.
 
-Both PostgreSQL table pilots verify the scheduled 1 GiB `/dev/shm` capacity and record it in `shm_bytes`. It counts against the same container limit when used. The cold check uses loopback TCP inside the container. Each entry in `budget_checks` covers the driver, postmaster, and connection process before loading or querying. The query opens a private copy even for Q15, which creates and drops a view. The scheduled Docker deployment still gives the driver and server separate limits.
+Both PostgreSQL table pilots verify the scheduled 1 GiB `/dev/shm` capacity and record it in `shm_bytes`. It counts against the same container limit when used. Each entry in `budget_checks` covers the driver, postmaster, and one connection process before use. For streams, expect a loader, one connection per client, and a final snapshot connection, all with the same postmaster. Only the host approval messages are serialized. The cold check uses loopback TCP inside the container and opens a private copy even for Q15, which creates and drops a view. The scheduled Docker deployment still gives the driver and server separate limits.
 
 The table executor limits each cold or repeated query to 300 seconds, including all its statements. The HTTP query server and client use the same limit per request. Setup is separate. The executor checks every answer against the reference and accepts a different order within ties. The order-sensitive digest is diagnostic only. The `tpch_cold` row records the shared CPU and memory checks and allocated bytes of the query copy after close. This last number excludes the original store and does not measure peak disk use. The fixture checks correctness and accounting only. Keep it separate from scored runs.
 

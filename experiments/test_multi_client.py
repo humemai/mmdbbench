@@ -39,6 +39,8 @@ def test_matrix_matches_kit_deployments():
         "surrealdb_embedded",
         "surrealdb",
         "arangodb",
+        "ladybugdb",
+        "sqlite_vec1",
     }
     assert "postgresql" in pilot.PILOT and "postgresql" not in config["KV_BACKENDS"].split(",")
     assert {
@@ -53,10 +55,17 @@ def test_matrix_matches_kit_deployments():
         ("table", "OLAP", "humemdb"): "TPC-H Q1-Q22 (stand-in)",
         ("table", "OLAP", "postgresql"): "TPC-H Q1-Q22 (stand-in)",
         ("graph", "OLTP", "humemdb"): "G01-G05 (micro)",
+        ("graph", "OLTP", "ladybugdb"): "G01-G05 (micro)",
+        ("vector", "vector", "sqlite_vec1"): "indexed L2 search (synthetic)",
         ("vector", "vector", "humemdb"): "indexed L2 search (synthetic)",
     }
     for r in rows:
-        if (r["lane"], r["suite"], r["backend"]) in {("graph", "OLTP", "humemdb"), ("vector", "vector", "humemdb")}:
+        if (r["lane"], r["suite"], r["backend"]) in {
+            ("graph", "OLTP", "humemdb"),
+            ("graph", "OLTP", "ladybugdb"),
+            ("vector", "vector", "humemdb"),
+            ("vector", "vector", "sqlite_vec1"),
+        }:
             assert r["adapter"] == "path present" and r["missing_concurrent_path"]
             assert r["client_model"] == "threads, independent sessions"
             assert not r["concurrent_writes"]

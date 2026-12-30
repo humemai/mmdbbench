@@ -15,6 +15,53 @@ def database():
     pytest.importorskip("humemdb")
 
 
+@pytest.mark.parametrize("miss", [False, True])
+def test_flat_index_requires_every_neighbor(monkeypatch, miss):
+    # Keep unit tests offline. Exercise the connection pool and exact gate without building the extension.
+    from types import SimpleNamespace
+
+    opened = []
+    closed = []
+    monkeypatch.setitem(sys.modules, "apsw", SimpleNamespace(apswversion=lambda: vector.vec1_ext.APSW_VERSION))
+
+    class Flat:
+        def __init__(self, cfg):
+            self.cx = self
+
+        def open(self, existing=False):
+            assert existing
+            opened.append(self)
+
+        def set_busy_timeout(self, ms):
+            assert ms == vector.driver.DEADLINE * 1000
+
+        def execute(self, sql):
+            assert len(opened) == 4
+            return self
+
+        def fetchall(self):
+            return [(i, row.tobytes()) for i, row in enumerate(base)]
+
+        def search(self, query, k):
+            key = np.flatnonzero(np.all(queries == query, axis=1)).item()
+            ids = sorted(truth[key])
+            if miss and key == 0:
+                ids[-1] = min(set(range(len(base))) - truth[key])
+            return ids
+
+        def close(self):
+            closed.append(self)
+
+    base, queries, truth, _ = vector.plans(4)
+    monkeypatch.setattr(vector, "build", lambda *args: None)
+    monkeypatch.setattr(vector.engines, "SqliteVec1", Flat)
+    row = vector.pilot(4, "sqlite_vec1")
+    assert row["connections"] == row["final_snapshots_verified"] == 4
+    assert row["recall_target"] == 1
+    assert row["ok"] is not miss
+    assert closed == opened[::-1]
+
+
 @pytest.mark.parametrize("count", vector.driver.COUNTS)
 def test_shared_snapshot(count, database):
     row = vector.pilot(count)

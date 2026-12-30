@@ -8,22 +8,28 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import multi_client_graph as graph  # noqa: E402
 
-pytest.importorskip("humemdb")
+
+@pytest.fixture
+def humemdb():
+    pytest.importorskip("humemdb")
 
 
 @pytest.mark.parametrize("count", graph.driver.COUNTS)
-def test_graph_clients(count):
-    results = list(graph.pilot(count))
+@pytest.mark.parametrize("backend", ["humemdb", "ladybugdb"])
+def test_graph_clients(count, backend):
+    pytest.importorskip("ladybug" if backend == "ladybugdb" else "humemdb")
+    results = list(graph.pilot(count, backend))
     assert [row["cell"] for row in results] == ["G01", "G02", "G03", "G04", "G05"]
     for row in results:
         assert row["ok"], row
+        assert row["backend"] == backend
         assert row["connections"] == row["final_snapshots_verified"] == count
         assert row["planned"] == row["attempted"] == row["successful"] == count
         assert len({binding[0] for binding in row["bindings"]}) == count
         assert 1 <= row["peak_in_flight"] <= count
 
 
-def test_swapped_answers_fail(tmp_path, monkeypatch):
+def test_swapped_answers_fail(tmp_path, monkeypatch, humemdb):
     connect, initial, oracle = graph.store(tmp_path, "G01")
     plans = graph.streams(oracle, "G01", 2)
     first, second = (stream[0][0] for stream in plans)
@@ -40,7 +46,7 @@ def test_swapped_answers_fail(tmp_path, monkeypatch):
     assert all("wrong read" in error for error in result["errors"])
 
 
-def test_changed_edge_fails_snapshot(tmp_path):
+def test_changed_edge_fails_snapshot(tmp_path, humemdb):
     connect, initial, oracle = graph.store(tmp_path, "G04")
     with connect() as (session, _):
         session.eng.exec("UPDATE KNOWS SET since = since + 1")
@@ -50,7 +56,7 @@ def test_changed_edge_fails_snapshot(tmp_path):
     assert "initial snapshot mismatch" in result["errors"][0]
 
 
-def test_changed_creator_fails_final_snapshot(tmp_path, monkeypatch):
+def test_changed_creator_fails_final_snapshot(tmp_path, monkeypatch, humemdb):
     connect, initial, oracle = graph.store(tmp_path, "G01")
     read = graph.Session.read
 

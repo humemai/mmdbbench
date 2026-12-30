@@ -1,9 +1,10 @@
-"""Untimed HumemDB indexed L2 reads on a fixed synthetic snapshot."""
+"""Untimed indexed L2 reads on a fixed synthetic snapshot."""
 
 import argparse
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 import json
 from pathlib import Path
+from queue import SimpleQueue
 import random
 import sys
 import tempfile
@@ -13,7 +14,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import humemdb_pin  # noqa: E402
 import multi_client as driver  # noqa: E402
-from vector_lane import containers, engines, scoring  # noqa: E402
+from vector_lane import containers, engines, scoring, vec1_ext  # noqa: E402
 
 REQUESTS = 16
 SEED = 3
@@ -63,19 +64,22 @@ class Session:
         return True
 
 
-def store(path, base, queries, truth, hits):
-    import humemdb
-
-    if humemdb.__version__ != humemdb_pin.VERSION:
-        raise RuntimeError(f"expected {humemdb_pin.REQUIREMENT}, got {humemdb.__version__}")
-    cfg = engines.Config(base.shape[1], "l2", 1, mem_gib=1, workdir=str(path.parent), path=str(path))
-    builder = engines.HumemDB(cfg)
+def build(engine, cfg, base):
+    builder = engine(cfg)
     builder.open()
     try:
         builder.load(base)
         builder.build_index()
     finally:
         builder.close()
+
+
+def store(cfg, base, queries, truth, hits):
+    import humemdb
+
+    if humemdb.__version__ != humemdb_pin.VERSION:
+        raise RuntimeError(f"expected {humemdb_pin.REQUIREMENT}, got {humemdb.__version__}")
+    build(engines.HumemDB, cfg, base)
 
     @contextmanager
     def connect():
@@ -93,18 +97,50 @@ def store(path, base, queries, truth, hits):
     return connect
 
 
-def pilot(clients):
+def vec1_store(stack, cfg, clients, base, queries, truth, hits):
+    import apsw
+
+    if apsw.apswversion() != vec1_ext.APSW_VERSION:
+        raise RuntimeError(f"expected apsw {vec1_ext.APSW_VERSION}, got {apsw.apswversion()}")
+    build(engines.SqliteVec1, cfg, base)
+    # open() sets WAL mode. Concurrent journal setup can fail before the first search.
+    # Give each thread its own prepared connection, without locking the queries.
+    pool = SimpleQueue()
+    for _ in range(clients):
+        engine = engines.SqliteVec1(cfg)
+        engine.open(existing=True)
+        stack.callback(engine.cx.close)
+        engine.cx.set_busy_timeout(driver.DEADLINE * 1000)
+        pool.put(engine)
+
+    @contextmanager
+    def connect():
+        engine = pool.get_nowait()
+        yield Session(engine, len(base), queries, truth, hits), engine.cx
+
+    return connect
+
+
+def pilot(clients, backend="humemdb", cache=None):
     base, queries, truth, streams = plans(clients)
     initial = {i: row.tobytes() for i, row in enumerate(base)}
     truth = truth[: clients * REQUESTS]
     hits = [0] * len(truth)
-    with tempfile.TemporaryDirectory(dir="/tmp") as temp:
-        connect = store(Path(temp) / "vec.db", base, queries, truth, hits)
+    with tempfile.TemporaryDirectory(dir="/tmp") as temp, ExitStack() as stack:
+        cfg = engines.Config(base.shape[1], "l2", 1, mem_gib=1, workdir=cache or temp, path=str(Path(temp) / "vec.db"))
+        if backend == "sqlite_vec1":
+            connect = vec1_store(stack, cfg, clients, base, queries, truth, hits)
+            version, target = vec1_ext.SQLITE_VERSION, 1.0
+        elif backend == "humemdb":
+            connect = store(cfg, base, queries, truth, hits)
+            version, target = humemdb_pin.VERSION, scoring.TARGET
+        else:
+            raise ValueError(f"unknown vector pilot backend {backend}")
         result = driver.run_trial(connect, "read", initial, streams, initial)
     recall = sum(hits) / (result["planned"] * scoring.K) if result["ok"] else None
     return {
-        "backend": "humemdb",
-        "version": humemdb_pin.VERSION,
+        "backend": backend,
+        "version": version,
         "lane": "vector",
         "client_model": "one thread per connection",
         "deadline_s": driver.DEADLINE,
@@ -113,22 +149,24 @@ def pilot(clients):
         "rows": len(base),
         "dimensions": base.shape[1],
         "recall10": recall,
-        "recall_target": scoring.TARGET,
+        "recall_target": target,
         **result,
-        "ok": result["ok"] and recall >= scoring.TARGET,
+        "ok": result["ok"] and recall >= target,
     }
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--backend", choices=("humemdb", "sqlite_vec1"), default="humemdb")
     parser.add_argument("--clients", type=int, nargs="+", choices=driver.COUNTS, default=driver.COUNTS)
     args = parser.parse_args()
     containers.install_term_handlers()
     ok = True
-    for count in args.clients:
-        result = pilot(count)
-        print(json.dumps(result), flush=True)
-        ok &= result["ok"]
+    with tempfile.TemporaryDirectory() as cache:
+        for count in args.clients:
+            result = pilot(count, args.backend, cache)
+            print(json.dumps(result), flush=True)
+            ok &= result["ok"]
     return 0 if ok else 1
 
 

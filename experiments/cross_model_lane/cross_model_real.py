@@ -503,6 +503,22 @@ def read_gt(path):
     return ids
 
 
+def distinct_query_ids(qmm, candidates, params):
+    """Keep the first eligible ID per vector without retaining all the embeddings in memory."""
+
+    def fingerprint(q):
+        values = np.array(q, dtype="<f4")
+        values[values == 0] = 0  # positive and negative zero compare equal
+        return hashlib.sha256(values).digest()
+
+    seen = {fingerprint(q) for q in data.used_vectors(params)}
+    for i in candidates:
+        key = fingerprint(qmm[i])
+        if key not in seen:
+            seen.add(key)
+            yield i
+
+
 def draw_params_real(root, profile="small", seed=data.SEED, *, disjoint_tuning=False):
     """The seeded bindings and the exact answers (the golden file) of the real set. The query vectors are published queries of the vector lane drawn without repeat; the exact
     top-10 (top-100 for CM12) is OUR brute-force scan (float32 scan, float64 re-score, ties by id) of the loaded vectors, cross-checked against the published top-100 of the same queries (descriptive: the
@@ -620,7 +636,7 @@ def draw_params_real(root, profile="small", seed=data.SEED, *, disjoint_tuning=F
     params["answers_sha256"] = hashlib.sha256(json.dumps(golden, sort_keys=True).encode()).hexdigest()
     if disjoint_tuning:
         # Keep the entire CM08 candidate pool out, including candidates the insert check skipped.
-        available = sorted(left[40 * ops :])
+        available = list(distinct_query_ids(qmm, sorted(left[40 * ops :]), params))
         count = ops * len(data.VECTOR_OPS)
         if len(available) < count:
             raise SystemExit(f"need {count} unused queries for disjoint tuning, have {len(available)}")

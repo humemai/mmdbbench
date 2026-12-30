@@ -911,7 +911,7 @@ For a fresh study under [#1190](https://github.com/humemai/mmdbbench/issues/1190
 $CM prepare --data-root "$ROOT" --work "$W" --disjoint-tuning
 ```
 
-At the small size, this draws 20 tuning queries per operation for CM01, CM02, CM03, CM04, CM07, and CM12. It uses a separate seed, excludes the scoring IDs and all CM08 candidates, and keeps each binding’s predicates. The `tuning` entries in `params.json` and `golden.json.gz` hold these queries and their exact answers. The split digest covers both sets of bindings and answers. Qualification, planning, and execution reject forms from another split.
+At the small size, this draws 20 tuning queries per operation for CM01, CM02, CM03, CM04, CM07, and CM12. It uses a separate seed, excludes the scoring IDs and all CM08 candidates, and keeps each binding’s predicates. It skips vectors already used and keeps the lowest eligible ID for each repeated vector. Plain preparation refuses to overwrite a saved split. The `tuning` entries in `params.json` and `golden.json.gz` hold these queries and their exact answers. The split digest covers both sets of bindings and answers. Qualification, planning, and execution reject forms from another split.
 
 The effort search, CM02 fallback, and vector form checks use the tuning queries. CM07 chooses effort with its read step. Read the tuning recall in the form’s effort record and the scoring recall in the run row. Report both where measured. Keep a scoring miss below mean recall 0.95 as a failure without retuning. Record the split in the registration before timing.
 

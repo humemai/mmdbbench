@@ -1164,6 +1164,8 @@ def test_disjoint_tuning_uses_only_tuning_vectors_and_rejects_stale_forms(root, 
     cli = cross_model_cli
     argv = ["prepare", "--data-root", root, "--work", str(tmp_path), "--disjoint-tuning"]
     assert cli.main(argv) == 0
+    with pytest.raises(SystemExit, match="existing disjoint tuning split"):
+        cli.main(argv[:-1])
     score, answers = cli.prepared(tmp_path)
     tune, truth = cli.prepared(tmp_path, qualify=True)
     old, old_answers = data.draw_params(root, "micro")
@@ -1183,7 +1185,7 @@ def test_disjoint_tuning_uses_only_tuning_vectors_and_rejects_stale_forms(root, 
     path.write_text(json.dumps(forms))
     with pytest.raises(SystemExit, match="different tuning split"):
         cli.read_forms(path, score["split_sha256"])
-    forms["_split_sha256"] = score["split_sha256"]
+    forms["_split_sha256"] = {"sha256": score["split_sha256"]}
     path.write_text(json.dumps(forms))
     assert cli.read_forms(path, score["split_sha256"]) == forms
     with pytest.raises(SystemExit, match="different tuning split"):
@@ -1197,13 +1199,15 @@ def test_disjoint_tuning_uses_only_tuning_vectors_and_rejects_stale_forms(root, 
         cli.prepared(tmp_path)
 
 
+@pytest.mark.parametrize("disjoint", [False, True])
 def test_the_check_has_a_process_for_each_write_operation_and_removes_only_its_own_copies(
-    tmp_path, root, lanes, monkeypatch
+    tmp_path, root, lanes, monkeypatch, disjoint
 ):
     """A database in the process keeps the memory of a closed copy (embedded SurrealDB: 6 GB each), so five open databases in one check passed the 24 GB of a cell."""
     a = types.SimpleNamespace(
         work=str(tmp_path / "work"), backend="sqlite", data_root=root, cpus="0", mem_gb=1, durability=bc.BOUNDED
     )
+    a.disjoint_tuning = disjoint
     assert cross_model_cli.cmd_prepare(a) == 0
     ce.CmSQLite(cpus="0", mem_gb=1, durability=bc.BOUNDED).load(root, os.path.join(a.work, "store", "sqlite"))
     beside = tmp_path / "work" / "run" / "another_engine"  # its check runs at the same time in the same work folder
@@ -1235,6 +1239,10 @@ def test_the_check_has_a_process_for_each_write_operation_and_removes_only_its_o
     assert cross_model_cli.cmd_qualify(a) == 0
     with open(os.path.join(a.work, "forms_sqlite.json")) as f:
         forms = json.load(f)
+    assert all(isinstance(entry, dict) for entry in forms.values())
+    if disjoint:
+        params, _ = cross_model_cli.prepared(a.work)
+        assert forms["_split_sha256"] == {"sha256": params["split_sha256"]}
     assert {op: forms[op]["outcome"] for op in cc.OPS + [cc.TRIAL]} == dict.fromkeys(cc.OPS + [cc.TRIAL], "answered")
     writers = [line.split() for line in opened.read_text().splitlines() if " True " in line]
     assert len(writers) == len(cc.WRITES) + 1 == len({pid for pid, *_ in writers})  # CM10 is the last one

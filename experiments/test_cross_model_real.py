@@ -241,13 +241,22 @@ def test_disjoint_tuning_reserves_the_cm08_pool(root, tmp_path, monkeypatch):
     left = sorted(set(range(52)) - scored)
     random.Random(f"{data.SEED}/CM08").shuffle(left)
     tuned = [params["tuning"][op][0]["query_index"] for op in ops]
-    assert set(tuned) == set(left[40:])
+    available = sorted(left[40:])
+    assert tuned == random.Random(f"{data.SEED}/calibration").sample(available, len(ops))
     assert len(set(tuned)) == len(ops)
     corpus = real.RealCorpus(case)
     for op, idx in zip(ops, tuned, strict=True):
         b = params["tuning"][op][0]
         assert b["q"] == q[idx].tolist()
         assert golden["tuning"][op][0]["exact"] == corpus.topk(b["q"], data.op_k(op), b.get("year"))
+
+
+def test_tuning_keeps_first_unused_id_for_each_distinct_vector():
+    params = {op: [{"q": [i, 0.0]}] for i, op in enumerate((*data.VECTOR_OPS, "CM11"))}
+    params["CM08"] = [{"vector": [7, 0.0]}]
+    q = np.array([[0, -0.0], [8, 0.0], [8, -0.0], [7, 0.0], [9, 0.0]], dtype=np.float32)
+    assert list(real.distinct_query_ids(q, range(len(q)), params)) == [1, 4]
+    assert list(real.distinct_query_ids(q, [2, 4], params)) == [2, 4]
 
 
 def test_the_float32_scan_keeps_a_margin_above_a_top_100(tmp_path):

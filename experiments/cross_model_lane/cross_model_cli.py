@@ -92,7 +92,8 @@ def prepared(work, *, qualify=False):
 
 def read_forms(path, split):
     forms = read_json(path) if os.path.exists(path) else {}
-    if forms and forms.get("_split_sha256") != split:
+    expected = {"sha256": split} if split else None
+    if forms and forms.get("_split_sha256") != expected:
         raise SystemExit(f"{path}: cached forms belong to a different tuning split")
     return forms
 
@@ -173,6 +174,9 @@ def cmd_prepare(a):
     disjoint = getattr(a, "disjoint_tuning", False)
     if disjoint and os.listdir(a.work):
         raise SystemExit("disjoint tuning requires a fresh work directory")
+    params_path = p(a.work, "params.json")
+    if os.path.exists(params_path) and "split_sha256" in read_json(params_path):
+        raise SystemExit("refusing to overwrite an existing disjoint tuning split")
     params, golden = data.draw_params(a.data_root, man["profile"], disjoint_tuning=disjoint)
     params["inputs_sha256"] = core.sha256_file(p(a.data_root, "inputs.json"))
     params["tables"] = man["tables"]
@@ -354,7 +358,7 @@ def _qualify_body(a):
     forms = read_forms(fpath, split)
     if split and not forms:
         # The watchdog can save an outcome before the first form check returns.
-        forms["_split_sha256"] = split
+        forms["_split_sha256"] = {"sha256": split}
         core.write_json_atomic(fpath, forms)
     grader = cc.Grader(a.data_root, params, golden)
     store = p(a.work, "store", a.backend)

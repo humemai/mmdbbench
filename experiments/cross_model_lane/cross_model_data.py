@@ -450,18 +450,27 @@ def draw_cm11(corpus, ops, seed):
 VECTOR_OPS = ("CM01", "CM02", "CM03", "CM04", "CM07", "CM12")
 
 
+def used_vectors(params):
+    for op in (*VECTOR_OPS, "CM11"):
+        for b in params[op]:
+            yield b["q"]
+    for b in params["CM08"]:
+        yield b["vector"]
+
+
 def add_tuning(params, golden, queries, exact):
     """Match the scoring predicates and depth, changing only the query."""
     tuning = {}
-    seen = {tuple(b["q"]) for op in (*VECTOR_OPS, "CM11") for b in params[op]}
-    seen.update(tuple(b["vector"]) for b in params["CM08"])
+    seen = {tuple(q) for q in used_vectors(params)}
     for op in VECTOR_OPS:
         tuning[op] = []
         for b in params[op]:
-            query = next(queries)
-            vector = tuple(query["q"])
-            if vector in seen:
-                raise SystemExit("duplicate tuning vector")
+            for query in queries:
+                vector = tuple(query["q"])
+                if vector not in seen:
+                    break
+            else:
+                raise SystemExit("not enough distinct tuning vectors")
             seen.add(vector)
             tuning[op].append({**b, **query})
     params["tuning"] = tuning
@@ -516,7 +525,8 @@ def draw_params(root, profile, seed=SEED, *, disjoint_tuning=False):
     params["answers_sha256"] = hashlib.sha256(json.dumps(golden, sort_keys=True).encode()).hexdigest()
     if disjoint_tuning:
         rng = random.Random(f"{seed}/calibration")
-        queries = ({"q": _query(rng, corpus)} for _ in range(k * len(VECTOR_OPS)))
+        # Bound retries for a degenerate stand-in without changing the first draw.
+        queries = ({"q": _query(rng, corpus)} for _ in range(2 * k * len(VECTOR_OPS)))
 
         def exact(op, bs):
             return [corpus.topk(b["q"], op_k(op), b.get("year"), b.get("court")) for b in bs]

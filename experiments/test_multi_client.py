@@ -66,6 +66,8 @@ def test_matrix_matches_kit_deployments():
         ("document", "OLAP", "humemdb"): "D08-D19 (synthetic)",
         ("graph_snb", "SNB interactive", "humemdb"): "IC1-IC14 and IS1-IS7 (micro)",
         ("graph_snb", "SNB interactive", "ladybugdb"): "IC1-IC14 and IS1-IS7 (micro)",
+        ("graph_snb_bi", "SNB BI", "humemdb"): "BI1-BI20 except BI15, BI19, BI20 (micro)",
+        ("graph_snb_bi", "SNB BI", "ladybugdb"): "BI1-BI20 except BI15 (micro)",
         ("text", "search", "sqlite"): "aligned T01-T07 (synthetic)",
         ("text", "search", "humemdb"): "aligned T01-T07 (synthetic)",
         ("ts", "time series", "sqlite"): "time windows (stand-in), disjoint append steps",
@@ -79,6 +81,8 @@ def test_matrix_matches_kit_deployments():
             ("vector", "vector", "sqlite_vec1"),
             ("graph_snb", "SNB interactive", "humemdb"),
             ("graph_snb", "SNB interactive", "ladybugdb"),
+            ("graph_snb_bi", "SNB BI", "humemdb"),
+            ("graph_snb_bi", "SNB BI", "ladybugdb"),
         }:
             assert r["adapter"] == "path present" and r["missing_concurrent_path"]
             assert r["client_model"] == "threads, independent sessions"

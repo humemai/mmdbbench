@@ -1,6 +1,7 @@
-"""Verify SNB Interactive shared reads and the pilot's failure checks."""
+"""Verify SNB shared reads and the pilot's failure checks."""
 
 import json
+import os
 from pathlib import Path
 import sys
 
@@ -8,6 +9,12 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import multi_client_snb_reads as reads  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def cell_share(monkeypatch):
+    # A host-wide affinity mask can be much wider than the CPU budget of a test runner.
+    monkeypatch.setenv("MMDB_CELL_CORES", str(min(2, len(os.sched_getaffinity(0)))))
 
 
 @pytest.mark.parametrize("backend", reads.VERSIONS)
@@ -93,6 +100,42 @@ def test_changed_edge_fails_even_with_same_count(monkeypatch, checkpoint):
         assert row["observed"]["counts"] == row["initial"]["counts"]
         assert row["observed"]["sha256"] != row["initial"]["sha256"]
         assert "reopened snapshot mismatch" in row["errors"]
+
+
+@pytest.mark.parametrize("backend", reads.VERSIONS)
+@pytest.mark.parametrize("clients", reads.driver.COUNTS)
+def test_bi_clients(backend, clients):
+    pytest.importorskip("sqlean")
+    pytest.importorskip("ladybug" if backend == "ladybugdb" else backend)
+    (row,) = reads.pilot(clients, backend, "bi")
+    excluded = ["BI15", "BI19", "BI20"] if backend == "humemdb" else ["BI15"]
+    ids = [f"BI{i}" for i in range(1, 21) if f"BI{i}" not in excluded]
+    sql = {"BI1", "BI4", "BI13", "BI16"} if backend == "humemdb" else set()
+    assert row["ok"] and row["lane"] == "graph_snb_bi", row
+    assert row["excluded_queries"] == excluded
+    assert row["cell_cores"] == min(2, len(os.sched_getaffinity(0)))
+    assert row["forms"] == {q: "sql" if q in sql else "cypher" for q in ids}
+    assert row["binding_counts"] == dict.fromkeys(ids, 3)
+    assert row["connections"] == row["final_snapshots_verified"] == clients
+    assert row["reopened_verified"] and row["initial"] == row["observed"]
+    keys = [(q, i) for q in ids for i in range(3)]
+    assert row["planned"] == row["attempted"] == row["successful"] == clients * len(keys)
+    for client in range(clients):
+        assert [r["key"] for r in row["trace"] if r["client"] == client] == keys[client:] + keys[:client]
+
+
+def test_bi_unexpected_refusal_fails(monkeypatch):
+    pytest.importorskip("sqlean")
+    pytest.importorskip("humemdb")
+
+    def refuse(self, query, binding):
+        raise NotImplementedError(f"refused {query}")
+
+    monkeypatch.setattr(reads.bi.ENGINES["humemdb"], "sql", refuse)
+    (row,) = reads.pilot(1, "humemdb", "bi")
+    assert not row["ok"] and row["failed"] == 1
+    assert "refused BI1" in row["errors"][0]
+    assert "BI1" not in row["excluded_queries"]
 
 
 def test_preexisting_path_is_preserved(tmp_path):

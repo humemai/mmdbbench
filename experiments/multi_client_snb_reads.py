@@ -1,4 +1,4 @@
-"""Untimed SNB Interactive reads on a shared embedded micro graph."""
+"""Untimed SNB Interactive and BI reads on a shared embedded micro graph."""
 
 import argparse
 from contextlib import contextmanager
@@ -15,6 +15,7 @@ import multi_client as driver  # noqa: E402
 driver.small_pass.registry("graph")
 import graph_engines  # noqa: E402
 import graph_snb as snb  # noqa: E402
+import graph_snb_bi as bi  # noqa: E402
 import table_engines  # noqa: E402
 
 VERSIONS = {"humemdb": snb.humem.PINNED, "ladybugdb": "0.24.1"}  # Ladybug pin in build_images.sh
@@ -25,9 +26,9 @@ def digest(value):
     return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
-def read_plan(params, golden, clients):
+def read_plan(params, golden, clients, ids=snb.sd.READS):
     queries = {}
-    for qid in snb.sd.READS:
+    for qid in ids:
         if not params.get(qid) or len(params[qid]) != len(golden.get(qid, ())):
             raise ValueError(f"missing or unmatched bindings for {qid}")
         for i, pair in enumerate(zip(params[qid], golden[qid], strict=True)):
@@ -53,7 +54,8 @@ class Session:
     def read(self, key):
         qid, _ = key
         binding, expected = self.queries[key]
-        actual = self.engine.cypher(qid, binding)
+        method = self.engine.form(qid) if qid.startswith("BI") else "cypher"
+        actual = getattr(self.engine, method)(qid, binding)
         if not self.engine.equal(actual, expected):
             raise ValueError(f"wrong answer for {key}")
         return True
@@ -80,8 +82,7 @@ def engine_options():
 
 
 @contextmanager
-def connections(directory, backend, queries):
-    engine = snb.ENGINES[backend]
+def connections(directory, backend, queries, engine):
     options = engine_options()
     path = str(directory / engine.FILE)
 
@@ -122,18 +123,35 @@ def snapshot_summary(rows):
     return {"counts": {name: len(values) for name, values in rows.items()}, "sha256": digest(rows)}
 
 
-def trial(root, backend, clients):
+def trial(root, backend, clients, suite="interactive"):
     root.mkdir()
     source = root / "source"
     source.mkdir()
     directory = root / "store"
     directory.mkdir()
     snb.add_reference(graph_engines.GraphSQLite)
-    snb.generate(source, PROFILE)
-    params, golden = snb.draw_params(source, root)
-    queries, streams = read_plan(params, golden, clients)
+    lane = {"interactive": snb, "bi": bi}[suite]
+    if lane is bi:
+        bi.add_reference(graph_engines.GraphSQLite)
+    lane.generate(source, PROFILE)
+    params, golden = lane.draw_params(source, root)
+    engine = lane.ENGINES[backend]
+    if lane is bi:
+        excluded = list(driver.BI_EXCLUDED[backend])
+        ids = [q for q in bi.IDS if q not in excluded]
+        for q in ids:
+            if len(params.get(q, ())) != bi.PER_STANDIN:
+                raise ValueError(f"incomplete micro bindings for {q}")
+        forms = {q: engine.form(q) for q in ids}
+        cell = "BI1-BI20 except " + ", ".join(excluded)
+    else:
+        excluded = []
+        ids = snb.sd.READS
+        forms = {q: "sql" if backend == "humemdb" and q == "IC14" else "cypher" for q in ids}
+        cell = "IC1-IC14, IS1-IS7"
+    queries, streams = read_plan(params, golden, clients, ids)
     initial = source_snapshot(source)
-    loader = snb.ENGINES[backend](**engine_options())
+    loader = engine(**engine_options())
     try:
         package = "ladybug" if backend == "ladybugdb" else backend
         if loader.version() != f"{package} {VERSIONS[backend]}":
@@ -143,11 +161,11 @@ def trial(root, backend, clients):
         loader.close()
 
     trace = []
-    with connections(directory, backend, queries) as connect:
+    with connections(directory, backend, queries, engine) as connect:
         result = driver.run_trial(connect, "read", initial, streams, initial, trace=trace)
     observed = None
     try:
-        with connections(directory, backend, queries) as connect, connect() as (session, _):
+        with connections(directory, backend, queries, engine) as connect, connect() as (session, _):
             observed = driver.snapshot(session)
     except Exception as exc:
         result["errors"].append(f"reopen check: {type(exc).__name__}: {exc}")
@@ -160,16 +178,18 @@ def trial(root, backend, clients):
     return {
         "backend": backend,
         "version": VERSIONS[backend],
-        "lane": "graph_snb",
-        "cell": "IC1-IC14, IS1-IS7",
+        "lane": "graph_snb_bi" if lane is bi else "graph_snb",
+        "cell": cell,
+        "excluded_queries": excluded,
         "profile": PROFILE,
         "generator_kind": "standin",
         "client_model": "one thread per connection",
         "deadline_s": driver.DEADLINE,
-        "forms": {q: "sql" if backend == "humemdb" and q == "IC14" else "cypher" for q in snb.sd.READS},
-        "binding_counts": {q: len(params[q]) for q in snb.sd.READS},
-        "bindings_sha256": digest({q: params[q] for q in snb.sd.READS}),
-        "answers_sha256": digest({q: golden[q] for q in snb.sd.READS}),
+        "cell_cores": driver.hostjob.cell_cores(),
+        "forms": forms,
+        "binding_counts": {q: len(params[q]) for q in ids},
+        "bindings_sha256": digest({q: params[q] for q in ids}),
+        "answers_sha256": digest({q: golden[q] for q in ids}),
         "snapshot_scope": "concrete node IDs and directed edge endpoints by source file, with multiplicity",
         "initial": snapshot,
         "expected": snapshot,
@@ -180,25 +200,26 @@ def trial(root, backend, clients):
     }
 
 
-def pilot(clients, backend="humemdb"):
+def pilot(clients, backend="humemdb", suite="interactive"):
     if clients not in driver.COUNTS:
         raise ValueError(f"client count must be one of {driver.COUNTS}")
     if backend not in VERSIONS:
-        raise ValueError(f"unknown SNB Interactive backend {backend}")
+        raise ValueError(f"unknown SNB backend {backend}")
     with tempfile.TemporaryDirectory(dir="/tmp") as temp:
-        result = trial(Path(temp) / "data", backend, clients)
+        result = trial(Path(temp) / "data", backend, clients, suite)
     yield result
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--backend", choices=VERSIONS, default="humemdb")
+    parser.add_argument("--suite", choices=("interactive", "bi"), default="interactive")
     parser.add_argument("--clients", type=int, choices=driver.COUNTS, nargs="+", default=driver.COUNTS)
     args = parser.parse_args()
     table_engines.install_term_handlers()
     ok = True
     for count in args.clients:
-        for result in pilot(count, args.backend):
+        for result in pilot(count, args.backend, args.suite):
             print(json.dumps(result), flush=True)
             ok &= result["ok"]
     return 0 if ok else 1

@@ -253,7 +253,7 @@ CHILD = """
 import json, sys, time
 sys.path[:0] = {paths!r}
 import time_series_engines as te
-e = te.ENGINES[{backend!r}](cpus="0", mem_gb=1, durability={cls!r})
+e = te.ENGINES[{backend!r}](cpus={cpus!r}, mem_gb=1, durability={cls!r})
 e.fresh = True
 e.open(None, {run_dir!r}, True)
 e.probe_prepare() if hasattr(e, "probe_prepare") else e.cx.execute("CREATE TABLE ck (x INTEGER)")
@@ -324,7 +324,9 @@ def durability_record(a, commits=300):
             check = {"class": cls, **counted}
         else:
             counted = bc.count_sync_calls(
-                CHILD.format(paths=[HERE, TL, EXP], backend=a.backend, cls=cls, run_dir=run + "-traced", n=commits),
+                CHILD.format(
+                    paths=[HERE, TL, EXP], backend=a.backend, cls=cls, run_dir=run + "-traced", n=commits, cpus=a.cpus
+                ),
                 commits,
                 run + "-trace",
                 cpus=a.cpus,

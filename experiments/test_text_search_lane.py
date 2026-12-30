@@ -1200,7 +1200,7 @@ def test_the_durability_step_reads_each_class_back_in_a_process_of_its_own(tmp_p
     }
     assert all(v["settings_ok"] for v in got.values())
     with pytest.raises(RuntimeError, match="read-back of sqlite at no such class failed"):
-        text_search_cli.readback_in_child("sqlite", "no such class", str(tmp_path / "r"))
+        text_search_cli.readback_in_child("sqlite", "no such class", str(tmp_path / "r"), a.cpus)
 
 
 def test_a_setting_that_did_not_take_is_not_the_class(tmp_path):

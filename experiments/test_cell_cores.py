@@ -182,3 +182,35 @@ def test_arango_vector_pools_follow_n_cpus_when_unpinned(monkeypatch):
         c = got["command"]
         assert c[c.index("--server.maximal-threads") + 1] == str(max(32, 2 * cores))
         assert c[c.index("--server.io-threads") + 1] == str(max(1, cores // 4))
+
+
+def test_durability_children_pass_the_assigned_mask_to_the_engine(monkeypatch):
+    """The tracer inherits the cell quota, even on a wider mask that excludes CPU 0."""
+    monkeypatch.syspath_prepend(os.path.join(HERE, "cross_model_lane"))
+    import cross_model_cli
+    import table_cells
+    import text_search_cli
+    import time_series_cli
+
+    monkeypatch.setenv("MMDB_CELL_CORES", "2")
+    mask = "4-7"
+
+    class Constructed(Exception):
+        pass
+
+    def constructor(*, cpus, **kwargs):
+        assert cpus == mask
+        assert hostjob.cores_of(cpus) == 2
+        raise Constructed
+
+    for engines, templates in (
+        ("table_engines", (table_cells.READ_CHILD, table_cells.SYNC_CHILD)),
+        ("cross_model_engines", (cross_model_cli.CHILD,)),
+        ("time_series_engines", (time_series_cli.CHILD,)),
+        ("text_search_engines", (text_search_cli.READBACK_CHILD, text_search_cli.CHILD)),
+    ):
+        monkeypatch.setitem(sys.modules, engines, types.SimpleNamespace(ENGINES={"test": constructor}))
+        for template in templates:
+            child = template.format(paths=[], backend="test", cls="bounded", run_dir="unused", n=1, cpus=mask)
+            with pytest.raises(Constructed):
+                exec(child, {})

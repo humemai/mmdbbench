@@ -436,7 +436,12 @@ sys.exit(step.wait())
     env = {k: v for k, v in os.environ.items() if k != core.STEP_LIMIT_ENV}
     cmd = [*core.step_scope_prefix(300, f"mmdb-test-session-{os.getpid()}-{own_scope}"), sys.executable, str(session)]
     p = subprocess.run([*cmd, str(tmp_path)], env=env, capture_output=True, text=True, timeout=90)
-    rec = json.load(open(tmp_path / "step_load_e.json"))
+    record = tmp_path / "step_load_e.json"
+    assert record.is_file(), (
+        f"Missing {record} after session exit {p.returncode} (own_scope={own_scope}).\n"
+        f"stdout:\n{p.stdout}\nstderr:\n{p.stderr}"
+    )
+    rec = json.loads(record.read_text())
     over = core.load_over_cap(str(tmp_path), "e")
     if own_scope:
         assert p.returncode == 1 and over is None and (tmp_path / "store").exists(), p.stdout + p.stderr

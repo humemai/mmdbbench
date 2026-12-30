@@ -299,3 +299,40 @@ def test_http_stream_needs_budget_checks_for_load_and_reopen(monkeypatch, capsys
     run()
     row = json.loads(capsys.readouterr().out)
     assert [c["servers"][0]["pid"] for c in row["budget_checks"]] == [3, 4]
+
+
+def test_postgres_stream_checks_each_process_on_one_postmaster(monkeypatch, capsys):
+    args = Namespace(backend="postgresql", clients=[1, 4], tpch_streams=["tables", "refs"])
+    messages = []
+    for count in args.clients:
+        messages.extend({"driver": 2, "server": 3, "connection": 10 + i} for i in range(count + 2))
+        messages.append({"backend": args.backend, "clients": count, "mode": "tpch", "ok": True})
+
+    def check(cid, backend, mask, request):
+        result = verified(cid, backend, mask, request)
+        result["servers"].append({"pid": request["connection"], "start_ticks": 19})
+        return result
+
+    monkeypatch.setattr(pilot, "verify", check)
+
+    def run(rows):
+        child = Namespace(stdout=map(json.dumps, rows), stdin=io.StringIO(), wait=lambda: 0)
+        pilot.relay(child, CID, args, "0-3")
+        return child.stdin.getvalue()
+
+    assert run(messages) == "ok\n" * 9
+    rows = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert [len(row["budget_checks"]) for row in rows] == [3, 6]
+    for change, reason in [
+        ({"server_start": 21}, "postmaster changed"),
+        ({"connection": 10}, "repeated PostgreSQL connection"),
+        ({"driver_start": 11}, "driver changed"),
+    ]:
+        with pytest.raises(ValueError, match=reason):
+            run([messages[0], dict(messages[1], **change), *messages[2:]])
+    with pytest.raises(ValueError, match="connection count"):
+        run([{"driver": 2, "server": 3}, *messages[1:]])
+    with pytest.raises(ValueError, match="budget checks"):
+        run(messages[1:])
+    with pytest.raises(ValueError, match="extra budget checks"):
+        run([*messages[:3], messages[0], *messages[3:]])

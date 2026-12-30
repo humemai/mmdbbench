@@ -118,7 +118,7 @@ def matrix():
                     lane == "table" and suite == "OLAP" and backend in ("sqlite", "humemdb", "duckdb", "postgresql")
                 )
                 if analytics:
-                    reads, missing = "TPC-H Q1-Q22 (stand-in)", ""
+                    reads, missing = "TPC-H Q1-Q22 (stand-in and SF1)", ""
                 graph = lane == "graph" and backend in ("humemdb", "ladybugdb")
                 lsqb = lane == "graph_lsqb" and backend in ("humemdb", "ladybugdb")
                 vector = lane == "vector" and backend in ("humemdb", "sqlite_vec1")
@@ -630,7 +630,13 @@ def redis_store(root, count, cleanup_errors, cell=None):
 
 
 @contextmanager
-def postgres_server(root, cleanup_errors, cell=None, *, memory_flags=("-c", "shared_buffers=32MB")):
+def postgres_server(
+    root, cleanup_errors, cell=None, *, memory_flags=("-c", "shared_buffers=32MB"), check_connections=False
+):
+    if check_connections and cell is None:
+        raise ValueError("PostgreSQL connection checks require a shared cell")
+    approval = threading.Lock()
+
     import psycopg
 
     _, engines = kv_modules()
@@ -675,6 +681,10 @@ def postgres_server(root, cleanup_errors, cell=None, *, memory_flags=("-c", "sha
             connect_timeout=DEADLINE,
             options=f"-c statement_timeout={DEADLINE * 1000}",
         ) as cx:
+            if check_connections:
+                # One host approval channel. Release it before any queries or client barriers.
+                with approval:
+                    cell.check(pid, connection=cx.info.backend_pid)
             for name, value in {**settings, "statement_timeout": f"{DEADLINE}s"}.items():
                 if cx.execute(f"SHOW {name}").fetchone()[0] != value:
                     raise RuntimeError(f"unexpected PostgreSQL {name}")
@@ -703,7 +713,7 @@ def postgres_server(root, cleanup_errors, cell=None, *, memory_flags=("-c", "sha
                 if time.monotonic() >= limit:
                     raise TimeoutError("PostgreSQL did not accept a local connection") from exc
                 time.sleep(0.1)
-        if cell:
+        if cell and not check_connections:
             cell.check(pid)
         yield connect
 

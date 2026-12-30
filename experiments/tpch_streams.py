@@ -106,7 +106,9 @@ FORM = (2, 0, 2, 2, 2, 4, 3, 3, 3, 2, 0, 2, 5, 2, 2, 0, 0, 0, 0, 2, 0, 3)
 def checked_postgres(root, cell, loader):
     errors = []
     try:
-        with table.driver.postgres_server(root, errors, cell, memory_flags=loader.memory_flags()) as open_pg:
+        with table.driver.postgres_server(
+            root, errors, cell, memory_flags=loader.memory_flags(), check_connections=True
+        ) as open_pg:
             yield open_pg
     except BaseException as exc:
         for error in errors:

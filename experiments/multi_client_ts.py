@@ -138,11 +138,20 @@ def trial(root, backend, mode, clients):
     connect = store(root, backend, mode, schema, initial, queries)
     trace = []
     result = driver.run_trial(connect, mode, initial, streams, expected, trace=trace)
-    with connect() as (session, _):
-        observed = driver.snapshot(session)
-    if observed != expected:
-        result["errors"].append("reopened snapshot mismatch")
-    result["ok"] &= observed == expected and result["final_snapshots_verified"] == clients
+    observed = reopened = None
+    # A stopped client may have committed only part of its stream. The full plan no longer predicts the state.
+    if result["successful"] == result["planned"]:
+        reopened = False
+        try:
+            with connect() as (session, _):
+                observed = driver.snapshot(session)
+        except Exception as exc:
+            result["errors"].append(f"reopen check: {type(exc).__name__}: {exc}")
+        else:
+            reopened = observed == expected
+            if not reopened:
+                result["errors"].append("reopened snapshot mismatch")
+    result["ok"] = result["ok"] and reopened is True and result["final_snapshots_verified"] == clients
     return {
         "backend": backend,
         "version": VERSIONS[backend],
@@ -156,7 +165,7 @@ def trial(root, backend, mode, clients):
         "initial": initial,
         "expected": expected,
         "observed": observed,
-        "reopened_verified": observed == expected,
+        "reopened_verified": reopened,
         "trace": trace,
         **result,
     }

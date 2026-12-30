@@ -196,7 +196,7 @@ The vec1 command downloads and verifies the pinned SQLite source and needs a C c
 
 ### Time-series queries and appends
 
-Each trial opens one connection per client to the same embedded store. For reads, clients start at different positions in the query list and check every answer against the generated reference. For writes, clients divide the append steps among themselves. Each step adds a disjoint batch. Every connection checks the final table digests, and a fresh connection checks them again after reopening.
+Each trial opens one connection per client to the same embedded store. For reads, clients start at different positions in the query list and check every answer against the generated reference. For writes, clients divide the append steps among themselves. Each step adds a disjoint batch. If every call succeeds, all connections check the final table digests and a fresh connection checks them again after reopening. The `reopened_verified` field is `null` when the trial stops short and `false` when the reopen check fails.
 
 ```sh
 uv run --no-project --with sqlean.py==3.55.0 python -I experiments/multi_client_ts.py --backend sqlite --clients 1 2 4

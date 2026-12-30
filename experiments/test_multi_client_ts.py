@@ -73,3 +73,35 @@ def test_preexisting_path_is_preserved(tmp_path):
     with pytest.raises(FileExistsError):
         ts.trial(tmp_path, "sqlite", "append", 1)
     assert marker.read_text() == "keep"
+
+
+def test_stopped_append_skips_full_plan_check(tmp_path, monkeypatch):
+    pytest.importorskip("sqlean")
+
+    def fail(self, key, step):
+        raise TimeoutError("busy writer")
+
+    monkeypatch.setattr(ts.Session, "update", fail)
+    row = ts.trial(tmp_path / "appends", "sqlite", "append", 1)
+    assert not row["ok"] and row["unfinished"] > 0
+    assert row["observed"] is None and row["reopened_verified"] is None
+    assert len(row["errors"]) == 1 and "busy writer" in row["errors"][0]
+
+
+def test_reopen_error_preserves_finished_trace(tmp_path, monkeypatch):
+    pytest.importorskip("sqlean")
+    run = ts.driver.run_trial
+
+    def broken(session):
+        raise OSError("unreadable store")
+
+    def trial(*args, **kwargs):
+        result = run(*args, **kwargs)
+        monkeypatch.setattr(ts.driver, "snapshot", broken)
+        return result
+
+    monkeypatch.setattr(ts.driver, "run_trial", trial)
+    row = ts.trial(tmp_path / "appends", "sqlite", "append", 1)
+    assert not row["ok"] and row["reopened_verified"] is False
+    assert len(row["trace"]) == row["successful"] == row["planned"]
+    assert row["errors"] == ["reopen check: OSError: unreadable store"]

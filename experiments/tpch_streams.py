@@ -117,13 +117,11 @@ def checked_postgres(root, cell, loader):
 
 
 class Suite:
-    def __init__(self, data, answers, backend, *, cold=False):
+    def __init__(self, data, answers, backend):
         self.data = Path(data)
         bundle = json.loads(Path(answers).read_bytes())
         self.bundle = digest(bundle)
-        allowed = {BUNDLE: DATA}
-        if cold or backend == "postgresql":
-            allowed[SF1_BUNDLE] = SF1_DATA
+        allowed = {BUNDLE: DATA, SF1_BUNDLE: SF1_DATA}
         if self.bundle not in allowed or data_hash(self.data) != allowed[self.bundle]:
             raise ValueError("unexpected TPC-H streams, answers, or tables")
         self.deadline_s = tc.core.CAP_S if self.bundle == SF1_BUNDLE else table.driver.DEADLINE
@@ -269,6 +267,8 @@ def pilot(backend, clients, *, cell, inputs):
     row = table.checked_trial(backend, cell, suite.counts, streams, suite=suite, trace=trace)
     if backend == "humemdb_http":
         row["load_path"] = "http_import_file"
+        if suite.row_limit is not None:
+            row["http_row_limit"] = suite.row_limit
     yield dict(
         row,
         backend=backend,
@@ -285,7 +285,7 @@ if __name__ == "__main__":
     parser.add_argument("data", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument(
-        "--sf1", action="store_true", help="prepare SF1 references for cold checks and PostgreSQL streams"
+        "--sf1", action="store_true", help="prepare SF1 references for cold checks and concurrent streams"
     )
     args = parser.parse_args()
     prepare(args.kit, args.data, args.output, sf1=args.sf1)

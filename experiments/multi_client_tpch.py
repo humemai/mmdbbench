@@ -166,13 +166,17 @@ def store(filename, backend, cell, initial, number, bindings, *, suite=None):
 
     with ExitStack() as stack:
         if http:
-            url, token = stack.enter_context(driver._http_server(filename, cell.check))
+            options = {}
+            if suite is not None and suite.row_limit is not None:
+                options = {"time_limit": suite.deadline_s, "row_limit": suite.row_limit}
+            url, token = stack.enter_context(driver._http_server(filename, cell.check, **options))
         else:
             cell.check(None)
 
         @contextmanager
         def connect():
-            cx = humemdb.connect(url, token=token, timeout=driver.DEADLINE) if http else local()
+            deadline = suite.deadline_s if suite is not None else driver.DEADLINE
+            cx = humemdb.connect(url, token=token, timeout=deadline) if http else local()
             with closing(cx):
                 engine = tc.engines.SQLiteEngine() if sqlite else hdb.HumemDBEngine()
                 engine.cx = cx

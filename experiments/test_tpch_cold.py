@@ -109,7 +109,7 @@ def test_first_binding_and_shared_meter(tmp_path, monkeypatch):
     loader = Mock()
     loader.load.return_value = {"rows": suite.counts}
     query = Mock()
-    monkeypatch.setattr(cold.streams, "Suite", lambda *a, cold: suite if cold else None)
+    monkeypatch.setattr(cold.streams, "Suite", lambda *a: suite)
     monkeypatch.setattr(cold, "engine_for", Mock(side_effect=[loader, query]))
     monkeypatch.setattr(cold.memory_peak, "_cgroup_of", lambda *a: "/driver")
 

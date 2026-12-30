@@ -218,7 +218,7 @@ def watchdog(backend, number, bundle, row_limit=None, *, shm_bytes=None):
 def pilot(backend, clients, *, cell, inputs, number, shm_bytes=None):
     if clients != 1 or cell.store_dir is None or number not in streams.NUMBERS:
         raise ValueError("expected one client, a private store, and a query from 1 to 22")
-    suite = streams.Suite(*inputs, backend, cold=True)
+    suite = streams.Suite(*inputs, backend)
     row_limit = suite.row_limit if backend == "humemdb_http" else None
     group = memory_peak._cgroup_of("self", "/proc")
     if not group:

@@ -39,7 +39,7 @@ def data_hash(root):
     return digest(hashes)
 
 
-def statements(kit, work, *, sf1=False):
+def statements(kit, work, *, sf1=False, draws=None):
     streams = []
     for index in range(4):
         for n in NUMBERS:
@@ -47,9 +47,18 @@ def statements(kit, work, *, sf1=False):
             # Keep the same seed schedule at both scales. The random Q18 thresholds
             # all exceed the largest order on the small fixture.
             flags = ["-d"] if n == 18 and index == 0 else ["-r", str(seed)]
-            sql = subprocess.check_output(
-                ["./qgen", "-s", "1" if sf1 else "0.01", *flags, str(n)], cwd=kit, env={"DSS_QUERY": "queries"}
-            )
+            cmd = ["./qgen", "-s", "1" if sf1 else "0.01"]
+            if draws is not None:
+                # qgen appends to the log. Use a fresh file for each invocation.
+                log = (work / f"stream{index}-q{n}.log").resolve()
+                cmd.extend(["-l", str(log)])
+            sql = subprocess.check_output([*cmd, *flags, str(n)], cwd=kit, env={"DSS_QUERY": "queries"})
+            if draws is not None:
+                (record,) = log.read_text().splitlines()
+                number, *values = record.split("\t")
+                if number != str(n) or not values:
+                    raise ValueError(f"unexpected qgen parameters for Q{n}")
+                draws.append(values)
             (work / f"q{n}.sql").write_bytes(sql)
         queries = tc.tpch.load_queries(work)
         streams.append([queries[n]["stmts"] for n in NUMBERS])
@@ -57,6 +66,60 @@ def statements(kit, work, *, sf1=False):
         if len({tuple(stream[n - 1]) for stream in streams}) != len(streams):
             raise ValueError(f"duplicate Q{n} bindings")
     return streams
+
+
+class NativeBindings:
+    """Bind the unmodified SQL for a particular zero-based client before native translation."""
+
+    # Hash the qgen -l parameters separately. A modified log must fail even if
+    # qgen still emits exactly the checked SQL. The scale changes Q11.
+    PARAMS = {
+        SQL: "ba729dd2abe231b8a88b1c9982d87f1b59fa6e00358a55c959e0853b96c38c73",
+        SF1_SQL: "7bd6f803330afb38d6fcaae9e376707a92fdd4b19e2c266871664cd5dbf1626e",
+    }
+
+    # Pin the complete native requests too. Correct output rows alone cannot
+    # distinguish clients returning the same answer (in particular, empty Q18).
+    REQUESTS = {
+        SQL: {
+            "aql": "5b2ab09a7dcb86ce821df2be1759bec0b97d9fcd4f4ea80afad300d3bb891ab7",
+            "surrealql": "70dbec622a71f8088376e18683cedfaeaa3e87b17ca41bfc87fef24dcc552091",
+        },
+        SF1_SQL: {
+            "aql": "70eeef31d789c0301277a2e8e73f743f2a9da8bec3d13f5478b13f81d46309ee",
+            "surrealql": "f12fe75fbd2e4c17585f421383900238db7c916eb0ad0c809b3db478bd0e9547",
+        },
+    }
+
+    def __init__(self, queries, draws, language):
+        import table_stream_queries as native
+
+        key = digest(queries)
+        if key not in self.PARAMS:
+            raise ValueError("unrecognized TPC-H query streams")
+        if digest(draws) != self.PARAMS[key]:
+            raise ValueError("qgen parameters differ from the checked streams")
+        translate = {"aql": native.aql, "surrealql": native.surrealql}[language]
+        self._by_client = {}
+        requests = []
+        for i, stream in enumerate(queries):
+            for n, stmts in enumerate(stream, 1):
+                request = translate(n, tuple(draws[len(requests)]))
+                requests.append(request)
+                self._by_client[language, i, n] = (tuple(stmts), request)
+        if digest(requests) != self.REQUESTS[key][language]:
+            raise ValueError(f"{language} requests differ from the checked streams")
+
+    def request(self, language, index, n, stmts):
+        binding = self._by_client.get((language, index, n))
+        if binding is None or tuple(stmts) != binding[0]:
+            raise ValueError(f"Q{n}: unexpected statements for client {index}")
+        if language == "aql":
+            # Do not let a driver mutate a later client's inputs or a retry.
+            from copy import deepcopy
+
+            return deepcopy(binding[1])
+        return binding[1]
 
 
 def reference(engine, stream):
@@ -70,16 +133,22 @@ def reference(engine, stream):
     return answers
 
 
-def prepare(kit, data, output, *, sf1=False):
+def prepare(kit, data, output, *, sf1=False, native_draws=None):
     import duckdb
 
+    if native_draws is not None and (native_draws.exists() or native_draws.resolve() == output.resolve()):
+        raise ValueError("use a separate, new file for native parameters")
     if duckdb.__version__ != VERSION:
         raise ValueError(f"expected DuckDB {VERSION}")
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp)
-        streams = statements(kit, work, sf1=sf1)
+        draws = [] if native_draws is not None else None
+        streams = statements(kit, work, sf1=sf1, draws=draws)
         if digest(streams) != (SF1_SQL if sf1 else SQL) or data_hash(data) != (SF1_DATA if sf1 else DATA):
             raise ValueError("unexpected qgen statements or tables for this scale")
+        if native_draws is not None:
+            for language in ("aql", "surrealql"):
+                NativeBindings(streams, draws, language)
         # Give the lane's CSV reader a private, fixed path regardless of input directory spelling.
         (work / "tables").symlink_to(data.resolve(), target_is_directory=True)
         engine = tc.engines.DuckDBEngine(mem_gb=3 if sf1 else 0.5)
@@ -94,6 +163,9 @@ def prepare(kit, data, output, *, sf1=False):
             raise ValueError("reference differs from the checked DuckDB answers")
         with output.open("x") as file:
             json.dump(bundle, file, allow_nan=False)
+        if native_draws is not None:
+            with native_draws.open("x") as file:
+                json.dump(draws, file, allow_nan=False)
         print(digest(bundle), flush=True)
 
 
@@ -286,8 +358,9 @@ if __name__ == "__main__":
     parser.add_argument("kit", type=Path)
     parser.add_argument("data", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--native-draws", type=Path, help="also save checked qgen parameters for AQL and SurrealQL")
     parser.add_argument(
         "--sf1", action="store_true", help="prepare SF1 references for cold checks and concurrent streams"
     )
     args = parser.parse_args()
-    prepare(args.kit, args.data, args.output, sf1=args.sf1)
+    prepare(args.kit, args.data, args.output, sf1=args.sf1, native_draws=args.native_draws)

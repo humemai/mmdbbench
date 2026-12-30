@@ -226,6 +226,14 @@ The query phase uses the same client count rules for every deployment. One, two,
 
 The `queries` list gives each template’s SQL form, reference row counts, outcomes in client order, and peak overlapping calls to that template. A failed client leaves its remaining requests unfinished. The overall peak across templates can be higher. These counts include waits and answer checking. DuckDB is a control for concurrency against its own serial answers. [Qualification on the benchmark data and remaining deployments](https://github.com/humemai/mmdbbench/issues/1138) is separate.
 
+#### Native table requests
+
+For ArangoDB and both SurrealDB deployments, add `--native-draws "$answers.draws"` to the `tpch_streams.py` preparation command. Use new output paths. The same `qgen` invocation produces the SQL and its parameters. The answer file stays unchanged. Keep both files local.
+
+The [native adapters](../experiments/table_lanes/table_stream_queries.py) check the SQL, parameter sequence, and translated requests separately. On the stand-in, three clients return no rows for Q18. Comparing those answers alone would miss a request sent with another client’s threshold.
+
+For an untimed check, construct `NativeBindings(bundle["queries"], draws, language)` from the checked JSON files. Use `aql` or `surrealql` for `language`. Pass the result to `engine.run_stream_query(bindings, client, n, stmts)`, with a zero-based client, query number 1 through 22, and the original statements. Compare the returned rows with `bundle["answers"][client][n - 1]`. The fixed validation path remains separate. These checks do not qualify a deployment for timing.
+
 #### Single-client cold query
 
 Use the checked stand-in tables and answers above or prepare the SF1 pair below. Both checks accept either scale. Mount the directory containing the actual table files. Absolute file links to paths outside the mount break inside Docker. For SF1, use the eight files from the TPC-H 3.0.1 generator and the same `KIT` as above. Choose a new output file. Preparation uses one DuckDB thread and a 3 GiB engine budget. The query check keeps the same 2 GiB container limit at both scales.

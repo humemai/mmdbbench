@@ -382,9 +382,16 @@ class SurrealEngine(nat.NativeMixin, tl.Engine):
     # ------------------------------------------------------------ the 22 queries
     def run_query(self, n, stmts):
         nat.check_params(n, stmts, mq.QUERIES[n][4])
+        return self._run_surrealql(n, sq.SURREALQL[n])
+
+    def run_stream_query(self, bindings, index, n, stmts):
+        query = bindings.request("surrealql", index, n, stmts)
+        return self._run_surrealql(n, query)
+
+    def _run_surrealql(self, n, query):
         _, _, cols, scalar, _ = mq.QUERIES[n]
         # the client's `Null` stays in the answer: `nat.plain_rows` turns it into None after the clock
-        res = self.cx.query(sq.SURREALQL[n]).execute()[-1]
+        res = self.cx.query(query).execute()[-1]
         return nat.to_rows(res or [], cols, scalar)
 
     # ------------------------------------------------------------ the OLTP statements

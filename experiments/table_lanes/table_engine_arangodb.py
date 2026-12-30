@@ -303,6 +303,10 @@ class ArangoEngine(nat.NativeMixin, tl.Engine):
         nat.check_params(n, stmts, mq.QUERIES[n][4])
         return [tuple(r) for r in self.aql(aq.AQL[n])]
 
+    def run_stream_query(self, bindings, index, n, stmts):
+        query, params = bindings.request("aql", index, n, stmts)
+        return [tuple(r) for r in self.aql(query, **params)]
+
     # ------------------------------------------------------------ the OLTP statements
     def op_insert(self, table, docs):
         col = (self.txn or self.db).collection(table)

@@ -195,7 +195,7 @@ def passed(row):
     )
 
 
-def watchdog(backend, number, bundle, row_limit=None):
+def watchdog(backend, number, bundle, row_limit=None, *, shm_bytes=None):
     def emit(row, hard=False):
         if hard:
             # The table watchdog runs on a timer thread. Stop this disposable driver, not just the timer.
@@ -205,6 +205,8 @@ def watchdog(backend, number, bundle, row_limit=None):
             failure = dict(
                 backend=backend, clients=1, mode="tpch_cold", query=number, bundle=bundle, ok=False, report=report
             )
+            if shm_bytes is not None:
+                failure["shm_bytes"] = shm_bytes
             try:
                 print(json.dumps(failure), flush=True)
             finally:
@@ -213,7 +215,7 @@ def watchdog(backend, number, bundle, row_limit=None):
     return emit
 
 
-def pilot(backend, clients, *, cell, inputs, number):
+def pilot(backend, clients, *, cell, inputs, number, shm_bytes=None):
     if clients != 1 or cell.store_dir is None or number not in streams.NUMBERS:
         raise ValueError("expected one client, a private store, and a query from 1 to 22")
     suite = streams.Suite(*inputs, backend, cold=True)
@@ -248,7 +250,7 @@ def pilot(backend, clients, *, cell, inputs, number):
             None,
             str(work),
             ",".join(map(str, sorted(os.sched_getaffinity(0)))),
-            watchdog(backend, number, suite.bundle, row_limit),
+            watchdog(backend, number, suite.bundle, row_limit, shm_bytes=shm_bytes),
             shared_group=group,
         )
         row["store_allocated_bytes"] = sum(f.stat().st_blocks * 512 for f in run.rglob("*") if f.is_file())

@@ -118,6 +118,7 @@ def inside(args):
 
             pilot = tpch_cold.pilot
             kwargs["number"] = args.cold_query
+            kwargs["shm_bytes"] = shm_bytes
         kwargs["inputs"] = args.tpch_streams
     elif args.tpch_dir:
         import multi_client_tpch

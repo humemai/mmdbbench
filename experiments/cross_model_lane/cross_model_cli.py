@@ -175,8 +175,17 @@ def cmd_prepare(a):
     if disjoint and os.listdir(a.work):
         raise SystemExit("disjoint tuning requires a fresh work directory")
     params_path = p(a.work, "params.json")
-    if os.path.exists(params_path) and "split_sha256" in read_json(params_path):
-        raise SystemExit("refusing to overwrite an existing disjoint tuning split")
+    if os.path.exists(params_path):
+        try:
+            previous = read_json(params_path)
+        except json.JSONDecodeError:
+            # A legacy first prepare could leave a partial file. Never replace
+            # unknown bindings alongside existing forms, answers or results.
+            if set(os.listdir(a.work)) != {"params.json"}:
+                raise SystemExit("damaged parameters alongside existing data, use a fresh work directory") from None
+        else:
+            if "split_sha256" in previous or "tuning" in previous:
+                raise SystemExit("refusing to overwrite an existing disjoint tuning split")
     params, golden = data.draw_params(a.data_root, man["profile"], disjoint_tuning=disjoint)
     params["inputs_sha256"] = core.sha256_file(p(a.data_root, "inputs.json"))
     params["tables"] = man["tables"]
@@ -184,7 +193,9 @@ def cmd_prepare(a):
     if disjoint:
         params["split_sha256"] = split_digest(params, golden)
         print("disjoint tuning split", params["split_sha256"])
-    json.dump(params, open(p(a.work, "params.json"), "w"), sort_keys=True)
+    with open(params_path + ".tmp", "w") as fh:
+        json.dump(params, fh, sort_keys=True)
+    os.replace(params_path + ".tmp", params_path)
     with gzip.open(p(a.work, "golden.json.gz"), "wt") as fh:
         json.dump(golden, fh)
     print(
@@ -580,6 +591,11 @@ def cmd_solo(a):
 
 
 def cmd_plan(a):
+    params_path = p(a.work, "params.json")
+    if os.path.exists(params_path) and "split_sha256" in read_json(params_path):
+        params, _ = prepared(a.work)
+        for backend in a.backends.split(","):
+            read_forms(p(a.work, f"forms_{backend}.json"), params["split_sha256"])
     rows = core.read_rows(p(a.work, "rows.jsonl"))
     sched = core.build_schedule(
         core.plan_stats(

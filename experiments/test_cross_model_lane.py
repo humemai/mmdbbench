@@ -1160,6 +1160,17 @@ def test_a_form_check_that_failed_on_recall_alone_is_flagged_for_a_new_form_chec
     ]
 
 
+def test_plain_prepare_recovers_an_interrupted_first_write(root, tmp_path, lanes):
+    params = tmp_path / "params.json"
+    params.write_text('{"CM01": [')
+    argv = ["prepare", "--data-root", root, "--work", str(tmp_path)]
+    assert cross_model_cli.main(argv) == 0
+    assert "CM01" in json.loads(params.read_text())
+    params.write_text("")
+    with pytest.raises(SystemExit, match="damaged parameters"):
+        cross_model_cli.main(argv)
+
+
 def test_disjoint_tuning_uses_only_tuning_vectors_and_rejects_stale_forms(root, tmp_path, lanes):
     cli = cross_model_cli
     argv = ["prepare", "--data-root", root, "--work", str(tmp_path), "--disjoint-tuning"]
@@ -1185,6 +1196,8 @@ def test_disjoint_tuning_uses_only_tuning_vectors_and_rejects_stale_forms(root, 
     path.write_text(json.dumps(forms))
     with pytest.raises(SystemExit, match="different tuning split"):
         cli.read_forms(path, score["split_sha256"])
+    with pytest.raises(SystemExit, match="different tuning split"):
+        cli.cmd_plan(argparse.Namespace(work=tmp_path, backends="sqlite"))
     forms["_split_sha256"] = {"sha256": score["split_sha256"]}
     path.write_text(json.dumps(forms))
     assert cli.read_forms(path, score["split_sha256"]) == forms

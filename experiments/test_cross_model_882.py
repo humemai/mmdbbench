@@ -6,6 +6,8 @@ import json
 import os
 import sys
 
+import pytest
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 for p_ in (os.path.join(HERE, "cross_model_lane"), os.path.join(HERE, "table_lanes"), HERE):
     if p_ not in sys.path:
@@ -18,6 +20,17 @@ import cross_model_effort as ceff  # noqa: E402
 import cross_model_engines as ce  # noqa: E402
 import table_core as core  # noqa: E402
 import table_driver as driver  # noqa: E402
+
+
+def test_surreal_reopen_requires_index_evidence(tmp_path):
+    load = tmp_path / "load.json"
+    for engine in (ce.CmSurreal, ce.CmSurrealEmbedded):
+        for stale in ({}, {"hnsw_settle": {"settle_index_checks": 0}}):
+            load.write_text(json.dumps(stale))
+            with pytest.raises(RuntimeError, match="readiness check"):
+                engine._check_hnsw_load(tmp_path)
+        load.write_text(json.dumps({"hnsw_settle": {"settle_index_checks": 1}}))
+        engine._check_hnsw_load(tmp_path)
 
 
 class _Fake(ceff.EffortMixin):

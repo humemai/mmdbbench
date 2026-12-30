@@ -647,17 +647,21 @@ def _hnsw_idle(info):
     """The pinned cores report ready even during compaction (#1220)."""
     build = info.get("building") if isinstance(info, dict) else None
     flags = ("active", "compacting", "queued")
-    counts = ("initial", "pending", "updated", "armed_shards")
+    # initial and updated can record completed work on an already populated table.
+    counts = ("pending", "armed_shards")
+    if isinstance(build, dict):
+        if build.get("status") in ("failed", "error"):
+            raise RuntimeError(f"HNSW build failed: {build!r}")
+        if build.get("status") == "indexing":
+            return False
     if (
         not isinstance(build, dict)
-        or not isinstance(build.get("status"), str)
+        or build.get("status") != "ready"
         or any(type(build.get(key)) is not bool for key in flags)
         or any(type(build.get(key)) is not int or build[key] < 0 for key in counts)
     ):
         raise RuntimeError(f"unrecognized HNSW build state: {info!r}")
-    if build["status"] in ("failed", "error"):
-        raise RuntimeError(f"HNSW build failed: {build!r}")
-    return build["status"] == "ready" and not any(build[key] for key in flags + counts)
+    return not any(build[key] for key in flags + counts)
 
 
 def await_hnsw_settled(db, table, field, dim, *, index, deadline_s=None, sleep=None, log=None):

@@ -17,12 +17,19 @@ def catalog(**changes):
     return {"building": {**build, **changes}}
 
 
-@pytest.mark.parametrize("flag", ["active", "compacting", "queued", "armed_shards", "initial", "pending", "updated"])
+@pytest.mark.parametrize("flag", ["active", "compacting", "queued", "armed_shards", "pending"])
 def test_ready_can_still_be_busy(flag):
     value = True if flag in ("active", "compacting", "queued") else 1
     assert not common._hnsw_idle(catalog(**{flag: value}))
     assert not common._hnsw_idle(catalog(status="indexing"))
     assert common._hnsw_idle(catalog())
+
+
+def test_completed_rows_are_not_backlog():
+    assert common._hnsw_idle(catalog(initial=50000, updated=1))
+    assert not common._hnsw_idle({"building": {"status": "indexing"}})
+    with pytest.raises(RuntimeError, match="build failed"):
+        common._hnsw_idle({"building": {"status": "error", "error": "failed"}})
 
 
 @pytest.mark.parametrize(

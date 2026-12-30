@@ -90,7 +90,7 @@ def write_meta(sdir, meta):
 
 
 def read_meta(sdir, *, arm=None):
-    """Read an existing record, rejecting a HumemDB store built under a different release before reuse."""
+    """Reject stores that lack required build evidence before planning or reuse."""
     p = os.path.join(sdir, META)
     if not os.path.exists(p):
         return None
@@ -101,6 +101,10 @@ def read_meta(sdir, *, arm=None):
         raise StoreError(f"{p}: invalid metadata, use a fresh --store-root and --workdir") from exc
     if not isinstance(meta, dict):
         raise StoreError(f"{p}: expected a metadata object, use a fresh --store-root and --workdir")
+    if (arm or meta.get("arm")) == "surrealdb":
+        checks = meta.get("surrealdb_settle_index_checks")
+        if type(checks) is not int or checks < 1:
+            raise StoreError(f"{sdir}: missing SurrealDB readiness check, use a fresh --store-root and --workdir")
     if (arm or meta.get("arm")) == "humemdb":
         import humemdb_pin
 

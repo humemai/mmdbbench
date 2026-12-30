@@ -1208,6 +1208,17 @@ class CmSurreal(EffortMixin, DocSurreal):
 
     IMAGE = SURREAL_IMAGE
 
+    @staticmethod
+    def _check_hnsw_load(store):
+        with open(os.path.join(store, "load.json"), encoding="utf-8") as file:
+            checks = json.load(file).get("hnsw_settle", {}).get("settle_index_checks")
+        if type(checks) is not int or checks < 1:
+            raise RuntimeError("missing SurrealDB readiness check, rebuild the cross-model store in a fresh directory")
+
+    def open(self, store, run_dir, writable):
+        self._check_hnsw_load(store)
+        return super().open(store, run_dir, writable)
+
     def _rid(self, key):
         from surrealdb import RecordID
 
@@ -1989,6 +2000,7 @@ class CmSurrealEmbedded(CmSurreal):
         }
 
     def open(self, store, run_dir, writable):
+        self._check_hnsw_load(store)
         os.makedirs(run_dir, exist_ok=True)
         dst = os.path.join(run_dir, self.DIRNAME)
         shutil.rmtree(dst, ignore_errors=True)

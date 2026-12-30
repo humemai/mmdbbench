@@ -116,7 +116,7 @@ An engine with no copy (pgvector, until a volume snapshot is built) keeps buildi
 
 ## SurrealDB index readiness
 
-For new runs, the build timer includes both the KNN latency probes and a check of `INFO FOR INDEX` on the vector index. The engine can [report ready during compaction](https://github.com/humemai/mmdbbench/issues/1220). Require no active, compacting, or queued work and zero armed shards, initial, pending, and updated counts before calibrating. An unrecognized response fails the check. The vector lane checks `ix` on `items` and cross-model search checks `ix_emb` on `records`. The settle record includes the number of catalog checks. Keep the original kit for older studies.
+For new runs, the build timer includes both the KNN latency probes and a check of `INFO FOR INDEX` on the vector index. The engine can [report ready during compaction](https://github.com/humemai/mmdbbench/issues/1220). Require no active, compacting, or queued work and zero armed shards and pending rows before calibrating. An unrecognized response fails the check. The vector lane checks `ix` on `items` and cross-model search checks `ix_emb` on `records`. The settle record includes the number of catalog checks. Rebuild older embedded vector stores in a fresh directory for this check. Use the original kit to reproduce older studies.
 
 ## Reading the result
 

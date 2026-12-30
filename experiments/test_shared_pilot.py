@@ -35,6 +35,11 @@ def test_map_only_live_container_processes(tmp_path, monkeypatch):
     assert (args.cores, args.memory_mib) == (2, 2048)
     with pytest.raises(ValueError, match="service count"):
         pilot.verify(CID, "redis", "0-3", dict(request, server=None), proc, tmp_path)
+    pg = dict(request, connection=14)
+    args = pilot.verify(CID, "postgresql", "0-3", pg, proc, tmp_path)
+    assert args.servers == 2 and args.server == [56, 57]
+    with pytest.raises(ValueError, match="missing"):
+        pilot.verify(CID, "postgresql", "0-3", dict(pg, connection=15), proc, tmp_path)
     (group / "cgroup.procs").write_text("55\n57\n")
     with pytest.raises(ValueError, match="missing"):
         pilot.verify(CID, "redis", "0-3", request, proc, tmp_path)
@@ -45,6 +50,24 @@ def verified(cid, backend, mask, request):
         "clients": [{"pid": request["driver"], "start_ticks": request.get("driver_start", 10)}],
         "servers": [{"pid": request["server"], "start_ticks": request.get("server_start", 20)}],
     }
+
+
+def test_cold_postgres_needs_the_query_connection_before_approval(monkeypatch):
+    args = Namespace(backend="postgresql", clients=[1], tpch_streams=["t", "a"], cold_query=15)
+    monkeypatch.setattr(pilot, "verify", verified)
+    checks = [{"driver": 2, "server": 3, "connection": 9}, {"driver": 2, "server": 4}]
+    child = Namespace(stdout=map(json.dumps, checks), stdin=io.StringIO(), wait=lambda: 0)
+    with pytest.raises(ValueError, match="connection count"):
+        pilot.relay(child, CID, args, "0-3")
+    assert child.stdin.getvalue() == "ok\n"
+
+
+def test_small_postgres_shared_memory_stops_before_load(monkeypatch):
+    args = Namespace(backend="postgresql", clients=[1], tpch_streams=["t", "a"], cold_query=15)
+    monkeypatch.setattr(pilot.os, "nice", lambda *_: None)
+    monkeypatch.setattr(pilot.os, "statvfs", lambda *_: Namespace(f_frsize=4096, f_blocks=16384))
+    with pytest.raises(RuntimeError, match="/dev/shm capacity"):
+        pilot.inside(args)
 
 
 @pytest.mark.parametrize("streams", [None, ["data", "bundle"]])

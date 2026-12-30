@@ -485,6 +485,7 @@ def test_embedded_clock_requires_one_process_and_short_parts(tmp_path, monkeypat
         "changed",
         "missing",
         "served",
+        "served-change",
         "wrapper",
         "unscoped",
         "elsewhere",
@@ -516,7 +517,7 @@ def test_scheduled_table_scope(tmp_path, monkeypatch, case):
             return {}
         if case == "missing" and "open" in events:
             raise OSError("no cpu.max")
-        changed = case == "changed" and "open" in events
+        changed = case in ("changed", "served-change") and "open" in events
         return {"driver_budget": {"group": "/other" if changed or case == "elsewhere" else "/"}}
 
     monkeypatch.setattr(tc.cell_budget, "driver_fields", allocation)
@@ -551,7 +552,7 @@ def test_scheduled_table_scope(tmp_path, monkeypatch, case):
     monkeypatch.setattr(tc.cell_budget, "_member", live_member)
 
     class Adapter(tc.engines.Engine):
-        klass = "served" if case == "served" or paired else "in-process"
+        klass = "served" if case in ("served", "served-change") or paired else "in-process"
         server_in_scope = paired
 
         def open(self, *args):
@@ -583,7 +584,16 @@ def test_scheduled_table_scope(tmp_path, monkeypatch, case):
     monkeypatch.setitem(tc.engines.ENGINES, "fixture", Adapter)
     cell = dict(lane=tc.LANE_OLTP, backend="fixture", durability_class="-")
     engine = Wrapper() if case == "wrapper" else Adapter()
-    failed = case in ("changed", "missing", "elsewhere", "server-mask", "server-group", "driver-change", "lost-limit")
+    failed = case in (
+        "changed",
+        "served-change",
+        "missing",
+        "elsewhere",
+        "server-mask",
+        "server-group",
+        "driver-change",
+        "lost-limit",
+    )
     slot = str(tmp_path / "cap")
     monkeypatch.setenv(tc.core.CAP_SLOT_ENV, slot)
     monkeypatch.setattr(tc.core, "child_slot", lambda: None)
@@ -607,6 +617,9 @@ def test_scheduled_table_scope(tmp_path, monkeypatch, case):
         assert row["outcome"] == "error" and row["valid"]
         assert "driver_budget_rechecked" not in row
         assert ("server exited" if case == "exited" else "identity changed") in row["error"]
+    elif case == "served":
+        assert events == ["check", "open", "check", "query", "close"]
+        assert row["driver_budget_rechecked"] and row["cpu_source"] != "shared_cgroup"
     elif case in ("ok", "pair"):
         if not paired:
             assert events == ["check", "open", "check", "query", "close"]

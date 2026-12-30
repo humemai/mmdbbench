@@ -15,6 +15,10 @@ class Rejected(ValueError):
     """A placement or limit check rejected a process before it could run the workload."""
 
 
+class ProcessChanged(ValueError):
+    """A different process reused a PID during verification."""
+
+
 def _group(raw):
     if not raw.startswith("/") or raw.startswith("//") or ".." in Path(raw).parts or str(Path(raw)) != raw:
         raise ValueError(f"invalid host cgroup {raw!r}")
@@ -113,7 +117,7 @@ def check(args, proc=Path("/proc"), root=Path("/sys/fs/cgroup")):
         raise Rejected(f"tighter memory.high in {parent}")
     after = [_member(proc, pid) for pid in pids]
     if any(a["start_ticks"] != b["start_ticks"] for a, b in zip(members, after)):
-        raise ValueError("process identity changed during the check")
+        raise ProcessChanged("process identity changed during the check")
     if members != after:
         raise Rejected("process membership or placement changed during the check")
     return {
@@ -148,6 +152,19 @@ def check_driver(
     if server_pid is not None:
         result["server"] = evidence["servers"][0]
     return result
+
+
+def scoped_pair(server_pid):
+    """A lost budget reading is a host failure. A lost database is an execution error."""
+    try:
+        return check_driver(os.environ, os.getpid(), server_pid=server_pid)
+    except (Rejected, ProcessChanged):
+        raise
+    except (OSError, KeyError, ValueError) as exc:
+        # If the server exited, let its missing /proc entry or zombie state
+        # reach the normal engine error path instead of blaming the host.
+        _member(Path("/proc"), server_pid)
+        raise Rejected(f"cannot verify shared budget: {exc}") from exc
 
 
 def driver_fields(*, memory_key="TABLELANES_MEM_LIMIT_MB"):

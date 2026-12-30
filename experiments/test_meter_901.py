@@ -490,6 +490,7 @@ def test_embedded_clock_requires_one_process_and_short_parts(tmp_path, monkeypat
         "elsewhere",
         "pair",
         "server-mask",
+        "lost-limit",
         "server-group",
         "driver-change",
         "exited",
@@ -520,7 +521,7 @@ def test_scheduled_table_scope(tmp_path, monkeypatch, case):
 
     monkeypatch.setattr(tc.cell_budget, "driver_fields", allocation)
 
-    paired = case in ("pair", "server-mask", "server-group", "driver-change", "exited", "replaced")
+    paired = case in ("pair", "server-mask", "server-group", "driver-change", "exited", "replaced", "lost-limit")
     member = {"pid": 42, "start_ticks": 123, "group": "/", "cpus": "0"}
 
     def check_driver(env, pid, *, server_pid):
@@ -530,6 +531,8 @@ def test_scheduled_table_scope(tmp_path, monkeypatch, case):
             raise tc.cell_budget.Rejected("CPU mask changed")
         if case == "exited":
             raise FileNotFoundError("server exited")
+        if case == "lost-limit":
+            raise FileNotFoundError("no cpu.max")
         current = dict(member)
         if case == "server-group":
             current["group"] = "/other"
@@ -538,6 +541,14 @@ def test_scheduled_table_scope(tmp_path, monkeypatch, case):
         return {"group": "/other" if case == "driver-change" else "/", "server": current}
 
     monkeypatch.setattr(tc.cell_budget, "check_driver", check_driver)
+
+    def live_member(proc, pid):
+        assert pid == member["pid"]
+        if case == "exited":
+            raise FileNotFoundError("server exited")
+        return member
+
+    monkeypatch.setattr(tc.cell_budget, "_member", live_member)
 
     class Adapter(tc.engines.Engine):
         klass = "served" if case == "served" or paired else "in-process"
@@ -572,7 +583,7 @@ def test_scheduled_table_scope(tmp_path, monkeypatch, case):
     monkeypatch.setitem(tc.engines.ENGINES, "fixture", Adapter)
     cell = dict(lane=tc.LANE_OLTP, backend="fixture", durability_class="-")
     engine = Wrapper() if case == "wrapper" else Adapter()
-    failed = case in ("changed", "missing", "elsewhere", "server-mask", "server-group", "driver-change")
+    failed = case in ("changed", "missing", "elsewhere", "server-mask", "server-group", "driver-change", "lost-limit")
     slot = str(tmp_path / "cap")
     monkeypatch.setenv(tc.core.CAP_SLOT_ENV, slot)
     monkeypatch.setattr(tc.core, "child_slot", lambda: None)

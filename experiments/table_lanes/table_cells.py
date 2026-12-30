@@ -960,7 +960,7 @@ def run_envelope(
             # The server was checked at startup, before the connection and settings reads.
             # Compare the live pair with the original identities, not another startup record.
             expected = row["scoped_server"]
-            current = cell_budget.check_driver(os.environ, os.getpid(), server_pid=expected["pid"])
+            current = cell_budget.scoped_pair(expected["pid"])
             if current["server"]["start_ticks"] != expected["start_ticks"]:
                 raise ValueError("server process identity changed during engine open")
             if current != {**row["driver_budget"], "server": expected}:

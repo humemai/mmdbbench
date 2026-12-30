@@ -577,7 +577,7 @@ CHILD = """
 import json, sys, time
 sys.path[:0] = {paths!r}
 import text_search_engines as te
-e = te.ENGINES[{backend!r}](cpus="0", mem_gb=1, durability={cls!r}, config="aligned", dataset="nq")
+e = te.ENGINES[{backend!r}](cpus={cpus!r}, mem_gb=1, durability={cls!r}, config="aligned", dataset="nq")
 e.fresh = True
 e.open(None, {run_dir!r}, True)
 docs = [{{"id": "w%d" % i, "share": 0, "title": "t", "text": "w%d" % i, "marker": "w%d" % i}} for i in range({n})]
@@ -596,7 +596,7 @@ READBACK_CHILD = """
 import json, sys
 sys.path[:0] = {paths!r}
 import text_search_engines as te
-e = te.ENGINES[{backend!r}](cpus="0", mem_gb=1, durability={cls!r}, config="aligned", dataset="nq")
+e = te.ENGINES[{backend!r}](cpus={cpus!r}, mem_gb=1, durability={cls!r}, config="aligned", dataset="nq")
 e.fresh = True
 e.open(None, {run_dir!r}, True)
 ok, bad = e.settings_ok()
@@ -606,9 +606,9 @@ print("READBACK" + json.dumps({{"ok": ok, "bad": bad, "fields": fields}}, defaul
 """
 
 
-def readback_in_child(backend, cls, run_dir):
+def readback_in_child(backend, cls, run_dir, cpus):
     """(settings ok, differing settings, row fields) of a fresh store opened at `cls` in a new process. A child that fails ends the step: no read-back is never a pass."""
-    code = READBACK_CHILD.format(paths=[HERE, TL, EXP], backend=backend, cls=cls, run_dir=run_dir)
+    code = READBACK_CHILD.format(paths=[HERE, TL, EXP], backend=backend, cls=cls, run_dir=run_dir, cpus=cpus)
     r = subprocess.run([sys.executable, "-I", "-c", code], capture_output=True, text=True)
     lines = [x for x in r.stdout.splitlines() if "READBACK{" in x]
     if r.returncode or not lines:
@@ -637,7 +637,7 @@ def _durability_body(a):
         run_dir = p(a.work, "run", f"dur-{a.backend}-{cls}")
         counted = None
         if ENGINES[a.backend].klass != "served":
-            ok, bad, fields = readback_in_child(a.backend, cls, run_dir)
+            ok, bad, fields = readback_in_child(a.backend, cls, run_dir, a.cpus)
         else:
             eng = make_engine(a.backend, a, cls)
             core.track_resources(eng, begin_load=False)
@@ -673,6 +673,7 @@ def _durability_body(a):
                     paths=[HERE, TL, EXP],
                     backend=a.backend,
                     cls=cls,
+                    cpus=a.cpus,
                     run_dir=p(a.work, "run", f"dur-{a.backend}-{cls}-traced"),
                     n=a.commits,
                 ),

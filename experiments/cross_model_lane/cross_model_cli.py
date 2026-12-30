@@ -212,7 +212,7 @@ CHILD = """
 import json, sys, time
 sys.path[:0] = {paths!r}
 import cross_model_engines as ce
-e = ce.ENGINES[{backend!r}](cpus="0", mem_gb=1, durability={cls!r})
+e = ce.ENGINES[{backend!r}](cpus={cpus!r}, mem_gb=1, durability={cls!r})
 e.probe_open({run_dir!r})
 t0 = time.time()
 for i in range({n}):
@@ -260,7 +260,9 @@ def durability_record(a, commits=300):
             counted = check_
         else:
             counted = bc.count_sync_calls(
-                CHILD.format(paths=[HERE, TL, EXP], backend=a.backend, cls=cls, run_dir=run + "-traced", n=commits),
+                CHILD.format(
+                    paths=[HERE, TL, EXP], backend=a.backend, cls=cls, run_dir=run + "-traced", n=commits, cpus=a.cpus
+                ),
                 commits,
                 run + "-trace",
                 cpus=a.cpus,

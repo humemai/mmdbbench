@@ -110,7 +110,7 @@ SYNC_CHILD = """
 import json, sys, time
 sys.path[:0] = {paths!r}
 import table_engines as te
-e = te.ENGINES[{backend!r}](cpus="0", mem_gb=1, durability={cls!r})
+e = te.ENGINES[{backend!r}](cpus={cpus!r}, mem_gb=1, durability={cls!r})
 e.probe_open({run_dir!r})
 t0 = time.time()
 for i in range({n}):
@@ -125,7 +125,7 @@ READ_CHILD = """
 import json, sys
 sys.path[:0] = {paths!r}
 import table_engines as te
-e = te.ENGINES[{backend!r}](cpus="0", mem_gb=1, durability={cls!r})
+e = te.ENGINES[{backend!r}](cpus={cpus!r}, mem_gb=1, durability={cls!r})
 e.probe_open({run_dir!r})
 ok, bad = e.settings_ok()
 print(json.dumps({{"settings_ok": ok, "differs": {{k: [str(x) for x in v] for k, v in bad.items()}}, "row_fields": e.durability_fields()}}, default=str))
@@ -154,7 +154,7 @@ def durability_check(backend, cpus, work, commits=300, log=print):
                 sys.executable,
                 "-I",
                 "-c",
-                READ_CHILD.format(paths=paths, backend=backend, cls=cls, run_dir=base + "-read"),
+                READ_CHILD.format(paths=paths, backend=backend, cpus=cpus, cls=cls, run_dir=base + "-read"),
             ],
             capture_output=True,
             text=True,
@@ -169,7 +169,7 @@ def durability_check(backend, cpus, work, commits=300, log=print):
             return {"status": "not run", "reason": ("the read-back child failed: " + r.stderr[-400:]).strip()}
         got = json.loads(lines[-1])
         counted = bc.count_sync_calls(
-            SYNC_CHILD.format(paths=paths, backend=backend, cls=cls, run_dir=base + "-traced", n=commits),
+            SYNC_CHILD.format(paths=paths, backend=backend, cpus=cpus, cls=cls, run_dir=base + "-traced", n=commits),
             commits,
             base + "-trace",
             cpus=cpus,

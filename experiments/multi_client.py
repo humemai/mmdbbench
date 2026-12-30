@@ -148,6 +148,8 @@ def matrix():
                     checked = "read, disjoint update, hot row update"
                 elif (lane, suite, backend) == ("table", "OLTP", "sqlite"):
                     checked = "point_read, disjoint and hot read_modify_write"
+                elif lane == "text" and backend in ("humemdb", "sqlite"):
+                    checked = "aligned T01-T07 (synthetic)"
                 elif (lane, suite, backend) == ("document", "OLTP", "sqlite"):
                     checked = "D01, disjoint D04a and D06, disjoint and hot D04b and D05"
                 yield {

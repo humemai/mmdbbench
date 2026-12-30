@@ -64,6 +64,8 @@ def test_matrix_matches_kit_deployments():
         ("vector", "vector", "humemdb"): "indexed L2 search (synthetic)",
         ("document", "OLAP", "sqlite"): "D08-D19 (synthetic)",
         ("document", "OLAP", "humemdb"): "D08-D19 (synthetic)",
+        ("text", "search", "sqlite"): "aligned T01-T07 (synthetic)",
+        ("text", "search", "humemdb"): "aligned T01-T07 (synthetic)",
         ("ts", "time series", "sqlite"): "time windows (stand-in), disjoint append steps",
         ("ts", "time series", "humemdb"): "time windows (stand-in), disjoint append steps",
     }
@@ -78,6 +80,10 @@ def test_matrix_matches_kit_deployments():
             assert r["client_model"] == "threads, independent sessions"
             assert r["restriction"]
             assert not r["concurrent_writes"]
+        if r["lane"] == "text" and r["backend"] in {"sqlite", "humemdb"}:
+            assert r["concurrent_reads"] == "aligned T02"
+            assert r["client_model"] == "processes, independent sessions"
+            assert not r["concurrent_writes"] and r["missing_concurrent_path"]
         if r["lane"] == "ts" and r["backend"] in {"sqlite", "humemdb"}:
             assert r["adapter"] == "path present" and r["concurrent_reads"] and r["concurrent_writes"]
             assert r["client_model"] == "threads, independent sessions"

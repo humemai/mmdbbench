@@ -1,0 +1,194 @@
+"""Untimed aligned text searches on a shared embedded store of synthetic passages."""
+
+import argparse
+from contextlib import contextmanager
+import hashlib
+import json
+from pathlib import Path
+import sys
+import tempfile
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import humemdb_pin  # noqa: E402
+import multi_client as driver  # noqa: E402
+import sqlite_pin  # noqa: E402
+
+ENGINES = driver.small_pass.registry("text_search")
+import table_engines  # noqa: E402
+import text_search_cells as cells  # noqa: E402
+import text_search_data as data  # noqa: E402
+
+VERSIONS = {"sqlite": sqlite_pin.VERSION, "humemdb": humemdb_pin.VERSION}
+PROFILE = "smoke"
+CLASSES = tuple(qid for qid in data.CLASS_OPS if qid != "T08")
+
+
+def digest(value):
+    return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+class Session:
+    def __init__(self, engine, queries):
+        self.engine = engine
+        self.queries = queries
+
+    def all_rows(self):
+        # Check the stored text and filter values, plus every mapping from document ID to FTS rowid.
+        cx = self.engine.cx
+        rows = cx.execute("SELECT id, share, contents, rowid FROM fts").fetchall()
+        keys = cx.execute("SELECT id, rid FROM fts_ids").fetchall()
+        if sorted(keys) != sorted((doc, rid) for doc, _, _, rid in rows):
+            raise ValueError("FTS key index mismatch")
+        return [(doc, (share, contents)) for doc, share, contents, _ in rows]
+
+    def read(self, key):
+        qid, binding, expected = self.queries[key]
+        form = cells.forms_of(self.engine, qid)[0]
+        actual = cells.call_form(self.engine, form, binding)
+        problems = cells.check_results("aligned", [binding], [actual], [expected])
+        if problems:
+            raise ValueError(f"wrong answer for {key}: {problems[0]}")
+        if sorted(self.engine.match_all(binding)) != expected["ids"]:
+            raise ValueError(f"wrong match set for {key}")
+        return True
+
+
+def read_plan(directory, clients):
+    profile = data.PROFILES[PROFILE]
+    corpus = directory / data.CORPUS
+    ids, df, pivots = data.corpus_stats(corpus, data.SEED, 4 * profile["per_class"] + 10)
+    qrels = data.read_qrels(directory / data.QRELS)
+    judged = [
+        (row, qid, text) for row, (qid, text) in enumerate(data.read_queries(directory / data.QUERIES)) if qid in qrels
+    ]
+    sample = data.scored_sample(judged)
+    bindings = data.draw_bindings(ids, df, pivots, data.SEED, profile, sample)
+    # The lane samples T02 for qualification. Here the corpus is small enough to check every set.
+    expected = data.expected_sets(
+        corpus, ids, df, bindings, data.SEED, len(sample), profile["floor"], profile["per_class"]
+    )
+    counts = {qid: profile["per_class"] for qid in CLASSES}
+    counts["T01"] = 10 * profile["per_decile"]
+    counts["T02"] = len(sample)
+    queries = {}
+    for qid, count in counts.items():
+        if not count or len(bindings[qid]) != count or len(expected[qid]) != count:
+            raise ValueError(f"wrong binding or answer count for {qid}")
+        for i, (binding, answer) in enumerate(zip(bindings[qid], expected[qid], strict=True)):
+            if answer["ids"] is None or len(answer["ids"]) != answer["total"]:
+                raise ValueError(f"missing complete match set for {qid}, {i}")
+            queries[qid, i] = (qid, binding, answer)
+    keys = list(queries)
+    streams = [[(key, True) for key in keys[i:] + keys[:i]] for i in range(clients)]
+    return queries, streams, counts, expected
+
+
+def store(root, backend, docs, queries):
+    engine = ENGINES[backend]
+    directory = root / "store"
+    directory.mkdir()
+    loader = engine(durability="bounded", config="aligned", dataset="nq")
+    loader.fresh = True
+    try:
+        loader.open(None, str(directory), True)
+        loader.ingest_rows(loader.prepare_rows(docs, str(directory)), str(directory))
+        if loader.count() != len(docs):
+            raise ValueError("wrong load count")
+    finally:
+        loader.close()
+
+    @contextmanager
+    def connect():
+        # The regular cell open copies a store. Connect directly to the single freshly loaded file.
+        client = engine(durability="bounded", config="aligned", dataset="nq")
+        client.path = loader.path
+        client.BUSY_TIMEOUT_S = driver.DEADLINE
+        try:
+            client.client_connect(False)
+            settings = client.settings()
+            timeout = client.cx.execute("PRAGMA busy_timeout").fetchall()[0][0]
+            if (
+                settings["journal_mode"] != "WAL"
+                or settings["synchronous"] != "NORMAL"
+                or timeout != driver.DEADLINE * 1000
+                or client.version() != f"{backend} {VERSIONS[backend]}"
+            ):
+                raise ValueError(f"unexpected {client.version()} settings: {settings}, timeout={timeout}")
+            yield Session(client, queries), client.cx
+        finally:
+            client.close()
+
+    return connect
+
+
+def trial(root, backend, clients):
+    root.mkdir()
+    data.write_synthetic(root, PROFILE)
+    directory = root / "nq"
+    docs = data.prep_docs(directory / data.CORPUS)
+    initial = {doc: (share, data.flat_text(title, text)) for doc, share, title, text in docs}
+    if len(initial) != len(docs):
+        raise ValueError("duplicate document ID")
+    queries, streams, counts, expected = read_plan(directory, clients)
+    connect = store(root, backend, docs, queries)
+    trace = []
+    result = driver.run_trial(connect, "read", initial, streams, initial, trace=trace)
+    observed = None
+    try:
+        with connect() as (session, _):
+            observed = driver.snapshot(session)
+    except Exception as exc:
+        result["errors"].append(f"reopen check: {type(exc).__name__}: {exc}")
+    else:
+        if observed != initial:
+            result["errors"].append("reopened snapshot mismatch")
+    reopened = observed == initial
+    result["ok"] = result["ok"] and reopened and result["final_snapshots_verified"] == clients
+    snapshot = {"docs": len(initial), "sha256": digest(initial)}
+    return {
+        "backend": backend,
+        "version": VERSIONS[backend],
+        "lane": "text_search",
+        "cell": "aligned",
+        "dataset": "nq",
+        "profile": PROFILE,
+        "generator_kind": "standin",
+        "client_model": "one thread per connection",
+        "deadline_s": driver.DEADLINE,
+        "binding_counts": counts,
+        "answers_sha256": digest(expected),
+        "initial": snapshot,
+        "expected": snapshot,
+        "observed": {"docs": len(observed), "sha256": digest(observed)} if observed is not None else None,
+        "reopened_verified": reopened,
+        "trace": trace,
+        **result,
+    }
+
+
+def pilot(clients, backend="sqlite"):
+    if clients not in driver.COUNTS:
+        raise ValueError(f"client count must be one of {driver.COUNTS}")
+    if backend not in VERSIONS:
+        raise ValueError(f"unknown text search backend {backend}")
+    with tempfile.TemporaryDirectory(dir="/tmp") as temp:
+        result = trial(Path(temp) / "data", backend, clients)
+    yield result
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--backend", choices=VERSIONS, default="sqlite")
+    parser.add_argument("--clients", type=int, choices=driver.COUNTS, nargs="+", default=driver.COUNTS)
+    args = parser.parse_args()
+    table_engines.install_term_handlers()
+    ok = True
+    for count in args.clients:
+        for result in pilot(count, args.backend):
+            print(json.dumps(result), flush=True)
+            ok &= result["ok"]
+    return 0 if ok else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

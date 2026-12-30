@@ -122,7 +122,7 @@ Each row counts deployments in one suite of the [small study](../research/studie
 | `kv` | YCSB | 10 | 10 | 6 |
 | `lifecycle` | steady state | 10 | 0 | 0 |
 | `ts` | time series | 11 | 2 | 2 |
-| `text` | search | 10 | 10 | 0 |
+| `text` | search | 10 | 10 | 2 |
 | `graph` | OLTP | 11 | 2 | 2 |
 | `graph` | OLAP | 11 | 2 | 2 |
 | `graph_lsqb` | LSQB | 11 | 2 | 2 |
@@ -130,7 +130,7 @@ Each row counts deployments in one suite of the [small study](../research/studie
 | `graph_snb_bi` | SNB BI | 10 | 0 | 0 |
 | `cross_model` | linked | 10 | 0 | 0 |
 | `vector` | vector | 11 | 2 | 2 |
-| Total | | 151 | 54 | 24 |
+| Total | | 151 | 54 | 26 |
 
 The table analytics row counts the [stand-in and SF1 checks](#concurrent-table-analytics) for SQLite, PostgreSQL, HumemDB embedded, and DuckDB. The separate HumemDB HTTP checks and the PostgreSQL key-value pilot fall outside this roster.
 
@@ -311,6 +311,15 @@ uv run --no-project --with sqlean.py==3.55.0 python -I experiments/multi_client_
 The table pilot uses the same driver and the table lane’s `point_read` and `read_modify_write` statements. Each workload starts with a fresh WAL file containing 100 orders and 50 customers. One, two, or four threads each open their own connection with `synchronous=NORMAL` and a five-second busy timeout. Each client makes 16 requests. Reads use a seeded sample of order keys and check every returned row. Writers either use separate sets of 16 orders per client or all update order zero.
 
 Each transaction takes the writer lock with `BEGIN IMMEDIATE`, looks up the customer by order key, adds one to the order price, and subtracts one from the customer balance. The driver compares every order and customer against the expected state after all requests succeed. Separate tests hold the writer lock to check that each blocked client stops at its first busy response and reject the second update to check rollback of the first. The small fixture covers these two table operations. TPC-C needs a separate pilot.
+
+### Text search
+
+The existing `T02` adapter uses separate processes. This pilot gives each thread its own connection to the same store. Each client runs the aligned queries `T01` through `T07` on a shared synthetic corpus. The pilot checks the returned IDs and counts against the reference and compares the full set of matches for each query. It checks the stored documents again after reopening. Both adapters use SQLite FTS5 in this configuration. The pilot does not score ranking quality or cover vendor analyzers, hybrid retrieval, or visibility after writes.
+
+```sh
+uv run --no-project --with sqlean.py==3.55.0 python -I experiments/multi_client_text_reads.py --backend sqlite --clients 1 2 4
+uv run --no-project --with humemdb==0.10.0 python -I experiments/multi_client_text_reads.py --backend humemdb --clients 1 2 4
+```
 
 ### Document analytics
 

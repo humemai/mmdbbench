@@ -117,6 +117,13 @@ def matrix():
                 )
                 if analytics:
                     reads, missing = "TPC-H Q1-Q22 (stand-in)", ""
+                graph = (lane, suite, backend) == ("graph", "OLTP", "humemdb")
+                vector = lane == "vector" and backend == "humemdb"
+                if graph:
+                    reads, missing = "G01-G05 (micro)", "G10-G14 writes"
+                if vector:
+                    reads, missing = "indexed L2 search (synthetic)", "add, replace and visibility"
+                read_pilot = analytics or graph or vector
                 candidate = bool(reads or writes)
                 view_repeat = lane == "graph" and backend.endswith("_nogav") and suite == "OLTP"
                 if view_repeat:
@@ -142,12 +149,12 @@ def matrix():
                     "client_model": (
                         "threads, independent cursors" if backend == "duckdb" else "threads, independent sessions"
                     )
-                    if analytics
+                    if read_pilot
                     else client_model(lane, cls)
                     if candidate
                     else "unverified",
                     "restriction": restriction(lane, backend, candidate),
-                    "pilot": reads if analytics else checked,
+                    "pilot": reads if read_pilot else checked,
                 }
 
 

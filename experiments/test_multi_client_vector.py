@@ -1,0 +1,79 @@
+"""Exercise the shared HumemDB vector index and distinguish misses from invalid results."""
+
+from pathlib import Path
+import sys
+
+import numpy as np
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import multi_client_vector as vector  # noqa: E402
+
+
+@pytest.fixture
+def database():
+    pytest.importorskip("humemdb")
+
+
+@pytest.mark.parametrize("count", vector.driver.COUNTS)
+def test_shared_snapshot(count, database):
+    row = vector.pilot(count)
+    assert row["ok"], row
+    assert row["connections"] == row["final_snapshots_verified"] == count
+    assert row["planned"] == row["attempted"] == row["successful"] == count * vector.REQUESTS
+    assert 1 <= row["peak_in_flight"] <= count
+    assert vector.scoring.TARGET <= row["recall10"] <= 1
+
+
+def test_disjoint_bindings_and_exact_truth():
+    base, queries, truth, streams = vector.plans(4)
+    keys = [key for stream in streams for key, _ in stream]
+    assert sorted(keys) == list(range(64))
+    assert len(np.unique(queries, axis=0)) == len(keys)
+    for key in keys:
+        distances = np.sum((base.astype(np.float64) - queries[key]) ** 2, axis=1)
+        assert truth[key] == set(np.argsort(distances)[:10])
+
+
+@pytest.mark.parametrize("ids", [list(range(9)), [0] * 10, [*range(9), -1], [*range(9), 128]])
+def test_invalid_results_stop_each_client(monkeypatch, ids, database):
+    monkeypatch.setattr(vector.engines.HumemDB, "search", lambda self, query, k: ids)
+    row = vector.pilot(2)
+    assert not row["ok"]
+    assert row["failed"] == row["attempted"] == 2
+    assert row["unfinished"] == 30
+    assert row["recall10"] is None
+    assert all("invalid top-10" in error for error in row["errors"])
+
+
+@pytest.mark.parametrize("approximate", [False, True])
+def test_one_swapped_answer_cannot_hide_behind_mean_recall(monkeypatch, database, approximate):
+    base, queries, truth, streams = vector.plans(4)
+    first = streams[0][0][0]
+    other = streams[1][0][0]
+
+    def swapped(self, query, k):
+        key = np.flatnonzero(np.all(queries == query, axis=1)).item()
+        ids = sorted(truth[other if key == first else key])
+        if key == first and approximate:
+            ids[-1] = min(set(range(len(base))) - truth[other])
+        return ids
+
+    monkeypatch.setattr(vector.engines.HumemDB, "search", swapped)
+    row = vector.pilot(4)
+    assert not row["ok"] and row["failed"] == 1
+    assert any("different query" in error for error in row["errors"])
+
+
+def test_wrong_neighbors_lower_recall(monkeypatch, database):
+    base, queries, truth, _ = vector.plans(1)
+
+    def wrong(self, query, k):
+        key = np.flatnonzero(np.all(queries == query, axis=1)).item()
+        return sorted(truth[key])[: k - 1] + [min(set(range(len(base))) - truth[key])]
+
+    monkeypatch.setattr(vector.engines.HumemDB, "search", wrong)
+    row = vector.pilot(1)
+    assert not row["ok"]
+    assert row["successful"] == row["planned"]
+    assert row["recall10"] == 0.9

@@ -18,7 +18,7 @@ The [coverage table](docs/coverage.md) shows the operations tested in each workl
 2. Follow the [reproduction guide](docs/reproduce-next.md) to [verify the datasets](experiments/tools/CHECKS.md) and [start or resume calibration](docs/reproduce-next.md#mixed-parallel-pass-one-queue-over-several-lanes). The harness and adapters are in [`experiments/`](experiments/).
 3. Use the [result schema](docs/results-schema.md) to check answers, latency, memory, disk use, and [CPU accounting](docs/results-schema.md#shared-cgroup-accounting).
 
-The next small pass uses one client per test. [Concurrent client checks](docs/multi-client.md#concurrent-workload-coverage) and [sustained vector updates](docs/streaming-vector.md) are separate studies.
+The next small pass uses one client per test. Separate studies cover [concurrent clients](docs/multi-client.md#concurrent-workload-coverage), including [graph and vector reads](docs/multi-client.md#concurrent-graph-and-vector-reads), and [sustained vector updates](docs/streaming-vector.md).
 
 ## Cite and contribute
 

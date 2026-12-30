@@ -52,8 +52,14 @@ def test_matrix_matches_kit_deployments():
         ("table", "OLAP", "duckdb"): "TPC-H Q1-Q22 (stand-in)",
         ("table", "OLAP", "humemdb"): "TPC-H Q1-Q22 (stand-in)",
         ("table", "OLAP", "postgresql"): "TPC-H Q1-Q22 (stand-in)",
+        ("graph", "OLTP", "humemdb"): "G01-G05 (micro)",
+        ("vector", "vector", "humemdb"): "indexed L2 search (synthetic)",
     }
     for r in rows:
+        if (r["lane"], r["suite"], r["backend"]) in {("graph", "OLTP", "humemdb"), ("vector", "vector", "humemdb")}:
+            assert r["adapter"] == "path present" and r["missing_concurrent_path"]
+            assert r["client_model"] == "threads, independent sessions"
+            assert not r["concurrent_writes"]
         if r["suite"] == "OLAP":
             if r["lane"] == "table" and r["backend"] in {"sqlite", "humemdb", "duckdb", "postgresql"}:
                 assert r["adapter"] == "path present" and not r["missing_concurrent_path"]

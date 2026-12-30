@@ -62,6 +62,8 @@ def test_matrix_matches_kit_deployments():
         ("graph_lsqb", "LSQB", "ladybugdb"): "LSQB Q1-Q9 (smoke)",
         ("vector", "vector", "sqlite_vec1"): "indexed L2 search (synthetic)",
         ("vector", "vector", "humemdb"): "indexed L2 search (synthetic)",
+        ("document", "OLAP", "sqlite"): "D08-D19 (synthetic)",
+        ("document", "OLAP", "humemdb"): "D08-D19 (synthetic)",
         ("ts", "time series", "sqlite"): "time windows (stand-in), disjoint append steps",
         ("ts", "time series", "humemdb"): "time windows (stand-in), disjoint append steps",
     }
@@ -82,9 +84,13 @@ def test_matrix_matches_kit_deployments():
             assert r["missing_concurrent_path"] == "visibility during ordered appends"
             assert r["restriction"] == "one writer at a time"
         if r["suite"] == "OLAP":
-            if (r["lane"] == "table" and r["backend"] in {"sqlite", "humemdb", "duckdb", "postgresql"}) or (
-                r["lane"] == "graph" and r["backend"] in {"humemdb", "ladybugdb"}
-            ):
+            pilots = {
+                "table": {"sqlite", "humemdb", "duckdb", "postgresql"},
+                "graph": {"humemdb", "ladybugdb"},
+                "document": {"humemdb", "sqlite"},
+            }
+            if r["backend"] in pilots[r["lane"]]:
+                assert not r["concurrent_writes"] and r["inapplicable"] == "writes"
                 assert r["adapter"] == "path present" and not r["missing_concurrent_path"]
                 assert r["client_model"] == (
                     "threads, independent cursors" if r["backend"] == "duckdb" else "threads, independent sessions"

@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import select
 import signal
+import stat
 import sys
 import tempfile
 import time
@@ -116,8 +117,25 @@ def load_guard(limit_s):
             events = select.poll()
             events.register(read, select.POLLIN)
             if not events.poll(max(0, deadline - time.monotonic()) * 1000):
+                # Container init may exit as soon as the driver is killed.
+                # Try its log pipe first without blocking or changing the
+                # driver's descriptor flags. Logging must never delay the kill.
+                message = f"TPC-H load over cap ({limit_s} s)\n".encode()
+                regular = False
+                try:
+                    mode = os.fstat(2).st_mode
+                    regular = stat.S_ISREG(mode)
+                    if stat.S_ISFIFO(mode):
+                        pipe = os.open("/proc/self/fd/2", os.O_WRONLY | os.O_NONBLOCK)
+                        try:
+                            os.write(pipe, message)
+                        finally:
+                            os.close(pipe)
+                except OSError:
+                    pass
                 table_driver._pidfd_send_signal(parent, signal.SIGKILL)
-                os.write(2, f"TPC-H load over cap ({limit_s} s)\n".encode())
+                if regular:
+                    os.write(2, message)
         except BaseException:
             os._exit(1)
         os._exit(0)

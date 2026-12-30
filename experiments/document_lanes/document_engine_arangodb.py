@@ -3,7 +3,7 @@ through the document API of the server, one native form per cell.
 
 This is one engine among the peers of the lane. Nothing here is a claim about its quality: it records what the class does and why.
 
-Roster and pin: image `arangodb@sha256:93c1d1d3...` (3.12.15, COMPARATORS.md), Python client `python-arango==8.3.8` (an HTTP client: the engine has no in-process mode).
+Roster and pin: image `arangodb@sha256:93c1d1d3...` (3.12.15, COMPARATORS.md), Python client `python-arango==8.4.0` (an HTTP client: the engine has no in-process mode).
 Registered in `document_engines.py` (`ENGINES`); every cell the class cannot answer ends `cannot express` with the error text, never a missing row.
 
 What is chosen, and why (the same tuning rules as every engine of the lane, PREREG section 3):

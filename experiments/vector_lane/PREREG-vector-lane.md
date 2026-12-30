@@ -45,7 +45,7 @@ Refs #118, #195, #265. This file is committed before any code of the harness. Ev
 | `redis` | Redis 8.12.0 (container pinned by digest), HNSW index of the search module | added by section 11; `ef_runtime` is the breadth |
 | `mongodb` | MongoDB 9.0.8 with mongot 1.79.1 (image built from pinned digests), vector search index | added by section 11; `numCandidates` is the breadth |
 | `arangodb` | ArangoDB 3.12.14 (container pinned by digest), vector index | added by section 11; `nProbe` is the breadth |
-| `ladybugdb` | LadybugDB 0.24.0 embedded, `vector` extension (two-layer HNSW) | added by section 11; `efs` is the breadth; offers L2 and cosine only |
+| `ladybugdb` | LadybugDB 0.24.1 embedded, `vector` extension (two-layer HNSW) | added by section 11; `efs` is the breadth; offers L2 and cosine only |
 | `tiervec` | extension point | no installable release is read here; the class exists, raises `NotInstalled`, and is not scheduled |
 
 The metric of each cell is the dataset's own metric when the engine offers it: ArcadeDB `DOT_PRODUCT`, `EUCLIDEAN` and `COSINE`, DuckDB `ip`, `l2sq` and `cosine`, pgvector `vector_ip_ops`, `vector_l2_ops` and `vector_cosine_ops`. A different metric is a different problem and is never substituted. For `sift1m` the engines get the L2 metric, and for `deep96` the cosine metric.

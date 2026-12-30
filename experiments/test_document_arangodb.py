@@ -226,7 +226,7 @@ def test_the_class_says_what_it_chose():
         "anchored `LIKE`",
         "check cell",
         "waitForSync=true",
-        "python-arango==8.3.8",
+        "python-arango==8.4.0",
         "one engine among the peers",
     ):
         assert token in doc, token

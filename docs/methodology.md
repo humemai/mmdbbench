@@ -46,7 +46,7 @@ This common ceiling leaves room outside the heap, following [Elastic's sizing gu
 | Deployment | Settings to verify |
 | --- | --- |
 | ArcadeDB JVM | Embedded `heap_size`. The [server](../experiments/arcadedb_build.py) passes `-Xmx` in `JAVA_OPTS` and clears `ARCADEDB_OPTS_GC`. |
-| ArcadeDB Native | The server and embedded isolate use the same `-Xmx` for their [managed heaps](https://www.graalvm.org/latest/reference-manual/native-image/optimizations-and-performance/MemoryManagement/). |
+| ArcadeDB Native | The server and embedded isolate use the same `-Xmx` for their [managed heaps](https://www.graalvm.org/latest/reference-manual/native-image/optimizations-and-performance/MemoryManagement/). Before the first embedded open, the harness replaces inherited heap options in `ARCADEDB_NATIVE_ISOLATE_ARGS` with the registered settings. |
 | Neo4j | Set only `server.memory.heap.max_size` for heap, including import. Use the pinned cache recommendation where available, otherwise a quarter of the budget. Lifecycle and Neo4j with Qdrant always use a quarter. Reserve the startup minimum, or the full budget with Qdrant. |
 | Elasticsearch | Single node with only `-Xmx` in `ES_JAVA_OPTS`. Record initial and maximum sizes and the [resize warning](https://www.elastic.co/docs/deploy-manage/deploy/self-managed/bootstrap-checks#heap-size) if logged. |
 

@@ -40,6 +40,49 @@ def reset(monkeypatch):
     return install
 
 
+@pytest.mark.parametrize("opener", ["create_database", "open_database"])
+def test_native_first_open_uses_the_registered_heap(reset, monkeypatch, opener):
+    seen = []
+    native = _fake("arcadedb", __backend__="native")
+    setattr(native, opener, lambda **kwargs: seen.append(AI.effective_native_args()))
+    reset(arcadedb=native)
+    monkeypatch.setattr(AI, "_isolate_created", False)
+    monkeypatch.setenv(
+        AI.NATIVE_ENV,
+        "-Xmx512m -Xms64m -Dlog=keep -XX:MaximumHeapSizePercent=75 -XX:MaxRAM=2g -Xmx2g -Darcadedb.txWalFlush=0 "
+        "-Xmn4g -XX:MaxNewSize=4g -XX:MaximumYoungGenerationSizePercent=60",
+    )
+    kwargs = {"heap_size": "1g", "jvm_args": "-Darcadedb.txWalFlush=1"}
+    getattr(AI.load(), opener)(jvm_kwargs=kwargs)
+    # The independent durability check must still be able to see a conflicting property.
+    assert seen == ["-Dlog=keep -Darcadedb.txWalFlush=0 -Xmx1g"]
+
+
+def test_native_without_a_registered_maximum_preserves_the_environment():
+    args = "-Xmx512m -Xms64m -Dlog=keep"
+    assert AI.apply_native(environ={AI.NATIVE_ENV: args}) == args
+
+
+def test_native_cpu_audit_applies_the_same_heap_before_open(reset, monkeypatch, tmp_path):
+    import audit_cell_cores as audit
+
+    seen = []
+
+    def create(*a, **k):
+        seen.append(AI.effective_native_args())
+        return types.SimpleNamespace(command=lambda *a: None, insert_many=lambda *a, **k: None)
+
+    reset(arcadedb=_fake("arcadedb", __backend__="native", create_database=create))
+    monkeypatch.setattr(AI, "_isolate_created", False)
+    monkeypatch.setenv(AI.NATIVE_ENV, "-Xms64m -Xmx512m")
+    monkeypatch.setattr(importlib.metadata, "version", lambda dist: "test")
+    monkeypatch.setattr(sys, "path", list(sys.path))
+    out = {}
+    env = dict(out=out, sys=sys, here=str(tmp_path), threads=lambda: 1, load4=lambda fn: None, range=lambda n: ())
+    exec(audit.SCOPE_PROBES["arcadedb-native"], env)
+    assert seen == out["native_heap_args"] == [f"-Xmx{audit.HEAP}"]
+
+
 def test_new_name_wins_when_both_exist(reset):
     new, old = _fake("arcadedb", __backend__="jvm"), _fake("arcadedb_embedded")
     reset(arcadedb=new, arcadedb_embedded=old)

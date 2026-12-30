@@ -44,7 +44,8 @@ import time
 import urllib.request
 import uuid
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+EXPERIMENTS = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, EXPERIMENTS)
 import arango_common  # noqa: E402
 import humemdb_pin  # noqa: E402
 import vendor_memory  # noqa: E402
@@ -942,9 +943,17 @@ out = {'cpu_count': os.cpu_count(), 'affinity': len(os.sched_getaffinity(0)), 'c
 """ % (LOAD_CLIENTS, LOAD_SECS)
 
 ARCADE_SCOPE = r"""
-import arcadedb, importlib.metadata as m
+import importlib.metadata as m
+sys.path.insert(0, %(root)r)
+import _arcadedb_import
+arcadedb = _arcadedb_import.load()
 out['version'] = m.version('%(dist)s')
 db = arcadedb.create_database(here + '/adb', jvm_kwargs={'heap_size': '%(heap)s'}); out['threads_idle'] = threads()
+if '%(dist)s' == 'arcadedb':
+    args = (_arcadedb_import.effective_native_args() or '').split()
+    out['native_heap_args'] = [arg for arg in args if arg.startswith(('-Xmx', '-Xms'))]
+    if out['native_heap_args'] != ['-Xmx%(heap)s']:
+        raise RuntimeError('unexpected ArcadeDB Native heap arguments')
 db.command('sql', 'create document type T')
 db.command('sql', 'create property T.i LONG')
 db.insert_many('T', [{'i': i} for i in range(200000)], parallel=True)
@@ -995,8 +1004,8 @@ def make():
     return lambda: c.execute('MATCH (n:N) WHERE n.id % 7 = 0 RETURN count(n), sum(n.id)').get_next()
 load4(make)
 """,
-    "arcadedb-jvm": ARCADE_SCOPE % {"heap": HEAP, "dist": "arcadedb-jvm"},
-    "arcadedb-native": ARCADE_SCOPE % {"heap": HEAP, "dist": "arcadedb"},
+    "arcadedb-jvm": ARCADE_SCOPE % {"heap": HEAP, "dist": "arcadedb-jvm", "root": EXPERIMENTS},
+    "arcadedb-native": ARCADE_SCOPE % {"heap": HEAP, "dist": "arcadedb", "root": EXPERIMENTS},
     "humemdb": """
 import humemdb, importlib.metadata as m
 out['version'] = m.version('humemdb')

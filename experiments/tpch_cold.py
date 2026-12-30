@@ -35,7 +35,7 @@ class HTTP(table.hdb.HumemDBEngine):
         # A scoped driver can read both host PIDs directly. The container pilot
         # instead needs the host relay above to resolve the private namespace.
         if cell_budget.hostjob.DRIVER_SCOPE_ENV in os.environ:
-            self.server_member = cell_budget.check_driver(os.environ, os.getpid(), server_pid=pid)["server"]
+            self.server_member = cell_budget.scoped_pair(pid)["server"]
 
     def upload_store(self, suite, store):
         import humemdb

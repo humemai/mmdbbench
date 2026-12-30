@@ -937,7 +937,7 @@ def run_envelope(
             member = getattr(eng, "server_member", None)
             if not member:
                 raise cell_budget.Rejected("missing shared server placement")
-            row["scoped_server"] = member
+            row["scoped_server"] = dict(member)
         for name in getattr(eng, "container_names", lambda: [getattr(eng, "cname", None)])():
             if name:
                 meter.add_container_name(name)
@@ -956,6 +956,16 @@ def run_envelope(
             # a write row says what the engine ran at: the class, the setting as read back, the loss window and the flag (design 3.0, 6.6)
             row.update(eng.durability_fields())
         row["settings_ok"] = ok
+        if scoped_service:
+            # The server was checked at startup, before the connection and settings reads.
+            # Compare the live pair with the original identities, not another startup record.
+            expected = row["scoped_server"]
+            current = cell_budget.scoped_pair(expected["pid"])
+            if current["server"]["start_ticks"] != expected["start_ticks"]:
+                raise ValueError("server process identity changed during engine open")
+            if current != {**row["driver_budget"], "server": expected}:
+                raise cell_budget.Rejected("driver or server budget changed during engine open")
+            row["driver_budget_rechecked"] = True
         if embedded_scope:
             try:
                 if cell_budget.driver_fields() != allocation:

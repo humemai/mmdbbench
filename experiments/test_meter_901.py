@@ -478,7 +478,25 @@ def test_embedded_clock_requires_one_process_and_short_parts(tmp_path, monkeypat
     assert meter.quota_parts == 1
 
 
-@pytest.mark.parametrize("case", ["ok", "changed", "missing", "served", "wrapper", "unscoped", "elsewhere"])
+@pytest.mark.parametrize(
+    "case",
+    [
+        "ok",
+        "changed",
+        "missing",
+        "served",
+        "wrapper",
+        "unscoped",
+        "elsewhere",
+        "pair",
+        "server-mask",
+        "lost-limit",
+        "server-group",
+        "driver-change",
+        "exited",
+        "replaced",
+    ],
+)
 def test_scheduled_table_scope(tmp_path, monkeypatch, case):
     monkeypatch.syspath_prepend(os.path.join(os.path.dirname(__file__), "table_lanes"))
     import table_cells as tc
@@ -503,11 +521,48 @@ def test_scheduled_table_scope(tmp_path, monkeypatch, case):
 
     monkeypatch.setattr(tc.cell_budget, "driver_fields", allocation)
 
+    paired = case in ("pair", "server-mask", "server-group", "driver-change", "exited", "replaced", "lost-limit")
+    member = {"pid": 42, "start_ticks": 123, "group": "/", "cpus": "0"}
+
+    def check_driver(env, pid, *, server_pid):
+        events.append("pair")
+        assert pid == os.getpid() and server_pid == member["pid"]
+        if case == "server-mask":
+            raise tc.cell_budget.Rejected("CPU mask changed")
+        if case == "exited":
+            raise FileNotFoundError("server exited")
+        if case == "lost-limit":
+            raise FileNotFoundError("no cpu.max")
+        current = dict(member)
+        if case == "server-group":
+            current["group"] = "/other"
+        if case == "replaced":
+            current["start_ticks"] += 1
+        return {"group": "/other" if case == "driver-change" else "/", "server": current}
+
+    monkeypatch.setattr(tc.cell_budget, "check_driver", check_driver)
+
+    def live_member(proc, pid):
+        assert pid == member["pid"]
+        if case == "exited":
+            raise FileNotFoundError("server exited")
+        return member
+
+    monkeypatch.setattr(tc.cell_budget, "_member", live_member)
+
     class Adapter(tc.engines.Engine):
-        klass = "served" if case == "served" else "in-process"
+        klass = "served" if case == "served" or paired else "in-process"
+        server_in_scope = paired
 
         def open(self, *args):
             events.append("open")
+            if paired:
+                self.server_member = dict(member)
+
+        def settings_ok(self):
+            if paired:
+                events.append("settings")
+            return super().settings_ok()
 
         def version(self):
             return "test"
@@ -528,23 +583,33 @@ def test_scheduled_table_scope(tmp_path, monkeypatch, case):
     monkeypatch.setitem(tc.engines.ENGINES, "fixture", Adapter)
     cell = dict(lane=tc.LANE_OLTP, backend="fixture", durability_class="-")
     engine = Wrapper() if case == "wrapper" else Adapter()
-    failed = case in ("changed", "missing", "elsewhere")
+    failed = case in ("changed", "missing", "elsewhere", "server-mask", "server-group", "driver-change", "lost-limit")
     slot = str(tmp_path / "cap")
     monkeypatch.setenv(tc.core.CAP_SLOT_ENV, slot)
     monkeypatch.setattr(tc.core, "child_slot", lambda: None)
     monkeypatch.setattr(tc.core.cell_limit, "passed", lambda self: failed)
     monkeypatch.setattr(mp.Meter, "SCOPE_MIN_PART_S", 0)
     row = tc.run_limited(cell, engine, None, None, "0", lambda *a, **kw: None, False, query, cold_start=False)
-    if case in ("changed", "missing", "elsewhere"):
-        assert events == (["check"] if case == "elsewhere" else ["check", "open", "check", "close"])
+    if paired:
+        assert row["scoped_server"] == member
+        assert events[:4] == ["check", "open", "settings", "pair"]
+        assert events[4:] == (["query", "close"] if case == "pair" else ["close"])
+    if failed:
+        if not paired:
+            assert events == (["check"] if case == "elsewhere" else ["check", "open", "check", "close"])
         assert not row["valid"] and row["invalid_reason"] == tc.core.sq.DRIVER_BUDGET
         assert "cpu_window_s" not in row and "driver_budget_rechecked" not in row
         run = object.__new__(driver.Run)
         run.slot_path, run.capped, run.capped_scope = slot, 1, "cell"
         partial = run.capped_row()
         assert not partial["valid"] and driver.judge(partial, {}) == tc.core.sq.DRIVER_BUDGET
-    elif case == "ok":
-        assert events == ["check", "open", "check", "query", "close"]
+    elif case in ("exited", "replaced"):
+        assert row["outcome"] == "error" and row["valid"]
+        assert "driver_budget_rechecked" not in row
+        assert ("server exited" if case == "exited" else "identity changed") in row["error"]
+    elif case in ("ok", "pair"):
+        if not paired:
+            assert events == ["check", "open", "check", "query", "close"]
         assert row["driver_budget_rechecked"] and row["valid"]
         assert row["cpu_source"] == "shared_cgroup" and row["cpu_window_s"] == 0.0005
         assert "cpu_window_client_s" not in row and "cpu_window_server_s" not in row

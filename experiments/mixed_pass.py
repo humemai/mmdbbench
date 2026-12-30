@@ -303,6 +303,10 @@ class VectorLane:
             path = self.vm.cellmod.store.store_dir(root, arm, ds)
             if self.vm.engines.ENGINES[arm].COPY_KIND is None:
                 continue
+            # cmd_cell reports a capped or OOM build without opening a store.
+            limits = self.vm.limits
+            if limits.over_cap_record(self.a.workdir, limits.load_name(arm, ds)):
+                continue
             store = self.vm.cellmod.store
             # Stop before starting any lane if the stored build belongs to another release.
             try:

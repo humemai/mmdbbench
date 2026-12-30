@@ -912,6 +912,21 @@ def test_a_cell_the_schedule_does_not_run_needs_no_store(tmp_path):
     assert b.missing_stores() == {}
 
 
+@pytest.mark.parametrize("outcome", ["over cap", "out of memory"])
+def test_vector_preflight_keeps_recorded_failed_builds(tmp_path, outcome):
+    v = make_vector_lane(tmp_path, extra=["--store-root", str(tmp_path / "stores"), "--workdir", str(tmp_path)])
+    paths = v.missing_stores()
+    assert paths
+    for path in paths:
+        arm, ds = os.path.basename(os.path.dirname(path)), os.path.basename(path)
+        name = v.vm.limits.load_name(arm, ds)
+        core.write_json_atomic(
+            core.load_over_cap_path(str(tmp_path), name),
+            {"name": name, "outcome": outcome, "cap_s": 1, "error": outcome},
+        )
+    mp.check_stores([v])
+
+
 def test_a_vector_store_needs_its_payload_and_not_only_its_meta(tmp_path):
     v = make_vector_lane(tmp_path, extra=["--store-root", str(tmp_path / "stores")])
     store = v.vm.cellmod.store

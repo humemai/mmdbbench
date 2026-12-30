@@ -447,12 +447,33 @@ def draw_cm11(corpus, ops, seed):
     return binds, [{"exact": corpus.cm11(b["id"], b["q"])} for b in binds]
 
 
-def draw_params(root, profile, seed=SEED):
+VECTOR_OPS = ("CM01", "CM02", "CM03", "CM04", "CM07", "CM12")
+
+
+def add_tuning(params, golden, queries, exact):
+    """Match the scoring predicates and depth, changing only the query."""
+    tuning = {}
+    seen = {tuple(b["q"]) for op in (*VECTOR_OPS, "CM11") for b in params[op]}
+    seen.update(tuple(b["vector"]) for b in params["CM08"])
+    for op in VECTOR_OPS:
+        tuning[op] = []
+        for b in params[op]:
+            query = next(queries)
+            vector = tuple(query["q"])
+            if vector in seen:
+                raise SystemExit("duplicate tuning vector")
+            seen.add(vector)
+            tuning[op].append({**b, **query})
+    params["tuning"] = tuning
+    golden["tuning"] = {op: [{"exact": r} for r in exact(op, bs)] for op, bs in tuning.items()}
+
+
+def draw_params(root, profile, seed=SEED, *, disjoint_tuning=False):
     """The seeded bindings of every operation and the exact answers of the vector steps (the golden file). Write operations take distinct records."""
     import cross_model_real as real
 
     if real.is_real(root):
-        return real.draw_params_real(root, profile, seed)
+        return real.draw_params_real(root, profile, seed, disjoint_tuning=disjoint_tuning)
     pr = PROFILES[profile]
     corpus = Corpus(root)
     rng = random.Random(seed)
@@ -493,4 +514,12 @@ def draw_params(root, profile, seed=SEED):
     params["CM12"] = [{"q": _query(rng12, corpus)} for _ in range(k)]
     golden["CM12"] = [{"exact": corpus.topk(b["q"], CM12_K)} for b in params["CM12"]]
     params["answers_sha256"] = hashlib.sha256(json.dumps(golden, sort_keys=True).encode()).hexdigest()
+    if disjoint_tuning:
+        rng = random.Random(f"{seed}/calibration")
+        queries = ({"q": _query(rng, corpus)} for _ in range(k * len(VECTOR_OPS)))
+
+        def exact(op, bs):
+            return [corpus.topk(b["q"], op_k(op), b.get("year"), b.get("court")) for b in bs]
+
+        add_tuning(params, golden, queries, exact)
     return params, golden

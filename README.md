@@ -20,6 +20,8 @@ The [coverage table](docs/coverage.md) shows the operations tested in each workl
 
 The fresh comparison starts with all models at the small size, then repeats the same [one-, two-, and four-client tests](docs/multi-client.md) at large. Try the [graph, LSQB, and vector read checks](docs/multi-client.md#concurrent-graph-and-vector-reads) on small fixtures. The [26.12.1 kit](research/studies/small-pass-20261227/README.txt) reproduces the one-client setup. [Sustained vector updates](docs/streaming-vector.md) use a separate protocol.
 
+For a new cross-model study, [prepare separate tuning queries](docs/reproduce-next.md#disjoint-cross-model-tuning) before choosing a search setting.
+
 ## Cite and contribute
 
 Cite the version you used with its DOI from [Zenodo](https://doi.org/10.5281/zenodo.23481288). See [citation metadata](CITATION.cff), [how to report a correction](docs/contribute.md), and the [Apache 2.0 license](LICENSE).

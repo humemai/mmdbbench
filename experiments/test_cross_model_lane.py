@@ -1160,6 +1160,43 @@ def test_a_form_check_that_failed_on_recall_alone_is_flagged_for_a_new_form_chec
     ]
 
 
+def test_disjoint_tuning_uses_only_tuning_vectors_and_rejects_stale_forms(root, tmp_path, lanes):
+    cli = cross_model_cli
+    argv = ["prepare", "--data-root", root, "--work", str(tmp_path), "--disjoint-tuning"]
+    assert cli.main(argv) == 0
+    score, answers = cli.prepared(tmp_path)
+    tune, truth = cli.prepared(tmp_path, qualify=True)
+    old, old_answers = data.draw_params(root, "micro")
+    assert answers == old_answers
+    assert all(score[key] == value for key, value in old.items())
+    assert tune["CM08"] == score["CM08"]
+    assert [b["year"] for b in tune["CM02"]] == [b["year"] for b in score["CM02"]]
+    scored = {tuple(b["q"]) for op in cli.ceff.VECTOR_OPS for b in score[op]}
+    tuned = {tuple(b["q"]) for op in cli.ceff.VECTOR_OPS for b in tune[op]}
+    assert len(scored) == len(tuned) == 18 and scored.isdisjoint(tuned)
+    corpus = data.Corpus(root)
+    for op in cli.ceff.VECTOR_OPS:
+        for b, g in zip(tune[op], truth[op], strict=True):
+            assert g["exact"] == corpus.topk(b["q"], data.op_k(op), b.get("year"))
+    path = tmp_path / "forms_sqlite.json"
+    forms = {"CM01": {"method": "cm01"}}
+    path.write_text(json.dumps(forms))
+    with pytest.raises(SystemExit, match="different tuning split"):
+        cli.read_forms(path, score["split_sha256"])
+    forms["_split_sha256"] = score["split_sha256"]
+    path.write_text(json.dumps(forms))
+    assert cli.read_forms(path, score["split_sha256"]) == forms
+    with pytest.raises(SystemExit, match="different tuning split"):
+        cli.read_forms(path, None)
+    with pytest.raises(SystemExit, match="fresh work"):
+        cli.main(argv)
+    params = cli.read_json(tmp_path / "params.json")
+    params["tuning"]["CM01"][0]["q"] = score["CM01"][0]["q"]
+    (tmp_path / "params.json").write_text(json.dumps(params))
+    with pytest.raises(SystemExit, match="invalid cross-model tuning split"):
+        cli.prepared(tmp_path)
+
+
 def test_the_check_has_a_process_for_each_write_operation_and_removes_only_its_own_copies(
     tmp_path, root, lanes, monkeypatch
 ):

@@ -903,6 +903,18 @@ $CM analyze --data-root $ROOT --work $W --run-name 26.12.1
 
 `experiments/cross_model_lane/run_ab.sh` runs the same steps as one claim per phase for a host's Worker. The smoke runs every step on a tiny stand-in data root and prints one line per cell and engine from the rows it wrote (it is never a result of the study): `$CM smoke --work $HOME/build-scratch/cross_model_lane-smoke`. The adapter smoke of CI runs it per engine: `uv run --no-project python -I experiments/adapter_ci.py run --lane cross_model --backend humemdb`.
 
+### Disjoint cross-model tuning
+
+For a fresh study under [#1190](https://github.com/humemai/mmdbbench/issues/1190), use a new empty work directory and replace the preparation command above with:
+
+```bash
+$CM prepare --data-root "$ROOT" --work "$W" --disjoint-tuning
+```
+
+At the small size, this draws 20 tuning queries per operation for CM01, CM02, CM03, CM04, CM07, and CM12. It uses a separate seed, excludes the scoring IDs and all CM08 candidates, and keeps each binding’s predicates. It skips vectors already used and keeps the lowest eligible ID for each repeated vector. Plain preparation refuses to overwrite a saved split. The `tuning` entries in `params.json` and `golden.json.gz` hold these queries and their exact answers. The split digest covers both sets of bindings and answers. Qualification, planning, and execution reject forms from another split.
+
+The effort search, CM02 fallback, and vector form checks use the tuning queries. CM07 chooses effort with its read step. Read the tuning recall in the form’s effort record and the scoring recall in the run row. Report both where measured. Keep a scoring miss below mean recall 0.95 as a failure without retuning. Record the split in the registration before timing.
+
 ## Mixed parallel pass: one queue over several lanes
 
 The existing queue limits separate servers independently. For a fresh equal-budget comparison, [verify the whole deployment](methodology.md#memory-and-cores) before calibration. The driver checks one Docker snapshot for foreign containers. Label servers and helpers, including volume copies, with the study or the exact job under Humem Ops. A foreign container invalidates the attempt.

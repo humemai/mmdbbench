@@ -445,6 +445,8 @@ def execute(cell, eng, store, run_dir, forms, params, grader, claim_cpus, emit):
 
     def body(row, on_cap):
         row["generator_kind"] = params.get("generator", {}).get("kind")
+        if "split_sha256" in params:
+            row["split_sha256"] = params["split_sha256"]
         row["exec_t0"] = time.time()
         f = forms.get(op, {})
         if not f.get("method"):

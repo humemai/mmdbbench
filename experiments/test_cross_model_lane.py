@@ -1160,13 +1160,67 @@ def test_a_form_check_that_failed_on_recall_alone_is_flagged_for_a_new_form_chec
     ]
 
 
+def test_plain_prepare_recovers_an_interrupted_first_write(root, tmp_path, lanes):
+    params = tmp_path / "params.json"
+    params.write_text('{"CM01": [')
+    argv = ["prepare", "--data-root", root, "--work", str(tmp_path)]
+    assert cross_model_cli.main(argv) == 0
+    assert "CM01" in json.loads(params.read_text())
+    params.write_text("")
+    with pytest.raises(SystemExit, match="damaged parameters"):
+        cross_model_cli.main(argv)
+
+
+def test_disjoint_tuning_uses_only_tuning_vectors_and_rejects_stale_forms(root, tmp_path, lanes):
+    cli = cross_model_cli
+    argv = ["prepare", "--data-root", root, "--work", str(tmp_path), "--disjoint-tuning"]
+    assert cli.main(argv) == 0
+    with pytest.raises(SystemExit, match="existing disjoint tuning split"):
+        cli.main(argv[:-1])
+    score, answers = cli.prepared(tmp_path)
+    tune, truth = cli.prepared(tmp_path, qualify=True)
+    old, old_answers = data.draw_params(root, "micro")
+    assert answers == old_answers
+    assert all(score[key] == value for key, value in old.items())
+    assert tune["CM08"] == score["CM08"]
+    assert [b["year"] for b in tune["CM02"]] == [b["year"] for b in score["CM02"]]
+    scored = {tuple(b["q"]) for op in cli.ceff.VECTOR_OPS for b in score[op]}
+    tuned = {tuple(b["q"]) for op in cli.ceff.VECTOR_OPS for b in tune[op]}
+    assert len(scored) == len(tuned) == 18 and scored.isdisjoint(tuned)
+    corpus = data.Corpus(root)
+    for op in cli.ceff.VECTOR_OPS:
+        for b, g in zip(tune[op], truth[op], strict=True):
+            assert g["exact"] == corpus.topk(b["q"], data.op_k(op), b.get("year"))
+    path = tmp_path / "forms_sqlite.json"
+    forms = {"CM01": {"method": "cm01"}}
+    path.write_text(json.dumps(forms))
+    with pytest.raises(SystemExit, match="different tuning split"):
+        cli.read_forms(path, score["split_sha256"])
+    with pytest.raises(SystemExit, match="different tuning split"):
+        cli.cmd_plan(argparse.Namespace(work=tmp_path, backends="sqlite"))
+    forms["_split_sha256"] = {"sha256": score["split_sha256"]}
+    path.write_text(json.dumps(forms))
+    assert cli.read_forms(path, score["split_sha256"]) == forms
+    with pytest.raises(SystemExit, match="different tuning split"):
+        cli.read_forms(path, None)
+    with pytest.raises(SystemExit, match="fresh work"):
+        cli.main(argv)
+    params = cli.read_json(tmp_path / "params.json")
+    params["tuning"]["CM01"][0]["q"] = score["CM01"][0]["q"]
+    (tmp_path / "params.json").write_text(json.dumps(params))
+    with pytest.raises(SystemExit, match="invalid cross-model tuning split"):
+        cli.prepared(tmp_path)
+
+
+@pytest.mark.parametrize("disjoint", [False, True])
 def test_the_check_has_a_process_for_each_write_operation_and_removes_only_its_own_copies(
-    tmp_path, root, lanes, monkeypatch
+    tmp_path, root, lanes, monkeypatch, disjoint
 ):
     """A database in the process keeps the memory of a closed copy (embedded SurrealDB: 6 GB each), so five open databases in one check passed the 24 GB of a cell."""
     a = types.SimpleNamespace(
         work=str(tmp_path / "work"), backend="sqlite", data_root=root, cpus="0", mem_gb=1, durability=bc.BOUNDED
     )
+    a.disjoint_tuning = disjoint
     assert cross_model_cli.cmd_prepare(a) == 0
     ce.CmSQLite(cpus="0", mem_gb=1, durability=bc.BOUNDED).load(root, os.path.join(a.work, "store", "sqlite"))
     beside = tmp_path / "work" / "run" / "another_engine"  # its check runs at the same time in the same work folder
@@ -1198,6 +1252,10 @@ def test_the_check_has_a_process_for_each_write_operation_and_removes_only_its_o
     assert cross_model_cli.cmd_qualify(a) == 0
     with open(os.path.join(a.work, "forms_sqlite.json")) as f:
         forms = json.load(f)
+    assert all(isinstance(entry, dict) for entry in forms.values())
+    if disjoint:
+        params, _ = cross_model_cli.prepared(a.work)
+        assert forms["_split_sha256"] == {"sha256": params["split_sha256"]}
     assert {op: forms[op]["outcome"] for op in cc.OPS + [cc.TRIAL]} == dict.fromkeys(cc.OPS + [cc.TRIAL], "answered")
     writers = [line.split() for line in opened.read_text().splitlines() if " True " in line]
     assert len(writers) == len(cc.WRITES) + 1 == len({pid for pid, *_ in writers})  # CM10 is the last one

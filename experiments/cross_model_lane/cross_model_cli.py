@@ -19,6 +19,7 @@ Run with the engines' packages in one environment, for example
 
 import argparse
 import gzip
+import hashlib
 import importlib.util
 import json
 import os
@@ -67,6 +68,34 @@ def p(work, *a):
 def read_json(path, gz=False):
     with gzip.open(path, "rt") if gz else open(path) as fh:
         return json.load(fh)
+
+
+def split_digest(params, golden):
+    payload = json.dumps([params, golden], sort_keys=True).encode()
+    return hashlib.sha256(payload).hexdigest()
+
+
+def prepared(work, *, qualify=False):
+    params = read_json(p(work, "params.json"))
+    golden = read_json(p(work, "golden.json.gz"), gz=True)
+    split = params.pop("split_sha256", None)
+    if split is not None or "tuning" in params or "tuning" in golden:
+        if split != split_digest(params, golden) or "tuning" not in params or "tuning" not in golden:
+            raise SystemExit("invalid cross-model tuning split")
+        params["split_sha256"] = split
+        tuning, answers = params.pop("tuning"), golden.pop("tuning")
+        if qualify:
+            params.update(tuning)
+            golden.update(answers)
+    return params, golden
+
+
+def read_forms(path, split):
+    forms = read_json(path) if os.path.exists(path) else {}
+    expected = {"sha256": split} if split else None
+    if forms and forms.get("_split_sha256") != expected:
+        raise SystemExit(f"{path}: cached forms belong to a different tuning split")
+    return forms
 
 
 def open_or_close(eng, *args):
@@ -142,11 +171,31 @@ def cmd_prepare(a):
         print("inputs differ from their manifest, nothing is prepared:\n  " + "\n  ".join(probs))
         return 1
     os.makedirs(a.work, exist_ok=True)
-    params, golden = data.draw_params(a.data_root, man["profile"])
+    disjoint = getattr(a, "disjoint_tuning", False)
+    if disjoint and os.listdir(a.work):
+        raise SystemExit("disjoint tuning requires a fresh work directory")
+    params_path = p(a.work, "params.json")
+    if os.path.exists(params_path):
+        try:
+            previous = read_json(params_path)
+        except json.JSONDecodeError:
+            # A legacy first prepare could leave a partial file. Never replace
+            # unknown bindings alongside existing forms, answers or results.
+            if set(os.listdir(a.work)) != {"params.json"}:
+                raise SystemExit("damaged parameters alongside existing data, use a fresh work directory") from None
+        else:
+            if "split_sha256" in previous or "tuning" in previous:
+                raise SystemExit("refusing to overwrite an existing disjoint tuning split")
+    params, golden = data.draw_params(a.data_root, man["profile"], disjoint_tuning=disjoint)
     params["inputs_sha256"] = core.sha256_file(p(a.data_root, "inputs.json"))
     params["tables"] = man["tables"]
     params["generator"] = {k: man["generator"].get(k) for k in ("kind", "name", "seed", "n", "dim")}
-    json.dump(params, open(p(a.work, "params.json"), "w"), sort_keys=True)
+    if disjoint:
+        params["split_sha256"] = split_digest(params, golden)
+        print("disjoint tuning split", params["split_sha256"])
+    with open(params_path + ".tmp", "w") as fh:
+        json.dump(params, fh, sort_keys=True)
+    os.replace(params_path + ".tmp", params_path)
     with gzip.open(p(a.work, "golden.json.gz"), "wt") as fh:
         json.dump(golden, fh)
     print(
@@ -313,11 +362,15 @@ def cmd_qualify(a):
 
 
 def _qualify_body(a):
-    params = read_json(p(a.work, "params.json"))
-    golden = read_json(p(a.work, "golden.json.gz"), gz=True)
+    params, golden = prepared(a.work, qualify=True)
     man = read_json(p(a.data_root, "inputs.json"))
     fpath = p(a.work, f"forms_{a.backend}.json")
-    forms = read_json(fpath) if os.path.exists(fpath) else {}
+    split = params.get("split_sha256")
+    forms = read_forms(fpath, split)
+    if split and not forms:
+        # The watchdog can save an outcome before the first form check returns.
+        forms["_split_sha256"] = {"sha256": split}
+        core.write_json_atomic(fpath, forms)
     grader = cc.Grader(a.data_root, params, golden)
     store = p(a.work, "store", a.backend)
     eng = make_engine(a.backend, a)
@@ -453,9 +506,8 @@ def cmd_run_one(a):
         cell["backend"], a, bc.class_of_cell(cell["durability_class"])
     )  # a read-only cell has no class: its engine is opened in the default
     fpath = p(a.work, f"forms_{cell['backend']}.json")
-    forms = read_json(fpath) if os.path.exists(fpath) else {}
-    params = read_json(p(a.work, "params.json"))
-    golden = read_json(p(a.work, "golden.json.gz"), gz=True)
+    params, golden = prepared(a.work)
+    forms = read_forms(fpath, params.get("split_sha256"))
 
     def emit(row, hard):
         sys.stdout.write("ROW " + json.dumps(row, default=str) + "\n")
@@ -488,9 +540,11 @@ def _study_cells(a):
     only = set(a.only.split(",")) if a.only else None
     man = read_json(p(a.data_root, "inputs.json"))
     scale = cc.scale_name(man["profile"])
+    params_path = p(a.work, "params.json")
+    split = read_json(params_path).get("split_sha256") if os.path.exists(params_path) else None
     for b in a.backends.split(","):
         fp = p(a.work, f"forms_{b}.json")
-        forms = read_json(fp) if os.path.exists(fp) else {}
+        forms = read_forms(fp, split)
         for c in cc.cell_list([b], scale):
             if only and c["workload"] not in only:
                 continue
@@ -537,6 +591,11 @@ def cmd_solo(a):
 
 
 def cmd_plan(a):
+    params_path = p(a.work, "params.json")
+    if os.path.exists(params_path) and "split_sha256" in read_json(params_path):
+        params, _ = prepared(a.work)
+        for backend in a.backends.split(","):
+            read_forms(p(a.work, f"forms_{backend}.json"), params["split_sha256"])
     rows = core.read_rows(p(a.work, "rows.jsonl"))
     sched = core.build_schedule(
         core.plan_stats(
@@ -766,6 +825,9 @@ def parser():
     s.set_defaults(f=cmd_check_data)
     s = sub.add_parser("prepare")
     common(s)
+    s.add_argument(
+        "--disjoint-tuning", action="store_true", help="use separate tuning queries in a fresh work directory"
+    )
     s.set_defaults(f=cmd_prepare)
     s = sub.add_parser("load")
     common(s)

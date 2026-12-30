@@ -217,6 +217,48 @@ def test_prepare_draws_published_queries_and_exact_answers_deterministically(roo
     assert grader.seeds_ok("CM01", 0, exact[:9] + [63 if 63 not in exact else 62]) == (True, 0.9, "")
 
 
+def test_disjoint_tuning_reserves_the_cm08_pool(root, tmp_path, monkeypatch):
+    import random
+
+    with pytest.raises(SystemExit, match="unused queries"):
+        data.draw_params(root, "slice", disjoint_tuning=True)
+    # One binding per operation needs 6 scoring, 40 reserved, and 6 tuning IDs.
+    monkeypatch.setitem(data.PROFILES, "slice", {"ops": 1})
+    case = tmp_path / "case"
+    shutil.copytree(root, case, copy_function=shutil.copy)
+    q = np.random.default_rng(42).normal(size=(52, DIM)).astype("<f4")
+    with (case / "load/queries.bin").open("wb") as fh:
+        fh.write(struct.pack("<II", 52, DIM))
+        q.tofile(fh)
+    with (case / "load/gt_1M.bin").open("wb") as fh:
+        fh.write(struct.pack("<II", 52, N))
+        top = real.topk_batch(real.RealCorpus(case).mm, q, N)
+        np.array(top, dtype="<u4").tofile(fh)
+        np.zeros((52, N), dtype="<f4").tofile(fh)
+    params, golden = data.draw_params(case, "slice", disjoint_tuning=True)
+    ops = data.VECTOR_OPS
+    scored = {params[op][0]["query_index"] for op in ops}
+    left = sorted(set(range(52)) - scored)
+    random.Random(f"{data.SEED}/CM08").shuffle(left)
+    tuned = [params["tuning"][op][0]["query_index"] for op in ops]
+    available = sorted(left[40:])
+    assert tuned == random.Random(f"{data.SEED}/calibration").sample(available, len(ops))
+    assert len(set(tuned)) == len(ops)
+    corpus = real.RealCorpus(case)
+    for op, idx in zip(ops, tuned, strict=True):
+        b = params["tuning"][op][0]
+        assert b["q"] == q[idx].tolist()
+        assert golden["tuning"][op][0]["exact"] == corpus.topk(b["q"], data.op_k(op), b.get("year"))
+
+
+def test_tuning_keeps_first_unused_id_for_each_distinct_vector():
+    params = {op: [{"q": [i, 0.0]}] for i, op in enumerate((*data.VECTOR_OPS, "CM11"))}
+    params["CM08"] = [{"vector": [7, 0.0]}]
+    q = np.array([[0, -0.0], [8, 0.0], [8, -0.0], [7, 0.0], [9, 0.0]], dtype=np.float32)
+    assert list(real.distinct_query_ids(q, range(len(q)), params)) == [1, 4]
+    assert list(real.distinct_query_ids(q, [2, 4], params)) == [2, 4]
+
+
 def test_the_float32_scan_keeps_a_margin_above_a_top_100(tmp_path):
     """Row 100 and row 101 of the float32 scan change places in float64: the 101st must survive the scan to be the 100th of the answer."""
     q = np.array([[1 + 0.99 * 2.0**-24, 1 - 0.99 * 2.0**-25]])  # both components are 1.0 in float32
@@ -505,7 +547,7 @@ def test_the_arcadedb_plan_feeds_both_graph_loaders_from_streams(root, monkeypat
     rec, edges, vec = _source(root)
     e = object.__new__(ce.CmArcadeEmbedded)
     plan = e.plan(root)
-    (_label, _tag, rows), (_etype, ends, props) = plan["vertices"][0], plan["edges"][0]
+    (_, _, rows), (_, ends, props) = plan["vertices"][0], plan["edges"][0]
     assert (len(rows), len(ends), props, e.loaded["vectors"]) == (N, len(edges), None, N)
     ids, got_edges = [], []
     for chunk in e.batches(rows, 7):  # a batch size that divides neither 10 nor 64

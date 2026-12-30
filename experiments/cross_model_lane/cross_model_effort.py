@@ -39,7 +39,7 @@ import table_core as core  # noqa: E402
 
 # The dense lane's beam values (50, 100, 200, 400), continued upward: the real corpus needs more than the stand-in did.
 EXTRA_RUNGS = (800, 1600, 3200)
-VECTOR_OPS = ("CM01", "CM02", "CM03", "CM04", "CM07", "CM12")  # the operations with a vector step
+VECTOR_OPS = data.VECTOR_OPS
 
 
 def ef_ladder(default=None, cap=None):

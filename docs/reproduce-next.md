@@ -612,6 +612,8 @@ Every query and base vector file was read completely. A row is non-finite when i
 
 ## The next small pass
 
+The [fresh plan](multi-client.md) covers one, two, and four clients. The instructions below describe the registered one-client kit. Running it alone cannot reproduce a concurrent test.
+
 For the [26.12.1 answer checksums](../research/studies/small-pass-20261227/ANSWERS.sha256), hash the uncompressed contents of `golden.json.gz`. The time series `params.json` includes a manifest hash that can change with a local path even when answers match.
 
 The [26.12.1 kit](../research/studies/small-pass-20261227/README.txt) pins HumemDB 0.8.1 and separate server allowances. Use it to reproduce that setup. The [fresh comparison](methodology.md#memory-and-cores) needs a new registration and calibration. The kit runs the table, document, key-value, lifecycle, time series, text search, graph, cross-model, and vector lanes at the small size only, with every suite of [#993](https://github.com/humemai/mmdbbench/issues/993) (the graph lanes add LSQB, LDBC SNB Interactive v1, and LDBC SNB BI), in one [mixed parallel pass](#mixed-parallel-pass-one-queue-over-several-lanes). There is no solo pass. Every cell (one database, one operation or query) runs until it has 3 valid runs. Run 26.12.1 selects only one-client cells for calibration and timing, including TPC-C and YCSB. The lane planners can list other client counts. The kit filters them out of the dry run and runs the mixed queue with `--part one`. `config.env` of the kit names the commit it runs at. [Coverage](coverage.md) describes the capabilities of the lanes across studies.

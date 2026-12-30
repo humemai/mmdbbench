@@ -18,7 +18,7 @@ The [coverage table](docs/coverage.md) shows the operations tested in each workl
 2. Follow the [reproduction guide](docs/reproduce-next.md) to [verify the datasets](experiments/tools/CHECKS.md) and [start or resume calibration](docs/reproduce-next.md#mixed-parallel-pass-one-queue-over-several-lanes). The harness and adapters are in [`experiments/`](experiments/).
 3. Use the [result schema](docs/results-schema.md) to check answers, latency, memory, and disk use. For server runs, check [which processes share the budget](docs/results-schema.md#shared-cgroup-accounting). Try a [cold table query](docs/multi-client.md#single-client-cold-query) before timing. See how to [interpret vector timeouts](docs/reproduce-vector.md#reading-the-result).
 
-The next small pass uses one client per test. Separate studies cover [concurrent clients](docs/multi-client.md#concurrent-workload-coverage) and [sustained vector updates](docs/streaming-vector.md). The [concurrent read checks](docs/multi-client.md#concurrent-graph-and-vector-reads) cover graphs in HumemDB and LadybugDB and vectors in HumemDB and SQLite vec1.
+The fresh comparison starts with all models at the small size, then repeats the same [one-, two-, and four-client tests](docs/multi-client.md) at large. The [26.12.1 kit](research/studies/small-pass-20261227/README.txt) reproduces the one-client setup. [Sustained vector updates](docs/streaming-vector.md) use a separate protocol.
 
 ## Cite and contribute
 

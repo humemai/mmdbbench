@@ -261,3 +261,5 @@ A completed small kill cell has ten planned kills per repetition, or thirty over
 ## Amendment of 2026-12-28 for new runs
 
 For new measurements, the [JVM heap policy](../../docs/methodology.md#jvm-heap-policy-for-new-runs) sets `-Xmx` to half the nominal per-cell budget rounded down to whole MiB, capped at 26 GiB. ArcadeDB uses this ceiling in embedded and served deployments, including the native builds for parity. Neo4j uses the same ceiling and retains its page cache policy. The harness leaves `-Xms` unset. Earlier measurements retain their original settings. All other protocol settings stay in force.
+
+For fresh runs, apply the [updated package pins](../COMPARATORS.md#fresh-comparison). Earlier registrations keep their original versions.

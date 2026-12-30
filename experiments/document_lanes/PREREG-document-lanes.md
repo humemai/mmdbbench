@@ -251,3 +251,5 @@ For new measurements, the [JVM heap policy](../../docs/methodology.md#jvm-heap-p
 ## Amendment of 2026-12-29 for new runs
 
 Under [#1153](https://github.com/humemai/mmdbbench/issues/1153), the harness omits `-Xms` for Elasticsearch too. Keep the same `-Xmx` and total budget. Record the single-node startup warning about possible heap resize pauses and include such pauses in measurements. Recalibrate before timing.
+
+For fresh runs, apply the [updated package pins](../COMPARATORS.md#fresh-comparison). Earlier registrations keep their original versions.

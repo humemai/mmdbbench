@@ -83,7 +83,7 @@ UV_IMAGE = "ghcr.io/astral-sh/uv:python3.12-bookworm-slim"
 REQUIREMENTS = {
     "duckdb": ["duckdb==2.0.1"],
     "sqlite": ["sqlean.py==3.55.0"],
-    "ladybug": ["ladybug==0.24.0"],
+    "ladybug": ["ladybug==0.24.1"],
     "arcadedb-jvm": ["arcadedb-jvm==26.12.1.post1", "jpype1==1.8.1"],
     "arcadedb-native": ["arcadedb==26.12.1.post1"],
     "humemdb": [HUMEMDB_PIN],

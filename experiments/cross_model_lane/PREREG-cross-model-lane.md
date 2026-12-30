@@ -227,3 +227,5 @@ For new runs, [#1104](https://github.com/humemai/mmdbbench/issues/1104) supersed
 ## Amendment of 2026-12-28 for new runs
 
 For new measurements, the [JVM heap policy](../../docs/methodology.md#jvm-heap-policy-for-new-runs) sets `-Xmx` to half the nominal per-cell budget rounded down to whole MiB, capped at 26 GiB. ArcadeDB uses this ceiling in embedded and served deployments, including the native builds for parity. Neo4j uses the same ceiling and retains its standalone page cache policy. With Qdrant it uses a quarter of the cell budget for its page cache. Reserve the full budget for this shared container. The harness leaves `-Xms` unset. Earlier measurements retain their original settings. All other protocol settings stay in force.
+
+For fresh runs, apply the [updated package pins](../COMPARATORS.md#fresh-comparison). Earlier registrations keep their original versions.

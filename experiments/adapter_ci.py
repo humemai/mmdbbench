@@ -60,7 +60,7 @@ LANES = {
             "duckdb==2.0.1",
             sqlite_pin.REQUIREMENT,  # the SQLite of the SQLite arms and of HumemDB (sqlite_pin.py)
             "psycopg[binary]==3.3.11",
-            "python-arango==8.3.8",
+            "python-arango==8.4.0",
             "surrealdb[embedded]==3.0.0",
             "pymongo==4.20.3",
             "elasticsearch==9.6.2",
@@ -78,7 +78,7 @@ LANES = {
             "psycopg[binary]==3.3.11",
             "pymongo==4.20.3",
             "surrealdb[embedded]==3.0.0",
-            "python-arango==8.3.8",
+            "python-arango==8.4.0",
         ],
     },
     # the data is the stand-in of table_standin.py (DuckDB's own dbgen, answers checked against DuckDB's expected ones): the official dbgen and qgen cannot be fetched
@@ -91,7 +91,7 @@ LANES = {
             sqlite_pin.REQUIREMENT,  # the SQLite of the SQLite arms and of HumemDB (sqlite_pin.py)
             "psycopg[binary]==3.3.11",
             "pymongo==4.20.3",
-            "python-arango==8.3.8",
+            "python-arango==8.4.0",
             "surrealdb[embedded]==3.0.0",
         ],
     },
@@ -106,7 +106,7 @@ LANES = {
             "elasticsearch==9.6.2",
             "surrealdb[embedded]==3.0.0",
             "neo4j==6.4.1",
-            "python-arango==8.3.8",
+            "python-arango==8.4.0",
             "pymongo==4.20.3",
             "numpy==2.5.5",
         ],
@@ -121,7 +121,7 @@ LANES = {
             sqlite_pin.REQUIREMENT,  # the SQLite of the SQLite arms and of HumemDB (sqlite_pin.py)
             "psycopg[binary]==3.3.11",
             "surrealdb[embedded]==3.0.0",
-            "python-arango==8.3.8",
+            "python-arango==8.4.0",
             "pymongo==4.20.3",
             "redis==8.2.1",
         ],
@@ -135,12 +135,12 @@ LANES = {
             "duckdb==2.0.1",
             sqlite_pin.REQUIREMENT,  # the SQLite of the SQLite arms and of HumemDB (sqlite_pin.py)
             "psycopg[binary]==3.3.11",
-            "python-arango==8.3.8",
+            "python-arango==8.4.0",
             "surrealdb[embedded]==3.0.0",
             "qdrant-client==1.21.0",
             "neo4j==6.4.1",
             "pymongo==4.20.3",
-            "ladybug==0.24.0",
+            "ladybug==0.24.1",
             "pyarrow==27.0.0",
         ],
     },
@@ -153,8 +153,8 @@ LANES = {
             "duckdb==2.0.1",
             sqlite_pin.REQUIREMENT,  # the SQLite of the SQLite arms and of HumemDB (sqlite_pin.py)
             "neo4j==6.4.1",
-            "python-arango==8.3.8",
-            "ladybug==0.24.0",
+            "python-arango==8.4.0",
+            "ladybug==0.24.1",
             "surrealdb[embedded]==3.0.0",
             "pymongo==4.20.3",
             "psycopg[binary]==3.3.11",
@@ -175,10 +175,10 @@ LANES = {
             "pymongo==4.20.3",
             "surrealdb[embedded]==3.0.0",
             "neo4j==6.4.1",
-            "python-arango==8.3.8",
+            "python-arango==8.4.0",
             "qdrant-client==1.21.0",
             "pyarrow==27.0.0",
-            "ladybug==0.24.0",
+            "ladybug==0.24.1",
         ],
     },
 }
@@ -230,7 +230,7 @@ VECTOR_ARMS = {
         "image": "pgvector/pgvector@sha256:c71e395d8274c161cbf7007138594676f3821bcab233632d51183cc996e63c40",
     },
     "arangodb": {
-        "deps": ["numpy==2.5.5", "python-arango==8.3.8"],
+        "deps": ["numpy==2.5.5", "python-arango==8.4.0"],
         "image": "arangodb@sha256:93c1d1d36b7e6882f85b9b6fc4c48d2a724f25be4608d54497b481cfdaa56975",
     },
     "qdrant": {

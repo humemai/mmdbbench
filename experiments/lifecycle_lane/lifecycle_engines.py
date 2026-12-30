@@ -3129,7 +3129,7 @@ LADYBUG_DOCS = "https://docs.ladybugdb.com/"
 
 
 class LadybugLife(_Probed, LifeEngine):
-    """LadybugDB 0.24.0 (`ladybug==0.24.0`, the pin of COMPARATORS.md), embedded in the worker process on one database file in the data directory, Cypher through `Connection.execute`.
+    """LadybugDB 0.24.1 (`ladybug==0.24.1`, the pin of COMPARATORS.md), embedded in the worker process on one database file in the data directory, Cypher through `Connection.execute`.
     A case is a node `CaseRec(id PRIMARY KEY, ver, court_full_name, court_jurisdiction, court_type, date_filed)`, the ledger is two nodes `Ledger(id PRIMARY KEY, v)`. The engine keeps a hash
     index on the primary key only (`CREATE INDEX` on another property is refused by the binder), so the court and the date have no index and `count_by_court` and the expiry scan the table;
     the row says so (`forms`). One write transaction is `BEGIN TRANSACTION`, the statement of the operation, the move of one unit between the two ledger nodes, `COMMIT`: it commits together

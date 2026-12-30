@@ -72,7 +72,7 @@ Use uv-managed CPython 3.13. Have the [pinned server images](../experiments/key_
 set -e
 for engine in sqlite redis humemdb humemdb_http surrealdb_embedded surrealdb postgresql arangodb
 do
-    MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with sqlean.py==3.55.0 --with humemdb==0.10.0 --with redis==8.2.1 --with 'surrealdb[embedded]==3.0.0' --with 'psycopg[binary]==3.3.11' --with python-arango==8.3.8 python -I experiments/shared_pilot.py "$engine"
+    MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with sqlean.py==3.55.0 --with humemdb==0.10.0 --with redis==8.2.1 --with 'surrealdb[embedded]==3.0.0' --with 'psycopg[binary]==3.3.11' --with python-arango==8.4.0 python -I experiments/shared_pilot.py "$engine"
 done
 ```
 
@@ -181,7 +181,7 @@ These untimed checks use one, two, and four independent connections to one embed
 
 ```sh
 uv run --no-project --with humemdb==0.10.0 python -I experiments/multi_client_graph.py
-uv run --no-project --with ladybug==0.24.0 python -I experiments/multi_client_graph.py --backend ladybugdb
+uv run --no-project --with ladybug==0.24.1 python -I experiments/multi_client_graph.py --backend ladybugdb
 uv run --no-project --with humemdb==0.10.0 --with numpy==2.5.5 python -I experiments/multi_client_vector.py
 uv run --no-project --with apsw==3.55.0.0 --with numpy==2.5.5 python -I experiments/multi_client_vector.py --backend sqlite_vec1
 ```

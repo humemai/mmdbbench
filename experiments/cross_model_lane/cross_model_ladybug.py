@@ -1,4 +1,4 @@
-"""LadybugDB in the cross-model lane: embedded (`ladybug==0.24.0`, the Python package opens the database file in the process), the official `vector` extension for the vector step,
+"""LadybugDB in the cross-model lane: embedded (`ladybug==0.24.1`, the Python package opens the database file in the process), the official `vector` extension for the vector step,
 the engine's own graph model for the rest (humemai/mmdbbench#335). One engine among the peers of the lane; this records what the class does.
 
 Model: a node table `Doc(cid INT64 PRIMARY KEY, title, year, court, cites, views, valid, embedding FLOAT[dim])` (the vector is a property of the record, so a record and its vector are
@@ -263,7 +263,7 @@ class CmLadybug(EffortMixin, tl.Engine):
         """The documented filtered search (https://docs.ladybugdb.com/extensions/vector/): `PROJECT_GRAPH` with the year condition on `Doc`, `QUERY_VECTOR_INDEX` on the
         projected graph with the index name and `efs`, then the projection is dropped. The projection is part of the statement, so it is in the time. Every call projects under a
         name of its own: LadybugDB 0.23.1 keeps the filter of the first projection of a name after `DROP_PROJECTED_GRAPH` and a new `PROJECT_GRAPH` of that name (the recall of
-        the first version of this form stood at 0.43 on every rung of the ladder because of it; LadybugDB/ladybug#2016, still present in 0.24.0)."""
+        the first version of this form stood at 0.43 on every rung of the ladder because of it; LadybugDB/ladybug#2016, still present in 0.24.0). The 0.24.1 release includes the fix (LadybugDB/ladybug#2017). Keep the same query form for this comparison (one name per projection)."""
         y0, y1 = int(b["year"][0]), int(b["year"][1])
         self.pg_count = getattr(self, "pg_count", 0) + 1
         name = f"cm02pg{os.getpid()}x{self.pg_count}"

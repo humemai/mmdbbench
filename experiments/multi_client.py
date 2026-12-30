@@ -120,14 +120,17 @@ def matrix():
                 if analytics:
                     reads, missing = "TPC-H Q1-Q22 (stand-in)", ""
                 graph = lane == "graph" and backend in ("humemdb", "ladybugdb")
+                lsqb = lane == "graph_lsqb" and backend in ("humemdb", "ladybugdb")
                 vector = lane == "vector" and backend in ("humemdb", "sqlite_vec1")
                 if graph and suite == "OLTP":
                     reads, missing = "G01-G05 (micro)", "G10-G14 writes"
                 if graph and suite == "OLAP":
                     reads, missing = "G06-G09 (micro)", ""
+                if lsqb:
+                    reads, missing = "LSQB Q1-Q9 (smoke)", ""
                 if vector:
                     reads, missing = "indexed L2 search (synthetic)", "add, replace and visibility"
-                read_pilot = analytics or graph or vector
+                read_pilot = analytics or graph or lsqb or vector
                 candidate = bool(reads or writes)
                 view_repeat = lane == "graph" and backend.endswith("_nogav") and suite == "OLTP"
                 if view_repeat:

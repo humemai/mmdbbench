@@ -1,4 +1,4 @@
-"""Untimed G01-G09 reads with independent connections to one embedded graph."""
+"""Untimed G01-G09 or LSQB reads with independent connections to one embedded graph."""
 
 import argparse
 from contextlib import contextmanager, nullcontext
@@ -18,18 +18,24 @@ HumemDB = ENGINES["humemdb"]
 import graph_cells  # noqa: E402
 import graph_data as data  # noqa: E402
 import graph_engine_humemdb as humem  # noqa: E402
+import graph_lsqb as lsqb  # noqa: E402
 import table_engines  # noqa: E402
 
 CELLS = ("G01", "G02", "G03", "G04", "G05")
 ANALYTICS = "G06-G09"
+LSQB = "LSQB1-LSQB9"
 
 
 def streams(graph, cell, clients):
     """Vary the starting vertex for point reads and the query order for analytics."""
-    if cell == ANALYTICS:
+    if cell in (ANALYTICS, LSQB):
         # These queries have no parameters. Every client runs the same work.
-        queries = graph_cells.OLAP
-        answers = {q: getattr(graph, graph_cells.BY_ID[q]["oracle"])() for q in queries}
+        if cell == LSQB:
+            queries = lsqb.IDS
+            answers = graph
+        else:
+            queries = graph_cells.OLAP
+            answers = {q: getattr(graph, graph_cells.BY_ID[q]["oracle"])() for q in queries}
         return [[(q, answers[q]) for q in queries[i:] + queries[:i]] for i in range(clients)]
     starts = sorted(graph.adj)
     random.Random(data.PARAM_SEED).shuffle(starts)
@@ -108,12 +114,53 @@ def fixture(root):
     return dict(snapshot(expected)), data.Graph(tables)
 
 
+def lsqb_fixture(root, backend):
+    """Derive physical snapshots from the source rows, including duplicate edges."""
+    lsqb.generate(root, "smoke")
+    nodes, edges = lsqb.read_data(root)
+    if backend == "ladybugdb":
+        nodes["Message"] = [i for label in lsqb.MESSAGES for i in nodes[label]]
+        nodes = {name: nodes[name] for name in lsqb.LB_NODES}
+        rels = {name: [pair for f in files for pair in edges[f]] for name, (_, _, files) in lsqb.LB_RELS.items()}
+    else:
+        rels = {lsqb.humem_rel(t, a, b): edges[f] for f, t, a, b in lsqb.EDGES}
+    expected = {name: sorted((i,) for i in ids) for name, ids in nodes.items()}
+    expected.update({name: sorted(pairs) for name, pairs in rels.items()})
+    _, golden = lsqb.draw_params(root)
+    return expected, {q: golden[q][0] for q in lsqb.IDS}
+
+
+class LsqbSession:
+    def __init__(self, eng, backend):
+        self.eng = eng
+        self.backend = backend
+
+    def all_rows(self):
+        if self.backend == "ladybugdb":
+            for name in lsqb.LB_NODES:
+                yield name, sorted(self.eng._rows(f"MATCH (n:{name}) RETURN n.id"))
+            for name, (src, dst, _) in lsqb.LB_RELS.items():
+                query = f"MATCH (a:{src})-[:{name}]->(b:{dst}) RETURN a.id,b.id"
+                yield name, sorted(self.eng._rows(query))
+        else:
+            for name in lsqb.NODES:
+                yield name, sorted(self.eng.query(f"SELECT id FROM {name}"))
+            for _, t, a, b in lsqb.EDGES:
+                name = lsqb.humem_rel(t, a, b)
+                yield name, sorted(self.eng.query(f"SELECT src, dst FROM {name}"))
+
+    def read(self, query):
+        if self.backend == "ladybugdb":
+            return self.eng.cypher(query, ())
+        return self.eng.cypher_per_pair(query, ())
+
+
 @contextmanager
 def ladybug_store(root, cell):
     import ladybug
 
-    initial, graph = fixture(root)
-    engine = ENGINES["ladybugdb"]
+    initial, graph = lsqb_fixture(root, "ladybugdb") if cell == LSQB else fixture(root)
+    engine = (lsqb.ENGINES if cell == LSQB else ENGINES)["ladybugdb"]
     # The adapter sizes its worker pool from the cell quota within this placement.
     cpus = ",".join(map(str, sorted(os.sched_getaffinity(0))))
     loader = engine(cpus=cpus, mem_gb=1)
@@ -132,7 +179,8 @@ def ladybug_store(root, cell):
             eng = engine(cpus=cpus, mem_gb=1)
             eng.cx = ladybug.Connection(db)
             try:
-                yield LadybugSession(eng, cell), eng.cx
+                session = LsqbSession(eng, "ladybugdb") if cell == LSQB else LadybugSession(eng, cell)
+                yield session, eng.cx
             finally:
                 eng.cx.close()
 
@@ -143,8 +191,9 @@ def ladybug_store(root, cell):
 
 
 def store(root, cell):
-    initial, graph = fixture(root)
-    loader = HumemDB(durability="bounded")
+    initial, graph = lsqb_fixture(root, "humemdb") if cell == LSQB else fixture(root)
+    engine = lsqb.ENGINES["humemdb"] if cell == LSQB else HumemDB
+    loader = engine(durability="bounded")
     try:
         loader.load(root, root)
     finally:
@@ -152,7 +201,7 @@ def store(root, cell):
 
     @contextmanager
     def connect():
-        eng = HumemDB(durability="bounded")
+        eng = engine(durability="bounded")
         eng.path = str(root / eng.FILE)
         try:
             eng.client_connect(False)
@@ -161,20 +210,24 @@ def store(root, cell):
             settings = eng.settings()
             if settings["journal_mode"] != "WAL" or settings["synchronous"] != "NORMAL":
                 raise RuntimeError(f"unexpected HumemDB settings {settings}")
-            yield Session(eng, cell), eng.cx
+            session = LsqbSession(eng, "humemdb") if cell == LSQB else Session(eng, cell)
+            yield session, eng.cx
         finally:
             eng.close()
 
     return connect, initial, graph
 
 
-def pilot(clients, backend="humemdb"):
+def pilot(clients, backend="humemdb", *, suite="base"):
     if clients not in driver.COUNTS:
         raise ValueError(f"client count must be one of {driver.COUNTS}")
     if backend not in ("humemdb", "ladybugdb"):
         raise ValueError(f"unknown graph pilot backend {backend}")
     release = version("ladybug") if backend == "ladybugdb" else humem.PINNED
-    for cell in (*CELLS, ANALYTICS):
+    if suite not in ("base", "lsqb"):
+        raise ValueError(f"unknown graph suite {suite}")
+    cells = (LSQB,) if suite == "lsqb" else (*CELLS, ANALYTICS)
+    for cell in cells:
         with tempfile.TemporaryDirectory(dir="/tmp") as temp:
             root = Path(temp)
             opened = ladybug_store(root, cell) if backend == "ladybugdb" else nullcontext(store(root, cell))
@@ -184,14 +237,15 @@ def pilot(clients, backend="humemdb"):
         yield {
             "backend": backend,
             "version": release,
-            "lane": "graph",
+            "lane": "graph_lsqb" if cell == LSQB else "graph",
             "cell": cell,
-            "profile": "micro",
+            "profile": "smoke" if cell == LSQB else "micro",
+            "form": "cypher_per_pair" if cell == LSQB and backend == "humemdb" else "cypher",
             "client_model": "one thread per connection",
             "deadline_s": driver.DEADLINE,
             **(
                 {"query_order": [[q for q, _ in stream] for stream in plans]}
-                if cell == ANALYTICS
+                if cell in (ANALYTICS, LSQB)
                 else {"bindings": [stream[0][0] for stream in plans]}
             ),
             **result,
@@ -200,13 +254,14 @@ def pilot(clients, backend="humemdb"):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--suite", choices=("base", "lsqb"), default="base")
     parser.add_argument("--backend", choices=("humemdb", "ladybugdb"), default="humemdb")
     parser.add_argument("--clients", type=int, choices=driver.COUNTS, nargs="+", default=driver.COUNTS)
     args = parser.parse_args()
     table_engines.install_term_handlers()
     ok = True
     for count in args.clients:
-        for result in pilot(count, args.backend):
+        for result in pilot(count, args.backend, suite=args.suite):
             print(json.dumps(result), flush=True)
             ok &= result["ok"]
     return 0 if ok else 1

@@ -58,6 +58,8 @@ def test_matrix_matches_kit_deployments():
         ("graph", "OLTP", "ladybugdb"): "G01-G05 (micro)",
         ("graph", "OLAP", "humemdb"): "G06-G09 (micro)",
         ("graph", "OLAP", "ladybugdb"): "G06-G09 (micro)",
+        ("graph_lsqb", "LSQB", "humemdb"): "LSQB Q1-Q9 (smoke)",
+        ("graph_lsqb", "LSQB", "ladybugdb"): "LSQB Q1-Q9 (smoke)",
         ("vector", "vector", "sqlite_vec1"): "indexed L2 search (synthetic)",
         ("vector", "vector", "humemdb"): "indexed L2 search (synthetic)",
     }

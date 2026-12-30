@@ -37,6 +37,37 @@ def test_graph_clients(count, backend, monkeypatch):
         assert 1 <= row["peak_in_flight"] <= count
 
 
+@pytest.mark.parametrize("count", graph.driver.COUNTS)
+@pytest.mark.parametrize("backend", ["humemdb", "ladybugdb"])
+def test_lsqb_clients(backend, count, monkeypatch):
+    pytest.importorskip("ladybug" if backend == "ladybugdb" else "humemdb")
+    monkeypatch.setattr(graph.os, "sched_getaffinity", lambda pid: {4, 6, 8})
+    monkeypatch.setenv("MMDB_CELL_CORES", "2")
+    (row,) = graph.pilot(count, backend, suite="lsqb")
+    assert row["ok"], row
+    assert row["form"] == ("cypher_per_pair" if backend == "humemdb" else "cypher")
+    assert row["lane"] == "graph_lsqb" and row["profile"] == "smoke"
+    queries = [f"LSQB{i}" for i in range(1, 10)]
+    assert row["query_order"] == [queries[i:] + queries[:i] for i in range(count)]
+    assert row["connections"] == row["final_snapshots_verified"] == count
+    assert row["planned"] == row["attempted"] == row["successful"] == 9 * count
+
+
+def test_lsqb_duplicate_edge_fails_snapshot(tmp_path, monkeypatch, humemdb):
+    connect, initial, oracle = graph.store(tmp_path, graph.LSQB)
+    rows = graph.LsqbSession.all_rows
+
+    def duplicate(self):
+        for name, records in rows(self):
+            yield name, records + records[:1] if name == "KNOWS" else records
+
+    monkeypatch.setattr(graph.LsqbSession, "all_rows", duplicate)
+    plans = graph.streams(oracle, graph.LSQB, 1)
+    result = graph.driver.run_trial(connect, "read", initial, plans, initial)
+    assert not result["ok"] and result["attempted"] == 0
+    assert "initial snapshot mismatch" in result["errors"][0]
+
+
 def test_missing_aggregate_row_fails(tmp_path, monkeypatch, humemdb):
     connect, initial, oracle = graph.store(tmp_path, graph.ANALYTICS)
     plans = graph.streams(oracle, graph.ANALYTICS, 2)

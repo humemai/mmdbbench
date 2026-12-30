@@ -99,6 +99,42 @@ def test_kill_removes_what_the_stopped_child_started(monkeypatch):
     assert "abc123abc123" in driver.ENDED
 
 
+@pytest.mark.parametrize("checking", [False, True])
+def test_queue_stop_discards_only_private_scratch(tmp_path, monkeypatch, checking):
+    run = object.__new__(driver.Run)
+    run.run_id = "private"
+    copy = tmp_path / "run" / run.run_id
+    copy.mkdir(parents=True)
+    (copy / "db").write_bytes(b"copy")
+    run.run_dir = str(copy)
+    slot = tmp_path / "private.cap"
+    run.slot_path = str(slot)
+    handle = run.slot = driver.core.CapSlot(run.slot_path, create=True)
+    retained = [tmp_path / "store" / "db", copy.parent / "other" / "db", tmp_path / "private.out"]
+    retained.extend(tmp_path / ("private.cap" + ext) for ext in (".partial", ".extra", ".oom"))
+    for item in retained:
+        item.parent.mkdir(parents=True, exist_ok=True)
+        item.write_bytes(b"keep")
+    (copy / "link").symlink_to(retained[0].parent, target_is_directory=True)
+    run.p = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+    run.t1 = None
+    if checking:
+        run.check = run.p
+        run.p = subprocess.Popen([sys.executable, "-c", "pass"])
+        assert run.p.wait(timeout=10) == 0
+        run.t1 = 1
+        run.check_result = {}
+
+    def cleanup(run_id):
+        assert run_id == run.run_id and (run.check if checking else run.p).poll() is not None
+        assert copy.exists()
+
+    monkeypatch.setattr(driver, "cleanup_run", cleanup)
+    driver._Proc(run).kill()
+    assert not copy.exists() and not slot.exists() and handle.m.closed and handle.f.closed
+    assert all(item.read_bytes() == b"keep" for item in retained)
+
+
 def test_two_processes_without_a_run_id_never_share_a_run_label():
     """Cleanup removes containers and volumes by the run label. With one shared id (`manual`), a test that ran `cleanup_run` on it and a later `sweep_ended` in the same
     process removed the loaded stores of a smoke that ran at the same time: `Permission denied` (SurrealDB) and `database "works" does not exist` (PostgreSQL)."""

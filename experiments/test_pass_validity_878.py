@@ -374,6 +374,94 @@ def test_vector_run_that_hit_the_run_cap_counts_on_a_restart_and_is_not_repeated
     assert vm.valid_figures(str(tmp_path / "rows.jsonl"), str(log)) == {"arm/ds": [None]}
 
 
+@pytest.mark.parametrize(
+    "busy,ms,oom,calibration,expected",
+    [
+        (50, 30, False, False, "did not finish"),  # both bounds are strict
+        (51, 30, False, False, "foreign"),
+        (50, 31, False, False, "throttled"),
+        (51, 31, False, False, "foreign"),
+        (51, 31, True, False, "out of memory"),
+        (51, 31, False, False, "wrong"),
+        (50, 31, False, True, "did not finish"),
+        (51, 31, False, True, "foreign"),
+    ],
+)
+def test_watchdog_decision_survives_restart(tmp_path, monkeypatch, capsys, busy, ms, oom, calibration, expected):
+    import mixed_pass
+    import vector_lane.__main__ as vm
+
+    monkeypatch.setattr(vm.queue_run.containers, "sweep_dead_owners", lambda: None)
+    cell = "arm/ds"
+    log = tmp_path / ("queue_CALIBRATION.jsonl" if calibration else "queue.jsonl")
+    rows = tmp_path / "rows.jsonl"
+    rows.write_text(json.dumps(vrow("a", "wrong")) + "\n" if expected == "wrong" else "")
+    saved = []
+    _, finish = vm.queue_run.queue_hooks(
+        sq.QueueConfig(2, 2, "0-3", 10000, 100),
+        None,
+        lambda: vm.read_rows(rows),
+        log,
+        gate=lambda: (True, 50),
+        temp_now=lambda: 50,
+        read_stat=lambda: f"cpu4 {busy} 0 0 {100 - busy}",
+        full_mb=500,
+        calibration=calibration,
+        throttle_voids=not calibration,
+        after_run=lambda job, record: saved.append(vm.queue_run.read_log(log)[0]),
+    )
+    rec = dict(
+        worker=0,
+        cpus="0-3",
+        need_mb=600,
+        extra=False,
+        t0=0.0,
+        t1=1.0,
+        overlaps=[],
+        busy_fraction=0.0,
+        throttle_ms=ms,
+        throttle_reason=None if calibration else sq.throttle_reason(ms, 1),
+    )
+    child = SimpleNamespace(
+        exec_id="a",
+        stat0={4: (0, 0)},
+        timed_out=True,
+        server_oom=oom,
+        peak_mib=100,
+        temp0=50,
+        temp_max=50,
+        p=SimpleNamespace(returncode=1),
+    )
+    reason = finish(dict(job="j", cell=cell, rep=1, block=1), child, rec) or rec["throttle_reason"]
+    terminal = expected in vv.CENSORED
+    assert saved[0].get("invalid_reason") == reason
+    if terminal:
+        assert reason is None and rec["settled"] == expected
+    else:
+        assert reason.startswith(expected) and "settled" not in rec
+    if calibration:
+        lane = SimpleNamespace(a=SimpleNamespace(out_dir=tmp_path), vm=vm)
+        assert (cell in vm.queue_run.learn_peaks(saved, [])) == terminal
+        assert (cell in mixed_pass.VectorLane.calibration_walls(lane)) == terminal
+        return
+    settled = {cell: expected} if terminal else {}
+    if expected == "wrong":
+        assert rec["twin"] == cell + "@aa"
+        settled[rec["twin"]] = expected
+    assert vm.valid_settled(rows, log) == settled
+    assert vm.valid_have(rows, log, calibration=False) == ({cell: 1} if terminal else {})
+    assert vm.valid_figures(rows, log) == ({cell: [None]} if terminal else {})
+    schedule = tmp_path / "schedule.json"
+    schedule.write_text(
+        json.dumps(dict(seed=1, cells=[cell], control=dict(cell=cell, copy=cell + "@aa"), needed=3, run_cap_s=3730))
+    )
+    args = vm.parser().parse_args(["verdict", "--out-dir", str(tmp_path), "--schedule", str(schedule)])
+    assert vm.cmd_verdict(args) == 0
+    result = json.loads(capsys.readouterr().out)["cells"][cell]
+    assert result["attempts"] == 1 and result["n_valid"] == int(terminal)
+    assert result["outcome"] == (expected if terminal else "not run")
+
+
 # ---------------------------------------------------------------- the check cell is a cell of the pass
 
 

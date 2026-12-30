@@ -381,6 +381,8 @@ class VectorLane:
         walls = {}
         for name in ("queue_CALIBRATION.jsonl", "queue_CALIBRATION_FALLBACK.jsonl"):
             for rec in self.vm.queue_run.read_log(os.path.join(out_dir, name)):
+                if rec.get("invalid_reason"):
+                    continue
                 row = rows.get(rec.get("exec_id"))
                 outcome = None if row is None else row.get("outcome")
                 answered = row is not None and not row.get("error") and outcome not in ("error", None)

@@ -529,7 +529,11 @@ def valid_figures(rows_path, log_path, mixed_pass=None):
 def finished_without_row(qlog, mixed_pass=None):
     """The queue records of runs that ended with no row of their own and count as finished runs of their cell: stopped at the run cap (`did not finish`) or killed for memory at the
     full cap (`out of memory`). A restart counts them and does not repeat them (#878)."""
-    return [x for x in qlog if x.get("outcome") in verdict.CENSORED and x.get("mixed_pass") == mixed_pass]
+    return [
+        x
+        for x in qlog
+        if x.get("outcome") in verdict.CENSORED and not x.get("invalid_reason") and x.get("mixed_pass") == mixed_pass
+    ]
 
 
 def valid_settled(rows_path, log_path, mixed_pass=None):
@@ -854,6 +858,9 @@ def cmd_verdict(a):
     # a run that ended with no row of its own and counts as finished (the run cap, out of memory at the full cap) is a censored run of its cell (#878)
     for rec in qlog:
         if rec.get("outcome") in verdict.CENSORED:
+            attempts[rec["cell"]] = attempts.get(rec["cell"], 0) + 1
+            if rec.get("invalid_reason"):
+                continue
             valid.setdefault(rec["cell"], []).append(
                 {
                     "outcome": rec["outcome"],
@@ -862,7 +869,6 @@ def cmd_verdict(a):
                     "_end": rec.get("end") or rec.get("start") or 0.0,
                 }
             )
-            attempts[rec["cell"]] = attempts.get(rec["cell"], 0) + 1
     for runs in valid.values():
         runs.sort(key=lambda r: r["_end"])
     second = {}  # the changes row of a run, by the id its cell row has; the first one written wins

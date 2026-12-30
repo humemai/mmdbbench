@@ -131,11 +131,16 @@ def matrix():
                 if vector:
                     reads, missing = "indexed L2 search (synthetic)", "add, replace and visibility"
                 read_pilot = analytics or graph or lsqb or vector
+                time_series = lane == "ts" and backend in ("humemdb", "sqlite")
+                if time_series:
+                    reads = "time windows (stand-in)"
+                    writes = "disjoint append steps"
+                    missing = "visibility during ordered appends"
                 candidate = bool(reads or writes)
                 view_repeat = lane == "graph" and backend.endswith("_nogav") and suite == "OLTP"
                 if view_repeat:
                     missing = "G01-G05 point reads"
-                checked = "unverified"
+                checked = f"{reads}, {writes}" if time_series else "unverified"
                 if lane == "kv" and backend in (*PILOT, *CONTAINER_KV):
                     checked = "read, disjoint update, hot row update"
                 elif (lane, suite, backend) == ("table", "OLTP", "sqlite"):
@@ -156,7 +161,7 @@ def matrix():
                     "client_model": (
                         "threads, independent cursors" if backend == "duckdb" else "threads, independent sessions"
                     )
-                    if read_pilot
+                    if read_pilot or time_series
                     else client_model(lane, cls)
                     if candidate
                     else "unverified",

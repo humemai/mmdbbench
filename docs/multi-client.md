@@ -121,7 +121,7 @@ Each row counts deployments in one suite of the [small study](../research/studie
 | `document` | OLAP | 11 | 0 | 0 |
 | `kv` | YCSB | 10 | 10 | 6 |
 | `lifecycle` | steady state | 10 | 0 | 0 |
-| `ts` | time series | 11 | 0 | 0 |
+| `ts` | time series | 11 | 2 | 2 |
 | `text` | search | 10 | 10 | 0 |
 | `graph` | OLTP | 11 | 2 | 2 |
 | `graph` | OLAP | 11 | 2 | 2 |
@@ -130,7 +130,7 @@ Each row counts deployments in one suite of the [small study](../research/studie
 | `graph_snb_bi` | SNB BI | 10 | 0 | 0 |
 | `cross_model` | linked | 10 | 0 | 0 |
 | `vector` | vector | 11 | 2 | 2 |
-| Total | | 151 | 50 | 20 |
+| Total | | 151 | 52 | 22 |
 
 The table analytics row counts the [stand-in and SF1 checks](#concurrent-table-analytics) for SQLite, PostgreSQL, HumemDB embedded, and DuckDB. The separate HumemDB HTTP checks and the PostgreSQL key-value pilot fall outside this roster.
 
@@ -193,6 +193,17 @@ Add `--suite lsqb` to either graph command to run LSQB Q1 through Q9 in rotating
 The vector check builds an L2 index over 128 synthetic vectors. Each client issues 16 distinct queries. The pilot checks IDs against exhaustive distances and rejects any result with more hits for another query than for the intended one. HumemDB uses the static lane’s mean recall@10 target of 0.95. SQLite vec1 uses its flat index and must return every exact neighbor. The [streaming study](streaming-vector.md) has its own protocol.
 
 The vec1 command downloads and verifies the pinned SQLite source and needs a C compiler. It opens connections one at a time to avoid competing WAL setup calls. Each thread then searches through its own connection after the shared start signal.
+
+### Time-series queries and appends
+
+Each trial opens one connection per client to the same embedded store. For reads, clients start at different positions in the query list and check every answer against the generated reference. For writes, clients divide the append steps among themselves. Each step adds a disjoint batch. If every call succeeds, all connections check the final table digests and a fresh connection checks them again after reopening. The `reopened_verified` field is `null` when the trial stops short and `false` when the reopen check fails.
+
+```sh
+uv run --no-project --with sqlean.py==3.55.0 python -I experiments/multi_client_ts.py --backend sqlite --clients 1 2 4
+uv run --no-project --with humemdb==0.10.0 python -I experiments/multi_client_ts.py --backend humemdb --clients 1 2 4
+```
+
+These fixtures allow out-of-order commits. They do not test what readers see during an ordered stream of appends.
 
 ### Concurrent table analytics
 

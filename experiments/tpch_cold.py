@@ -40,13 +40,8 @@ class HTTP(table.hdb.HumemDBEngine):
             self.server_member = cell_budget.scoped_pair(pid)["server"]
 
     def upload_store(self, suite, store):
-        import humemdb
-
         db = Path(store) / self.FILE
-        with (
-            table.driver._http_server(str(db), self.check_budget) as (url, token),
-            closing(humemdb.connect(url, token=token)) as self.cx,
-        ):
+        with table.http_loader(str(db), self.check_budget, suite.load_cap_s) as self.cx:
             table.upload(self, suite.data, db.parent, suite.counts)
             if self.query("PRAGMA wal_checkpoint(TRUNCATE)")[0][0] != 0:
                 raise RuntimeError("HTTP checkpoint busy")
@@ -231,12 +226,13 @@ def pilot(backend, clients, *, cell, inputs, number, shm_bytes=None):
         store.mkdir()
         run.mkdir()
         loader = engine_for(backend, cell)
-        if backend in ("humemdb_http", "postgresql"):
-            loader.upload_store(suite, store)
-        else:
-            cell.check(None)
-            if loader.load(str(suite.data), str(store))["rows"] != suite.counts:
-                raise ValueError("table load counts differ from the reference")
+        with table.load_guard(suite.load_cap_s):
+            if backend in ("humemdb_http", "postgresql"):
+                loader.upload_store(suite, store)
+            else:
+                cell.check(None)
+                if loader.load(str(suite.data), str(store))["rows"] != suite.counts:
+                    raise ValueError("table load counts differ from the reference")
         _, answers = suite.bindings[0, number]
         (work / f"q{number}.json").write_text(json.dumps(answers))
         row = tc.execute(

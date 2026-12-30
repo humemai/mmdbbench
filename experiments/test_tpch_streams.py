@@ -3,6 +3,8 @@
 from contextlib import contextmanager, nullcontext
 import json
 from pathlib import Path
+import signal
+import subprocess
 import sys
 from unittest.mock import Mock
 import pytest
@@ -242,11 +244,42 @@ def test_http_upload_survives_restart_without_an_embedded_load(tmp_path, monkeyp
     assert row["successful"] == 44 and row["final_snapshots_verified"] == 2
     assert len(cell.budgets) == 2 and all(cell.budgets)
     limit = streams.tc.core.CAP_S if sf1 else streams.table.driver.DEADLINE
-    assert timeouts[0] is None and set(timeouts[1:]) == {limit}
+    load_limit = streams.tc.core.load_cap_s(size="small") if sf1 else None
+    assert row.get("load_cap_s") == load_limit
+    assert timeouts[0] == load_limit and set(timeouts[1:]) == {limit}
     assert [call.kwargs for call in server.call_args_list] == [
-        {},
+        {"time_limit": load_limit} if sf1 else {},
         {"time_limit": limit, "row_limit": 2} if sf1 else {},
     ]
+
+
+def test_http_loader_uses_large_cap_only_for_setup(monkeypatch):
+    import humemdb
+
+    connect = Mock()
+    server = Mock(return_value=nullcontext(("url", "token")))
+    monkeypatch.setattr(humemdb, "connect", connect)
+    monkeypatch.setattr(streams.table.driver, "_http_server", server)
+    limit = streams.tc.core.load_cap_s(size="large")
+    with streams.table.http_loader("store", None, limit):
+        server.assert_called_once_with("store", None, time_limit=36000)
+        connect.assert_called_once_with("url", token="token", timeout=36000)
+
+
+def test_load_guard_stops_blocked_driver():
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-B",
+            "-c",
+            "from multi_client_tpch import load_guard\nimport time\nwith load_guard(0.1): time.sleep(10)",
+        ],
+        cwd=Path(__file__).resolve().parent,
+        capture_output=True,
+        timeout=15,
+    )
+    assert result.returncode == -signal.SIGKILL, result.stderr
+    assert b"TPC-H load over cap" in result.stderr
 
 
 def test_http_upload_rejects_an_incomplete_batch_and_removes_the_csv(tmp_path):

@@ -98,6 +98,7 @@ def test_cold_query_requires_private_mount_and_one_client(monkeypatch, capsys):
 def test_first_binding_and_shared_meter(tmp_path, monkeypatch):
     suite = Namespace(
         bundle="checked",
+        load_cap_s=3600,
         row_limit=None,
         counts={"t": 1},
         data="tables",
@@ -132,7 +133,7 @@ def test_first_binding_and_shared_meter(tmp_path, monkeypatch):
 def test_http_checkpoint_before_copy(tmp_path, monkeypatch, busy, wal):
     hdb = pytest.importorskip("humemdb")
     engine = cold.HTTP(lambda pid: None)
-    monkeypatch.setattr(cold.table.driver, "_http_server", lambda *a: nullcontext(("url", "token")))
+    monkeypatch.setattr(cold.table.driver, "_http_server", lambda *a, **kw: nullcontext(("url", "token")))
     monkeypatch.setattr(hdb, "connect", lambda *a, **kw: Mock())
     checked = Mock()
     monkeypatch.setattr(cold.table, "upload", checked)
@@ -142,7 +143,7 @@ def test_http_checkpoint_before_copy(tmp_path, monkeypatch, busy, wal):
     if wal:
         Path(str(db) + "-wal").write_bytes(b"uncheckpointed")
     with pytest.raises(RuntimeError, match="checkpoint") if busy or wal else nullcontext():
-        engine.upload_store(Namespace(data="tables", counts={}), tmp_path)
+        engine.upload_store(Namespace(data="tables", counts={}, load_cap_s=3600), tmp_path)
     checked.assert_called_once()
 
 

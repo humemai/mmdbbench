@@ -1263,7 +1263,7 @@ class CmSurreal(EffortMixin, DocSurreal):
             t1 = time.time()
             memory_peak.stage("index")
             self._define_index("ix_year", "year")
-            settle = surreal_common.await_hnsw_settled(self.cx, "records", "embedding", self.dim)
+            settle = surreal_common.await_hnsw_settled(self.cx, "records", "embedding", self.dim, index="ix_emb")
             index_s = time.time() - t1
             build_s = time.time() - t0
             memory_peak.stage("check")
@@ -1970,7 +1970,7 @@ class CmSurrealEmbedded(CmSurreal):
         t1 = time.time()
         memory_peak.stage("index")
         self._define_index("ix_year", "year")
-        settle = surreal_common.await_hnsw_settled(self.cx, "records", "embedding", self.dim)
+        settle = surreal_common.await_hnsw_settled(self.cx, "records", "embedding", self.dim, index="ix_emb")
         index_s = time.time() - t1
         memory_peak.stage("check")
         rows = self.counts()

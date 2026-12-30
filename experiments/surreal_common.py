@@ -614,8 +614,8 @@ def stamp_reconnects(out, adapter):
 # So the served arms keep the engine's own order (index first, then the load)
 # and wait here, INSIDE the timed build, until the index has caught up: the
 # build then counts the index work and the first timed query meets a finished
-# index. The signal is the only one the server gives: a one-neighbour KNN probe
-# whose latency has stopped falling. Probes are spaced ten times their own
+# index. Check the current engine's build fields as well as a one-neighbour
+# KNN probe whose latency has stopped falling. Probes are spaced ten times their own
 # duration (at least SETTLE_MIN_GAP_S), so while a backlog drains the latency
 # keeps falling between probes, and the probes cost the build at most a tenth
 # of the wall time. Two conditions, because either alone can be fooled:
@@ -643,8 +643,25 @@ SETTLE_GAP_FACTOR = 10.0
 SETTLE_FAST_GAP_S = 0.5
 
 
-def await_hnsw_settled(db, table, field, dim, deadline_s=None, sleep=None, log=None):
-    """Block until a KNN probe on `table.field` answers at steady latency.
+def _hnsw_idle(info):
+    """The pinned cores report ready even during compaction (#1220)."""
+    build = info.get("building") if isinstance(info, dict) else None
+    flags = ("active", "compacting", "queued")
+    counts = ("initial", "pending", "updated", "armed_shards")
+    if (
+        not isinstance(build, dict)
+        or not isinstance(build.get("status"), str)
+        or any(type(build.get(key)) is not bool for key in flags)
+        or any(type(build.get(key)) is not int or build[key] < 0 for key in counts)
+    ):
+        raise RuntimeError(f"unrecognized HNSW build state: {info!r}")
+    if build["status"] in ("failed", "error"):
+        raise RuntimeError(f"HNSW build failed: {build!r}")
+    return build["status"] == "ready" and not any(build[key] for key in flags + counts)
+
+
+def await_hnsw_settled(db, table, field, dim, *, index, deadline_s=None, sleep=None, log=None):
+    """Wait for steady KNN latency and an idle index before calibration.
 
     Returns the evidence for the row: seconds waited, probes taken, the first
     and last probe latency. Raises if `deadline_s` passes first, so a cell
@@ -661,6 +678,7 @@ def await_hnsw_settled(db, table, field, dim, deadline_s=None, sleep=None, log=N
     sql = f"SELECT id FROM {table} WHERE {field} <|1,40|> $q"
     t0 = _time.perf_counter()
     lat = []
+    checks = 0
     while True:
         s = _time.perf_counter()
         db.query(sql, {"q": vec}).execute()
@@ -671,16 +689,22 @@ def await_hnsw_settled(db, table, field, dim, deadline_s=None, sleep=None, log=N
         win = lat[-SETTLE_WINDOW:]
         flat = len(win) == SETTLE_WINDOW and max(win) - min(win) <= max(SETTLE_REL_BAND * min(win), SETTLE_ABS_BAND_MS)
         drained = ms <= SETTLE_DRAINED * lat[0] or lat[0] < SETTLE_FAST_MS
+        idle = False
         if flat and drained:
-            return {
-                "settle_s": round(_time.perf_counter() - t0, 2),
-                "settle_probes": len(lat),
-                "settle_first_ms": round(lat[0], 2),
-                "settle_last_ms": round(ms, 2),
-            }
+            info = db.query(f"INFO FOR INDEX {index} ON {table}").execute()[-1]
+            checks += 1
+            idle = _hnsw_idle(info)
         if deadline_s is not None and _time.perf_counter() - t0 > deadline_s:
             raise RuntimeError(
                 f"HNSW index on {table}.{field} did not settle in {deadline_s:.0f}s (probe latencies ms: {[round(x) for x in lat[-6:]]})"
             )
+        if idle:
+            return {
+                "settle_s": round(_time.perf_counter() - t0, 2),
+                "settle_probes": len(lat),
+                "settle_index_checks": checks,
+                "settle_first_ms": round(lat[0], 2),
+                "settle_last_ms": round(ms, 2),
+            }
         _floor = SETTLE_FAST_GAP_S if lat[0] < SETTLE_FAST_MS else SETTLE_MIN_GAP_S
         sleep(max(_floor, SETTLE_GAP_FACTOR * ms / 1000.0))

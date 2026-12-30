@@ -354,27 +354,40 @@ class Run:
                 self.p.kill()
                 self.p.wait()
         self.poll()
+        # A stopped queue never calls finish. Keep logs and partial diagnostics.
+        self._cleanup_scratch()
+
+    def _cleanup_scratch(self):
+        """Release only this run's disposable files after both children have stopped."""
         cleanup_run(self.run_id)
+        if self.run_dir:
+            shutil.rmtree(self.run_dir, ignore_errors=True)
+        if self.slot is not None:
+            self.slot.close()
+            self.slot = None
+        self._remove_slot_files(("",))
+
+    def _remove_slot_files(self, suffixes):
+        path = getattr(self, "slot_path", None)
+        if not path:
+            return
+        for suffix in suffixes:
+            try:
+                os.remove(path + suffix)
+            except OSError:
+                pass
 
     def finish(self, ctx):
         self.poll()
         row = self._printed(self.out, "ROW")
         # the second form is left by a lane that removes its server itself, inside the run (`lifecycle_served.ServedContainer.remove`)
         oom = server_oom_killed(self.run_id) or os.path.exists(getattr(self, "slot_path", "") + ".oom")
-        cleanup_run(self.run_id)
-        if self.run_dir:
-            shutil.rmtree(self.run_dir, ignore_errors=True)  # a run that left its store for the check
+        self._cleanup_scratch()
         if row is not None:
             self._apply_check(row)
         if row is None and self.capped is not None:
             row = self.capped_row()
-        if self.slot is not None:
-            self.slot.close()
-        for suffix in ("", ".partial", ".extra", ".oom"):
-            try:
-                os.remove(getattr(self, "slot_path", "") + suffix)
-            except OSError:
-                pass
+        self._remove_slot_files((".partial", ".extra", ".oom"))
         if row is None:
             tail = ""
             try:

@@ -4,7 +4,7 @@ The [small pass](https://github.com/humemai/mmdbbench/issues/794) is in preparat
 
 ## The rules
 
-1. Compare one client within a lane and deployment class on the same tasks, data, and machine.
+1. Compare engines at the same client count within a lane, dataset size, and deployment class on the same tasks, data, and machine. The [fresh plan](multi-client.md) includes one, two, and four clients.
 2. Check answers against the reference. A wrong answer gets no speed figure.
 3. [Publish settings](decisions.md#the-author-sets-up-every-database-and-publishes-the-setup-2026-12-24), schemas, and queries before timing. Match indexes by effect wherever supported.
 4. Verify [one resource budget](#memory-and-cores) per test. Use [bounded durability](next-design.md#66-durability-settings) with one strict check per write lane except vectors, which use bounded only. Disclose loss windows and mark engines that always sync as stricter.
@@ -31,9 +31,9 @@ In the table lanes each database stores a column in the type its own documentati
 
 **Existing queue.** The 26.12.1 kit and current mixed queue give the driver and each separate server two cores of CPU time apiece, with independent memory limits. Embedded engines share the driver allowance. The table and vector queues can [verify the driver](results-schema.md#shared-cgroup-accounting) alone.
 
-**Fresh comparison.** Require the driver, clients, and services to share one two-core quota and one memory limit with no swap ([#1112](https://github.com/humemai/mmdbbench/issues/1112)). Verify [cgroup limits](https://docs.kernel.org/admin-guide/cgroup-v2.html) and [placement](multi-client.md#one-budget-for-the-whole-test) at startup and after restart. Exclude deployments with independent allowances from equal-budget results.
+**Fresh comparison.** Require the driver, clients, and services to share one [CPU quota per test](multi-client.md#independent-tests-on-ex63) and one memory limit with no swap ([#1112](https://github.com/humemai/mmdbbench/issues/1112)). Verify [cgroup limits](https://docs.kernel.org/admin-guide/cgroup-v2.html) and [placement](multi-client.md#one-budget-for-the-whole-test) at startup and after restart. Exclude deployments with independent allowances from equal-budget results.
 
-**Parallelism.** Each two-core quota allows 20 ms per 10 ms period so a query can use parallel execution. Up to four tests share all eight performance cores, subject to memory. Keep efficiency cores out of the pass. The quota limits CPU time, not thread count. [Audit worker pools](decisions.md#two-cores-of-cpu-time-per-worker-for-the-small-mixed-pass-2026-12-27) separately. Record the CPU features and use the published builds, including their [SIMD differences](https://github.com/humemai/mmdbbench/issues/887). Compile SQLite `vec1` with AVX2 and FMA.
+**Parallelism.** Each two-core quota allows 20 ms per 10 ms period so a query can use parallel execution. Up to four tests share all eight performance cores, subject to memory and interference checks. Keep efficiency cores out of the pass. The quota limits CPU time, not thread count. [Audit worker pools](decisions.md#two-cores-of-cpu-time-per-worker-for-the-small-mixed-pass-2026-12-27) separately. Record the CPU features and use the published builds, including their [SIMD differences](https://github.com/humemai/mmdbbench/issues/887). Compile SQLite `vec1` with AVX2 and FMA.
 
 **Memory.** Start [fresh calibration](reproduce-next.md#mixed-parallel-pass-one-queue-over-several-lanes) in new lane directories with the final roster, quotas, and heap settings. For a learned peak, round 1.2 times the peak up to whole MiB, clamp to the full cap, and apply any engine startup floor. Without a peak use the full cap. The [queue](../experiments/shared_queue.py) adds the registered margin for admission. It enforces the resulting limit up to the full cap. Any excess margin reserves host memory only.
 

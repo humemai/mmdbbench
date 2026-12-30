@@ -1,6 +1,17 @@
 # How databases handle concurrent clients
 
-Design proposal for [#1065](https://github.com/humemai/mmdbbench/issues/1065). The question is how throughput, response times, and failures change as more clients use the same database with the same CPU and memory. Run 26.12.1 has one client per test. Its independent tests can overlap, but they use separate stores. This study needs its own baseline and registration.
+The [fresh comparison](https://github.com/humemai/mmdbbench/issues/1065) measures how throughput, response times, and failures change as more clients use the same store. Run one, two, and four clients on every eligible workload and deployment at the small size first. Include transactional and analytical workloads across all models. Repeat the same matrix at large. Report an outcome or a reason for every entry, including unsupported operations and missing adapters. Keep setup, recovery checks, and the [ordered vector stream](streaming-vector.md) separate.
+
+Register a fresh baseline with the same total CPU and memory as the concurrent tests. The [26.12.1 kit](../research/studies/small-pass-20261227/README.txt) only runs one client and uses separate server allowances.
+
+## Independent tests on EX63
+
+Each test has its own store. Four independent tests can each have four clients. All clients and services in a test [share its budget](#one-budget-for-the-whole-test).
+
+- Small uses two cores of CPU time per test and four parallel slots on the eight performance cores.
+- Large first tries the same allocation. If individual combinations exceed memory, run fewer tests at the same quota. If calibration finds no safe four-test combination, qualify four cores per test and two slots for the entire large comparison ([#174](https://github.com/humemai/mmdbbench/issues/174)). Repeat the thread, memory, and interference checks at that quota before timing. A change in CPU budget prevents attributing a difference between sizes to data volume alone.
+
+Choose the allocation before scoring, independently of engine speed. At each size, measure whole-test memory peaks with the actual data and indexes. Include a memory-heavy test alongside lighter tests in the pilot. The [mixed queue](../experiments/shared_queue.py) takes the first pending test in seeded order that fits and has no other repetition running. Admit only combinations whose budgets fit with headroom and whose duplicate control runs meet the preregistered interference tolerance. Leave slots empty when necessary. Record actual overlap and capacity failures. Never lower the client count or give a single engine extra CPU to fill a slot.
 
 ## Which databases to test
 
@@ -93,7 +104,7 @@ This is a standalone diagnostic. The current Docker launches can give the driver
 ## Trial and reporting
 
 1. Re-run the one-client baseline with the same driver, data snapshot, durability settings, cache procedure, CPU quota, and memory cap as each concurrent test. Keep the total resources of the test fixed as clients increase. Restore a fresh copy of the starting store before each repetition.
-2. Start the pilot at one, two, and four clients. Check for driver bottlenecks, observed overlap, and memory pressure across all deployment classes. Register the final common client counts, workload mixes, hot-set size, warm-up, measured duration, and sample requirements before timing. A count that only one engine can sustain still needs an outcome for the others.
+2. Pilot each workload at one, two, and four clients. Check for driver bottlenecks, observed overlap, and memory pressure across all deployment classes. Register these counts, workload mixes, hot-set size, warm-up, measured duration, and sample requirements before timing. A count that only one engine can sustain still needs an outcome for the others.
 3. For the pilot, apply the same deadline to each logical operation as at one client. Use no harness retries. Count engine retries where observable. Record time spent waiting, conflicts, busy responses, timeouts, and unknown commit outcomes. Reconcile uncertain commits against the log before scoring. Validate snapshot answers against the reference and concurrent writes against the engine's declared isolation and durability guarantees. Use synchronized checkpoints for final-state comparisons. Report visibility lag separately from incorrect answers.
 4. Count successful operations completed per second and report p50, p95, and p99 end-to-end latency by operation, with sample counts. Include wait time. Report attempted, successful, failed, and unfinished requests separately, including requests still outstanding at the window boundary. Drain them for the correctness check. Suppress performance figures for incorrect results.
 5. Use the same seeded order as the single-client study. Collect three valid repetitions per cell at each client count, including the baseline. Replace attempts invalidated by documented interference. Keep the full observed range. Compare each count with its own one-client baseline. Report memory, CPU time, and quota throttling alongside throughput. Publish the exact client model, limits, and coverage exceptions with the results.

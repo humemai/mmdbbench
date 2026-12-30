@@ -563,3 +563,20 @@ def test_http_cpu_failure_is_not_a_restart_failure(monkeypatch, outcome):
         assert recorded["trial"]["ok"]
     else:
         assert recorded["trial"] == outcome
+
+
+@pytest.mark.parametrize("limit, late", [(None, True), (6, False), (7, False)])
+def test_request_deadline_and_trace_use_the_trial_limit(monkeypatch, limit, late):
+    initial = {"a": {"v": 0}}
+    trace = []
+    monkeypatch.setattr(pilot, "time", SimpleNamespace(monotonic=iter([0, 6]).__next__))
+
+    @contextmanager
+    def connect():
+        yield SimpleNamespace(all_rows=initial.items, read=initial.get), 1
+
+    row = pilot.run_trial(connect, "read", initial, [[("a", initial["a"])]], initial, trace=trace, deadline_s=limit)
+    assert row["ok"] is not late
+    assert row["late"] == int(late)
+    assert trace[0]["late"] is late
+    assert trace[0]["outcome"] == ("deadline" if late else "success")

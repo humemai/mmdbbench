@@ -761,10 +761,11 @@ def plans(clients):
         yield mode, initial, streams, expected
 
 
-def run_trial(connect, mode, initial, streams, expected, *, shared_handle=False, trace=None):
+def run_trial(connect, mode, initial, streams, expected, *, shared_handle=False, trace=None, deadline_s=None):
+    deadline_s = DEADLINE if deadline_s is None else deadline_s
     clients = len(streams)
     barrier = threading.Barrier(clients, timeout=5 * DEADLINE)
-    drain_timeout = DEADLINE * (1 + max(map(len, streams)))
+    drain_timeout = deadline_s * (1 + max(map(len, streams)))
     planned = sum(map(len, streams))
     checked = []
     identities = set()
@@ -842,13 +843,13 @@ def run_trial(connect, mode, initial, streams, expected, *, shared_handle=False,
                         with gate:
                             elapsed = time.monotonic() - started
                             events.append(-1)
-                            if elapsed > DEADLINE:
+                            if elapsed > deadline_s:
                                 outcomes["late"] += 1
                                 if result == "success":
                                     result = "deadline"
                             outcomes[result] += 1
                             if trace is not None:
-                                request.update(end=len(events), outcome=result, late=elapsed > DEADLINE)
+                                request.update(end=len(events), outcome=result, late=elapsed > deadline_s)
                     if result != "success":
                         break
                 barrier.wait(timeout=drain_timeout)

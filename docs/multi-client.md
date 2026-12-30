@@ -222,13 +222,13 @@ For either table pilot, pass `--store-parent "$HOME/build-scratch"` to put the s
 
 Each trial builds a fresh store and indexes. For the full set of templates, the HumemDB HTTP driver creates tables over loopback, sends CSV batches through `import_file`, checks each batch count, builds the indexes, and runs `ANALYZE`. It uses the embedded loader’s batch size and the SDK’s default request timeout for setup. The driver checks WAL and synchronous mode during load and on the query connections. It stops the loader server and starts a query server on the same store. The host verifies the shared budget for each server in order. The `budget_checks` array records both checks. The `shared_cpu` window excludes import and restart. Rows with `load_path` set to `http_import_file` distinguish this trial from the earlier embedded load.
 
-The query phase uses the same client count rules for every deployment. One, two, or four threads start together. Each uses one connection or DuckDB cursor for Q1 through Q22 in order. A client starts its next request when the current one succeeds. Q15 uses a separate view name per client. The driver checks the table counts and looks for leaked views before and after the stream. It keeps the five-second pilot deadline and the shared container limit at every count.
+The query phase uses the same client count rules for every deployment. One, two, or four threads start together. Each uses one connection or DuckDB cursor for Q1 through Q22 in order. A client starts its next request when the current one succeeds. Q15 uses a separate view name per client. The driver checks the table counts and looks for leaked views before and after the stream. The stand-in keeps the five-second pilot deadline and the shared container limit at every count.
 
 The `queries` list gives each template’s SQL form, reference row counts, outcomes in client order, and peak overlapping calls to that template. A failed client leaves its remaining requests unfinished. The overall peak across templates can be higher. These counts include waits and answer checking. DuckDB is a control for concurrency against its own serial answers. [Qualification on the benchmark data and remaining deployments](https://github.com/humemai/mmdbbench/issues/1138) is separate.
 
 #### Single-client cold query
 
-Use the checked stand-in tables and answers above or prepare the SF1 pair below. The concurrent pilot accepts only the stand-in. For SF1, use the eight files from the TPC-H 3.0.1 generator and the same `KIT` as above. Choose a new output file. Preparation uses one DuckDB thread and a 3 GiB engine budget. The query check keeps the same 2 GiB container limit at both scales.
+Use the checked stand-in tables and answers above or prepare the SF1 pair below. The PostgreSQL stream pilot also accepts SF1. Other concurrent deployments use the stand-in. For SF1, use the eight files from the TPC-H 3.0.1 generator and the same `KIT` as above. Choose a new output file. Preparation uses one DuckDB thread and a 3 GiB engine budget. The query check keeps the same 2 GiB container limit at both scales.
 
 ```sh
 tables="$HOME/datasets/tpch-official-3.0.1/data"
@@ -253,6 +253,10 @@ For PostgreSQL, use the same tables and answers with the pinned image already pr
 ```sh
 MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with 'psycopg[binary]==3.3.11' python -I experiments/shared_pilot.py postgresql --tpch-streams "$tables" "$answers" --clients 1 --store-parent "$HOME/build-scratch" --cold-query 15
 ```
+
+For concurrent PostgreSQL queries, omit `--cold-query 15` and use `--clients 1 2 4`. Each count gets a fresh store. Each connection runs a distinct stream against that store over a private Unix socket. The output identifies the verified answer bundle and the request limit in `deadline_s`.
+
+At SF1 the driver uses the table query limit at every client count, including one. PostgreSQL applies that limit to each statement. The driver also flags a complete request that returns late, including multi-statement Q15. A failure stops that stream. The short stand-in retains the five-second pilot limit. These are correctness checks.
 
 Both PostgreSQL table pilots verify the scheduled 1 GiB `/dev/shm` capacity and record it in `shm_bytes`. It counts against the same container limit when used. The cold check uses loopback TCP inside the container. Each entry in `budget_checks` covers the driver, postmaster, and connection process before loading or querying. The query opens a private copy even for Q15, which creates and drops a view. The scheduled Docker deployment still gives the driver and server separate limits.
 

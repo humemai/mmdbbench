@@ -81,6 +81,7 @@ def test_same_template_overlap_ignores_neighbors(tmp_path, monkeypatch):
 
 def test_postgres_streams_check_server_counts_settings_and_exit(tmp_path, monkeypatch):
     suite = streams.Suite(*fixture(tmp_path, monkeypatch), "postgresql")
+    assert suite.deadline_s == streams.table.driver.DEADLINE
     assert suite.forms[1] == "interval-precision"
     assert suite.forms[15] == "suite"
     assert "revenue3" in suite.bindings[3, 15][0][0]
@@ -121,6 +122,15 @@ def test_postgres_streams_check_server_counts_settings_and_exit(tmp_path, monkey
                 with connect():
                     pytest.fail("accepted the wrong settings")
             monkeypatch.setattr(pg, "settings", pg.expected_settings)
+            suite.bundle = streams.SF1_BUNDLE
+            suite.deadline_s = streams.tc.core.CAP_S
+            ms = suite.deadline_s * 1000
+            for invalid in [None, (ms, "s"), (ms - 1, "ms")]:
+                cx.execute.return_value.fetchone.return_value = invalid
+                with pytest.raises(ValueError, match="statement_timeout"):
+                    with connect():
+                        pytest.fail("accepted an unverified timeout")
+            cx.execute.return_value.fetchone.return_value = (ms, "ms")
             with connect() as (session, pid):
                 assert session.engine.cx is cx and pid == 42
                 monkeypatch.setattr(
@@ -160,7 +170,7 @@ def test_scale_and_q18_parameters(tmp_path, monkeypatch, sf1, scale):
     assert queries[3][16] == ["select '-r 5 17'"]
 
 
-def test_sf1_is_cold_only_and_never_accepts_crossed_inputs(tmp_path, monkeypatch):
+def test_sf1_allows_postgres_streams_and_cold_checks_but_rejects_crossed_inputs(tmp_path, monkeypatch):
     data, small = fixture(tmp_path, monkeypatch)
     large = tmp_path / "sf1.json"
     bundle = json.loads(small.read_text())
@@ -171,6 +181,17 @@ def test_sf1_is_cold_only_and_never_accepts_crossed_inputs(tmp_path, monkeypatch
     table = data / "region.tbl"
     table.write_text("0|NORTH|test|\n")
     monkeypatch.setattr(streams, "SF1_DATA", streams.data_hash(data))
+
+    def trial(backend, cell, initial, streams_, *, suite, trace):
+        assert suite.deadline_s == streams.tc.core.CAP_S
+        return {"ok": True}
+
+    monkeypatch.setattr(streams.table, "checked_trial", trial)
+    (report,) = streams.pilot("postgresql", 2, cell=Cell(), inputs=(data, large))
+    assert report["bundle"] == streams.SF1_BUNDLE
+    assert report["deadline_s"] == streams.tc.core.CAP_S
+    with pytest.raises(ValueError, match="unexpected TPC-H"):
+        streams.Suite(data, small, "postgresql")
     suite = streams.Suite(data, large, "sqlite", cold=True)
     assert suite.bundle == streams.SF1_BUNDLE and suite.row_limit == 8
     with pytest.raises(ValueError, match="unexpected TPC-H"):

@@ -122,10 +122,11 @@ class Suite:
         bundle = json.loads(Path(answers).read_bytes())
         self.bundle = digest(bundle)
         allowed = {BUNDLE: DATA}
-        if cold:
+        if cold or backend == "postgresql":
             allowed[SF1_BUNDLE] = SF1_DATA
         if self.bundle not in allowed or data_hash(self.data) != allowed[self.bundle]:
             raise ValueError("unexpected TPC-H streams, answers, or tables")
+        self.deadline_s = tc.core.CAP_S if self.bundle == SF1_BUNDLE else table.driver.DEADLINE
         self.counts = bundle["rows"]
         # Use the same ceiling across SF1 queries, one row beyond the longest
         # checked answer so that an extra row remains observable.
@@ -181,6 +182,15 @@ class Suite:
                 with open_pg() as (cx, pid):
                     engine = tc.engines.PostgresEngine(mem_gb=loader.mem_gb, durability=loader.durability)
                     engine.cx = cx
+                    if self.bundle == SF1_BUNDLE:
+                        # PostgreSQL may display a long timeout in minutes. Compare the underlying milliseconds.
+                        ms = self.deadline_s * 1000
+                        cx.execute(f"SET statement_timeout = {ms}")
+                        setting = cx.execute(
+                            "SELECT setting::int, unit FROM pg_settings WHERE name='statement_timeout'"
+                        ).fetchone()
+                        if setting != (ms, "ms"):
+                            raise ValueError(f"unexpected PostgreSQL statement_timeout: {setting}")
                     settings = engine.settings()
                     if any(settings.get(k) != v for k, v in engine.expected_settings().items()):
                         raise ValueError("unexpected PostgreSQL settings")
@@ -259,7 +269,14 @@ def pilot(backend, clients, *, cell, inputs):
     row = table.checked_trial(backend, cell, suite.counts, streams, suite=suite, trace=trace)
     if backend == "humemdb_http":
         row["load_path"] = "http_import_file"
-    yield dict(row, backend=backend, mode="tpch", bundle=BUNDLE, queries=report(trace, clients, suite))
+    yield dict(
+        row,
+        backend=backend,
+        mode="tpch",
+        bundle=suite.bundle,
+        deadline_s=suite.deadline_s,
+        queries=report(trace, clients, suite),
+    )
 
 
 if __name__ == "__main__":
@@ -267,6 +284,8 @@ if __name__ == "__main__":
     parser.add_argument("kit", type=Path)
     parser.add_argument("data", type=Path)
     parser.add_argument("output", type=Path)
-    parser.add_argument("--sf1", action="store_true", help="prepare SF1 references for single-client cold checks")
+    parser.add_argument(
+        "--sf1", action="store_true", help="prepare SF1 references for cold checks and PostgreSQL streams"
+    )
     args = parser.parse_args()
     prepare(args.kit, args.data, args.output, sf1=args.sf1)

@@ -429,7 +429,7 @@ def main():
         "--tpch-streams",
         nargs=2,
         metavar=("TABLES", "ANSWERS"),
-        help="use checked TPC-H inputs (SF1 requires --cold-query)",
+        help="use checked TPC-H inputs (SF1 supports PostgreSQL streams or --cold-query)",
     )
     args = parser.parse_args()
     if args.cold_query and (

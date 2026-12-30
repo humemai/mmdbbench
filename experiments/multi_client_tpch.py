@@ -208,7 +208,15 @@ def checked_trial(backend, cell, initial, streams, number=None, bindings=None, *
         ):
             try:
                 with cell.cpu_window() as cpu:
-                    row = driver.run_trial(connect, "read", initial, streams, initial, trace=trace)
+                    row = driver.run_trial(
+                        connect,
+                        "read",
+                        initial,
+                        streams,
+                        initial,
+                        trace=trace,
+                        deadline_s=suite.deadline_s if suite else None,
+                    )
                 row["shared_cpu"] = cpu
             except Exception as exc:
                 if row is None:

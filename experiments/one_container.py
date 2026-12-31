@@ -239,10 +239,10 @@ def end(cidfile, run=subprocess.run):
 def _stat(pid, proc="/proc"):
     """(state, parent pid) of `pid`, or None when it is gone."""
     try:
-        fields = Path(f"{proc}/{pid}/stat").read_text().rsplit(")", 1)[1].split()
+        fields = Path(f"{proc}/{pid}/stat").read_bytes().rsplit(b")", 1)[1].split()  # a task name is any bytes
     except OSError:
         return None
-    return fields[0], int(fields[1])
+    return fields[0].decode(), int(fields[1])
 
 
 def _signal(pid, sig):
@@ -261,9 +261,15 @@ def kill_tree(process, timeout=60):
         raise RuntimeError(f"the server had ended before the kill (exit {process.returncode})")
     tree = [process.pid]
     _signal(process.pid, signal.SIGSTOP)
+    deadline = time.monotonic() + timeout
     grown = True
     while grown:
         grown = False
+        # SIGSTOP takes effect later: a fork under way can still add a child until its parent reads as stopped
+        while any((_stat(pid) or ("Z",))[0] not in "TtZX" for pid in tree):
+            if time.monotonic() > deadline:
+                raise RuntimeError(f"processes of the server did not stop in {timeout} s")
+            time.sleep(0.001)
         for name in os.listdir("/proc"):
             if not name.isdigit() or int(name) in tree:
                 continue

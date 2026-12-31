@@ -567,8 +567,9 @@ def run_step(a, argv=None):
     if argv is not None:
         return a.f(a)
     # A database that has moved into one container runs every command that opens it there, at the step's limit (#1112).
+    # `sync-check` does not open a server: it records that the tracer counts in-process engines only, which needs no container.
     image = one_container.image_for(sys.argv[0], getattr(a, "backend", None))
-    if image and not one_container.inside():
+    if image and a.cmd != "sync-check" and not one_container.inside():
         return _start_in_scope(a, int(a.mem_gb * 1024), image)
     if one_container.inside():
         one_container.adopt()
@@ -596,7 +597,7 @@ def step_argv(parser, cmd, values):
     argv = [cmd]
     for action in sub._actions:
         value = getattr(values, action.dest, None)
-        if not action.option_strings or value in (None, False, ""):
+        if not action.option_strings or value is None or value is False or value == "":  # 0 is a value, not absent
             continue
         argv += [action.option_strings[0]] if value is True else [action.option_strings[0], str(value)]
     return argv

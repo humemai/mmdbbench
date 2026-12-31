@@ -1005,3 +1005,19 @@ def test_the_restart_of_an_embedded_engine_starts_at_open_and_reports_the_worker
         assert h.db_t0 <= time.perf_counter()
     finally:
         h.close()
+
+
+@pytest.mark.parametrize("name,in_scope", [("redis", True), ("postgresql", True), ("sqlite", False)])
+def test_a_life_of_a_server_in_the_test_s_container_says_where_its_server_is(tmp_path, monkeypatch, name, in_scope):
+    """The shared executor checks the budget of the driver and the server, and reads the scope's CPU and disk, from these two."""
+    handle = lc.LifeHandle(name)
+    assert handle.server_in_scope is in_scope
+
+    def spawn(create):
+        handle.box = type("Box", (), {"pid": 11})()
+
+    monkeypatch.setattr(handle, "spawn", spawn)
+    monkeypatch.setattr(lc.cell_budget, "scoped_pair", lambda pid: {"server": {"pid": pid}})
+    monkeypatch.setenv(lc.hostjob.DRIVER_SCOPE_ENV, "x.scope")
+    handle.open(None, str(tmp_path / "run"), True)
+    assert getattr(handle, "server_member", None) == ({"pid": 11} if in_scope else None)

@@ -172,7 +172,7 @@ def not_run_row(cell, reason):
 def emit_fields(row, backend):
     """A test in one container has one peak, the container's, with the server in it (#1112)."""
     if one_container.image_for(__file__, backend):
-        row["scoped_server"] = True
+        row.setdefault("scoped_server", True)  # a run under the driver already carries the checked server's identity
         if one_container.inside():
             row["cgroup_peak_mib"] = memory_peak.own_peak_mib()
 

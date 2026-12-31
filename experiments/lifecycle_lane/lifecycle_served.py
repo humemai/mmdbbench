@@ -235,6 +235,10 @@ class ChildBox:
     def endpoint(self):
         return f"127.0.0.1:{self.port}"
 
+    @property
+    def pid(self):
+        return self.server.server.pid
+
     def env(self):
         """What the worker that holds the client is given."""
         return {ENDPOINT_ENV: self.endpoint, SERVER_ENV: self.state_file}

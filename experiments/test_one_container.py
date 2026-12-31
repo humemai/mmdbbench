@@ -590,3 +590,28 @@ def test_a_child_server_is_killed_and_started_again_on_its_data(tmp_path, monkey
     finally:
         box.remove()
     assert not box.created and server.server is None
+
+
+def test_a_zero_is_passed_on_to_the_command_in_the_container():
+    ap = argparse.ArgumentParser()
+    cell = ap.add_subparsers(dest="cmd").add_parser("cell")
+    cell.add_argument("--kills", type=int, default=10)
+    cell.add_argument("--quiet", action="store_true")
+    argv = core.step_argv(ap, "cell", argparse.Namespace(kills=0, quiet=False))
+    assert argv == ["cell", "--kills", "0"]
+
+
+def test_a_task_name_that_is_not_utf8_does_not_stop_the_stat_read(tmp_path):
+    (tmp_path / "7").mkdir()
+    (tmp_path / "7" / "stat").write_bytes(b"7 (\xff\xfe) x) S 1 7 7 0")
+    assert one_container._stat(7, tmp_path) == ("S", 1)
+
+
+def test_the_sync_check_of_a_served_engine_needs_no_container(monkeypatch):
+    monkeypatch.delenv(one_container.ID_FILE_ENV, raising=False)
+    monkeypatch.setattr(one_container, "image_for", lambda cli, backend: "img")
+    monkeypatch.setattr(core, "_start_in_scope", lambda *a, **k: pytest.fail("started a container"))
+    monkeypatch.setenv(core.STEP_LIMIT_ENV, "none")  # inside its step already: no memory scope of its own to start
+    monkeypatch.setattr(core, "write_step_record", lambda a, rc: None)
+    a = argparse.Namespace(cmd="sync-check", backend="redis", mem_gb=2, f=lambda ns: 7)
+    assert core.run_step(a) == 7

@@ -999,18 +999,41 @@ def cmd_smoke(a):
                 sub.config, sub.dataset = cfg, key
                 try:
                     sub.vectors = False
-                    smoke_check.step(errors, b, "load", cmd_load(sub))
+                    smoke_check.step(errors, b, "load", core.smoke_step(parser(), sub, "load", lambda: cmd_load(sub)))
                     if key == "nq":
                         sub.vectors = True
-                        smoke_check.step(errors, b, "load, hybrid store", cmd_load(sub))
+                        smoke_check.step(
+                            errors,
+                            b,
+                            "load, hybrid store",
+                            core.smoke_step(parser(), sub, "load", lambda: cmd_load(sub)),
+                        )
                         sub.vectors = False
-                    smoke_check.step(errors, f"{b} {cfg} {key}", "qualify", cmd_qualify(sub))
+                    smoke_check.step(
+                        errors,
+                        f"{b} {cfg} {key}",
+                        "qualify",
+                        core.smoke_step(parser(), sub, "qualify", lambda: cmd_qualify(sub)),
+                    )
                     if key == "nq":
                         smoke_check.step(
-                            errors, f"{b} {cfg}", "capabilities", core.run_in_child(lambda: _capabilities_body(sub))
+                            errors,
+                            f"{b} {cfg}",
+                            "capabilities",
+                            core.smoke_step(
+                                parser(),
+                                sub,
+                                "capabilities",
+                                lambda: core.run_in_child(lambda: _capabilities_body(sub)),
+                            ),
                         )  # in a child: an embedded engine's Java VM must not start in this process, which forks the next load (#862)
                         if not counted:  # the class does not depend on the configuration: one count per engine
-                            smoke_check.step(errors, b, "durability", _durability_body(sub))
+                            smoke_check.step(
+                                errors,
+                                b,
+                                "durability",
+                                core.smoke_step(parser(), sub, "durability", lambda: _durability_body(sub)),
+                            )
                             counted = True
                 except Exception as e:
                     smoke_check.note(errors, f"{b} {cfg} {key}: {type(e).__name__}: {str(e)[:300]}")

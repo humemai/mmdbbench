@@ -18,6 +18,7 @@ import uuid
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # experiments/: shared_queue.py
 import hostjob
 import memory_peak  # noqa: E402
+import one_container  # noqa: E402
 import row_provenance  # noqa: E402
 import vendor_memory  # noqa: E402
 import shared_queue as sq  # noqa: E402
@@ -131,6 +132,7 @@ class Run:
     capped = None  # the cap (seconds) of the execution that this driver ended, if it did
     check = check_result = None  # the process that checks the database after the cell (TPC-C), and its answer
     stopped = False  # `kill` was asked: no check starts
+    image = cidfile = None  # set for a run that is one container (`one_container`)
     run_dir = None
     capped_scope = (
         None  # "cell" when the limit of the whole cell ended it (mmdbbench#857), None for the cap of one execution
@@ -152,7 +154,13 @@ class Run:
         ceiling = self.extra.get("full_limit_mb", ctx["mem_gb"] * 1024)
         limit = sq.cell_limit_mb(need, ceiling) if need else None
         self.limit_mb = limit if self.extra.get("cgroup") else None
-        if self.limit_mb:
+        # A test whose database has moved into one container always has its limit: the same one as an embedded test's scope, else the cap (#1112).
+        self.image = one_container.image_for(CLI, cell.get("backend"))
+        self.cidfile = None
+        if self.image:
+            self.limit_mb = limit = int(limit or ceiling)
+            self.cidfile = os.path.join(ctx["work"], "logs", self.run_id + ".cid")
+        if self.limit_mb and not self.image:
             cmd = sq.cgroup_prefix(self.limit_mb, "mmdb-" + self.run_id, share or hostjob.cpus_in(cpus)) + cmd
         cmd += [
             child_python(cell),
@@ -179,7 +187,7 @@ class Run:
         env.pop(hostjob.CELL_CORES_ENV, None)
         env.pop(hostjob.NO_QUOTA_ENV, None)
         env.pop(hostjob.DRIVER_SCOPE_ENV, None)
-        if self.limit_mb:
+        if self.limit_mb and not self.image:
             env[hostjob.DRIVER_SCOPE_ENV] = f"mmdb-{self.run_id}.scope"
         if share:  # a queued run is placed on the shared cpus and may use this many of them (the solo pass uses all it is placed on)
             env[hostjob.CELL_CORES_ENV] = str(share)
@@ -194,12 +202,38 @@ class Run:
         self.foreign0 = foreign_containers() if not ctx.get("allow_foreign") else []
         self.t0 = time.time()
         self.env, self.share = env, share
+        if self.image:
+            cmd = self._contained(cmd, self.cidfile, self.limit_mb, env)
         self.p = subprocess.Popen(cmd, stdout=open(self.out, "w"), stderr=open(self.err, "w"), env=env)
         self.t1 = None
         split = {"split_every_s": SPLIT_EVERY_S} if mode == "calibration" else {}
-        self.watch = (
-            memory_peak.Watch(self.p.pid, **split) if self.limit_mb else None
-        )  # only a run in its own scope has a cgroup of its own to read (the pid of systemd-run is the scope's)
+        if self.image:
+            self.watch = memory_peak.Watch(
+                self.cidfile, read=one_container.peak_mib, read_split=one_container.split_mib, **split
+            )
+        else:
+            self.watch = (
+                memory_peak.Watch(self.p.pid, **split) if self.limit_mb else None
+            )  # only a run in its own scope has a cgroup of its own to read (the pid of systemd-run is the scope's)
+
+    def _contained(self, cmd, cidfile, limit_mb, env):
+        """`cmd`, run as the one container of this test (`one_container`)."""
+        import table_engines as engines
+
+        return one_container.command(
+            cmd,
+            image=self.image,
+            cidfile=cidfile,
+            cpus=self.cpus,
+            cores=self.share or hostjob.cpus_in(self.cpus),
+            memory_mib=limit_mb,
+            python=child_python(self.cell),
+            env=env,
+            rw=[self.ctx["work"]],
+            ro=[self.ctx["data_root"]],
+            labels=(engines.LABEL, f"mmdb.table_lanes.run={self.run_id}"),
+            shm_bytes=engines.PG_TABLE_SHM_BYTES,
+        )
 
     def poll(self):
         """True when the run is over: the child has ended (`t1`) and, where it left a check of its database, that process has ended too."""
@@ -237,7 +271,9 @@ class Run:
         cmd = ["taskset", "-c", self.cpus]
         if self.ctx.get("nice") is not None:
             cmd = ["nice", "-n", str(self.ctx["nice"])] + cmd
-        if self.limit_mb:
+        if self.image:
+            limit_mb = max(self.limit_mb, int(self.ctx["mem_gb"] * 1024))
+        elif self.limit_mb:
             limit_mb = max(self.limit_mb, int(self.ctx["mem_gb"] * 1024))
             cmd = (
                 sq.cgroup_prefix(limit_mb, "mmdb-check-" + self.run_id, self.share or hostjob.cpus_in(self.cpus)) + cmd
@@ -250,6 +286,9 @@ class Run:
             for k, v in self.env.items()
             if k not in (core.CAP_SLOT_ENV, "TABLELANES_MEM_LIMIT_MB", hostjob.DRIVER_SCOPE_ENV)
         }
+        if self.image:
+            env["TABLELANES_MEM_LIMIT_MB"] = str(limit_mb)
+            cmd = self._contained(cmd, self.cidfile + ".check", limit_mb, env)
         self.check_limit_s = core.check_limit_s(self.cell.get("scale"))
         self.check_t0 = time.time()
         self.check = subprocess.Popen(
@@ -278,6 +317,8 @@ class Run:
         return True
 
     def _stop_check(self):
+        if self.image:
+            one_container.end(self.cidfile + ".check")
         _kill_descendants(self.check.pid)
         self.check.kill()
         self.check.wait()
@@ -303,6 +344,8 @@ class Run:
             return
         self.capped = hit[1]
         self.capped_scope = "cell" if hit[0] == core.CELL_SLOT else None
+        if self.cidfile:
+            one_container.end(self.cidfile)
         _kill_descendants(self.p.pid)
         self.p.kill()
         self.p.wait()
@@ -353,6 +396,8 @@ class Run:
             try:
                 self.p.wait(15)
             except subprocess.TimeoutExpired:
+                if self.cidfile:
+                    one_container.end(self.cidfile)
                 self.p.kill()
                 self.p.wait()
         self.poll()
@@ -368,6 +413,9 @@ class Run:
             self.slot.close()
             self.slot = None
         self._remove_slot_files(("",))
+        for cidfile in (self.cidfile, self.cidfile and self.cidfile + ".check"):
+            if cidfile and os.path.exists(cidfile):
+                os.remove(cidfile)
 
     def _remove_slot_files(self, suffixes):
         path = getattr(self, "slot_path", None)
@@ -760,6 +808,8 @@ def queue_weights(ctx, cells_by_id):
     sums both (`run_peak_mib`), so the timed queue charges once.
     The names of the served backends come from the context (`mkctx` reads them from the engines; the driver imports none). Other cells are charged once."""
     served = set(ctx.get("served_backends") or ())
+    # A test in one container has one ceiling for both sides (#1112).
+    served -= {b for b in served if one_container.image_for(CLI, b)}
     return {c: 2 for c, cell in cells_by_id.items() if cell["backend"] in served}
 
 

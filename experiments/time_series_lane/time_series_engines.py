@@ -516,6 +516,8 @@ class TsPostgres(TsBase, tl.PostgresEngine):
 
         if importlib.util.find_spec("psycopg") is None:
             return "the psycopg package is not installed in this environment"
+        if cls.server_in_scope and tl.one_container.inside():
+            return None  # this process is in the image, and it has no docker
         if not shutil.which("docker"):
             return "docker is not available"
         r = subprocess.run(["docker", "image", "inspect", cls.IMAGE], capture_output=True, text=True)
@@ -559,16 +561,13 @@ class TsPostgres(TsBase, tl.PostgresEngine):
         return {"path": self.BULK_PATH, "batches": 1, "index_build_s": time.perf_counter() - t0}
 
     def load(self, data_dir, store):
-        import json
-        import uuid
 
         os.makedirs(store, exist_ok=True)
         prep = data.prepare_batches(data.files_of(data_dir), 10_000)
-        vol = f"ts_pg_golden_{uuid.uuid4().hex[:8]}"
-        tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, vol)
+        golden = self.new_golden(store, "ts_pg_golden")
         t0 = time.time()
         memory_peak.stage("data")
-        self._create_db(self._start(vol, None, self._flags()))
+        self._create_db(self._start(golden, None, self._flags()))
         self.cx = self._connect()
         self.create_schema(prep[0], with_indexes=False)
         info = self.ingest(prep)
@@ -580,15 +579,12 @@ class TsPostgres(TsBase, tl.PostgresEngine):
         counts = self.counts()
         self.cx.close()
         self.cx = None
-        tl._sh("docker", "stop", "-t", "120", self.cname)
-        tl.remove_container(self.cname, check=True)
-        self.cname = None
-        with open(os.path.join(store, "store.json"), "w") as fh:
-            json.dump({"volume": vol, "image": self.IMAGE}, fh)
+        self.stop_server()
+        self.save_store(store, golden, self.IMAGE)
         return {
             "build_s": build,
             "rows": counts,
-            "volume": vol,
+            **self.golden_info(golden),
             "bulk_path": info["path"],
             "indexes": self.index_plan(),
         }
@@ -597,10 +593,7 @@ class TsPostgres(TsBase, tl.PostgresEngine):
         if not self.fresh:
             tl.PostgresEngine.open(self, store, run_dir, writable)
             return
-        import uuid
-
-        self.run_vol = f"ts_pg_run_{uuid.uuid4().hex[:10]}"
-        tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, self.run_vol)
+        self.run_vol = self.new_run(run_dir, "ts_pg_run")
         self._create_db(self._start(self.run_vol, None, self._flags()))
         self.cx = self._connect()
 
@@ -638,7 +631,7 @@ TIMESCALE_IMAGE = os.environ.get(
 HYPERTABLE_CHUNK_S = 43200  # 12 hours in epoch seconds, the chunk interval of TSBS's own TimescaleDB loader (`-chunk-time 12h`); `time` is a BIGINT of epoch seconds here
 
 
-class TsTimescale(TsPostgres):
+class TsTimescale(tl.VolumeStore, TsPostgres):
     """TimescaleDB 2.32.3 on PostgreSQL 18 in a container (`TIMESCALE_IMAGE`, pinned by digest): the PostgreSQL class with the extension created in the database and each measurement turned into a
     hypertable on `time` (chunks of 12 hours, the TSBS loader's default; the `time` column stays the BIGINT of epoch seconds of every other engine, so a query type has two forms: the statements TSBS
     generates for TimescaleDB, with `time_bucket`, are the first, and the lane's common text, with no `time_bucket`, the second, #879). `create_hypertable` is called with `create_default_indexes => false`, so the indexes are the lane's own `(hostname, time)` and `(time)`, created after the

@@ -30,6 +30,7 @@ import shared_queue as sq  # noqa: E402
 import table_analyze as analyze  # noqa: E402
 import table_cells as cells  # noqa: E402
 import table_core as core  # noqa: E402
+import one_container  # noqa: E402
 import table_driver as driver  # noqa: E402
 from vector_lane import verdict as vv  # noqa: E402
 
@@ -825,7 +826,9 @@ def test_every_lane_names_its_served_engines_so_calibration_charges_them_twice(m
         want = sorted([*want, "composed_qdrant_neo4j_sqlite"])
     assert want and ctx["served_backends"] == want
     cells = {backend: {"backend": backend} for backend in [*want, "no-such-engine"]}
-    assert driver.queue_weights(ctx, cells) == dict.fromkeys(want, 2)
+    # a test that runs in one container has one ceiling for both sides, so it is charged once (#1112)
+    apart = [b for b in want if not one_container.image_for(driver.CLI, b)]
+    assert driver.queue_weights(ctx, cells) == dict.fromkeys(apart, 2)
 
 
 # ---------------------------------------------------------------- the first run over a limit settles the cell, in every lane (#878, review)

@@ -1605,7 +1605,7 @@ def test_a_served_engine_reads_the_containers_oom_flag_into_server_oom_killed(mo
 
     answer = ["true"]
     monkeypatch.setattr(engines, "_sh", fake_sh)
-    e = engines.PostgresEngine()
+    e = engines.MongoEngine()  # a server in a container of its own
     e.cname = "mmdb-x"
     assert e.run_stats()["server_oom_killed"] is True
     answer[0] = "false"
@@ -2012,16 +2012,17 @@ def test_the_server_flag_of_postgresql_follows_the_class(monkeypatch, tmp_path):
         returncode = 0
         stdout = ""
 
-    (tmp_path / "store").mkdir()
-    (tmp_path / "store" / "store.json").write_text(json.dumps({"volume": "v", "image": engines.PG_IMAGE}))
+    (tmp_path / "store" / "pgdata").mkdir(parents=True)
+    (tmp_path / "store" / "store.json").write_text(json.dumps({"data": "pgdata", "image": engines.PG_IMAGE}))
     monkeypatch.setattr(engines, "_sh", lambda *a, **k: Done())
     monkeypatch.setattr(engines.subprocess, "run", lambda *a, **k: Done())
+    monkeypatch.setattr(engines.pagecache, "copytree", lambda src, dst: None)
     for klass, want in (("bounded", "off"), ("strict", "on")):
         e = engines.PostgresEngine(durability=klass)
         e.psycopg = Psy
         e.port = 1
         e._start = lambda vol, data_dir=None, flags=(): started.append(flags) or Cx()
-        e.open(str(tmp_path / "store"), str(tmp_path / "run"), True)
+        e.open(str(tmp_path / "store"), str(tmp_path / f"run-{klass}"), True)
         assert started[-1] == ("-c", f"synchronous_commit={want}"), klass
 
 
@@ -2556,15 +2557,15 @@ def test_a_cell_with_a_first_cap_run_is_not_refused_for_a_fallback_that_does_not
 
 def test_served_cells_at_the_first_cap_pack_two_at_a_time_where_unserved_pack_five(tmp_path, monkeypatch):
     ctx, _, cs = _queue_study(tmp_path, 6)
-    cs = [dict(c, backend="postgresql") for c in cs]
-    assert driver.queue_weights(dict(ctx, served_backends=["postgresql"]), {core.cell_id(c): c for c in cs}) == {
+    cs = [dict(c, backend="mongodb") for c in cs]
+    assert driver.queue_weights(dict(ctx, served_backends=["mongodb"]), {core.cell_id(c): c for c in cs}) == {
         core.cell_id(c): 2 for c in cs
     }
     assert driver.queue_weights(ctx, {core.cell_id(c): c for c in cs}) == {}
     sched = _cap_schedule(cs, 8)
     clock = _FakeClock()
     _cap_children(monkeypatch, clock, {c["query"]: 3000.0 for c in cs})
-    ctx = dict(_cap_ctx(ctx), served_backends=["postgresql"])
+    ctx = dict(_cap_ctx(ctx), served_backends=["mongodb"])
     driver.calibrate(ctx, driver.queue_config(ctx), sched, {core.cell_id(c): c for c in cs}, log=lambda *_: None)
     rows = [r for r in core.read_rows(str(tmp_path / "rows.jsonl")) if r["mode"] == "calibration"]
     assert len(rows) == 6 and _max_overlap(rows) == 2  # 45 GiB budget, 2 x (8 + 1) = 18 GiB each: two at once, not five
@@ -2572,11 +2573,11 @@ def test_served_cells_at_the_first_cap_pack_two_at_a_time_where_unserved_pack_fi
 
 def test_a_served_fallback_calibration_at_24_gib_runs_alone_in_a_45_gib_budget(tmp_path, monkeypatch):
     ctx, _, cs = _queue_study(tmp_path, 3)
-    cs = [dict(c, backend="postgresql") for c in cs]
+    cs = [dict(c, backend="mongodb") for c in cs]
     sched = _cap_schedule(cs, None)
     clock = _FakeClock()
     _cap_children(monkeypatch, clock, {c["query"]: 3000.0 for c in cs})
-    ctx = dict(_cap_ctx(ctx), served_backends=["postgresql"])
+    ctx = dict(_cap_ctx(ctx), served_backends=["mongodb"])
     driver.calibrate(ctx, driver.queue_config(ctx), sched, {core.cell_id(c): c for c in cs}, log=lambda *_: None)
     rows = [r for r in core.read_rows(str(tmp_path / "rows.jsonl")) if r["mode"] == "calibration"]
     assert len(rows) == 3 and {r["peak_mb"] for r in rows} == {24 * 1024.0} and _max_overlap(rows) == 1
@@ -2638,7 +2639,7 @@ def test_a_clone_helper_killed_at_its_memory_limit_reads_as_a_breach_of_the_cap(
 
     monkeypatch.setattr(table_engines, "_sh", lambda *a, **k: SimpleNamespace(stdout=""))
     for code, breach in ((137, True), (1, False)):
-        e = table_engines.PostgresEngine()
+        e = table_engines.MongoEngine()
         with pytest.raises(RuntimeError, match="clone failed"):
             e.clone_failed(SimpleNamespace(returncode=code, stderr="killed"))
         row = dict(e.run_stats(), valid=False, invalid_reason="errored", outcome="error")

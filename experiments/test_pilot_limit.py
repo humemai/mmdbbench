@@ -17,14 +17,16 @@ import multi_client, pilot_limit
 
 pilot_limit.GRACE_S = 0.5
 
-# Set when the other client has left the limit of its one request. The stall waits for it: once the interpreter is held below, that client
-# could not leave it, and its request would be the one out longest.
+# Set when the other client has left the limit of its one request. The stalled request waits for it: once the interpreter is held below,
+# that client could not leave its limit, and its request would be the one out longest.
 other_done = threading.Event()
 real_limit = pilot_limit.limit
 
 
 @contextlib.contextmanager
 def limit(*args, **facts):
+    if facts.get("key") == "stall":
+        other_done.wait()  # before the limit is armed, so that the wait itself can never be what the watcher ends
     with real_limit(*args, **facts):
         yield
     if facts.get("key") == "b":
@@ -41,7 +43,6 @@ class Session:
 
     def read(self, key):
         if key == "stall":
-            other_done.wait()
             # PyDLL keeps the GIL through the call, as a stalled engine can: no thread of this process runs again.
             ctypes.{library}(None).sleep(600)
         return 1

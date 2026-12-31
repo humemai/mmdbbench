@@ -790,7 +790,9 @@ def served_of(registry):
 def refuse_clients_beside_server(ctx, cells):
     """A QueueError for a test with a client count whose database server still has a container of its own: the server and the clients would each get the
     test's cores, twice the budget of every other test (#1065). Such a database is planned and timed once it has moved into one container (#1112)."""
-    if ctx.get("smoke_check"):  # set by a lane's `smoke` command alone, never by a run name: it checks that the tests work, its rows are never a result
+    if ctx.get(
+        "smoke_check"
+    ):  # set by a lane's `smoke` command alone, never by a run name: it checks that the tests work, its rows are never a result
         return
     served = set(ctx.get("served_backends") or ())
     bad = sorted(

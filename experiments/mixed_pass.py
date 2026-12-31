@@ -933,7 +933,9 @@ def calibrate_together(lanes, cfg, log=print, exclude=None, part=None):
         for ln in lanes
     }  # a part's cells run on that part's workers, the ones they are timed on
     by_name = {ln.name: ln for ln in lanes}
-    for ln in lanes:  # an excluded cell whose cap fits the budget is calibrated again: it is planned, so it is checked too
+    for (
+        ln
+    ) in lanes:  # an excluded cell whose cap fits the budget is calibrated again: it is planned, so it is checked too
         retried = [c for c in plans[ln.name] if core.is_client_cell(c)]
         if retried:
             ln.refuse_client_cells(retried)

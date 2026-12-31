@@ -120,7 +120,7 @@ Each row counts deployments in one suite of the [small study](../research/studie
 | `document` | OLTP | 11 | 11 | 1 |
 | `document` | OLAP | 11 | 2 | 2 |
 | `kv` | YCSB | 10 | 10 | 6 |
-| `lifecycle` | steady state | 10 | 2 | 2 |
+| `lifecycle` | steady state | 10 | 3 | 3 |
 | `ts` | time series | 11 | 2 | 2 |
 | `text` | search | 10 | 10 | 2 |
 | `graph` | OLTP | 11 | 2 | 2 |
@@ -130,7 +130,7 @@ Each row counts deployments in one suite of the [small study](../research/studie
 | `graph_snb_bi` | SNB BI | 10 | 2 | 2 |
 | `cross_model` | linked | 10 | 1 | 1 |
 | `vector` | vector | 11 | 2 | 2 |
-| Total | | 151 | 61 | 37 |
+| Total | | 151 | 62 | 38 |
 
 The table analytics row counts the [stand-in and SF1 checks](#concurrent-table-analytics) for SQLite, PostgreSQL, HumemDB embedded, and DuckDB. The separate HumemDB HTTP checks and the PostgreSQL key-value pilot fall outside this roster.
 
@@ -244,6 +244,13 @@ Append `--writers` to either command to give every client one write in each roun
 ```sh
 uv run --no-project --python 3.13 --with numpy==2.5.5 --with sqlean.py==3.55.0 python -I experiments/multi_client_lifecycle.py --backend sqlite --clients 1 2 4
 uv run --no-project --python 3.13 --with numpy==2.5.5 --with humemdb==0.10.0 python -I experiments/multi_client_lifecycle.py --backend humemdb --clients 1 2 4
+```
+
+The PostgreSQL reference uses the same schedule with a private server and a separate connection per client. The host checks that the driver, server, and each connection process share the same CPU and memory limits before releasing the connection. Each trial has a fresh store. A final connection verifies the committed state on the same live server. This checks visibility across sessions without restarting PostgreSQL.
+
+```sh
+MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with 'psycopg[binary]==3.3.11' python -I experiments/shared_pilot.py postgresql --lifecycle steady --clients 1 2 4
+MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with 'psycopg[binary]==3.3.11' python -I experiments/shared_pilot.py postgresql --lifecycle writers --clients 1 2 4
 ```
 
 ### Time-series queries and appends

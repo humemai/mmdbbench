@@ -104,6 +104,8 @@ def restriction(lane, backend, candidate):
         return "one writer process"
     if backend == "ladybugdb":
         return "one shared read-only database, one connection per thread"
+    if lane == "lifecycle" and backend == "postgresql":
+        return "one postmaster, separate sessions on a private socket"
     if backend in ("sqlite", "sqlite_vec1", "humemdb"):
         return "one writer at a time"
     return ""
@@ -156,7 +158,7 @@ def matrix():
                     reads = "time windows on fixed and changing data (stand-in)"
                     writes = "disjoint and ordered append steps"
                     missing = "continuous ingestion without barriers"
-                lifecycle = lane == "lifecycle" and backend in ("humemdb", "sqlite")
+                lifecycle = lane == "lifecycle" and backend in ("humemdb", "sqlite", "postgresql")
                 if lifecycle:
                     reads = "point reads during changes (smoke)"
                     writes = "rotating and competing inserts, updates and deletes"

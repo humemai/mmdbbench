@@ -104,7 +104,8 @@ def inside(args):
     pilot = multi_client.pilot
     kwargs = {}
     shm_bytes = None
-    if args.tpch_streams or getattr(args, "tpcc_warehouses", None):
+    lifecycle = getattr(args, "lifecycle", None)
+    if args.tpch_streams or getattr(args, "tpcc_warehouses", None) or lifecycle:
         import tpch_streams
 
         if args.backend == "postgresql":
@@ -112,7 +113,12 @@ def inside(args):
             shm_bytes = shm.f_frsize * shm.f_blocks
             if shm_bytes != tpch_streams.tc.engines.PG_TABLE_SHM_BYTES:
                 raise RuntimeError(f"unexpected PostgreSQL /dev/shm capacity: {shm_bytes}")
-        if args.tpch_streams:
+        if lifecycle:
+            import multi_client_lifecycle
+
+            pilot = multi_client_lifecycle.postgres_pilot
+            kwargs["mode"] = lifecycle
+        elif args.tpch_streams:
             pilot = tpch_streams.pilot
             if args.cold_query:
                 import tpch_cold
@@ -181,7 +187,10 @@ def create_command(args, engines, mask, store=None, *, libraries=None):
 
     mounts = []
     flags = []
-    if getattr(args, "tpcc_warehouses", None):
+    if getattr(args, "lifecycle", None):
+        mounts = ["--shm-size", str(engines.tl.PG_TABLE_SHM_BYTES)]
+        flags = ["--lifecycle", args.lifecycle]
+    elif getattr(args, "tpcc_warehouses", None):
         mounts = bind(Path(args.tpcc_data).resolve(strict=True), "/data")
         mounts += ["--shm-size", str(engines.tl.PG_TABLE_SHM_BYTES)]
         flags = ["--tpcc-warehouses", str(args.tpcc_warehouses)]
@@ -301,10 +310,13 @@ def relay(child, cid, args, mask):
     evidence = []
     streams = getattr(args, "tpch_streams", None)
     transactions = getattr(args, "tpcc_warehouses", None)
+    lifecycle = getattr(args, "lifecycle", None)
     table = bool(getattr(args, "tpch_dir", None) or streams)
     cold = getattr(args, "cold_query", None)
 
     def modes(count):
+        if lifecycle:
+            return (lifecycle,)
         if transactions:
             return ("tpcc",)
         if streams:
@@ -313,7 +325,7 @@ def relay(child, cid, args, mask):
 
     restart = args.backend in ("humemdb_http", *multi_client.CONTAINER_KV) and (not table or bool(streams))
     cold_pg = bool(cold and args.backend == "postgresql")
-    stream_pg = bool((streams or transactions) and not cold and args.backend == "postgresql")
+    stream_pg = bool((streams or transactions or lifecycle) and not cold and args.backend == "postgresql")
 
     def identity(check, role, index=0):
         member = check[role][index]
@@ -372,6 +384,8 @@ def relay(child, cid, args, mask):
 
 
 def launch(args, engines, mask):
+    if getattr(args, "lifecycle", None) and ("TABLELANES_PG_IMAGE" in os.environ or "LIFELANE_PG_IMAGE" in os.environ):
+        raise ValueError("the lifecycle pilot requires the pinned PostgreSQL image")
     if getattr(args, "tpcc_warehouses", None):
         import multi_client_tpcc as mix
 
@@ -471,6 +485,7 @@ def main():
         "--cold-query", type=int, choices=range(1, 23), metavar="N", help="check one cold query from the first stream"
     )
     group = parser.add_mutually_exclusive_group()
+    group.add_argument("--lifecycle", choices=("steady", "writers"), help="check PostgreSQL lifecycle changes")
     group.add_argument("--tpcc-warehouses", type=int, choices=(1, 2), help="check the PostgreSQL transaction mix")
     parser.add_argument("--tpcc-full", action="store_true", help="use the full transaction count on this fixture")
     parser.add_argument(
@@ -486,6 +501,8 @@ def main():
     args = parser.parse_args()
     if (args.tpcc_full or args.lane_retries) and not args.tpcc_warehouses:
         parser.error("--tpcc-full and --lane-retries require --tpcc-warehouses")
+    if args.lifecycle and args.backend != "postgresql":
+        parser.error("--lifecycle requires postgresql")
     if args.tpcc_warehouses and args.backend != "postgresql":
         parser.error("--tpcc-warehouses requires postgresql")
     if args.cold_query and (

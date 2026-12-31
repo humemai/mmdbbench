@@ -66,6 +66,11 @@ def test_matrix_matches_kit_deployments():
         (
             "lifecycle",
             "steady state",
+            "postgresql",
+        ): "point reads during changes (smoke), rotating and competing inserts, updates and deletes",
+        (
+            "lifecycle",
+            "steady state",
             "humemdb",
         ): "point reads during changes (smoke), rotating and competing inserts, updates and deletes",
         ("graph", "OLTP", "humemdb"): "G01-G05 (micro)",
@@ -97,6 +102,10 @@ def test_matrix_matches_kit_deployments():
         ): "time windows on fixed and changing data (stand-in), disjoint and ordered append steps",
     }
     for r in rows:
+        if r["lane"] == "lifecycle" and r["backend"] == "postgresql":
+            assert r["deployment"] == "server"
+            assert r["client_model"] == "threads, independent sessions"
+            assert "one postmaster" in r["restriction"]
         if r["lane"] == "lifecycle" and r["backend"] in {"sqlite", "humemdb"}:
             assert r["client_model"] == "threads, independent sessions"
             assert r["missing_concurrent_path"] == "continuous writes without barriers"

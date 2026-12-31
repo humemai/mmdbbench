@@ -574,6 +574,17 @@ class DocPostgres(DocBase, tl.PostgresEngine):
 # ---------------------------------------------------------------- ArcadeDB embedded (document type)
 
 
+# The bodies of the D05 and D06 rewrites, run by `DocArcade._script`.
+D05_SCRIPT = """LET w = SELECT keywords, cited_by_count FROM Work WHERE id = :k;
+UPDATE Work SET keywords = $w[0].keywords || :kw, cited_by_count = ifnull($w[0].cited_by_count, 0) + 1 WHERE id = :k;"""
+D06_SCRIPT = """LET w = SELECT id FROM Work WHERE id = :k;
+IF ($w.size() > 0) {
+UPDATE Work SET cited_by_count = :c, type = :t WHERE id = :k;
+} ELSE {
+INSERT INTO Work CONTENT :d;
+}"""
+
+
 class DocArcade(DocBase, arc.ArcadeEngine):
     name = "arcadedb_embedded"
     OWN_JOB = True  # an adapter smoke job of its own (adapter_ci.served_engines)
@@ -830,25 +841,26 @@ class DocArcade(DocBase, arc.ArcadeEngine):
             "UPDATE Work SET cited_by_count = cited_by_count + 1, keywords = keywords + ? WHERE id = ?", [keyword], key
         )
 
+    def _script(self, body, params):
+        """A rewrite that needs no client code between its read and its write: one request, one REPEATABLE_READ transaction."""
+        try:
+            self.db.command("sqlscript", f"BEGIN ISOLATION REPEATABLE_READ;\n{body}\nCOMMIT;", params)
+        except Exception as exc:
+            try:
+                self.db.rollback()  # the embedded package keeps a failed script's transaction open
+            except Exception as cleanup:
+                exc.add_note(f"the abort failed too: {cleanup}")
+            raise
+
     def d05_rewrite(self, key, keyword):
-        with self._txn("REPEATABLE_READ"):
-            d = self.d01(key)
-            self._run(
-                "UPDATE Work SET keywords = ?, cited_by_count = ? WHERE id = ?",
-                d["keywords"] + [keyword],
-                (d.get("cited_by_count") or 0) + 1,
-                key,
-            )
+        self._script(D05_SCRIPT, {"k": key, "kw": [keyword]})
 
     def d06(self, key, cbc, t):
         self._cmd("UPDATE Work SET cited_by_count = ?, type = ? UPSERT WHERE id = ?", cbc, t, key)
 
     def d06_rewrite(self, key, cbc, t):
-        with self._txn("REPEATABLE_READ"):
-            if self._rows("SELECT id FROM Work WHERE id = ?", key):
-                self._run("UPDATE Work SET cited_by_count = ?, type = ? WHERE id = ?", cbc, t, key)
-            else:
-                self._run("INSERT INTO Work CONTENT :d", {"d": {"id": key, "cited_by_count": cbc, "type": t}})
+        doc = {"id": key, "cited_by_count": cbc, "type": t}
+        self._script(D06_SCRIPT, {"k": key, "c": cbc, "t": t, "d": doc})
 
     def d07a(self, y, t, c):
         r = self._cmd("DELETE FROM Work WHERE publication_year = ? AND type = ? AND cited_by_count >= ?", y, t, c)

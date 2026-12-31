@@ -636,7 +636,7 @@ class _Record:
         return self._rec("read", sql.split()[0])
 
     def command(self, language, sql, *p):
-        return self._rec("command", sql.split(" SET ")[0])
+        return self._rec("command", sql if language == "sqlscript" else sql.split(" SET ")[0])
 
     def begin(self, isolation=None):
         self.calls.append(("begin", isolation))
@@ -645,17 +645,26 @@ class _Record:
         self.calls.append(("commit",))
 
 
-@pytest.mark.parametrize(
-    "form,args", [("d04b_rewrite", (0, True)), ("d05_rewrite", ({"id": "k"},)), ("d06_rewrite", (1, "book"))]
-)
-def test_an_arcadedb_rewrite_reads_and_writes_in_one_repeatable_read_transaction(form, args):
+def _arcadedb_engines():
     import document_engine_arcadedb_server as das
 
-    for engine, begin in (
-        (de.DocArcade(cpus="0", mem_gb=1), ("command", "BEGIN ISOLATION REPEATABLE_READ")),
-        (das.DocArcadeServer(cpus="0", mem_gb=1), ("begin", "REPEATABLE_READ")),
-    ):
+    for engine in (de.DocArcade(cpus="0", mem_gb=1), das.DocArcadeServer(cpus="0", mem_gb=1)):
         engine.db = _Record()
-        getattr(engine, form)("W1", *args)
+        yield engine
+
+
+def test_the_arcadedb_d04b_rewrite_reads_and_writes_in_one_repeatable_read_transaction():
+    begins = (("command", "BEGIN ISOLATION REPEATABLE_READ"), ("begin", "REPEATABLE_READ"))
+    for engine, begin in zip(_arcadedb_engines(), begins):
+        engine.d04b_rewrite("W1", 0, True)
         assert engine.db.calls[0] == begin and engine.db.calls[1][0] == "read"
         assert engine.db.calls[2:] == [("command", "UPDATE Work"), ("commit",)]
+
+
+@pytest.mark.parametrize("form,args", [("d05_rewrite", ({"id": "k"},)), ("d06_rewrite", (1, "book"))])
+def test_an_arcadedb_rewrite_with_no_client_code_is_one_script(form, args):
+    for engine in _arcadedb_engines():
+        getattr(engine, form)("W1", *args)
+        ((kind, script),) = engine.db.calls
+        assert kind == "command" and script.startswith("BEGIN ISOLATION REPEATABLE_READ;")
+        assert script.endswith("COMMIT;") and "RETRY" not in script

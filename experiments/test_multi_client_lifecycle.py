@@ -132,3 +132,43 @@ def test_loss_on_reopen(monkeypatch, fail_open):
     assert not result["ok"] and result["errors"] == [f"reopen check: {reason}"]
     assert result["trace"] and result["successful"] == result["planned"]
     assert not result["reopened_verified"]
+
+
+def test_postgres_setup_and_failed_shutdown(monkeypatch):
+    from contextlib import contextmanager
+    from types import SimpleNamespace
+
+    import tpch_streams
+
+    cls = life.ENGINES["postgresql"]
+    statements = []
+
+    @contextmanager
+    def open_pg():
+        statements.append([])
+        yield SimpleNamespace(execute=statements[-1].append), len(statements)
+
+    @contextmanager
+    def server(*args):
+        yield open_pg
+        exc = RuntimeError("shutdown timed out")
+        exc.add_note("server was killed")
+        raise exc
+
+    def open_engine(self, create):
+        self.cx = self._connect()
+        self.cx.execute("create" if create else "open")
+        return {"settings": cls.expected_settings(life.DURABILITY)}
+
+    def trial(connect, *args, **kwargs):
+        with connect(create=True), connect():
+            return {"ok": True, "errors": [], "successful": 1}
+
+    monkeypatch.setattr(tpch_streams, "checked_postgres", server)
+    monkeypatch.setattr(cls, "open", open_engine)
+    monkeypatch.setattr(life, "trial", trial)
+    cell = SimpleNamespace(memory_mib=2048)
+    (row,) = life.postgres_pilot("postgresql", 1, cell=cell, mode="steady")
+    assert statements == [["SET statement_timeout = 0", "create"], ["open"]]
+    assert not row["ok"] and row["successful"] == 1
+    assert row["errors"] == ["cleanup: shutdown timed out", "server was killed"]

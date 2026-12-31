@@ -169,8 +169,12 @@ def postgres_pilot(backend, clients, *, cell, mode):
         raise ValueError("the lifecycle and table PostgreSQL images must match")
     p = data.params_of("smoke")
     loader = table_engines.PostgresEngine(mem_gb=cell.memory_mib / 1024, durability=DURABILITY)
-    with tempfile.TemporaryDirectory(dir="/tmp") as work:
-        with checked_postgres(Path(work), cell, loader) as open_pg:
+    result = None
+    try:
+        with (
+            tempfile.TemporaryDirectory(dir="/tmp") as work,
+            checked_postgres(Path(work), cell, loader) as open_pg,
+        ):
             setup = {}
 
             @contextmanager
@@ -179,6 +183,8 @@ def postgres_pilot(backend, clients, *, cell, mode):
                     # The shared pilot has already approved this backend on the private socket.
                     engine = cls(work, DURABILITY, p.seed, p.dim)
                     engine._connect = lambda: cx
+                    if create:
+                        cx.execute("SET statement_timeout = 0")
                     info = engine.open(create=create)
                     settings = info["settings"]
                     if any(settings.get(k) != v for k, v in cls.expected_settings(DURABILITY).items()):
@@ -190,6 +196,12 @@ def postgres_pilot(backend, clients, *, cell, mode):
                     yield Session(engine), pid
 
             result = trial(connect, p, clients, writers=mode == "writers")
+    except Exception as exc:
+        if result is None:
+            raise
+        result["errors"].append(f"cleanup: {exc}")
+        result["errors"].extend(getattr(exc, "__notes__", ()))
+        result["ok"] = False
     yield dict(
         result,
         backend=backend,

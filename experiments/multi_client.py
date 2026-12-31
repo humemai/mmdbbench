@@ -946,6 +946,33 @@ def snapshot(session):
     return rows
 
 
+def _items(value):
+    """The rows that one snapshot entry holds: a digest entry is (row count, hash), a grouped entry is a container."""
+    if isinstance(value, tuple) and len(value) == 2 and type(value[0]) is int:
+        return value[0]
+    return len(value) if isinstance(value, (dict, list, set)) else None
+
+
+def check_initial(session, initial):
+    """Raise when a new connection does not see the loaded data. Its snapshot is released before that."""
+    seen = snapshot(session)
+    if seen == initial:
+        return
+    differ = [k for k, v in initial.items() if k in seen and seen[k] != v]
+    # One entry can hold many rows, such as every edge of one type: name the sizes of the first that differ.
+    sizes = "".join(
+        f"; {k!r} has {_items(seen[k])} items for {_items(initial[k])}"
+        for k in differ[:3]
+        if _items(initial[k]) is not None
+    )
+    message = (
+        f"initial snapshot mismatch: {len(seen)} entries for {len(initial)}, "
+        f"{len(initial.keys() - seen.keys())} missing, {len(differ)} different{sizes}"
+    )
+    del seen
+    raise ValueError(message)
+
+
 def acknowledged(mode, initial, streams, trace, apply):
     """Replay each client's acknowledged prefix. Hot writes must give the same state in any order across clients."""
     rows = copy.deepcopy(initial)
@@ -1051,8 +1078,7 @@ def run_trial(
                     if not shared_handle and ident in identities:
                         raise ValueError("clients share a connection")
                     identities.add(ident)
-                if snapshot(session) != initial:
-                    raise ValueError("initial snapshot mismatch")
+                check_initial(session, initial)
                 barrier.wait()
                 for position, (key, fields) in enumerate(streams[index]):
                     # The gate is never held across a database call.

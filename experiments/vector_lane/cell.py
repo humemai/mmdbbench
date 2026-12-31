@@ -18,7 +18,7 @@ import memory_peak  # noqa: E402
 import shared_queue as sq  # noqa: E402
 import numpy as np
 
-from . import changes, containers, covariates, datasets, index_readback, limits, scoped, scoring, store
+from . import changes, containers, covariates, datasets, index_readback, limits, scoped, scoring, store, verdict
 from .engines import bc
 from .engines import ENGINES, ServedEngine, CannotExpress, Config, NotInstalled, container_of
 from .schedule import SEED
@@ -157,10 +157,11 @@ def run_search_pass(engine, queries, k=scoring.K, conds=None):
     return ids, secs
 
 
-def cold_fields(row, secs):
-    """The median of the first pass after the restart, each query's first run (#799). None when the restart did not happen or
-    a search-effort choice searched the store first in this process: the pass is then not cold."""
-    cold = row.get("cache_drop_restart_done") and not row.get("calibrated")
+def cold_fields(row, secs, recall):
+    """The median of the first pass after the restart, each query's first run (#799). None when the restart did not happen, a
+    search-effort choice searched the store first in this process (the pass is then not cold), or the pass missed the recall
+    floor of a speed."""
+    cold = row.get("cache_drop_restart_done") and not row.get("calibrated") and recall >= verdict.RECALL_FLOOR
     return {"cold_ms": scoring.latency_summary(secs)["p50_ms"] if cold else None}
 
 
@@ -236,9 +237,10 @@ def _measure_scoped(row, engine, spec, ds, cell, calibrate, calibrate_if_missing
     )
     warm = slice(EXACT_WARM) if exact_scan else slice(None)
     first_ids, first = run_search_pass(engine, qs[warm], conds=cs[warm])  # warm pass; its median is the cold figure
-    row.update(cold_fields(row, first))
-    if answers.recall(ds.base, qs[warm], first_ids, spec.tol)[2]:  # rows outside the scope: not a figure of this search
-        row["cold_ms"] = None
+    first_recall, _, outside = answers.recall(ds.base, qs[warm], first_ids, spec.tol)
+    row.update(
+        cold_fields(row, first, 0.0 if outside else first_recall)
+    )  # outside the scope: not an answer of this search
     humemdb_engine.watch(engine)
     memory_peak.window_mark("start")  # the CPU window is the timed loop only (#901)
     t0 = time.perf_counter()
@@ -613,10 +615,12 @@ def run_cell(
         row["calibration_tried"] = point["tried"] or None
         if engine.breadth_kind is not None:
             engine.set_breadth(point["breadth"])
-        _, first = run_search_pass(
-            engine, ds.queries[: row["query_subset"]["warm"]] if "query_subset" in row else ds.queries
-        )  # warm pass; its median is the cold figure
-        row.update(cold_fields(row, first))
+        n_warm = row["query_subset"]["warm"] if "query_subset" in row else len(ds.queries)
+        first_ids, first = run_search_pass(engine, ds.queries[:n_warm])  # warm pass; its median is the cold figure
+        first_recall, _ = scoring.recall_by_score(
+            spec.score_metric, ds.base, ds.queries[:n_warm], first_ids, ds.gt_scores[:n_warm], spec.tol
+        )
+        row.update(cold_fields(row, first, first_recall))
         humemdb_engine.watch(engine)
         memory_peak.window_mark("start")
         t0 = time.perf_counter()

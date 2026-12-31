@@ -48,6 +48,7 @@ import subprocess
 import sys
 import time
 import uuid
+from contextlib import contextmanager
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TL = os.path.join(os.path.dirname(HERE), "table_lanes")
@@ -530,10 +531,23 @@ class DocArango(de.DocBase, tl.Engine):
             v=value,
         )
 
+    @contextmanager
+    def _txn(self):
+        """A stream transaction for a rewrite's read and write. It reads one snapshot, so the write of a work that was committed
+        after the read is refused as a write-write conflict."""
+        txn = self.db.begin_transaction(write=COLLECTION)
+        try:
+            yield txn.collection(COLLECTION)
+            txn.commit_transaction()
+        except Exception:
+            txn.abort_transaction()
+            raise
+
     def d04b_rewrite(self, k, i, value):
-        a = self.d01(k)["authorships"]
-        a[int(i)]["is_corresponding"] = value
-        self.col.update({"_key": k, "authorships": a}, silent=True)
+        with self._txn() as col:
+            a = col.get(k)["authorships"]
+            a[int(i)]["is_corresponding"] = value
+            col.update({"_key": k, "authorships": a}, silent=True)
 
     def d05(self, k, keyword):
         self.aql(
@@ -543,15 +557,16 @@ class DocArango(de.DocBase, tl.Engine):
         )
 
     def d05_rewrite(self, k, keyword):
-        d = self.d01(k)
-        self.col.update(
-            {
-                "_key": k,
-                "keywords": (d.get("keywords") or []) + [keyword],
-                "cited_by_count": (d.get("cited_by_count") or 0) + 1,
-            },
-            silent=True,
-        )
+        with self._txn() as col:
+            d = col.get(k)
+            col.update(
+                {
+                    "_key": k,
+                    "keywords": (d.get("keywords") or []) + [keyword],
+                    "cited_by_count": (d.get("cited_by_count") or 0) + 1,
+                },
+                silent=True,
+            )
 
     def d06(self, k, key, cbc, t):
         self.col.insert(

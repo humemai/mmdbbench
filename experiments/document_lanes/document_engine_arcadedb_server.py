@@ -65,8 +65,8 @@ class HttpDb:
     def command(self, language, sql, *params):
         return self._call(language, sql, params)
 
-    def begin(self):
-        self.s.begin()
+    def begin(self, isolation=None):
+        self.s.begin(isolation)
 
     def commit(self):
         self.s.commit()
@@ -109,6 +109,9 @@ class DocArcadeServer(tas.ArcadeServerEngine, de.DocArcade):
         """One request for one auto-committed statement, as every other server of the lane and the shared class's `exec` (an HTTP command outside `begin` and `commit` is its own
         transaction); the embedded class's `begin`, `command`, `commit` would be three requests (humemai/mmdbbench#880)."""
         return self.db.command("sql", sql, *p).to_list()
+
+    def _begin(self, isolation):
+        self.db.begin(isolation)  # an HTTP transaction is the session of the begin endpoint, not a `BEGIN` statement
 
     def d03(self, docs):
         """The batch as one request with the documents bound as data, `INSERT INTO Work CONTENT :rows` in one transaction, the form of this class's own load. The client encodes the

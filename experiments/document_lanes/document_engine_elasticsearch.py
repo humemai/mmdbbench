@@ -524,9 +524,11 @@ class DocElasticsearch(de.DocBase, tl.Engine):
         )
 
     def d04b_rewrite(self, key, i, value):
-        d = self.d01(key)
+        # no transactions: the write names the version that was read, and the server refuses it (409) if the work changed since
+        r = self.es.get(index=INDEX, id=key)
+        d = r["_source"]
         d["authorships"][int(i)]["is_corresponding"] = value
-        self.es.index(index=INDEX, id=key, document=d)
+        self.es.index(index=INDEX, id=key, document=d, if_seq_no=r["_seq_no"], if_primary_term=r["_primary_term"])
 
     def d05(self, key, keyword):
         self.es.update(

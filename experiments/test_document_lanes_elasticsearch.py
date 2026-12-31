@@ -365,3 +365,14 @@ def test_the_delete_by_filter_refreshes_before_the_clock():
     e = eng(refresh={})
     assert e.prepare("D07a", (2020, "article", 5)) == (2020, "article", 5)
     assert e.es.calls == [("refresh", {"index": "works"})]
+
+
+def test_the_d04b_rewrite_names_the_version_it_read():
+    es = FakeES(get={"_source": {"authorships": [{}]}, "_seq_no": 7, "_primary_term": 2})
+    es.get = lambda **kw: es._rec("get", **kw)
+    e = ees.DocElasticsearch()
+    e.es = es
+    e.d04b_rewrite("W1", 0, True)
+    name, kw = es.calls[-1]
+    assert name == "index" and (kw["if_seq_no"], kw["if_primary_term"]) == (7, 2)
+    assert kw["document"] == {"authorships": [{"is_corresponding": True}]}

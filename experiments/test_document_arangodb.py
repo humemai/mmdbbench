@@ -231,3 +231,28 @@ def test_the_class_says_what_it_chose():
     ):
         assert token in doc, token
     assert "—" not in doc
+
+
+@pytest.mark.parametrize("form,args", [("d04b_rewrite", (0, True)), ("d05_rewrite", ({"id": "k"},))])
+def test_a_rewrite_reads_and_writes_in_one_stream_transaction(form, args):
+    col = FakeCol()
+    col.docs["W1"] = {"_key": "W1", "authorships": [{}], "keywords": []}
+    ended = []
+
+    class Txn:
+        def collection(self, name):
+            return col
+
+        def commit_transaction(self):
+            ended.append("commit")
+
+        def abort_transaction(self):
+            ended.append("abort")
+
+    e = engine_with(None)  # the engine's own handle is not used: the read and the write go through the transaction
+    e.db = type("Db", (), {"begin_transaction": lambda self, write: Txn()})()
+    getattr(e, form)("W1", *args)
+    assert col.calls[-1][0] == "update" and ended == ["commit"]
+    with pytest.raises((TypeError, AttributeError)):  # no such work
+        getattr(e, form)("W9", *args)
+    assert ended == ["commit", "abort"]

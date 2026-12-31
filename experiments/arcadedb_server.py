@@ -257,8 +257,9 @@ class ArcadeServerEngine(tl.Engine):
             sql, params = positional_to_named(sql, params)
         return [self._row(d) for d in self.run(sql, params or None)]
 
-    def begin(self):
-        _, got = self._http(f"/api/v1/begin/{self.DB}", None, want_headers=True)
+    def begin(self, isolation=None):
+        body = {"isolationLevel": isolation} if isolation else None
+        _, got = self._http(f"/api/v1/begin/{self.DB}", body, want_headers=True)
         self.sid = got.get("arcadedb-session-id")
         if not self.sid:
             raise HttpError("the server answered no session id to begin")

@@ -17,6 +17,7 @@ import os
 import shutil
 import sys
 import time
+from contextlib import contextmanager
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TL = os.path.join(os.path.dirname(HERE), "table_lanes")
@@ -665,17 +666,30 @@ class DocArcade(DocBase, arc.ArcadeEngine):
     def _rows(self, sql, *p):
         return self.db.query("sql", sql, *p).to_list()
 
-    def _cmd(self, sql, *p):
-        """One statement in its own transaction (a command needs one); returns the result rows."""
-        self.db.begin()
+    def _run(self, sql, *p):
+        r = self.db.command("sql", sql, *p)
+        return r.to_list() if hasattr(r, "to_list") else []
+
+    def _begin(self, isolation):
+        self.db.command("sql", f"BEGIN ISOLATION {isolation}")
+
+    @contextmanager
+    def _txn(self, isolation=None):
+        if isolation:
+            self._begin(isolation)
+        else:
+            self.db.begin()
         try:
-            r = self.db.command("sql", sql, *p)
-            rows = r.to_list() if hasattr(r, "to_list") else []
+            yield
             self.db.commit()
-            return rows
         except Exception:
             self.db.rollback()
             raise
+
+    def _cmd(self, sql, *p):
+        """One statement in its own transaction (a command needs one); returns the result rows."""
+        with self._txn():
+            return self._run(sql, *p)
 
     def d01(self, key):
         r = self._rows("SELECT FROM Work WHERE id = ?", key)
@@ -799,10 +813,14 @@ class DocArcade(DocBase, arc.ArcadeEngine):
     def d04b(self, key, i, value):
         self._cmd(f"UPDATE Work SET authorships[{int(i)}].is_corresponding = ? WHERE id = ?", value, key)
 
+    # A rewrite reads and writes in one transaction (`_txn` around `_run`, never `_cmd`, which opens its own). At the default
+    # isolation, READ_COMMITTED, the update loads the record afresh and overwrites a commit made after the read. At
+    # REPEATABLE_READ the page stays as it was read, so the commit fails with a ConcurrentModificationException.
     def d04b_rewrite(self, key, i, value):
-        a = self.d01(key)["authorships"]
-        a[int(i)]["is_corresponding"] = value
-        self._cmd("UPDATE Work SET authorships = ? WHERE id = ?", a, key)
+        with self._txn("REPEATABLE_READ"):
+            a = self.d01(key)["authorships"]
+            a[int(i)]["is_corresponding"] = value
+            self._run("UPDATE Work SET authorships = ? WHERE id = ?", a, key)
 
     def d05(self, key, keyword):
         self._cmd(
@@ -810,22 +828,24 @@ class DocArcade(DocBase, arc.ArcadeEngine):
         )
 
     def d05_rewrite(self, key, keyword):
-        d = self.d01(key)
-        self._cmd(
-            "UPDATE Work SET keywords = ?, cited_by_count = ? WHERE id = ?",
-            d["keywords"] + [keyword],
-            (d.get("cited_by_count") or 0) + 1,
-            key,
-        )
+        with self._txn("REPEATABLE_READ"):
+            d = self.d01(key)
+            self._run(
+                "UPDATE Work SET keywords = ?, cited_by_count = ? WHERE id = ?",
+                d["keywords"] + [keyword],
+                (d.get("cited_by_count") or 0) + 1,
+                key,
+            )
 
     def d06(self, key, cbc, t):
         self._cmd("UPDATE Work SET cited_by_count = ?, type = ? UPSERT WHERE id = ?", cbc, t, key)
 
     def d06_rewrite(self, key, cbc, t):
-        if self._rows("SELECT id FROM Work WHERE id = ?", key):
-            self._cmd("UPDATE Work SET cited_by_count = ?, type = ? WHERE id = ?", cbc, t, key)
-        else:
-            self._cmd("INSERT INTO Work CONTENT :d", {"d": {"id": key, "cited_by_count": cbc, "type": t}})
+        with self._txn("REPEATABLE_READ"):
+            if self._rows("SELECT id FROM Work WHERE id = ?", key):
+                self._run("UPDATE Work SET cited_by_count = ?, type = ? WHERE id = ?", cbc, t, key)
+            else:
+                self._run("INSERT INTO Work CONTENT :d", {"d": {"id": key, "cited_by_count": cbc, "type": t}})
 
     def d07a(self, y, t, c):
         r = self._cmd("DELETE FROM Work WHERE publication_year = ? AND type = ? AND cited_by_count >= ?", y, t, c)

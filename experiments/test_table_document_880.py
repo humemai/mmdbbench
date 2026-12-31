@@ -620,3 +620,42 @@ def test_a_row_with_extra_trailing_columns_passes_the_point_read():
     assert cells.run_oltp(eng, {"workload": "point_read"}, ws, {})["answer_ok"] is True
     short = _Orders({1: (1, 7, "O")})
     assert cells.run_oltp(short, {"workload": "point_read"}, ws, {})["answer_ok"] is False
+
+
+class _Record:
+    """An ArcadeDB handle that records the calls and answers the rewrite's read."""
+
+    def __init__(self):
+        self.calls = []
+
+    def _rec(self, *call):
+        self.calls.append(call)
+        return _Rows([{"id": "W1", "authorships": [{}], "keywords": [], "cited_by_count": 0}])
+
+    def query(self, language, sql, *p):
+        return self._rec("read", sql.split()[0])
+
+    def command(self, language, sql, *p):
+        return self._rec("command", sql.split(" SET ")[0])
+
+    def begin(self, isolation=None):
+        self.calls.append(("begin", isolation))
+
+    def commit(self):
+        self.calls.append(("commit",))
+
+
+@pytest.mark.parametrize(
+    "form,args", [("d04b_rewrite", (0, True)), ("d05_rewrite", ({"id": "k"},)), ("d06_rewrite", (1, "book"))]
+)
+def test_an_arcadedb_rewrite_reads_and_writes_in_one_repeatable_read_transaction(form, args):
+    import document_engine_arcadedb_server as das
+
+    for engine, begin in (
+        (de.DocArcade(cpus="0", mem_gb=1), ("command", "BEGIN ISOLATION REPEATABLE_READ")),
+        (das.DocArcadeServer(cpus="0", mem_gb=1), ("begin", "REPEATABLE_READ")),
+    ):
+        engine.db = _Record()
+        getattr(engine, form)("W1", *args)
+        assert engine.db.calls[0] == begin and engine.db.calls[1][0] == "read"
+        assert engine.db.calls[2:] == [("command", "UPDATE Work"), ("commit",)]

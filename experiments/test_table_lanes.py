@@ -365,6 +365,10 @@ def test_the_a_a_control_passes_for_equal_copies_and_fails_for_a_shifted_copy():
     v = analyze.verdicts(_mixed(shift_copy=1.4))
     assert v["aa"]["verdict"] == "FAIL" and v["aa"]["ratio"] == pytest.approx(1.4, rel=0.05)
     assert analyze.verdicts([r for r in _mixed() if not r.get("aa_copy")])["aa"] is None
+    # a copy that ran and never produced a figure is reported, not left out
+    over = [dict(r, outcome="over cap", metrics={}) if r.get("aa_copy") else r for r in _mixed()]
+    assert any(r.get("aa_copy") for r in over)
+    assert analyze.verdicts(over)["aa"]["verdict"] == "UNDECIDED"
 
 
 def test_invalid_filler_and_solo_runs_are_not_read():

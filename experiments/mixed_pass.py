@@ -195,6 +195,7 @@ class Lane:
             [c for c in self.schedule["needed"] if c in self.cbid], set(exclude), core.AA_SUFFIX
         )
         queued, solo = sq.split_by_peak(cells, lp, cfg)
+        queued = self.add_controls(queued, lp)
         items = {
             c: dict(
                 needed=self.schedule["needed"][c],
@@ -208,6 +209,26 @@ class Lane:
             for c in queued
         }
         return items, dict(self.schedule.get("solo_only", {}), **solo, **{c: EXCLUDED_WHY for c in out})
+
+    def add_controls(self, queued, lp):
+        """`queued` with an A/A control for every client count (and for the cells without one) that lost the schedule's: left out by `calibrate
+        --allow-missing` or over the budget. It is picked from the admitted cells the same way (`core.aa_cell`), so a restart picks the same one."""
+        covered = {core.client_count(c) for c in queued if c.endswith(core.AA_SUFFIX)}
+        pools = {}
+        for c in queued:
+            if core.client_count(c) not in covered:
+                pools.setdefault(core.client_count(c), []).append(c)
+        s = self.schedule
+        for pool in pools.values():
+            c = core.aa_cell(s["cells"], pool)
+            copy = c + core.AA_SUFFIX
+            for name in ("cells", "classes", "peaks_mb", "peak_source", "needed"):
+                if c in s.get(name, {}):
+                    s[name][copy] = s[name][c]
+            self.cbid[copy] = self.cbid[c]
+            lp[copy] = lp[c]
+            queued = [*queued, copy]
+        return queued
 
     def hooks(self, cfg, pass_id, learned, log):
         """The `start` and `finish` of `shared_queue.run_queue` for this lane's runs (their job `cell` is the lane's own cell id)."""
@@ -912,6 +933,10 @@ def calibrate_together(lanes, cfg, log=print, exclude=None, part=None):
         for ln in lanes
     }  # a part's cells run on that part's workers, the ones they are timed on
     by_name = {ln.name: ln for ln in lanes}
+    for ln in lanes:  # an excluded cell whose cap fits the budget is calibrated again: it is planned, so it is checked too
+        retried = [c for c in plans[ln.name] if core.is_client_cell(c)]
+        if retried:
+            ln.refuse_client_cells(retried)
     refuse_mixed_parts([key(n, c) for n, p in plans.items() for c in p], cfg, part)
     if not any(plans.values()):
         log("calibration: every cell has a peak, nothing to calibrate")

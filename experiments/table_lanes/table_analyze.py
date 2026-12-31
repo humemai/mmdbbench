@@ -278,12 +278,12 @@ def verdicts(rows, classes=None, rule=None):
             fig["lost_age_ms_max"] = max(r["lost_age_ms_max"] for r in flagged)
         cells[key] = fig
     aa, aa_clients = None, []
-    for key in sorted(par):
+    for key in sorted(set(runs) | set(own)):
         if key.endswith(core.AA_SUFFIX):
             orig = key[: -len(core.AA_SUFFIX)]
             control = dict(
                 vv.aa_control(
-                    sq.runs_used(par[key], core.run_figure, rule),
+                    sq.runs_used(par.get(key, []), core.run_figure, rule),
                     sq.runs_used(par.get(orig, []), core.run_figure, rule),
                     min_runs=sq.aa_min_runs(rule),
                     index=_table_index,

@@ -391,6 +391,7 @@ def mkctx(a):
         "no_cgroup": getattr(a, "no_cgroup", False),
         "claim_cpus": a.solo_cpus,
         "run_name": a.run_name,
+        "smoke_check": getattr(a, "smoke_check", False),
         "served_backends": driver.served_of(
             ENGINES
         ),  # a served cell is charged for its client and its server in calibration (#678, #878)
@@ -623,6 +624,7 @@ def cmd_smoke(a):
         no_cgroup=getattr(a, "no_cgroup", False),
         nice=19,
         run_name="smoke",
+        smoke_check=True,
         allow_foreign=True,
         gate_wait_s=1,
         backends=a.backends,

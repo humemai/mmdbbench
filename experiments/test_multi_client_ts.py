@@ -228,6 +228,26 @@ def test_surreal_uses_one_handle_and_checks_generated_ids(tmp_path):
     assert all(t["checkpoint_verified"] for t in row["trace"])
 
 
+def test_reopen_failure_includes_server_exit(monkeypatch, tmp_path):
+    pytest.importorskip("sqlean")
+    original = ts.store
+
+    def fail():
+        exc = ConnectionError("lost connection")
+        exc.add_note("server exit -9")
+        raise exc
+
+    @contextmanager
+    def store(*args):
+        with original(*args) as (connect, _, settings):
+            yield connect, fail, settings
+
+    monkeypatch.setattr(ts, "store", store)
+    row = ts.trial(tmp_path / "changing", "sqlite", "append", 1)
+    assert not row["ok"] and row["reopened_verified"] is False
+    assert row["errors"] == ["reopen check: ConnectionError: lost connection", "server exit -9"]
+
+
 def test_served_surreal_retains_cleanup_and_does_not_retry(monkeypatch, tmp_path):
     calls = []
 

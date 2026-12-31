@@ -522,6 +522,7 @@ def trial(root, backend, mode, clients, *, cell=None, open_pg=None):
         if result is None:
             raise
         result["errors"].append(f"store close: {type(exc).__name__}: {exc}")
+        result["errors"].extend(getattr(exc, "__notes__", ()))
         result["ok"] = False
         reopen = None
     observed = reopened = None
@@ -535,6 +536,7 @@ def trial(root, backend, mode, clients, *, cell=None, open_pg=None):
                     streams[0][-1][1].run(session.engine)
         except Exception as exc:
             result["errors"].append(f"reopen check: {type(exc).__name__}: {exc}")
+            result["errors"].extend(getattr(exc, "__notes__", ()))
         else:
             reopened = observed == expected
             if not reopened:

@@ -3,6 +3,7 @@
 import argparse
 from contextlib import contextmanager
 from dataclasses import dataclass
+from importlib.metadata import version
 import json
 from pathlib import Path
 import sys
@@ -19,6 +20,7 @@ import time_series_cells as cells  # noqa: E402
 import time_series_data as data  # noqa: E402
 
 VERSIONS = {"sqlite": sqlite_pin.VERSION, "humemdb": humemdb_pin.VERSION, "duckdb": "2.0.1"}
+SURREAL = "surrealdb_embedded"
 PROFILES = {"read": "smoke", "append": "micro"}
 
 
@@ -30,6 +32,9 @@ class CountCheck:
 
     def run(self, engine):
         (row,) = engine.fetch(self.sql)
+        return self.check(row)
+
+    def check(self, row):
         if tuple(row) == self.before:
             return "before"
         if tuple(row) == self.after:
@@ -179,8 +184,82 @@ def window_plan(root, schema, profile, streams, checkpoints):
     return rounds, [state for state in checkpoints for _ in range(2)], data.answers_sha256(frames)
 
 
+class SurrealStore(ENGINES[SURREAL]):
+    # A commit between per-host requests could mix snapshots during a window check.
+    FORMS = {**ENGINES[SURREAL].FORMS, "lastpoint": ["lastpoint_correlated"]}
+
+    def lastpoint_correlated(self, qid, binding):
+        cols = ["hostname", "time", *self.cpu_fields()]
+        rows = self.q(
+            f"SELECT hostname, (SELECT {', '.join(cols)} FROM cpu WHERE hostname = $parent.hostname "
+            "ORDER BY time DESC LIMIT 1)[0] AS latest FROM (SELECT hostname FROM cpu GROUP BY hostname) "
+            "ORDER BY hostname"
+        )
+        return [tuple(row["latest"][c] for c in cols) for row in rows]
+
+
+class SurrealSession(Session):
+    def all_rows(self):
+        # The load assigns numeric IDs. Subsequent inserts use generated IDs outside those ranges.
+        for name in self.engine.schema.m:
+            columns = self.engine.schema.columns(name)
+            digest = data.TableDigest()
+            for row in self.engine.q(f"SELECT {', '.join(columns)} FROM {name}"):
+                digest.add(tuple(row.get(c) for c in columns))
+            yield name, digest.to_json()
+
+    def update(self, key, step):
+        if isinstance(step, CountCheck):
+            counts = ", ".join(f"(SELECT VALUE count() FROM {m} GROUP ALL)[0]" for m in sorted(self.engine.schema.m))
+            return step.check(self.engine.q(f"RETURN [{counts}]"))
+        return super().update(key, step)
+
+
+@contextmanager
+def surreal_sessions(root, schema, queries):
+    packages = {name: version(name) for name in ("surrealdb", "surrealdb-embedded")}
+    if set(packages.values()) != {"3.0.0"}:
+        raise ValueError(f"unexpected SurrealDB packages: {packages}")
+    owner = SurrealStore(durability="bounded", mem_gb=2)
+
+    @contextmanager
+    def connect():
+        yield SurrealSession(owner, queries), id(owner.db)
+
+    @contextmanager
+    def opened():
+        try:
+            owner._connect(str(root / owner.DIRNAME))
+            if owner.db.version() != "surrealdb-4.0.0" or owner.settings() != {"sync": "1s"}:
+                raise ValueError("unexpected SurrealDB engine or sync setting")
+            with connect() as session:
+                yield session
+        finally:
+            if owner.db is not None:
+                owner.db.close()
+                owner.db = owner.cx = None
+
+    with opened():
+        owner.create_schema(schema, with_indexes=False)
+        owner.ingest(data.prepare_batches(data.files_of(root), 10_000))
+        yield (
+            connect,
+            opened,
+            {
+                **owner.settings(),
+                "version": owner.db.version(),
+                "packages": packages,
+                "lastpoint": owner.FORMS["lastpoint"][0],
+            },
+        )
+
+
 @contextmanager
 def store(root, backend, mode, schema, initial, queries):
+    if backend == SURREAL:
+        with surreal_sessions(root, schema, queries) as sessions:
+            yield sessions
+        return
     engine = ENGINES[backend]
     directory = root / "store"
     directory.mkdir()
@@ -356,7 +435,16 @@ def trial(root, backend, mode, clients, *, cell=None, open_pg=None):
             else store(root, backend, mode, schema, initial, queries)
         )
         with sessions as (connect, reopen, settings):
-            result = driver.run_trial(connect, mode, initial, streams, expected, trace=trace, checkpoints=checkpoints)
+            result = driver.run_trial(
+                connect,
+                mode,
+                initial,
+                streams,
+                expected,
+                shared_handle=backend == SURREAL,
+                trace=trace,
+                checkpoints=checkpoints,
+            )
     except Exception as exc:
         if result is None:
             raise
@@ -381,13 +469,15 @@ def trial(root, backend, mode, clients, *, cell=None, open_pg=None):
     result["ok"] = result["ok"] and reopened is True and result["final_snapshots_verified"] == clients
     return {
         "backend": backend,
-        "version": settings["version"] if backend == "timescaledb" else VERSIONS[backend],
+        "version": settings["version"] if backend in ("timescaledb", SURREAL) else VERSIONS[backend],
         **({"settings": settings} if settings else {}),
         "lane": "time_series",
         "cell": mode,
         "profile": profile,
         "generator_kind": manifest["generator"]["kind"],
-        "client_model": "one cursor per thread" if backend == "duckdb" else "one thread per connection",
+        "client_model": {SURREAL: "threads sharing one SDK handle", "duckdb": "one cursor per thread"}.get(
+            backend, "one thread per connection"
+        ),
         "deadline_s": driver.DEADLINE,
         "answers_sha256": answer_hash,
         "initial": initial,
@@ -402,7 +492,7 @@ def trial(root, backend, mode, clients, *, cell=None, open_pg=None):
 def pilot(clients, backend="sqlite", *, ordered=False, windows=False):
     if clients not in driver.COUNTS:
         raise ValueError(f"client count must be one of {driver.COUNTS}")
-    if backend not in VERSIONS:
+    if backend not in (*VERSIONS, SURREAL):
         raise ValueError(f"unknown time-series pilot backend {backend}")
     if ordered and windows:
         raise ValueError("choose one ordered check")
@@ -415,7 +505,7 @@ def pilot(clients, backend="sqlite", *, ordered=False, windows=False):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--backend", choices=VERSIONS, default="sqlite")
+    parser.add_argument("--backend", choices=(*VERSIONS, SURREAL), default="sqlite")
     parser.add_argument("--clients", type=int, choices=driver.COUNTS, nargs="+", default=driver.COUNTS)
     checks = parser.add_mutually_exclusive_group()
     checks.add_argument("--ordered", action="store_true", help="Run only the ordered append and count check.")

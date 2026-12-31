@@ -153,7 +153,13 @@ def matrix():
                     writes = "linked CM06-CM10 (smoke)"
                     missing = ""
                 read_pilot = analytics or graph or lsqb or vector or document or interactive or bi or linked
-                time_series = lane == "ts" and backend in ("humemdb", "sqlite", "duckdb", "timescaledb")
+                time_series = lane == "ts" and backend in (
+                    "humemdb",
+                    "sqlite",
+                    "duckdb",
+                    "timescaledb",
+                    "surrealdb_embedded",
+                )
                 if time_series:
                     reads = "time windows on fixed and changing data (stand-in)"
                     writes = "disjoint and ordered append steps"
@@ -195,7 +201,9 @@ def matrix():
                     "missing_concurrent_path": missing,
                     "inapplicable": "writes" if suite in READ_ONLY or view_repeat else "",
                     "client_model": (
-                        "threads, independent cursors" if backend == "duckdb" else "threads, independent sessions"
+                        {"duckdb": "threads, independent cursors", "surrealdb_embedded": "threads, shared handle"}.get(
+                            backend, "threads, independent sessions"
+                        )
                     )
                     if read_pilot or time_series or lifecycle
                     else "processes by default, threads for the TPC-C pilot, independent sessions"

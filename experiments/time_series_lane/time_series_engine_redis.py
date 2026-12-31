@@ -1,7 +1,7 @@
 """Redis TimeSeries in the time-series lane: the engine class `TsRedis` (registered by `time_series_engines.py`, which imports this file at its end; import that, not this file).
 
 What runs
-  Redis 8.12.2, the official image pinned by digest (the pin of COMPARATORS.md; it carries the TimeSeries module, which ships at the version of the release and cannot be pinned apart), one container
+  Redis 8.12.2, the official image pinned by digest (the pin of COMPARATORS.md; it carries the TimeSeries module, which ships at the version of the release and cannot be pinned apart), one server
   per run on a copy of the loaded data volume, `--cpuset-cpus` and `--memory` of the cell, client `redis-py` (RESP2). `maxmemory` is 90 percent of the cap with `noeviction` (a store that evicts would drop points
   without an error), as in the dense lane's Redis class.
 
@@ -26,20 +26,18 @@ Queries (RESP2, so replies are lists): one command of the module's range family 
   The first form of both (`sql`) states that no single command returns a row of readings, and the lane's qualification then runs the rewrite against the oracle.
 """
 
-import json
 import math
 import os
 
 import shutil
 import subprocess
 import time
-import uuid
 
 import time_series_engines as te  # noqa: E402
 import memory_peak  # noqa: E402
 import table_engines as tl  # noqa: E402
-import hostjob  # noqa: E402
 import time_limits  # noqa: E402
+import redis_server  # noqa: E402
 
 data, bc = te.data, te.bc
 HOST_COL = te.HOST_COL
@@ -70,7 +68,7 @@ def _ms(sec):
     return int(sec) * 1000
 
 
-class TsRedis(te.TsBase, tl.Engine):
+class TsRedis(te.TsBase, redis_server.RedisServer, tl.Engine):
     name = "redis"
     klass = "served"
     DESIGN_ROW = "redis"
@@ -97,7 +95,7 @@ class TsRedis(te.TsBase, tl.Engine):
 
     def __init__(self, cpus="0-5", mem_gb=6, durability=bc.DEFAULT_CLASS, **kw):
         super().__init__(cpus, mem_gb, durability, **kw)
-        self.cname = self.run_vol = None
+        self.run_vol = None
         self.r = None
         self.ndjson_dir = None
 
@@ -107,6 +105,8 @@ class TsRedis(te.TsBase, tl.Engine):
 
         if importlib.util.find_spec("redis") is None:
             return "the redis package is not installed in this environment"
+        if tl.one_container.inside():
+            return None  # this process is in the image, and it has no docker
         if not shutil.which("docker"):
             return "docker is not available"
         r = subprocess.run(["docker", "image", "inspect", cls.IMAGE], capture_output=True, text=True)
@@ -125,19 +125,20 @@ class TsRedis(te.TsBase, tl.Engine):
         self.r.flushall()
         self.seen = set()
 
-    # -- the container
+    # -- the server
     def maxmemory(self):
         return int(0.9 * self.mem_gb * 2**30)
 
-    def _start(self, volume):
-        cname = f"ts-redis-{uuid.uuid4().hex[:10]}"
+    def _serve(self, data):
+        import redis
+        from redis.backoff import NoBackoff
+        from redis.retry import Retry
+
         flags = [
             "--appendonly",
             "yes",
             "--appendfsync",
             APPENDFSYNC[self.durability],
-            "--dir",
-            "/data",
             "--protected-mode",
             "no",
             "--maxmemory",
@@ -145,61 +146,17 @@ class TsRedis(te.TsBase, tl.Engine):
             "--maxmemory-policy",
             "noeviction",
         ]
-        args = [
-            "docker",
-            "run",
-            *tl.JOB_LABEL,
-            "-d",
-            "--name",
-            cname,
-            "--label",
-            tl.LABEL,
-            "--label",
-            tl.RUN_LABEL,
-            *hostjob.container_cpu_flags(self.cpus),
-            *tl.memory_flags(tl.docker_memory(self.mem_gb)),
-            "-v",
-            f"{volume}:/data",
-            "-p",
-            "127.0.0.1::6379",
-            self.IMAGE,
-            "redis-server",
-            *flags,
-        ]
-        self.cname = cname  # recorded before the container exists, so close() removes it however `docker run -d` ends
-        with tl.term_deferred():
-            r = subprocess.run(args, capture_output=True, text=True)
-        if r.returncode:
-            raise RuntimeError("docker run failed: " + r.stderr.strip()[:300])
-        self.port = int(tl._sh("docker", "port", cname, "6379/tcp").stdout.split()[0].split(":")[-1])
-        import redis
-        from redis.backoff import NoBackoff
-        from redis.retry import Retry
-
-        deadline = time.time() + 600
-        while True:
-            try:
-                cx = redis.Redis(
-                    host="127.0.0.1",
-                    port=self.port,
-                    protocol=2,
-                    socket_timeout=time_limits.INDEX_WAIT_S,
-                    retry=Retry(NoBackoff(), 0),
-                )
-                cx.ping()  # a server that loads its append-only file answers LOADING until it has replayed it
-                break
-            except redis.exceptions.RedisError:
-                if time.time() > deadline:
-                    raise RuntimeError(
-                        "redis did not start: "
-                        + tl._sh("docker", "logs", "--tail", "5", cname, check=False).stderr[-300:]
-                    )
-                time.sleep(0.3)
-        self.r = self.cx = cx
-
-    def _stop(self):
-        tl._sh("docker", "stop", "-t", "300", self.cname, check=False)
-        tl.remove_container(self.cname, check=False)
+        self.r = self.cx = self._start(
+            data,
+            flags,
+            lambda: redis.Redis(
+                host="127.0.0.1",
+                port=redis_server.PORT,
+                protocol=2,
+                socket_timeout=time_limits.INDEX_WAIT_S,
+                retry=Retry(NoBackoff(), 0),
+            ),
+        )
 
     def _wait_rewrite(self):
         self.r.bgrewriteaof()
@@ -296,13 +253,12 @@ class TsRedis(te.TsBase, tl.Engine):
     def load(self, data_dir, store):
         os.makedirs(store, exist_ok=True)
         prep = data.prepare_batches(data.files_of(data_dir), 10_000)
-        vol = f"ts_redis_golden_{uuid.uuid4().hex[:8]}"
-        tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, vol)
+        golden = self.run_vol = self.new_golden(store, "ts_redis_golden")  # a failed load removes it
         t0 = time.time()
         memory_peak.stage("data")
         ok = False
         try:
-            self._start(vol)
+            self._serve(golden)
             version = self.r.info("server")["redis_version"]
             self.create_schema(prep[0], with_indexes=False)
             info = self.ingest(prep)
@@ -313,32 +269,28 @@ class TsRedis(te.TsBase, tl.Engine):
             memory_peak.stage("check")
             self.r.close()
             self.r = self.cx = None
-            self._stop()
+            self.stop_server()  # a clean stop: the copy that a run opens is complete
+            self.save_store(store, golden, self.IMAGE)
+            self.run_vol = None
             ok = True
-        finally:  # a failed load must not leave its container or its volume behind
+        finally:  # a failed load must not leave its server or its data behind
             if not ok:
                 self.r = self.cx = None
-                tl.remove_container(self.cname or "none", check=False)
-                tl._sh("docker", "volume", "rm", "-f", vol, check=False)
-        with open(os.path.join(store, "store.json"), "w") as fh:
-            json.dump({"volume": vol, "image": self.IMAGE}, fh)
+                self.close_server()
         return {
             "build_s": build,
             "rows": counts,
-            "volume": vol,
             "bulk_path": info["path"],
             "indexes": self.index_plan(),
             "server_version": version,
         }
 
     def open(self, store, run_dir, writable):
-        self.run_vol = f"ts_redis_run_{uuid.uuid4().hex[:10]}"
-        tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, self.run_vol)
-        if not self.fresh:
-            vol = json.load(open(os.path.join(store, "store.json")))["volume"]
-            r = tl.copy_volume(vol, self.run_vol, self.IMAGE, self.mem_gb)
-            self.clone_checked(r)
-        self._start(self.run_vol)
+        if self.fresh:
+            self.run_vol = self.new_run(run_dir, "ts_redis_run")
+        else:
+            self.clone_store(store, run_dir)
+        self._serve(self.run_vol)
         self.seen = set()
 
     def close(self):
@@ -347,10 +299,7 @@ class TsRedis(te.TsBase, tl.Engine):
                 self.r.close()
         finally:
             self.r = self.cx = None
-            if getattr(self, "cname", None):
-                tl.remove_container(self.cname, check=False)
-            if getattr(self, "run_vol", None):
-                tl._sh("docker", "volume", "rm", "-f", self.run_vol, check=False)
+            self.close_server()
 
     def version(self):
         mods = {}

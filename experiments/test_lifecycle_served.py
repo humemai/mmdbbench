@@ -26,6 +26,7 @@ import lifecycle_data as data  # noqa: E402
 import lifecycle_engines as le  # noqa: E402
 import lifecycle_kill as kill  # noqa: E402
 import lifecycle_served as served  # noqa: E402
+import redis_server  # noqa: E402
 import table_engines as tl  # noqa: E402
 
 sys.path.insert(0, HERE)
@@ -288,20 +289,22 @@ def test_postgresql_is_a_served_class_at_the_pinned_image():
 )
 def test_postgresql_class_is_a_server_flag_and_is_read_back(tmp_path, klass, flags):
     cls = le.ENGINES["postgresql"]
-    spec = cls.container(klass, 4)
-    args = spec["args"]
+    seen = []
+    with pytest.MonkeyPatch.context() as m:
+        m.setattr(
+            tl.PostgresEngine,
+            "_launch",
+            lambda self, data, data_dir=None, flags=(): seen.append((self.mem_gb, data, flags)),
+        )
+        server, launch, port = cls.child(klass, 4)
+        launch(str(tmp_path / "store"))
+    ((mem_gb, data, args),) = seen
     given = [args[i + 1] for i, a in enumerate(args) if a == "-c"]
-    assert args[0] == "postgres" and given[: len(flags)] == flags
-    assert given[len(flags) :] == [
-        "shared_buffers=1GB",
-        "effective_cache_size=3GB",
-    ]  # the memory rule of every PostgreSQL class: 25 and 75 percent of 4 GB (#879)
+    assert given == flags and data == str(tmp_path / "store") and port == tl.PG_PORT
+    # the memory rule of every PostgreSQL class: 25 and 75 percent of 4 GB (#879)
+    memory = server.memory_flags()
+    assert mem_gb == 4 and list(memory[1::2]) == ["shared_buffers=1GB", "effective_cache_size=3GB"]
     assert cls.expected_settings(klass) == dict(f.split("=") for f in flags)
-    box = served.ServedContainer("postgresql", spec, str(tmp_path / "store"), "0-3", 4)
-    run = box.run_args()
-    assert run[run.index("--user") + 1] == f"{os.getuid()}:{os.getgid()}" and run[run.index("--memory") + 1] == "4g"
-    assert run[run.index("-v") + 1] == f"{tmp_path / 'store'}:/var/lib/postgresql"
-    assert le.PG_IMAGE in run and run.index(le.PG_IMAGE) < run.index("postgres")
 
 
 def test_the_settings_of_the_class_agree_with_the_table_of_design_66():
@@ -322,15 +325,14 @@ def test_redis_is_a_served_class_at_the_pin_of_the_other_lanes():
 @pytest.mark.parametrize("klass,fsync", [("bounded", "everysec"), ("strict", "always")])
 def test_redis_class_is_the_append_only_file_flags_and_is_read_back(tmp_path, klass, fsync):
     cls = le.ENGINES["redis"]
-    spec = cls.container(klass, 2)
-    args = spec["args"]
-    assert (
-        args[0] == "redis-server"
-        and args[args.index("--appendonly") + 1] == "yes"
-        and args[args.index("--appendfsync") + 1] == fsync
-    )
-    assert cls.expected_settings(klass) == {"appendonly": "yes", "appendfsync": fsync}
-    assert spec["mount"] == "/data" and "--dir" in args and args[args.index("--dir") + 1] == "/data"
+    seen = []
+    with pytest.MonkeyPatch.context() as m:
+        m.setattr(redis_server.RedisServer, "_launch", lambda self, data, flags=(): seen.append(list(flags)))
+        server, launch, port = cls.child(klass, 2)
+        launch(str(tmp_path / "store"))
+    (args,) = seen
+    assert args[args.index("--appendonly") + 1] == "yes" and args[args.index("--appendfsync") + 1] == fsync
+    assert cls.expected_settings(klass) == {"appendonly": "yes", "appendfsync": fsync} and port == 6379
 
 
 def test_redis_score_orders_dates_as_the_text_does():
@@ -1003,3 +1005,31 @@ def test_the_restart_of_an_embedded_engine_starts_at_open_and_reports_the_worker
         assert h.db_t0 <= time.perf_counter()
     finally:
         h.close()
+
+
+@pytest.mark.parametrize("name,in_scope", [("redis", True), ("postgresql", True), ("sqlite", False)])
+def test_a_life_of_a_server_in_the_test_s_container_says_where_its_server_is(name, in_scope):
+    """The shared executor checks the budget of the driver and the server, and reads the scope's CPU and disk, from these two."""
+    handle = lc.LifeHandle(name)
+    assert handle.server_in_scope is in_scope and handle.server_member is None
+    handle.box = type("Box", (), {"member": {"pid": 11}})()
+    assert handle.server_member == {"pid": 11}
+
+
+def test_every_start_of_a_child_server_is_checked_against_the_budget(tmp_path, monkeypatch):
+    pids = iter([11, 12])
+
+    class Engine:
+        server, server_log = None, "log"
+
+        def child(durability, mem_gb):
+            engine = Engine()
+            return engine, lambda data: setattr(engine, "server", type("P", (), {"pid": next(pids)})()), 1
+
+    monkeypatch.setattr(served.cell_budget, "scoped_pair", lambda pid: {"server": {"pid": pid}})
+    monkeypatch.setenv(served.hostjob.DRIVER_SCOPE_ENV, "x.scope")
+    box = served.ChildBox(Engine, "strict", str(tmp_path / "data"))
+    box.start()
+    assert box.member == {"pid": 11}
+    box.restart()
+    assert box.member == {"pid": 12}

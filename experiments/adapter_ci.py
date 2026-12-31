@@ -7,7 +7,8 @@
            and fail when any cell is not `answered` or `rewrite` (`cannot express` is allowed: it is a declared outcome, listed in the summary)
 
 The engines run as the adapters start them: the pinned image digests are in the adapter files (nothing here says `latest`), and the adapter starts its own
-container with `docker run`, Redis of the key-value lane included; the job only pulls the image when the adapter wants it present.
+container with `docker run`, or, for a database that has moved into one container with the harness (`one_container`), runs the step in that image; the job only pulls
+the image when the adapter wants it present.
 
 `EXPECTED_RED` (an environment variable of the workflow, a comma list of `lane/engine`) names the jobs that are known to fail. A listed job that fails ends
 green with a warning; a listed job that passes ends red, so the entry is removed in the same change. The list can only shrink.

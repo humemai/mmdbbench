@@ -141,10 +141,8 @@ class LifeHandle(tl.Engine):
         env = kill.worker_env(self.cls, self.mem_gb)
         if self.cls.served:
             if self.box is None:
-                self.box = served_mod.ServedContainer(
-                    self.name, self.cls.container(self.durability, self.mem_gb), self.store, self.cpus, self.mem_gb
-                )
-            env = {served_mod.ENDPOINT_ENV: self.box.endpoint}
+                self.box = served_mod.box(self.name, self.cls, self.durability, self.store, self.cpus, self.mem_gb)
+            env = served_mod.box_env(self.box)
         w = kill.WorkerProc(
             self.name,
             self.store,
@@ -181,6 +179,16 @@ class LifeHandle(tl.Engine):
             )  # the start of the process and its harness imports, not the database's
         self.worker, self.info = w, rep
         return rep
+
+    @property
+    def server_in_scope(self):
+        """A served engine whose server is a child of the harness in the test's one container (`served_mod.ChildBox`)."""
+        return hasattr(self.cls, "child")
+
+    @property
+    def server_member(self):
+        """The identity of the server as `ChildBox.restart` last checked it."""
+        return getattr(self.box, "member", None)
 
     def open(self, store, run_dir, writable):
         self.root, self.store = run_dir, os.path.join(run_dir, "store")

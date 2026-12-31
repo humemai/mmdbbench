@@ -268,6 +268,7 @@ def test_every_embedded_arcadedb_start_gets_the_query_limit(build, monkeypatch):
     )
     monkeypatch.setattr(_arcadedb_import, "_isolate_created", False)
     monkeypatch.setenv(_arcadedb_import.NATIVE_ENV, "")  # set, so that what the start writes is undone
+    monkeypatch.setattr(_arcadedb_import, "_engine_started", False)
     _arcadedb_import._wrap(lib)
     lib.create_database("a")
     lib.open_database("a", jvm_kwargs={"heap_size": "1g", "jvm_args": "-Darcadedb.txWalFlush=1"})
@@ -320,3 +321,18 @@ def test_a_cut_arcadedb_answer_is_never_taken_for_the_answer():
         out["truncated"] = False
         ask()
         out["truncated"] = True
+
+
+def test_a_later_arcadedb_open_without_settings_stays_without_them(monkeypatch):
+    """The running JVM refuses a call whose settings differ from the ones it started with."""
+    import types
+
+    import _arcadedb_import
+
+    seen = []
+    mod = types.SimpleNamespace(__backend__="jvm", create_database=lambda *a, **kw: seen.append(kw), open_database=None)
+    monkeypatch.setattr(_arcadedb_import, "_engine_started", False)
+    _arcadedb_import._wrap(mod)
+    mod.create_database("a", jvm_kwargs={"heap_size": "1g"})
+    mod.create_database("b")
+    assert "jvm_kwargs" in seen[0] and "jvm_kwargs" not in seen[1]

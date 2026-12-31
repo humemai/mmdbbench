@@ -68,6 +68,7 @@ _HEAP_OPTIONS = (
 )
 native_dropped = []
 _isolate_created = False
+_engine_started = False  # set by the first create or open of this process
 
 
 def _is_engine(mod):
@@ -207,12 +208,15 @@ def _wrap(mod):
             continue
 
         def wrapped(*a, __fn=fn, **kw):
-            global _isolate_created
-            kw["jvm_kwargs"] = with_limits(kw.get("jvm_kwargs"))
+            global _isolate_created, _engine_started
+            # The limits go in when the engine starts. A later call that passes no settings must stay without them: the running JVM refuses a call whose settings differ.
+            if not _engine_started or kw.get("jvm_kwargs"):
+                kw["jvm_kwargs"] = with_limits(kw.get("jvm_kwargs"))
+            _engine_started = True
             if (
                 native and not _isolate_created
             ):  # the isolate takes its arguments once; a later call cannot change them (the JVM cannot restart either)
-                apply_native(kw["jvm_kwargs"])
+                apply_native(kw.get("jvm_kwargs"))
                 _isolate_created = True
             return __fn(*a, **kw)
 

@@ -490,3 +490,31 @@ def test_calibration_and_solo_read_cpu_and_disk_the_same_way():
         (cal,) = core.calibration_stats([{**row, **extra, "mode": "calibration"}]).values()
         assert solo["cores"] == cal["cores"] == 2.0
         assert solo["io_rate"] == cal["io_rate"] == rate
+
+
+def test_a_path_with_dots_goes_into_the_command_as_it_is_mounted(tmp_path):
+    work, data = tmp_path / "work", tmp_path / "data"
+    work.mkdir()
+    data.mkdir()
+    dotted = {p: f"{tmp_path}/elsewhere/../{p.name}" for p in (work, data)}  # `elsewhere` is not mounted
+    pending = json.dumps({"run_dir": dotted[work] + "/run/1", "warehouses": 1})
+    cell = json.dumps({"backend": "postgresql", "workload": "a..b"})
+    cmd = one_container.command(
+        [sys.executable, "cli.py", "--work", dotted[work], f"--data-root={dotted[data]}", "--zip", "nq=" + dotted[data]]
+        + ["--pending", pending, "--cell-json", cell],
+        image="img",
+        cidfile=dotted[work] + "/run.cid",
+        cpus="0",
+        memory_mib=64,
+        cores=1,
+        python=sys.executable,
+        env={"TABLELANES_CAP_SLOT": dotted[work] + "/logs/1.cap"},
+        rw=[dotted[work]],
+        ro=[dotted[data]],
+    )
+    inner = cmd[cmd.index("img") + 1 :]
+    assert inner[1:5] == ["--work", str(work), f"--data-root={data}", "--zip"] and inner[5] == f"nq={data}"
+    assert json.loads(inner[7]) == {"run_dir": f"{work}/run/1", "warehouses": 1} and inner[9] == cell
+    env = dict(b.split("=", 1) for a, b in zip(cmd, cmd[1:]) if a == "--env")
+    assert env["TABLELANES_CAP_SLOT"] == f"{work}/logs/1.cap"
+    assert env[one_container.ID_FILE_ENV] == cmd[cmd.index("--cidfile") + 1] == f"{work}/run.cid"

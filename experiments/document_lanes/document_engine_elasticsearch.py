@@ -63,6 +63,7 @@ ES_IMAGE = os.environ.get(
     "DOCLANES_ES_IMAGE",
     "docker.elastic.co/elasticsearch/elasticsearch@sha256:ff159fe107068d95a96c377267b193194875e855fd488df289be80da1e8a2d3b",
 )
+INDEX_WAIT_S = 36_000  # not under the longest load limit, which ends the load from outside
 INDEX = "works"
 LOOKUP = "works_lookup_d16"
 DATA_PATH = "/usr/share/elasticsearch/data"
@@ -366,7 +367,7 @@ class DocElasticsearch(de.DocBase, tl.Engine):
                 settings={"index.mode": "lookup", "number_of_replicas": 0},
                 mappings={"dynamic": False, "properties": {"id": {"type": "keyword"}, "type": {"type": "keyword"}}},
             )
-            copied = es.options(request_timeout=4 * 3600).reindex(
+            copied = es.options(request_timeout=INDEX_WAIT_S).reindex(
                 source={"index": INDEX, "_source": ["id", "type"]}, dest={"index": LOOKUP}, refresh=True
             )
             if copied.get("failures") or int(memory_peak.aside("check", lambda: es.count(index=LOOKUP))["count"]) != n:

@@ -123,7 +123,8 @@ def wal_flush(settings):
 
 
 GAV_NAME = "glgav"
-GAV_TIMEOUT_S = 3600
+GAV_TIMEOUT_S = 36_000  # not under the longest load or cell limit, which ends the step from outside
+REQUEST_TIMEOUT_S = 36_000  # one request, an index build included
 GAV_VIEWS = "SELECT FROM schema:graphAnalyticalViews"
 # The Graph Analytical View of the `on` arm: every vertex and edge type of the lane (ArcadeDB 26.11.1 and later hands a view to a walk only when it covers every vertex type),
 # the properties the cells read, `UPDATE MODE OFF` (the lane does not write). Created after the store is open, waited for until the engine says READY.
@@ -528,7 +529,7 @@ class GraphArcadeServer(ArcadeGraphBase):
         return self._http
 
     def _post(self, path, body, **kw):
-        r = self._session().post(self.url + path, json=body, timeout=3600, **kw)
+        r = self._session().post(self.url + path, json=body, timeout=REQUEST_TIMEOUT_S, **kw)
         if r.status_code >= 300:
             raise RuntimeError(f"HTTP {r.status_code} {path}: {r.text[:300]}")
         return r.json()
@@ -578,7 +579,7 @@ class GraphArcadeServer(ArcadeGraphBase):
                 f"{self.url}/api/v1/batch/{DB}?wal=true&expectedEdgeCount={n_edges}",
                 data=body,
                 headers={"Content-Type": "application/x-ndjson"},
-                timeout=36000,
+                timeout=REQUEST_TIMEOUT_S,
             )
             if r.status_code >= 300:
                 raise RuntimeError(f"HTTP {r.status_code} /batch: {r.text[:300]}")

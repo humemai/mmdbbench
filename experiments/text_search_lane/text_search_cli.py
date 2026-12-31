@@ -239,7 +239,7 @@ def cmd_prepare(a):
 
 
 def cmd_load(a):
-    """One load with its index build, under the limit of 1 h at the small size (`core.load_supervised`), enforced from outside the process that loads."""
+    """One load with its index build, under the limit of its size (`core.load_supervised`), enforced from outside the process that loads."""
     vec = bool(getattr(a, "vectors", False))
     name = f"{a.backend}.{a.config}.{a.dataset}" + (".vec" if vec else "")
     return core.load_supervised(
@@ -248,7 +248,6 @@ def cmd_load(a):
         store_of(a.work, a.dataset, a.backend, a.config, vec),
         data.DATASETS[a.dataset]["scale"],
         lambda: _load_body(a),
-        size="small",
     )
 
 
@@ -551,7 +550,7 @@ def cmd_capabilities(a):
         print(name, "load over cap: no store to read the capabilities from")
         return 0
     return core.check_supervised(
-        a.work, "capabilities", name, data.DATASETS[a.dataset]["scale"], lambda: _capabilities_body(a), size="small"
+        a.work, "capabilities", name, data.DATASETS[a.dataset]["scale"], lambda: _capabilities_body(a)
     )
 
 
@@ -622,7 +621,7 @@ def cmd_durability(a):
     of 1 h at the small size (`core.check_supervised`): the read-back and tracer children are in the process group that is ended."""
     name = f"{a.backend}.{a.config}.{a.dataset}"
     return core.check_supervised(
-        a.work, "durability", name, data.DATASETS[a.dataset]["scale"], lambda: _durability_body(a), size="small"
+        a.work, "durability", name, data.DATASETS[a.dataset]["scale"], lambda: _durability_body(a)
     )
 
 

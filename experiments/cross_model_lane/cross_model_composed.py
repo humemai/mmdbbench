@@ -200,6 +200,7 @@ class Records:
 class QdrantVectors:
     PUBLIC = ("load", "top", "upsert", "delete", "has", "ids")
     COLLECTION = "papers"
+    INDEX_WAIT_S = 36_000  # not under the longest load limit, which ends the load from outside
 
     def __init__(self, host, rest, grpc):
         from qdrant_client import QdrantClient
@@ -227,7 +228,7 @@ class QdrantVectors:
             )
         memory_peak.stage("index")
         self.qc.create_payload_index(self.COLLECTION, "year", field_schema=m.PayloadSchemaType.INTEGER, wait=True)
-        for _ in range(3600):
+        for _ in range(self.INDEX_WAIT_S):
             if self.qc.get_collection(self.COLLECTION).status == m.CollectionStatus.GREEN:
                 return
             time.sleep(1)

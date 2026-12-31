@@ -2244,6 +2244,7 @@ class TextNeo4j(TextMixin, tl.Engine):
 
     name = "neo4j"
     klass = "served"
+    INDEX_WAIT_S = 36_000  # not under the longest load limit, which ends the load from outside
     DESIGN_ROW = "neo4j"
     DOC = "https://neo4j.com/docs/cypher-manual/current/indexes/semantic-indexes/full-text-indexes/"
     IMAGE = gb.NEO4J_IMAGE
@@ -2414,7 +2415,7 @@ class TextNeo4j(TextMixin, tl.Engine):
         t1 = time.perf_counter()
         memory_peak.stage("index")
         self._run(self._index_ddl())
-        self._run("CALL db.awaitIndexes(3600)")
+        self._run(f"CALL db.awaitIndexes({self.INDEX_WAIT_S})")
         t2 = time.perf_counter()
         return {
             "path": "`UNWIND $rows AS r CREATE (:Doc {...})` batches of 1,000 over Bolt (the client path of the graph lanes; the import tool is an offline path and is not used), then `CREATE FULLTEXT INDEX` on the loaded label, polled with `db.awaitIndexes`",
@@ -2532,7 +2533,7 @@ class TextNeo4j(TextMixin, tl.Engine):
             return
         memory_peak.stage("index")
         self._run("CREATE CONSTRAINT doc_id IF NOT EXISTS FOR (d:Doc) REQUIRE d.docid IS UNIQUE")
-        self._run("CALL db.awaitIndexes(3600)")
+        self._run(f"CALL db.awaitIndexes({self.INDEX_WAIT_S})")
         memory_peak.stage("data")
         for i in range(0, len(ids), 500):
             rows = [{"id": d, "v": [float(x) for x in v]} for d, v in zip(ids[i : i + 500], matrix[i : i + 500])]
@@ -2542,7 +2543,7 @@ class TextNeo4j(TextMixin, tl.Engine):
             f"CREATE VECTOR INDEX hv IF NOT EXISTS FOR (d:Doc) ON (d.vec) OPTIONS {{indexConfig: {{`vector.dimensions`: {dim}, `vector.similarity_function`: 'cosine', "
             "`vector.quantization.type`: 'NONE', `vector.default_search_expansion_factor`: 1.0}}"
         )
-        self._run("CALL db.awaitIndexes(3600)")
+        self._run(f"CALL db.awaitIndexes({self.INDEX_WAIT_S})")
         cfg = self._run("SHOW VECTOR INDEXES YIELD name, options WHERE name = 'hv' RETURN options.indexConfig AS c")[0][
             "c"
         ]

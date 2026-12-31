@@ -82,9 +82,7 @@ NONROOT = "65532:65532"  # the user the image runs as; a new volume is owned by 
 # text (seen at the 5,049,342nd sequence number of a 1,000,000-work load, 2026-12-05). The transaction was rolled back, so the statement did not commit and the same statement may be sent again.
 CONFLICT_MARKS = ("transaction conflict", "try again")
 LOAD_CONFLICT_TRIES = 8  # attempts per load statement (the first one and seven retries); a statement that still conflicts after them fails the load
-INDEX_BUILD_WAIT_S = (
-    4 * 3600
-)  # how long the class waits for one index to become `ready`; after that the load fails with the last status
+INDEX_BUILD_WAIT_S = 36_000  # how long the class waits for one index to become `ready`: not under the longest load limit, which ends the load from outside
 INDEX_POLL_S = 5.0
 LOAD_CONFLICT_BACKOFF_S = 0.5  # sleep before retry k is k times this (0.5 s, 1 s, ..., 3.5 s)
 

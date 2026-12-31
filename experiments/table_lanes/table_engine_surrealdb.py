@@ -52,7 +52,7 @@ CONFLICT_MARKS = (
     "try again",
 )  # the server's words for a write that lost the optimistic check of the storage layer: the statement rolled back and may be sent again
 CONFLICT_TRIES = 8
-INDEX_WAIT_S = 4 * 3600
+INDEX_WAIT_S = 36_000  # not under the longest load limit, which ends the load from outside
 INDEX_POLL_S = 2.0
 
 

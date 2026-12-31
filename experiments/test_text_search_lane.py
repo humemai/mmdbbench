@@ -2968,3 +2968,25 @@ def test_the_load_behind_the_queries_gets_the_limit_of_its_size(monkeypatch, tmp
     with pytest.raises(LimitSeen) as e:
         te.TextMixin.load(engine, str(tmp_path), str(tmp_path / "store"))
     assert e.value.args == (limit,)
+
+
+@pytest.mark.parametrize("dataset, limit", [("nq", 60), ("hotpotqa", 1)])
+def test_a_load_over_the_limit_records_the_limit_of_its_size(monkeypatch, tmp_path, dataset, limit):
+    monkeypatch.setattr(core, "LOAD_CAP_S_BY_SIZE", {"small": 60, "large": 1})
+    a = argparse.Namespace(work=str(tmp_path), backend="sqlite", config="aligned", dataset=dataset)
+    monkeypatch.setattr(text_search_cli, "_load_body", lambda a: time.sleep(4) or 0)
+    assert text_search_cli.cmd_load(a) == 0
+    rec = core.load_over_cap(str(tmp_path), f"sqlite.aligned.{dataset}")
+    assert (rec is None) if limit == 60 else (rec["cap_s"] == 1 and "passed the cap of 1 s" in rec["error"])
+
+
+@pytest.mark.parametrize("step", ["capabilities", "durability"])
+def test_an_untimed_check_gets_the_limit_of_its_size(monkeypatch, tmp_path, step):
+    seen = []
+    monkeypatch.setattr(
+        core, "check_supervised", lambda *a, **kw: seen.append((a[1], core.load_cap_s(a[3], **kw))) or 0
+    )
+    for dataset in ("nq", "hotpotqa"):
+        a = argparse.Namespace(work=str(tmp_path), backend="sqlite", config="aligned", dataset=dataset)
+        assert getattr(text_search_cli, "cmd_" + step)(a) == 0
+    assert seen == [(step, 3600), (step, 36000)]

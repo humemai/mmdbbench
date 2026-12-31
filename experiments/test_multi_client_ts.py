@@ -301,15 +301,40 @@ def test_arcade_server_refuses_atomic_steps(tmp_path, backend, mode):
 
 def test_arcade_server_checks_heap_wal_and_directory(tmp_path):
     settings = dict(txWalFlush=0, heap_max_bytes_read_back=2**30)
-    owner = SimpleNamespace(settings=lambda: settings, version=lambda: "test", APPEND_ATOMIC=False)
-    assert ts.verify_arcade_server(owner, tmp_path)["retry_reused"] is False
+    owner = SimpleNamespace(
+        settings=lambda: settings, version=lambda: "test", APPEND_ATOMIC=False, ARCADEDB_BUILD="jvm"
+    )
+    args = ["-Xmx1g"]
+    assert ts.verify_arcade_server(owner, tmp_path, args)["retry_reused"] is False
     with pytest.raises(ValueError, match="private store"):
-        ts.verify_arcade_server(owner, tmp_path / "missing")
+        ts.verify_arcade_server(owner, tmp_path / "missing", args)
+    settings["heap_max_bytes_read_back"] = 1037959168
+    assert ts.verify_arcade_server(owner, tmp_path, args)["heap_args"] == args
+    for invalid in (["-Xmx512m"], ["-Xmx1g", "-Xms1g"], []):
+        with pytest.raises(ValueError, match="server settings"):
+            ts.verify_arcade_server(owner, tmp_path, invalid)
+    owner.ARCADEDB_BUILD = "native"
+    with pytest.raises(ValueError, match="server settings"):
+        ts.verify_arcade_server(owner, tmp_path, args)
+    settings["heap_max_bytes_read_back"] = 2**30
     for key in ("heap_max_bytes_read_back", "txWalFlush"):
         settings[key] += 1
         with pytest.raises(ValueError, match="server settings"):
-            ts.verify_arcade_server(owner, tmp_path)
+            ts.verify_arcade_server(owner, tmp_path, args)
         settings[key] -= 1
+
+
+def test_arcade_failure_retains_exit_status(tmp_path):
+    @contextmanager
+    def process(root, command, errors, **kwargs):
+        try:
+            yield None
+        finally:
+            errors.append("server exit -9")
+
+    with pytest.raises(ConnectionError) as error, ts.arcade_process(SimpleNamespace(process=process), tmp_path, [], {}):
+        raise ConnectionError("read failed")
+    assert error.value.__notes__ == ["server exit -9"]
 
 
 def test_arcade_shared_handle_and_reopen(tmp_path, monkeypatch):

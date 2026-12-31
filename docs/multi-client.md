@@ -273,7 +273,7 @@ MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with arca
 MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with arcadedb==26.12.1.post1 --with numpy==2.5.5 python -I experiments/multi_client_ts.py --backend arcadedb_embedded_native --clients 1 2 4
 ```
 
-Served ArcadeDB uses one persistent HTTP session per client without replaying requests on a dropped connection. Each client reads fixed windows or appends disjoint timestamps using the line protocol. The driver and server share one Docker budget. The pilot checks the server’s reported heap ceiling, `txWalFlush`, and the private database directory before and after restart. As with the embedded builds, use `read` or `append` only.
+Served ArcadeDB uses one persistent HTTP session per client without replaying requests on a dropped connection. Each client reads fixed windows or appends disjoint timestamps using the line protocol. The driver and server share one Docker budget. The pilot checks the heap arguments, `txWalFlush`, and the private database directory before and after restart. It also records the reported heap ceiling, which can be below `-Xmx` on a one-CPU JVM. As with the embedded builds, use `read` or `append` only.
 
 ```sh
 MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with requests==2.34.2 python -I experiments/shared_pilot.py arcadedb_server --time-series read --clients 1 2 4

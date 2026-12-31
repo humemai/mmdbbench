@@ -412,13 +412,46 @@ def served_sessions(root, schema, queries, cell, backend):
 ARCADE_SERVED = driver.ARCADE_TS_SERVER
 
 
-def verify_arcade_server(engine, db_dir):
+def verify_arcade_server(engine, db_dir, argv):
     settings = engine.settings()
-    if settings["txWalFlush"] != 0 or settings["heap_max_bytes_read_back"] != 2**30:
-        raise ValueError(f"unexpected ArcadeDB server settings: {settings}")
+    # With one CPU HotSpot can report a smaller usable heap. Verify the actual launch option as well.
+    heap = [
+        a
+        for a in argv
+        if a.startswith(("-Xmx", "-Xms", "-XX:MaxHeapSize=", "-XX:InitialHeapSize=", "-XX:MinHeapSize="))
+    ]
+    usable = settings["heap_max_bytes_read_back"]
+    if (
+        settings["txWalFlush"] != 0
+        or heap != ["-Xmx1g"]
+        or not usable
+        or not 0 < usable <= 2**30
+        or (engine.ARCADEDB_BUILD == "native" and usable != 2**30)
+    ):
+        raise ValueError(f"unexpected ArcadeDB server settings: {settings}, heap arguments {heap}")
     if not db_dir.is_dir() or db_dir.is_symlink():
         raise ValueError("ArcadeDB did not use the private store")
-    return dict(settings, version=engine.version(), append_atomic=engine.APPEND_ATOMIC, retry_reused=False)
+    return dict(
+        settings, version=engine.version(), append_atomic=engine.APPEND_ATOMIC, retry_reused=False, heap_args=heap
+    )
+
+
+@contextmanager
+def arcade_process(cell, root, cmd, env):
+    errors = []
+    try:
+        # SIGTERM can produce a conventional exit code or signal termination after shutdown hooks.
+        with (
+            tempfile.TemporaryFile() as log,
+            cell.process(root, cmd, errors, log=log, extra_env=env, stop_codes=(0, 143, -15)) as child,
+        ):
+            yield child
+    except BaseException as exc:
+        for error in errors:
+            exc.add_note(error)
+        raise
+    if errors:
+        raise RuntimeError("; ".join(errors))
 
 
 @contextmanager
@@ -469,12 +502,7 @@ def arcade_http(root, backend, schema, queries, cell):
 
     @contextmanager
     def opened(create):
-        errors = []
-        # SIGTERM can produce a conventional exit code or signal termination after shutdown hooks.
-        with (
-            tempfile.TemporaryFile() as log,
-            cell.process(root, cmd, errors, log=log, extra_env=env, stop_codes=(0, 143, -15)) as child,
-        ):
+        with arcade_process(cell, root, cmd, env) as child:
             end = time.monotonic() + 60
             with connect() as (session, _):
                 e = session.engine
@@ -493,10 +521,9 @@ def arcade_http(root, backend, schema, queries, cell):
                     e.server_command("create database " + lane.ARCADE_DB)
                     e.create_schema(schema, with_indexes=False)
                     e.ingest(data.prepare_batches(data.files_of(root), 10_000))
-                actual = verify_arcade_server(e, db_root / lane.ARCADE_DB)
+                argv = Path(f"/proc/{child.pid}/cmdline").read_bytes().decode(errors="replace").split("\0")
+                actual = verify_arcade_server(e, db_root / lane.ARCADE_DB, argv)
             yield actual
-        if errors:
-            raise RuntimeError(str(errors))
 
     @contextmanager
     def reopen():

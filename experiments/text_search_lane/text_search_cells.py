@@ -844,16 +844,7 @@ def execute(cell, eng, store, run_dir, forms, ds, claim_cpus, emit, runs_dir=Non
         cell
     ):  # the load has its own limit (INGEST_CAP_S) and the write cells stay as they are
         return tcells.run_envelope(cell, eng, store, run_dir, claim_cpus, emit, is_write(cell), body, harness=HARNESS)
-    # a query cell: one limit for the whole cell, from outside (mmdbbench#857). The deadline is in the cap file and the driver ends the run when it is past
-    limit = core.cell_limit_s(cell["scale"])
-    with core.cell_limit(limit) as guard:
-
-        def emit_checked(row, hard):
-            if guard.passed():  # back after the deadline but inside the driver's grace period: over its limit as well
-                row.update(core.over_limit_fields(limit))
-            return emit(row, hard)
-
-        return tcells.run_envelope(cell, eng, store, run_dir, claim_cpus, emit_checked, False, body, harness=HARNESS)
+    return tcells.run_limited(cell, eng, store, run_dir, claim_cpus, emit, False, body, harness=HARNESS)
 
 
 def attach_vectors(eng, ds, store):

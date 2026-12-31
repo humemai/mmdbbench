@@ -119,6 +119,17 @@ def run_cell(study, tmp_path, cls, config="aligned", durability="-", key="nq", e
     return rows[0]
 
 
+def test_driver_rejection_survives_text_query_cleanup_past_deadline(study, tmp_path, lanes, monkeypatch):
+    readings = iter([{"driver_budget": {"group": "/expected"}}, {"driver_budget": {"group": "/changed"}}])
+    monkeypatch.setattr(tc.tcells.cell_budget, "driver_fields", lambda: next(readings))
+    monkeypatch.setattr(core.cell_limit, "passed", lambda self: True)
+    monkeypatch.setattr(tc, "run_query", lambda *args: pytest.fail("query after placement changed"))
+    row = run_cell(study, tmp_path, "T02")
+    assert row["outcome"] == "error" and not row["valid"]
+    assert row["invalid_reason"] == core.sq.DRIVER_BUDGET and not row["metrics"]
+    assert "driver budget changed" in row["error"] and "driver_budget_rechecked" not in row
+
+
 def all_forms():
     return {c: {"form": f, "outcome": "answered", "tried": []} for c, (f,) in te.DEFAULT_FORMS.items()}
 

@@ -966,9 +966,9 @@ def run_envelope(
             if current != {**row["driver_budget"], "server": expected}:
                 raise cell_budget.Rejected("driver or server budget changed during engine open")
             row["driver_budget_rechecked"] = True
-        elif registered_table:
-            # A separate Docker server does not exempt its driver from the recheck.
-            # Only in-process adapters above use this as a whole-cell budget.
+        elif "driver_budget" in allocation:
+            # Every lane using this executor can change placement during setup.
+            # Verifying the driver alone does not put a separate server in its group.
             try:
                 if cell_budget.driver_fields() != allocation:
                     raise ValueError("driver budget changed during engine open")

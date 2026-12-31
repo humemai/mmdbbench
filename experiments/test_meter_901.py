@@ -482,6 +482,7 @@ def test_embedded_clock_requires_one_process_and_short_parts(tmp_path, monkeypat
     "case",
     [
         "ok",
+        "container",
         "changed",
         "missing",
         "served",
@@ -560,6 +561,7 @@ def test_scheduled_table_scope(tmp_path, monkeypatch, case):
     class Adapter(tc.engines.Engine):
         klass = "served" if case in ("served", "served-change") or paired else "in-process"
         server_in_scope = paired
+        cname = "c1" if case == "container" else None
 
         def open(self, *args):
             events.append("open")
@@ -590,7 +592,7 @@ def test_scheduled_table_scope(tmp_path, monkeypatch, case):
     monkeypatch.setitem(tc.engines.ENGINES, "fixture", Adapter)
     lane = "key_value" if case.startswith("kv") else tc.LANE_OLTP
     cell = dict(lane=lane, backend="fixture", durability_class="-")
-    engine = Wrapper() if case.startswith("wrapper") else Adapter()
+    engine = Wrapper() if case.startswith("wrapper") or case == "container" else Adapter()
     failed = case in (
         "changed",
         "kv-change",
@@ -609,7 +611,11 @@ def test_scheduled_table_scope(tmp_path, monkeypatch, case):
     monkeypatch.setattr(tc.core, "child_slot", lambda: None)
     monkeypatch.setattr(tc.core.cell_limit, "passed", lambda self: failed)
     monkeypatch.setattr(mp.Meter, "SCOPE_MIN_PART_S", 0)
+    if case == "container":
+        monkeypatch.setattr(mp.Meter, "add_container_name", lambda self, name: None)
     row = tc.run_limited(cell, engine, None, None, "0", lambda *a, **kw: None, False, query, cold_start=False)
+    # only a verified driver scope with no database process outside it is one budget for the test (#1112)
+    assert row["budget_shared"] is (case in ("ok", "pair", "kv", "wrapper"))
     if paired:
         assert row["scoped_server"] == member
         assert events[:4] == ["check", "open", "settings", "pair"]
@@ -627,7 +633,7 @@ def test_scheduled_table_scope(tmp_path, monkeypatch, case):
         assert row["outcome"] == "error" and row["valid"]
         assert "driver_budget_rechecked" not in row
         assert ("server exited" if case == "exited" else "identity changed") in row["error"]
-    elif case in ("served", "wrapper", "kv"):
+    elif case in ("served", "wrapper", "kv", "container"):
         assert events == ["check", "open", "check", "query", "close"]
         assert row["driver_budget_rechecked"] and row["cpu_source"] != "shared_cgroup"
     elif case in ("ok", "pair"):

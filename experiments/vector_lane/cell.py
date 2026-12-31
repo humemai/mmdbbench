@@ -402,6 +402,7 @@ def run_cell(
     cpuset = os.environ.get("VECLANE_CPUS")
     row["cpus_ok"] = (sorted(os.sched_getaffinity(0)) == sorted(parse_cpus(cpuset))) if cpuset else None
     row["started_at"] = time.time()
+    row["budget_shared"] = False  # until the live check below proves it, so a run that ends early claims nothing
     try:
         allocation = cell_budget.driver_fields(memory_key="VECLANE_MEM_LIMIT_MB")
         row.update(allocation)
@@ -574,6 +575,9 @@ def run_cell(
                 limits.core.publish_cap_row(row)  # preserve the rejection if the supervisor ends cleanup
                 return row
             row["driver_budget_rechecked"] = True
+        row.update(
+            cell_budget.shared_fields(row, separate=bool(container_of(engine)) or issubclass(eng_cls, ServedEngine))
+        )
         row["cap_phase"] = "query"
         limits.core.publish_cap_row(
             row

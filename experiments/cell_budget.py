@@ -173,6 +173,13 @@ def driver_fields(*, memory_key="TABLELANES_MEM_LIMIT_MB"):
     return {"driver_budget": check_driver(os.environ, os.getpid(), memory_key=memory_key)}
 
 
+def shared_fields(row, *, separate):
+    """What a measured row says about its budget (mmdbbench#1112). `budget_shared` is true only when the driver's scope was verified, read again after the
+    database opened, and no database process runs outside it (`separate`: a server that has its own limit). Anything else is a different allowance: the
+    driver and each server container have their own, so the row stays out of an equal-budget comparison."""
+    return {"budget_shared": row.get("driver_budget_rechecked") is True and not separate}
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--parent", required=True, help="dedicated scope or slice path from the cgroup root")

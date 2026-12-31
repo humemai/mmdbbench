@@ -330,7 +330,7 @@ def test_scoped_vector_cell_checks_driver_before_dataset_access(toy, monkeypatch
     monkeypatch.setattr(cell.cell_budget, "driver_fields", evidence)
     row = run(toy, calibrate=True)
     assert seen == ["VECLANE_MEM_LIMIT_MB"] * 2
-    assert row["driver_budget_rechecked"] is True
+    assert row["driver_budget_rechecked"] is True and row["budget_shared"] is True
     assert row["driver_budget"] == {"cpus": "0-3"} and row["outcome"] == "reached"
 
     def denied(**kw):
@@ -341,11 +341,12 @@ def test_scoped_vector_cell_checks_driver_before_dataset_access(toy, monkeypatch
     row = run(toy, calibrate=True)
     assert row["invalid_reason"] == "driver budget" and row["error"] == "unexpected memory.max"
     assert row["outcome"] == "error" and "driver_budget" not in row and "timed_t0" not in row
+    assert row["budget_shared"] is False
 
 
 def test_calibration_finds_the_smallest_breadth_and_later_reps_reuse_it(toy):
     r1 = run(toy, calibrate=True)
-    assert "driver_budget_rechecked" not in r1
+    assert "driver_budget_rechecked" not in r1 and r1["budget_shared"] is False
     assert r1["outcome"] == "reached" and r1["operating_breadth"] == 40 and r1["recall10"] == 1.0
     assert r1["gt_source"] == "bruteforce-smoke" and r1["scale"] == "smoke" and r1["lane"] == "vector"
     assert [t[0] for t in r1["calibration_tried"]][-1] == 40 and r1["p50_ms"] > 0 and r1["qps"] > 0

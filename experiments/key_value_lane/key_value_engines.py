@@ -37,7 +37,6 @@ import shutil
 import subprocess
 import sys
 import time
-import urllib.parse
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TL = os.path.join(os.path.dirname(HERE), "table_lanes")
@@ -49,6 +48,8 @@ import arcadedb_build as ab  # noqa: E402
 import key_value_data as data  # noqa: E402
 import key_value_durability as kd  # noqa: E402
 import table_engines as tl  # noqa: E402
+import one_container  # noqa: E402
+import redis_server  # noqa: E402
 import memory_peak  # noqa: E402
 import vendor_memory  # noqa: E402
 import arango_common  # noqa: E402
@@ -408,7 +409,7 @@ def docker_start(prefix, image, cpus, mem_gb, container_port, run_args=(), comma
         raise
 
 
-# ---------------------------------------------------------------- Redis (an adapter: one container per run, or the server at KV_REDIS_URL)
+# ---------------------------------------------------------------- Redis (an adapter: one server per run, in the test's container)
 
 
 class RedisSession:
@@ -458,35 +459,6 @@ class RedisSession:
         pass
 
 
-def without_credentials(url):
-    """The scheme, host and port of a Redis URL: no user, no password, no database (the path or `?db=` may name it), no query string. A URL that does not parse shows a
-    constant, never the raw text."""
-    malformed = "<KV_REDIS_URL, unparsable>"
-    try:
-        u = urllib.parse.urlsplit(url)
-        host, port = (
-            u.hostname or "",
-            u.port,
-        )  # port is checked lazily: reading it here sends a bad authority (e.g. a raw '#' in a password) to the constant
-    except ValueError:
-        return malformed
-    if (
-        "@" in u.path + u.query + u.fragment
-    ):  # a raw '/', '?' or '#' in a password ends the authority early; a valid one encodes '@' as %40
-        return malformed
-    host = f"[{host}]" if ":" in host else host
-    return f"{u.scheme}://{host}{'' if port is None else f':{port}'}"
-
-
-def probe_client(url):
-    """A client for the availability probe. redis-py lets the URL query override keyword arguments, so the probe sets its 1 s timeouts on the pool after parsing: a silent server then fails in 1 s whatever the URL says."""
-    import redis
-
-    r = redis.Redis.from_url(url)
-    r.connection_pool.connection_kwargs.update(socket_connect_timeout=1, socket_timeout=1)
-    return r
-
-
 PERSISTENCE_WAIT_S = 600
 
 
@@ -516,21 +488,15 @@ def wait_persistence_idle(r, wait_s=PERSISTENCE_WAIT_S, sleep=time.sleep, clock=
     return clock() - t0
 
 
-class KVRedis(tl.Engine):
-    """Redis as the one key-value engine of the roster. The server is the pinned image (`KV_REDIS_IMAGE`, by digest) in a container of its own, one per run, started at `load`
-    and at `open` and removed at close, with the run's cpuset and memory and a private port, so two runs side by side never share a server. `KV_REDIS_URL` overrides this: it names
-    a server someone started by hand, and then no container starts. Every `open` empties its server and loads the records again (untimed, inside `open`), since a server
-    cannot be cloned the way a store file is. The class is set explicitly with
-    CONFIG SET and read back: `bounded` is `appendonly yes` with `appendfsync everysec`, `strict` is `appendfsync always` (design 6.6; the default, `appendonly no` with RDB
-    snapshots, is not timed)."""
+class KVRedis(redis_server.RedisServer, tl.Engine):
+    """Redis as the one key-value engine of the roster. The server is the pinned image (`KV_REDIS_IMAGE`, by digest), a child of the driver inside the test's one
+    container (`redis_server`), one per run, started at `load` and at `open` and ended at close. Every `open` empties its server and loads the records again (untimed,
+    inside `open`), since a server cannot be cloned the way a store file is. The class is set explicitly with CONFIG SET and read back: `bounded` is `appendonly yes`
+    with `appendfsync everysec`, `strict` is `appendfsync always` (design 6.6; the default, `appendonly no` with RDB snapshots, is not timed)."""
 
     name = "redis"
     klass = "served"
-    NO_DROP_HELPER = (
-        True  # a fresh server filled in memory: `open` records the drop as not applicable, no Docker volume to drop
-    )
     FORMS, SCAN_CELLS, STUB = {}, set(), False
-    URL_ENV = "KV_REDIS_URL"
     IMAGE = os.environ.get(
         "KV_REDIS_IMAGE", "redis@sha256:4c66dca3c1a2ef28c0f5967e7a12302740a331785af5d39450e02d024b234177"
     )  # 8.12.2, the pin of COMPARATORS.md
@@ -539,20 +505,15 @@ class KVRedis(tl.Engine):
 
     def __init__(self, cpus="0-5", mem_gb=6, durability=kd.DEFAULT_CLASS):
         kd.init_engine(self, cpus, mem_gb, durability)
-        self.client, self.spec, self.cname, self.url_ = None, None, None, None
+        self.client, self.spec, self.url_, self.run_vol = None, None, None, None
         self.persistence_wait_s = None
 
     @classmethod
     def unavailable_reason(cls):
         if importlib.util.find_spec("redis") is None:
             return "the redis package is not installed in this environment"
-        override = os.environ.get(cls.URL_ENV)
-        if override:
-            try:
-                probe_client(override).ping()
-            except Exception as e:
-                return f"no Redis server answers at {without_credentials(override)} ({type(e).__name__})"
-            return None
+        if one_container.inside():
+            return None  # this process is in the image, and it has no docker
         r = (
             subprocess.run(["docker", "image", "inspect", cls.IMAGE], capture_output=True, text=True)
             if shutil.which("docker")
@@ -562,33 +523,11 @@ class KVRedis(tl.Engine):
             return "docker is not available"
         return None if r.returncode == 0 else f"the image {cls.IMAGE} is not present (docker pull it)"
 
-    def _start(self):
-        override = os.environ.get(self.URL_ENV)
-        if override:
-            self.url_ = override
-            return
-        self.cname, port = docker_start("kv-redis", self.IMAGE, self.cpus, self.mem_gb, 6379)
-        self.url_ = f"redis://127.0.0.1:{port}/0"
-        import redis
-
-        deadline = time.time() + 600
-        while True:
-            try:
-                redis.Redis.from_url(self.url_, socket_connect_timeout=1, socket_timeout=1).ping()
-                return
-            except Exception:
-                if time.time() > deadline:
-                    raise RuntimeError(
-                        "the Redis server did not start: "
-                        + tl._sh("docker", "logs", "--tail", "5", self.cname, check=False).stderr[-300:]
-                    )
-                time.sleep(0.2)
-
-    def _stop(self):
-        if self.cname:
-            tl.remove_container(self.cname, check=False)
-            self.cname = None
-        self.url_ = None
+    def _serve(self, data):
+        """Start the server on the new data directory `data`."""
+        os.makedirs(data, exist_ok=True)
+        self.url_ = f"redis://127.0.0.1:{redis_server.PORT}/0"
+        self._start(data, (), self._connect)
 
     def class_flag(self):
         return kd.class_flag(self.name)
@@ -609,13 +548,16 @@ class KVRedis(tl.Engine):
             json.dump({"recordcount": spec["recordcount"]}, fh)
         t0 = time.time()
         memory_peak.stage("data")
+        golden = self.run_vol = self.new_golden(
+            store, "kv_redis"
+        )  # named before the server starts: a failed load removes it
         try:
-            self._start()
+            self._serve(golden)
             self._fill(self._connect(), spec["recordcount"])
             memory_peak.stage("check")
             dig = self.digest()
         finally:
-            self._stop()
+            self.close_server()
         return {
             "build_s": time.time() - t0,
             "rows": {data.TABLE: dig["rows"]},
@@ -646,7 +588,8 @@ class KVRedis(tl.Engine):
             "a fresh server is filled in memory from the spec: no file of a loaded store is read"
         )
         try:
-            self._start()
+            self.run_vol = self._run_path(run_dir)
+            self._serve(self.run_vol)
             self.client = self._connect()
             self._fill(
                 self.client, self.spec["recordcount"]
@@ -658,13 +601,13 @@ class KVRedis(tl.Engine):
                 self.client
             )  # untimed: the timed phase starts on an idle server (#879)
         except BaseException:
-            self._stop()  # a failed start leaves no container behind (a server at KV_REDIS_URL is not ours: nothing is removed)
+            self.close_server()
             raise
         self.cx = self.client
 
     def close(self):
         self.client = self.cx = None
-        self._stop()
+        self.close_server()
 
     def version(self):
         return f"redis {self.client.info('server')['redis_version']}"
@@ -707,7 +650,7 @@ class KVRedis(tl.Engine):
 
     def run_stats(self):
         out = {**self.durability_fields(), "ingest_path": self.INGEST_PATH}
-        if self.cname:  # the server's own memory, like every other served engine (the container of this run; a server at KV_REDIS_URL is not ours to read)
+        if self.server:  # an out-of-memory kill in the test's container, like every server in it
             out.update(tl.PostgresEngine.run_stats(self))
         out["redis_persistence_wait_s"] = self.persistence_wait_s
         try:  # the snapshot points stay at the image's stock; the row says which they were

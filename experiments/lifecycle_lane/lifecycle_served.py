@@ -26,6 +26,7 @@ if TL not in sys.path:
 import table_core  # noqa: E402
 import table_engines as tl  # noqa: E402
 import hostjob  # noqa: E402  (after `table_engines`, which puts experiments/ on the path)
+import one_container  # noqa: E402
 import vendor_memory  # noqa: E402
 
 LABEL = tl.LABEL  # the label the driver recognizes as the study's own (`table_driver.foreign_containers`); another one makes the container foreign to a mixed pass
@@ -277,8 +278,9 @@ class ChildBox:
             self.created = False
 
     def server_stats(self):
-        """Nothing of its own: the server is in the container whose peak and out-of-memory kill are the test's."""
-        return {}
+        """No memory figure of its own: the server is in the container whose peak is the test's. Only a kernel out-of-memory kill there is reported."""
+        kills = tl.memory_peak.oom_kill_count() if one_container.inside() else None
+        return {} if kills is None else {"server_oom_killed": kills > 0}
 
 
 def box(engine, cls, durability, data_dir, cpus=None, mem_gb=None):

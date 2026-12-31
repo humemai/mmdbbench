@@ -45,14 +45,14 @@ def test_stub_engines_get_no_job():
     assert not {f"key_value/{x}" for x in stubs} & n and "document/couchbase" not in n
 
 
-def test_redis_job_pulls_the_pinned_digest_and_the_adapter_starts_it():
+def test_redis_job_pulls_the_pinned_digest_and_the_adapter_runs_in_it():
     job = next(j for j in ci.build_matrix()[0] if j["lane"] == "key_value" and j["name"] == "redis")
     assert "@sha256:" in job["pull_image"] and "latest" not in job["pull_image"] and job["pull_image"] == ci.REDIS_IMAGE
     assert (
         "service_image" not in job and "service_port" not in job
-    )  # no job starts a server: every adapter starts its own container
+    )  # no job starts a server: the adapter runs its steps in the pinned image (`one_container`)
     kv = open(os.path.join(HERE, "key_value_lane", "key_value_engines.py")).read()
-    assert 'docker_start("kv-redis", self.IMAGE' in kv
+    assert "class KVRedis(redis_server.RedisServer, tl.Engine):" in kv and "KV_REDIS_IMAGE" in kv
 
 
 def test_pull_request_matrix_takes_only_the_lanes_that_changed():

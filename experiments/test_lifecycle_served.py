@@ -26,6 +26,7 @@ import lifecycle_data as data  # noqa: E402
 import lifecycle_engines as le  # noqa: E402
 import lifecycle_kill as kill  # noqa: E402
 import lifecycle_served as served  # noqa: E402
+import redis_server  # noqa: E402
 import table_engines as tl  # noqa: E402
 
 sys.path.insert(0, HERE)
@@ -324,15 +325,14 @@ def test_redis_is_a_served_class_at_the_pin_of_the_other_lanes():
 @pytest.mark.parametrize("klass,fsync", [("bounded", "everysec"), ("strict", "always")])
 def test_redis_class_is_the_append_only_file_flags_and_is_read_back(tmp_path, klass, fsync):
     cls = le.ENGINES["redis"]
-    spec = cls.container(klass, 2)
-    args = spec["args"]
-    assert (
-        args[0] == "redis-server"
-        and args[args.index("--appendonly") + 1] == "yes"
-        and args[args.index("--appendfsync") + 1] == fsync
-    )
-    assert cls.expected_settings(klass) == {"appendonly": "yes", "appendfsync": fsync}
-    assert spec["mount"] == "/data" and "--dir" in args and args[args.index("--dir") + 1] == "/data"
+    seen = []
+    with pytest.MonkeyPatch.context() as m:
+        m.setattr(redis_server.RedisServer, "_launch", lambda self, data, flags=(): seen.append(list(flags)))
+        server, launch, port = cls.child(klass, 2)
+        launch(str(tmp_path / "store"))
+    (args,) = seen
+    assert args[args.index("--appendonly") + 1] == "yes" and args[args.index("--appendfsync") + 1] == fsync
+    assert cls.expected_settings(klass) == {"appendonly": "yes", "appendfsync": fsync} and port == 6379
 
 
 def test_redis_score_orders_dates_as_the_text_does():

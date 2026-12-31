@@ -1148,8 +1148,8 @@ REDIS_IMAGE = os.environ.get(
 
 
 class RedisLife(ServedLife):
-    """Redis in a container with the append-only file on: `bounded` is `appendfsync everysec` (the window of 6.6 is 1 s), `strict` is `appendfsync always`; both are server flags at
-    the start of the container and are read back with `CONFIG GET`. A case is a hash `case:<id>`, the court index is a set per court name, the date index a sorted set scored by
+    """Redis, a child of the harness in the test's one container, with the append-only file on: `bounded` is `appendfsync everysec` (the window of 6.6 is 1 s), `strict` is `appendfsync always`; both are server flags at
+    each start of the server and are read back with `CONFIG GET`. A case is a hash `case:<id>`, the court index is a set per court name, the date index a sorted set scored by
     the date, the ledger two counters. One write transaction is one `MULTI`/`EXEC` (the AOF holds it as one block). Single writer: the reads that a delete or an update needs
     before its transaction are not raced. The vector part is `does not apply` here (the vector set of Redis 8 is not used by this class yet)."""
 
@@ -1171,18 +1171,17 @@ class RedisLife(ServedLife):
     WAIT_S = 600
 
     @classmethod
-    def container(cls, durability, mem_gb):
-        flags = []
+    def child(cls, durability, mem_gb):
+        """The server of the lanes (`redis_server`), with the class's settings as flags of each start."""
+        if os.path.join(EXPERIMENTS, "table_lanes") not in sys.path:
+            sys.path.insert(0, os.path.join(EXPERIMENTS, "table_lanes"))
+        import redis_server
+
+        flags = ["--protected-mode", "no"]
         for k, v in cls.CLASS_SETTINGS[require_class(durability)].items():
             flags += [f"--{k}", v]
-        return {
-            "image": cls.IMAGE,
-            "port": 6379,
-            "mount": "/data",
-            "env": {},
-            "args": ["redis-server", *flags, "--dir", "/data", "--protected-mode", "no"],
-            "host_user": True,
-        }
+        server = redis_server.RedisServer()
+        return server, lambda data: server._launch(data, flags), redis_server.PORT
 
     @classmethod
     def expected_settings(cls, durability=DEFAULT_CLASS):

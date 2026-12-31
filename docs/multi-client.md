@@ -121,7 +121,7 @@ Each row counts deployments in one suite of the [small study](../research/studie
 | `document` | OLAP | 11 | 2 | 2 |
 | `kv` | YCSB | 10 | 10 | 6 |
 | `lifecycle` | steady state | 10 | 3 | 3 |
-| `ts` | time series | 11 | 6 | 6 |
+| `ts` | time series | 11 | 7 | 7 |
 | `text` | search | 10 | 10 | 2 |
 | `graph` | OLTP | 11 | 2 | 2 |
 | `graph` | OLAP | 11 | 2 | 2 |
@@ -130,7 +130,7 @@ Each row counts deployments in one suite of the [small study](../research/studie
 | `graph_snb_bi` | SNB BI | 10 | 2 | 2 |
 | `cross_model` | linked | 10 | 1 | 1 |
 | `vector` | vector | 11 | 2 | 2 |
-| Total | | 151 | 66 | 42 |
+| Total | | 151 | 67 | 43 |
 
 The table analytics row counts the [stand-in and SF1 checks](#concurrent-table-analytics) for SQLite, PostgreSQL, HumemDB embedded, and DuckDB. The separate HumemDB HTTP checks and the PostgreSQL key-value pilot fall outside this roster.
 
@@ -272,7 +272,7 @@ Use `--windows` instead of `--ordered` to run the query suite as each batch arri
 
 After each commit, every connection checks the queries against the new state. A fresh connection repeats the final check. The trace counts one suite as one request and reports each query's result inside it. The clients start each round together. This does not guarantee overlap inside the engine. A single client checks its own writes. Neither check measures visibility delay under continuous ingestion.
 
-For served SurrealDB and TimescaleDB, use the [single-container setup](#single-container-key-value-pilot) with the pinned images. Run each of `read`, `append`, `ordered`, and `windows` separately.
+For served SurrealDB, ArangoDB, and TimescaleDB, use the [single-container setup](#single-container-key-value-pilot) with the pinned images. Run each of `read`, `append`, `ordered`, and `windows` separately.
 
 ```sh
 MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with surrealdb==3.0.0 python -I experiments/shared_pilot.py surrealdb_server --time-series windows --clients 1 2 4
@@ -280,7 +280,15 @@ MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with surr
 
 Each SurrealDB client opens its own WebSocket to the same server. The pilot reports conflicts without retrying. It checks the shared budget and the one-second RocksDB sync interval on both starts, then verifies the final state after a clean restart.
 
-For TimescaleDB, also have the pinned Python image available.
+ArangoDB and TimescaleDB also need the pinned Python image. Use the ArangoDB image only for evaluation under its licence.
+
+```sh
+MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with python-arango==8.4.0 python -I experiments/shared_pilot.py arangodb --time-series windows --clients 1 2 4
+```
+
+ArangoDB uses one HTTP client per thread. Each append step runs in one stream transaction across all affected collections. Each reader checks all collection counts in one AQL statement. The pilot checks the bounded sync settings and the shared CPU and memory limits before and after a clean restart.
+
+For TimescaleDB, check the final state through a fresh connection to the running server.
 
 ```sh
 MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with 'psycopg[binary]==3.3.11' python -I experiments/shared_pilot.py timescaledb --time-series windows --clients 1 2 4

@@ -119,7 +119,7 @@ def inside(args):
         if ts:
             import multi_client_ts
 
-            pilot = multi_client_ts.timescale_pilot if args.backend == "timescaledb" else multi_client_ts.surreal_pilot
+            pilot = multi_client_ts.timescale_pilot if args.backend == "timescaledb" else multi_client_ts.served_pilot
             kwargs["mode"] = ts
         elif lifecycle:
             import multi_client_lifecycle
@@ -202,7 +202,11 @@ def create_command(args, engines, mask, store=None, *, libraries=None):
     if getattr(args, "lifecycle", None) or getattr(args, "time_series", None):
         if args.backend in ("postgresql", "timescaledb"):
             mounts = ["--shm-size", str(engines.tl.PG_TABLE_SHM_BYTES)]
-        flags = ["--time-series", args.time_series] if args.backend in TIME_SERIES else ["--lifecycle", args.lifecycle]
+        flags = (
+            ["--time-series", args.time_series]
+            if getattr(args, "time_series", None)
+            else ["--lifecycle", args.lifecycle]
+        )
     elif getattr(args, "tpcc_warehouses", None):
         mounts = bind(Path(args.tpcc_data).resolve(strict=True), "/data")
         mounts += ["--shm-size", str(engines.tl.PG_TABLE_SHM_BYTES)]
@@ -411,6 +415,16 @@ def launch(args, engines, mask):
         with tempfile.TemporaryDirectory(dir=args.store_parent) as tmp:
             data = mix.tpcc.data_dir(tmp, args.tpcc_warehouses)
             return _launch(argparse.Namespace(**vars(args), tpcc_data=data), engines, mask)
+    if (
+        args.backend == "arangodb"
+        and getattr(args, "time_series", None)
+        and (
+            "KV_ARANGODB_IMAGE" in os.environ
+            or "TABLELANES_ARANGO_IMAGE" in os.environ
+            or engines.ARANGO_IMAGE != multi_client.small_pass.registry("time_series")[args.backend].IMAGE
+        )
+    ):
+        raise ValueError("the time-series pilot requires the pinned ArangoDB image")
     if args.backend == "surrealdb_server" and (
         "KV_SURREALDB_IMAGE" in os.environ
         or "TABLELANES_SURREALDB_IMAGE" in os.environ
@@ -511,7 +525,9 @@ def main():
     )
     group = parser.add_mutually_exclusive_group()
     group.add_argument(
-        "--time-series", choices=("read", "append", "ordered", "windows"), help="check TimescaleDB or served SurrealDB"
+        "--time-series",
+        choices=("read", "append", "ordered", "windows"),
+        help="check TimescaleDB, ArangoDB or served SurrealDB",
     )
     group.add_argument("--lifecycle", choices=("steady", "writers"), help="check PostgreSQL lifecycle changes")
     group.add_argument("--tpcc-warehouses", type=int, choices=(1, 2), help="check the PostgreSQL transaction mix")
@@ -529,8 +545,10 @@ def main():
     args = parser.parse_args()
     if (args.tpcc_full or args.lane_retries) and not args.tpcc_warehouses:
         parser.error("--tpcc-full and --lane-retries require --tpcc-warehouses")
-    if bool(args.time_series) != (args.backend in TIME_SERIES):
-        parser.error("--time-series requires timescaledb or surrealdb_server and vice versa")
+    if args.backend != "arangodb" and bool(args.time_series) != (args.backend in TIME_SERIES):
+        parser.error(
+            "--time-series requires timescaledb, arangodb or surrealdb_server. Only arangodb also supports key-value checks"
+        )
     if args.lifecycle and args.backend != "postgresql":
         parser.error("--lifecycle requires postgresql")
     if args.tpcc_warehouses and args.backend != "postgresql":

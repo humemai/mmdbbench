@@ -105,6 +105,11 @@ def test_matrix_matches_kit_deployments():
         (
             "ts",
             "time series",
+            "arangodb",
+        ): "time windows on fixed and changing data (stand-in), disjoint and ordered append steps",
+        (
+            "ts",
+            "time series",
             "surrealdb_server",
         ): "time windows on fixed and changing data (stand-in), disjoint and ordered append steps",
         (
@@ -163,7 +168,7 @@ def test_matrix_matches_kit_deployments():
             assert r["deployment"] == "embedded"
             assert "shared SDK handle" in r["restriction"]
             assert r["client_model"] == "threads, shared handle"
-        if r["lane"] == "ts" and r["backend"] == "surrealdb_server":
+        if r["lane"] == "ts" and r["backend"] in {"surrealdb_server", "arangodb"}:
             assert r["deployment"] == "server"
             assert r["client_model"] == "threads, independent sessions"
         if r["lane"] == "ts" and r["backend"] == "timescaledb":

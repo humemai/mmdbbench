@@ -845,6 +845,15 @@ class ChildServer:
     server = server_member = None
     DATA_DIR = PG_DATA  # the name, or the prefix of the name, of the data directory
     STOP_SIGNAL = signal.SIGTERM
+    SHM_PREFIX = None  # of the server's files in /dev/shm
+
+    def kill_server(self):
+        """The crash of a test: SIGKILL of the server and its processes, and nothing of a clean stop (`one_container.kill_tree`). The next start is on the same
+        data directory, with new shared memory. Returns the `time.time()` of the kill."""
+        server, self.server = self.server, None
+        pids, killed_at = one_container.kill_tree(server)
+        one_container.remove_shared_memory(set(pids), self.SHM_PREFIX)
+        return killed_at
 
     def store_image(self):
         return getattr(self, "IMAGE", None) or PG_IMAGE
@@ -910,6 +919,7 @@ class PostgresEngine(ChildServer, Engine):
     klass = "served"
     ph = "%s"
     STOP_SIGNAL = signal.SIGINT  # PostgreSQL's fast shutdown
+    SHM_PREFIX = "PostgreSQL."
     STORED_TYPES = "money `DECIMAL(15,2)` (TPC-C rates `DECIMAL(6,4)`), dates `DATE`, time stamps `TIMESTAMP`"
     VALUES = {**tpch.EXACT, "date": str}  # money `Decimal`; the driver casts an update file's ISO date
     TYPES = {
@@ -937,9 +947,9 @@ class PostgresEngine(ChildServer, Engine):
     def memory_flags(self):
         return pg_memory_flags(self.mem_gb)
 
-    def _start(self, data, data_dir=None, flags=()):
-        """Start `postgres` on the data directory `data` as a child of this process, and return a connection to its `postgres` database. The image's own entry
-        point initializes an empty directory first. `data_dir` is where the input files are: the server reads them at that path."""
+    def _launch(self, data, data_dir=None, flags=()):
+        """Start `postgres` on the data directory `data` as a child of this process, without waiting for it. The image's own entry point initializes an empty
+        directory first. `data_dir` is where the input files are: the server reads them at that path."""
         if not one_container.inside():
             raise RuntimeError(
                 "a PostgreSQL server of this lane starts inside the test's one container (`one_container`)"
@@ -956,6 +966,10 @@ class PostgresEngine(ChildServer, Engine):
                 stdout=log,
                 stderr=log,
             )
+
+    def _start(self, data, data_dir=None, flags=()):
+        """`_launch`, then wait until the server accepts a connection, and return one to its `postgres` database."""
+        self._launch(data, data_dir, flags)
         import psycopg
 
         self.psycopg = psycopg

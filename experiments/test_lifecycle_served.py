@@ -288,20 +288,22 @@ def test_postgresql_is_a_served_class_at_the_pinned_image():
 )
 def test_postgresql_class_is_a_server_flag_and_is_read_back(tmp_path, klass, flags):
     cls = le.ENGINES["postgresql"]
-    spec = cls.container(klass, 4)
-    args = spec["args"]
+    seen = []
+    with pytest.MonkeyPatch.context() as m:
+        m.setattr(
+            tl.PostgresEngine,
+            "_launch",
+            lambda self, data, data_dir=None, flags=(): seen.append((self.mem_gb, data, flags)),
+        )
+        server, launch, port = cls.child(klass, 4)
+        launch(str(tmp_path / "store"))
+    ((mem_gb, data, args),) = seen
     given = [args[i + 1] for i, a in enumerate(args) if a == "-c"]
-    assert args[0] == "postgres" and given[: len(flags)] == flags
-    assert given[len(flags) :] == [
-        "shared_buffers=1GB",
-        "effective_cache_size=3GB",
-    ]  # the memory rule of every PostgreSQL class: 25 and 75 percent of 4 GB (#879)
+    assert given == flags and data == str(tmp_path / "store") and port == tl.PG_PORT
+    # the memory rule of every PostgreSQL class: 25 and 75 percent of 4 GB (#879)
+    memory = server.memory_flags()
+    assert mem_gb == 4 and list(memory[1::2]) == ["shared_buffers=1GB", "effective_cache_size=3GB"]
     assert cls.expected_settings(klass) == dict(f.split("=") for f in flags)
-    box = served.ServedContainer("postgresql", spec, str(tmp_path / "store"), "0-3", 4)
-    run = box.run_args()
-    assert run[run.index("--user") + 1] == f"{os.getuid()}:{os.getgid()}" and run[run.index("--memory") + 1] == "4g"
-    assert run[run.index("-v") + 1] == f"{tmp_path / 'store'}:/var/lib/postgresql"
-    assert le.PG_IMAGE in run and run.index(le.PG_IMAGE) < run.index("postgres")
 
 
 def test_the_settings_of_the_class_agree_with_the_table_of_design_66():

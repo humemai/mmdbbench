@@ -141,10 +141,8 @@ class LifeHandle(tl.Engine):
         env = kill.worker_env(self.cls, self.mem_gb)
         if self.cls.served:
             if self.box is None:
-                self.box = served_mod.ServedContainer(
-                    self.name, self.cls.container(self.durability, self.mem_gb), self.store, self.cpus, self.mem_gb
-                )
-            env = {served_mod.ENDPOINT_ENV: self.box.endpoint}
+                self.box = served_mod.box(self.name, self.cls, self.durability, self.store, self.cpus, self.mem_gb)
+            env = served_mod.box_env(self.box)
         w = kill.WorkerProc(
             self.name,
             self.store,

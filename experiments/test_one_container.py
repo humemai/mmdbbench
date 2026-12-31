@@ -7,6 +7,7 @@ import json
 import os
 import platform
 import shlex
+import signal
 import subprocess
 import sys
 import time
@@ -15,7 +16,7 @@ import types
 import pytest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path[:0] = [HERE, os.path.join(HERE, "table_lanes")]
+sys.path[:0] = [HERE, os.path.join(HERE, "table_lanes"), os.path.join(HERE, "lifecycle_lane")]
 
 import cell_budget  # noqa: E402
 import hostjob  # noqa: E402
@@ -539,3 +540,53 @@ def test_a_path_with_dots_goes_into_the_command_as_it_is_mounted(tmp_path):
     env = dict(b.split("=", 1) for a, b in zip(cmd, cmd[1:]) if a == "--env")
     assert env["TABLELANES_CAP_SLOT"] == f"{work}/logs/1.cap"
     assert env[one_container.ID_FILE_ENV] == cmd[cmd.index("--cidfile") + 1] == f"{work}/run.cid"
+
+
+def test_the_kill_of_a_child_server_takes_every_process_with_it_and_runs_no_handler(tmp_path):
+    """A backend starts a session of its own, so a signal to the server's process group would leave it running."""
+    mark = tmp_path / "flushed"
+    child = f"import os,signal,time; os.setsid(); signal.signal(signal.SIGTERM, lambda *a: open({str(mark)!r}, 'w')); print(os.getpid(), flush=True); time.sleep(60)"
+    server = subprocess.Popen(
+        [
+            sys.executable,
+            "-c",
+            f"import subprocess,sys,time; subprocess.Popen([sys.executable, '-c', {child!r}]); time.sleep(60)",
+        ],
+        stdout=subprocess.PIPE,
+        text=True,
+    )
+    below = int(server.stdout.readline())
+    pids, killed_at = one_container.kill_tree(server)
+    assert pids == [server.pid, below] and server.returncode == -signal.SIGKILL and killed_at <= time.time()
+    assert (one_container._stat(below) or ("Z",))[0] == "Z" and not mark.exists()
+    with pytest.raises(RuntimeError, match="had ended before the kill"):
+        one_container.kill_tree(server)
+
+
+def test_a_child_server_is_killed_and_started_again_on_its_data(tmp_path, monkeypatch):
+    import lifecycle_engines as le
+    import lifecycle_served as served
+
+    class Server(table_engines.ChildServer):
+        name = "sleeper"
+
+    server, starts = Server(), []
+
+    def launch(data):
+        starts.append(data)
+        server.server_log = str(tmp_path / "log")
+        open(server.server_log, "a").close()
+        server.server = subprocess.Popen(["sleep", "60"])
+
+    cls = type("Cls", (), {"child": classmethod(lambda c, durability, mem_gb: (server, launch, 1))})
+    box = served.box("sleeper", cls, "strict", str(tmp_path / "store"))
+    box.start()
+    try:
+        assert box.running() and le.child_state(box.env()[served.SERVER_ENV]).split()[1] == "Up;"
+        box.kill()
+        assert not box.running() and le.child_state(box.state_file).split()[1] == "Exited;"
+        box.restart()
+        assert box.running() and starts == [str(tmp_path / "store")] * 2
+    finally:
+        box.remove()
+    assert not box.created and server.server is None

@@ -6,6 +6,10 @@ the Docker daemon, which the harness could not size). The client is the worker p
 restart keeps the data directory, the flags, the cpuset, the memory cap and the published port, and the client reconnects (the worker's `open` waits for the server).
 
 The harness kills only the container it started, by its own name, and never uses `docker restart` or `docker stop` for a fault.
+
+An engine class with `child` has no container of its own (#1112): the whole cell runs in the database's image, the server is a child of the harness (`ChildBox`),
+the fault is SIGKILL of the server's processes (`ChildServer.kill_server`) and the restart starts it again on the same data directory. The rows keep their fields:
+`docker_kill_s` and `docker_start_s` are then the seconds of the kill and of starting the process.
 """
 
 import os
@@ -28,6 +32,7 @@ LABEL = tl.LABEL  # the label the driver recognizes as the study's own (`table_d
 RUN_LABEL_KEY = "mmdb.lifecycle.run"
 KILL_ARGS = ("kill", "--signal", "KILL")  # the whole of the fault (design 3.11)
 ENDPOINT_ENV = "LIFELANE_ENDPOINT"  # `host:port` of the server, given to the worker that holds the client
+SERVER_ENV = "LIFELANE_SERVER_FILE"  # of a `ChildBox`: the file with the running server's pid and log, so that the worker can see that it has ended
 EXIT_WAIT_S = 60
 
 
@@ -211,3 +216,77 @@ class ServedContainer:
 
     def logs_tail(self, n=5):
         return self.sh("logs", "--tail", str(n), self.name, check=False).stderr[-300:]
+
+
+class ChildBox:
+    """A served engine's server as a child of the harness in the test's one container, with the interface of `ServedContainer`. The class gives
+    `child(durability, mem_gb)`: (a `table_engines.ChildServer`, a function that starts it on a data directory without waiting, the port it listens on)."""
+
+    def __init__(self, cls, durability, data_dir, mem_gb=None):
+        self.data_dir = data_dir
+        self.server, self.launch, self.port = cls.child(durability, mem_gb)
+        self.state_file = os.path.abspath(data_dir) + ".server"
+        self.created = False
+        self.kills, self.last_kill = [], {}
+        self.last_start_s = self.started_at = self.start_lead_s = None
+
+    @property
+    def endpoint(self):
+        return f"127.0.0.1:{self.port}"
+
+    def env(self):
+        """What the worker that holds the client is given."""
+        return {ENDPOINT_ENV: self.endpoint, SERVER_ENV: self.state_file}
+
+    def start(self):
+        os.makedirs(self.data_dir, exist_ok=True)
+        self.created = True
+        self.restart()
+
+    def restart(self):
+        """Start the server on the data directory: the first time, after a kill, or after a clean stop."""
+        t = time.perf_counter()
+        self.launch(os.path.abspath(self.data_dir))
+        returned = time.perf_counter()
+        self.last_start_s, self.started_at, self.start_lead_s = returned - t, t, returned - t
+        with open(self.state_file + ".tmp", "w") as fh:
+            fh.write(f"{self.server.server.pid}\n{self.server.server_log}\n")
+        os.replace(self.state_file + ".tmp", self.state_file)
+
+    def running(self):
+        return self.server.server is not None and self.server.server.poll() is None
+
+    def kill(self):
+        """The fault. Returns the seconds from the kill until every process of the server was gone."""
+        t = time.perf_counter()
+        killed_at = self.server.kill_server()
+        self.kills.append((self.server.name, time.perf_counter() - t))
+        self.last_kill = {"docker_s": self.kills[-1][1], "finished_at": killed_at}
+        return self.kills[-1][1]
+
+    def stop(self, grace_s=None):
+        """A clean stop (the server's own stop signal); one that had to be killed raises. Returns the seconds it took."""
+        t = time.perf_counter()
+        self.server.stop_server()
+        return time.perf_counter() - t
+
+    def remove(self):
+        if self.created:
+            if self.running():
+                self.server.kill_server()
+            self.created = False
+
+    def server_stats(self):
+        """Nothing of its own: the server is in the container whose peak and out-of-memory kill are the test's."""
+        return {}
+
+
+def box(engine, cls, durability, data_dir, cpus=None, mem_gb=None):
+    """The server of one life of `engine`: a child process in the test's container, or a container of its own."""
+    if hasattr(cls, "child"):
+        return ChildBox(cls, durability, data_dir, mem_gb)
+    return ServedContainer(engine, cls.container(durability, mem_gb), data_dir, cpus, mem_gb)
+
+
+def box_env(box_):
+    return box_.env() if isinstance(box_, ChildBox) else {ENDPOINT_ENV: box_.endpoint}

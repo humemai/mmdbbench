@@ -157,7 +157,7 @@ def matrix():
                 document_oltp = (
                     lane == "document"
                     and suite == "OLTP"
-                    and backend in ("humemdb", "sqlite", "surrealdb", "surrealdb_embedded")
+                    and backend in ("humemdb", "sqlite", "surrealdb", "surrealdb_embedded", "postgresql", "mongodb")
                 )
                 if document:
                     reads, missing = "D08-D19 (synthetic)", ""
@@ -1019,11 +1019,15 @@ def run_trial(
                             and getattr(exc, "code", None) is not None
                             and exc.code().name == "DEADLINE_EXCEEDED"
                         )
+                        mongo_timeout = (
+                            type(exc).__module__ == "pymongo.errors" and getattr(exc, "timeout", False) is True
+                        )
                         if (
                             pg_timeout
                             or grpc_timeout
                             or http_timeout
                             or ws_timeout
+                            or mongo_timeout
                             or isinstance(exc, TimeoutError)
                             or type(exc).__name__ == "TimeoutError"
                         ):

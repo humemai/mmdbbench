@@ -554,6 +554,15 @@ The pilot uses each engine’s document loader, indexes, and operations. Both st
 
 Each client compares every key and full JSON document with the expected state before and after the requests. Both engines have a test for unintended field deletion. A separate SQLite test checks that each blocked writer stops on its first busy response. Same-field write races and the other document writes require separate checks.
 
+PostgreSQL and MongoDB run the same cases inside the shared pilot's container, so the driver and the server share two CPUs and 2 GiB. PostgreSQL uses the lane's table, `COPY` load, indexes, and statements on a private Unix socket, with the lane's memory flags and `synchronous_commit=off`. MongoDB uses the lane's `mongoimport` load, indexes, and operations on a single-node replica set with `w=1`, `j=false`, and a 100 ms journal commit interval. Each client has one connection and reads these settings back. The MongoDB client has `retryWrites`, `retryReads`, and overload retries off.
+
+```sh
+MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with 'psycopg[binary]==3.3.11' python -I experiments/shared_pilot.py postgresql --document --clients 1 2 4
+MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with pymongo==4.20.3 python -I experiments/shared_pilot.py mongodb --document --clients 1 2 4
+```
+
+The pilot checks the server and client versions, keeps a failed case, and exits nonzero after the others. A new connection compares every document with the state implied by the acknowledged writes, then again after a clean server restart. `MMDB_TEST_DOCUMENT_SERVERS=1` adds these runs to `experiments/test_multi_client_server_document.py`, which needs Docker and the pinned images.
+
 #### SurrealDB
 
 Both SurrealDB deployments run the same cases in the [single-container setup](#single-container-key-value-pilot). Embedded client threads share one SDK handle, so calls can serialize. Each client of the server opens its own WebSocket.

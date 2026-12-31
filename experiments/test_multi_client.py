@@ -35,6 +35,7 @@ def test_matrix_matches_kit_deployments():
         "humemdb",
         "duckdb",
         "postgresql",
+        "mongodb",
         "redis",
         "surrealdb_embedded",
         "surrealdb",
@@ -72,6 +73,8 @@ def test_matrix_matches_kit_deployments():
         ("document", "OLTP", "humemdb"): "D01, disjoint D04a and D06, disjoint and hot D04b and D05",
         ("document", "OLTP", "surrealdb"): "D01, disjoint D04a and D06, disjoint and hot D04b and D05",
         ("document", "OLTP", "surrealdb_embedded"): "D01, disjoint D04a and D06, disjoint and hot D04b and D05",
+        ("document", "OLTP", "postgresql"): "D01, disjoint D04a and D06, disjoint and hot D04b and D05",
+        ("document", "OLTP", "mongodb"): "D01, disjoint D04a and D06, disjoint and hot D04b and D05",
         ("table", "OLAP", "sqlite"): "TPC-H Q1-Q22 (stand-in and SF1)",
         ("table", "OLAP", "duckdb"): "TPC-H Q1-Q22 (stand-in and SF1)",
         ("table", "OLAP", "humemdb"): "TPC-H Q1-Q22 (stand-in and SF1)",
@@ -183,7 +186,12 @@ def test_matrix_matches_kit_deployments():
             shared = r["backend"] == "surrealdb_embedded"
             assert r["client_model"] == ("threads, shared handle" if shared else "threads, independent sessions")
             assert ("shared SDK handle" in r["restriction"]) is shared
-        if (r["lane"], r["suite"]) == ("document", "OLTP") and r["backend"] in {"sqlite", "humemdb"}:
+        if (r["lane"], r["suite"]) == ("document", "OLTP") and r["backend"] in {
+            "sqlite",
+            "humemdb",
+            "postgresql",
+            "mongodb",
+        }:
             assert r["concurrent_writes"] == "D04a, D04b, D05, D06 (synthetic)"
             assert "threads for the pilot" in r["client_model"]
             assert "same-field" in r["missing_concurrent_path"]

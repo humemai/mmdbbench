@@ -144,7 +144,7 @@ def test_served_failure_after_the_trial_keeps_the_row(tmp_path, monkeypatch):
 
 def test_failed_observer_scan_still_checks_the_reopened_store(embedded, tmp_path, monkeypatch):
     works, plan = plan_of(tmp_path, "D04a", "disjoint", 1)
-    scan = surreal.Session.all_rows
+    scan = document.EngineSession.all_rows
     scans = []
 
     def all_rows(session):
@@ -154,7 +154,7 @@ def test_failed_observer_scan_still_checks_the_reopened_store(embedded, tmp_path
             raise TimeoutError("no response")
         return scan(session)
 
-    monkeypatch.setattr(surreal.Session, "all_rows", all_rows)
+    monkeypatch.setattr(document.EngineSession, "all_rows", all_rows)
     row = surreal.trial(tmp_path, surreal.EMBEDDED, plan, works, fake_cell())
     assert len(scans) == 4 and row["successful"] == 16
     assert row["observer_matches_acknowledged"] is None and row["reopened_matches_acknowledged"] is True

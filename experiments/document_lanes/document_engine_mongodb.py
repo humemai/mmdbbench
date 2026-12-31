@@ -116,11 +116,11 @@ def import_workers(spec):
 
 
 def mongoimport_args(cname, workers):
+    return ["docker", "exec", "-i", cname, *mongoimport_command(workers)]
+
+
+def mongoimport_command(workers):
     return [
-        "docker",
-        "exec",
-        "-i",
-        cname,
         "mongoimport",
         "--db",
         DBNAME,
@@ -131,6 +131,12 @@ def mongoimport_args(cname, workers):
         "--writeConcern",
         "{w: 1, j: false}",
     ]
+
+
+def index_models():
+    import pymongo
+
+    return [pymongo.IndexModel(keys, name=name, **opts) for name, keys, opts, _ in INDEXES]
 
 
 def prefix_regex(prefix):
@@ -238,11 +244,13 @@ class DocMongoDB(de.DocBase, tl.Engine):
                 if cl.admin.command("hello").get("isWritablePrimary"):
                     break
             except pymongo.errors.PyMongoError:
-                if time.time() > deadline:
-                    raise RuntimeError(
-                        "mongod did not become primary: "
-                        + tl._sh("docker", "logs", "--tail", "5", self.cname, check=False).stderr[-300:]
-                    )
+                pass
+            # A node that answers `hello` but never turns primary must end here too.
+            if time.time() > deadline:
+                log = ""  # without a container of its own, the caller holds the server's log
+                if self.cname:
+                    log = tl._sh("docker", "logs", "--tail", "5", self.cname, check=False).stderr[-300:]
+                raise RuntimeError(f"mongod did not become primary: {log}")
             time.sleep(0.5)
         cl.close()
         cl = pymongo.MongoClient(uri, serverSelectionTimeoutMS=60000)
@@ -269,8 +277,6 @@ class DocMongoDB(de.DocBase, tl.Engine):
         ]
 
     def load(self, data_dir, store):
-        import pymongo
-
         os.makedirs(store, exist_ok=True)
         vol = f"dl_mongo_golden_{uuid.uuid4().hex[:8]}"
         tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, vol)
@@ -306,7 +312,7 @@ class DocMongoDB(de.DocBase, tl.Engine):
             import_s = time.time() - t_imp
             t_ix = time.time()
             memory_peak.stage("index")
-            coll.create_indexes([pymongo.IndexModel(keys, name=name, **opts) for name, keys, opts, _ in INDEXES])
+            coll.create_indexes(index_models())
             index_s = time.time() - t_ix
             memory_peak.stage("check")
             st = cl[DBNAME].command("collStats", COLL)
@@ -336,29 +342,27 @@ class DocMongoDB(de.DocBase, tl.Engine):
 
     # ---------------------------------------------------------------- open, settings, close
 
-    def open(self, store, run_dir, writable):
+    def bind(self, client):
+        """Use `client`, with the write concern of the durability class on the collection the writes use."""
         from pymongo import WriteConcern
 
+        self.cl = client
+        self.db = client[DBNAME]
+        self.coll = self.db.get_collection(
+            COLL, write_concern=WriteConcern(w=1, j=(self.durability == tl.CLASS_STRICT))
+        )
+
+    def open(self, store, run_dir, writable):
         vol = json.load(open(os.path.join(store, "store.json")))["volume"]
         self.run_vol = f"dl_mongo_run_{uuid.uuid4().hex[:10]}"
         tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, self.run_vol)
         r = tl.copy_volume(vol, self.run_vol, MONGO_IMAGE, self.mem_gb)
         self.clone_checked(r)
         self._start(self.run_vol)
-        self.cl = self._connect(initiate=False)
-        self.db = self.cl[DBNAME]
-        self.coll = self.db.get_collection(
-            COLL, write_concern=WriteConcern(w=1, j=(self.durability == tl.CLASS_STRICT))
-        )
+        self.bind(self._connect(initiate=False))
 
     def client_connect(self, writes):
-        from pymongo import WriteConcern
-
-        self.cl = self._connect(initiate=False)
-        self.db = self.cl[DBNAME]
-        self.coll = self.db.get_collection(
-            COLL, write_concern=WriteConcern(w=1, j=(self.durability == tl.CLASS_STRICT))
-        )
+        self.bind(self._connect(initiate=False))
 
     def client_close(self):
         self.cl.close()

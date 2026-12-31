@@ -27,7 +27,19 @@ TIME_SERIES = ("timescaledb", "surrealdb_server", *ARCADE_TS)
 VECTOR = ("pgvector", "qdrant")
 VECTOR_MODES = ("read", "add", "replace", "delete")
 RESTART = (*multi_client.CONTAINER_KV, "surrealdb_server", "neo4j", *ARCADE_TS, *VECTOR)
-SERVED = {"redis", "postgresql", "humemdb_http", "neo4j", *TIME_SERIES, *multi_client.CONTAINER_KV, *VECTOR}
+SERVED = {
+    "redis",
+    "postgresql",
+    "humemdb_http",
+    "neo4j",
+    "mongodb",
+    *TIME_SERIES,
+    *multi_client.CONTAINER_KV,
+    *VECTOR,
+}
+# The document pilots that start the lane's server in the shared container and restart it. SurrealDB server is in RESTART.
+DOCUMENT_SERVERS = ("postgresql", "mongodb")
+DOCUMENT_PILOTS = ("surrealdb", "surrealdb_embedded", *DOCUMENT_SERVERS)
 MEMORY_MIB = 2048
 
 
@@ -135,9 +147,14 @@ def inside(args):
 
         pilot = multi_client_vector.served_pilot
     elif document:
-        import multi_client_surreal_document
+        if args.backend in DOCUMENT_SERVERS:
+            import multi_client_server_document
 
-        pilot = multi_client_surreal_document.pilot
+            pilot = multi_client_server_document.pilot
+        else:
+            import multi_client_surreal_document
+
+            pilot = multi_client_surreal_document.pilot
     elif arcade_kv:
         import multi_client_arcade_kv
 
@@ -219,6 +236,8 @@ def create_command(args, engines, mask, store=None, *, libraries=None):
         image = engines.ARANGO_IMAGE
     elif args.backend == "neo4j":
         image = multi_client.small_pass.registry("graph")["neo4j"].IMAGE
+    elif args.backend == "mongodb":
+        image = sys.modules[multi_client.small_pass.registry("document")["mongodb"].__module__].MONGO_IMAGE
     if not re.fullmatch(r"[\w./:-]+@sha256:[0-9a-f]{64}", image):
         raise ValueError("the shared pilot requires a pinned image digest")
     version = f"python{sys.version_info.major}.{sys.version_info.minor}"
@@ -241,6 +260,7 @@ def create_command(args, engines, mask, store=None, *, libraries=None):
         "arcadedb_server_native": "requests",
         "pgvector": "psycopg",
         "qdrant": "qdrant-client",
+        "mongodb": "pymongo",
     }.get(args.backend, "humemdb")
     packages = Path(distribution(wheel).locate_file("")).resolve()
     if (
@@ -265,6 +285,8 @@ def create_command(args, engines, mask, store=None, *, libraries=None):
         mounts = ["--env", "NO_PROXY=127.0.0.1", "--env", "no_proxy=127.0.0.1"]
     elif getattr(args, "document", False):
         flags = ["--document"]
+        if args.backend == "postgresql":
+            mounts = ["--shm-size", str(engines.tl.PG_TABLE_SHM_BYTES)]
     elif getattr(args, "graph", False):
         flags = ["--graph"]
         if args.backend == "neo4j":
@@ -427,6 +449,7 @@ def relay(child, cid, args, mask):
         return ("q15", "q17") if table else (plan[0] for plan in multi_client.plans(count))
 
     restart = args.backend in ("humemdb_http", *RESTART) and (not table or bool(streams))
+    restart = restart or (document and args.backend in DOCUMENT_SERVERS)
     cold_pg = bool(cold and args.backend == "postgresql")
     stream_pg = bool(
         args.backend == "timescaledb"
@@ -480,7 +503,8 @@ def relay(child, cid, args, mask):
             raise ValueError("missing or extra budget checks")
         if getattr(args, "native_draws", None) and row.get("restart_verified") and len(evidence) != checks:
             raise ValueError("missing or extra budget checks")
-        if row["ok"] and args.backend in RESTART and row.get("restart_verified") is not True:
+        restarts = args.backend in RESTART or (document and args.backend in DOCUMENT_SERVERS)
+        if row["ok"] and restarts and row.get("restart_verified") is not True:
             raise ValueError(f"missing {args.backend} restart snapshot")
         print(json.dumps({**row, "budget_checks": evidence}), flush=True)
         if not row["ok"]:
@@ -526,6 +550,11 @@ def launch(args, engines, mask):
         "GRAPHLANES_NEO4J_IMAGE" in os.environ or "DOCLANES_SURREALDB_IMAGE" in os.environ
     ):
         raise ValueError("the graph pilot requires the pinned images")
+    if getattr(args, "document", False) and (
+        (args.backend == "postgresql" and "TABLELANES_PG_IMAGE" in os.environ)
+        or (args.backend == "mongodb" and "DOCLANES_MONGO_IMAGE" in os.environ)
+    ):
+        raise ValueError("the document pilot requires the pinned server image")
     if args.backend == "surrealdb_server" and (
         "KV_SURREALDB_IMAGE" in os.environ
         or "TABLELANES_SURREALDB_IMAGE" in os.environ
@@ -627,6 +656,7 @@ def main():
             *multi_client.ARCADE_KV,
             "duckdb",
             "neo4j",
+            "mongodb",
             *TIME_SERIES,
             *VECTOR,
         ),
@@ -640,7 +670,7 @@ def main():
     )
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--graph", action="store_true", help="check Neo4j or SurrealDB graph reads")
-    group.add_argument("--document", action="store_true", help="check SurrealDB document reads and writes")
+    group.add_argument("--document", action="store_true", help="check document reads and writes")
     group.add_argument(
         "--time-series",
         choices=("read", "append", "ordered", "windows"),
@@ -663,8 +693,10 @@ def main():
         "--native-draws", help="the checked qgen parameters, for --tpch-streams on ArangoDB or SurrealDB (stand-in)"
     )
     args = parser.parse_args()
-    if args.document and args.backend not in ("surrealdb", "surrealdb_embedded"):
-        parser.error("--document requires surrealdb or surrealdb_embedded")
+    if args.document and args.backend not in DOCUMENT_PILOTS:
+        parser.error(f"--document requires one of {', '.join(DOCUMENT_PILOTS)}")
+    if args.backend == "mongodb" and not args.document:
+        parser.error("mongodb requires --document")
     if args.graph and args.backend not in ("neo4j", "surrealdb_embedded", "surrealdb_server"):
         parser.error("--graph requires neo4j, surrealdb_embedded or surrealdb_server")
     if args.backend == "neo4j" and not args.graph:

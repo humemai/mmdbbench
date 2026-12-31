@@ -7,6 +7,7 @@ The pilots (`shared_pilot.py`) take their flags and mounts from here too.
 The container shares the host's PID and cgroup namespaces: a process has one PID inside and outside (the foreign-load covariates and the driver's process walks keep
 working), and `cell_budget.check_driver` reads the container's own scope as it reads an embedded test's."""
 
+import ctypes
 import importlib
 import json
 import os
@@ -15,6 +16,7 @@ import platform
 import re
 import signal
 import subprocess
+import time
 
 import hostjob
 import memory_peak
@@ -30,15 +32,22 @@ ELASTIC_CLIS = {
     "document_cli.py": "document_engines",
     "text_search_cli.py": "text_search_engines",
 }  # each has its own image override
+LIFECYCLE_CLI = "lifecycle_cli.py"  # its own engine registry (`lifecycle_engines`): a class with `child` starts its server in the test's container
+REDIS_CLIS = {"key_value_cli.py": "key_value_engines", "time_series_cli.py": "time_series_engines"}
 POSTGRES_CLIS = ("table_cli.py", "document_cli.py", "time_series_cli.py", "text_search_cli.py")
 
 
 def image_for(cli, backend):
     """The image of the one container of a test of `backend` under the lane CLI `cli`, or None when it has not moved into one container."""
+    if os.path.basename(cli or "") == LIFECYCLE_CLI:
+        cls = importlib.import_module("lifecycle_engines").ENGINES.get(backend)
+        return cls.IMAGE if hasattr(cls, "child") else None
     if backend == "postgresql" and os.path.basename(cli or "") in POSTGRES_CLIS:
         import table_engines
 
         return table_engines.PG_IMAGE
+    if backend == "redis" and os.path.basename(cli or "") in REDIS_CLIS:
+        return importlib.import_module(REDIS_CLIS[os.path.basename(cli)]).ENGINES[backend].IMAGE
     if backend == "elasticsearch" and os.path.basename(cli or "") in ELASTIC_CLIS:
         engines = importlib.import_module(ELASTIC_CLIS[os.path.basename(cli)])
         return engines.ENGINES[backend].IMAGE
@@ -225,6 +234,112 @@ def end(cidfile, run=subprocess.run):
             run(["docker", "kill", cid], capture_output=True, timeout=KILL_TIMEOUT_S)
         except subprocess.TimeoutExpired:
             print(f"docker kill {cid[:12]} did not answer within {KILL_TIMEOUT_S} s", flush=True)
+
+
+def pidfd_open(pid):
+    """A pidfd for `pid`. Some Python builds (the standalone 3.12 among them) lack `os.pidfd_open`; the syscall numbers 434 and 424 are the same on x86-64 and arm64."""
+    if hasattr(os, "pidfd_open"):
+        return os.pidfd_open(pid)
+    import ctypes
+
+    fd = ctypes.CDLL(None, use_errno=True).syscall(434, pid, 0)
+    if fd < 0:
+        e = ctypes.get_errno()
+        raise OSError(e, os.strerror(e))
+    return fd
+
+
+def pidfd_send_signal(fd, sig):
+    if hasattr(signal, "pidfd_send_signal"):
+        return signal.pidfd_send_signal(fd, sig)
+    import ctypes
+
+    if ctypes.CDLL(None, use_errno=True).syscall(424, fd, int(sig), None, 0) < 0:
+        e = ctypes.get_errno()
+        raise OSError(e, os.strerror(e))
+
+
+def _stat(pid, proc="/proc"):
+    """(state, parent pid) of `pid`, or None when it is gone."""
+    try:
+        fields = Path(f"{proc}/{pid}/stat").read_bytes().rsplit(b")", 1)[1].split()  # a task name is any bytes
+    except OSError:
+        return None
+    return fields[0].decode(), int(fields[1])
+
+
+def _signal(fd, sig):
+    try:
+        pidfd_send_signal(fd, sig)
+    except ProcessLookupError:
+        pass
+
+
+def kill_tree(process, timeout=60):
+    """SIGKILL of the server `process` and of every process below it, the fault that `docker kill` is for a server in a container of its own: no handler runs, so
+    nothing is flushed, and the page cache stays. A process group is not enough (PostgreSQL's backends each start a session of their own). All are stopped first, so
+    that none of them sees another die and does anything about it, and the call returns when all of them are gone: nothing holds the files or the shared memory
+    that the next start needs. Returns (their pids, the `time.time()` of the server's own kill)."""
+    if process.poll() is not None:
+        raise RuntimeError(f"the server had ended before the kill (exit {process.returncode})")
+    tree, fds = [process.pid], []
+    process.send_signal(signal.SIGSTOP)
+    deadline = time.monotonic() + timeout
+    try:
+        grown = True
+        while grown:
+            grown = False
+            # SIGSTOP takes effect later: a fork under way can still add a child until its parent reads as stopped
+            while any((_stat(pid) or ("Z",))[0] not in "TtZX" for pid in tree):
+                if time.monotonic() > deadline:
+                    raise RuntimeError(f"processes of the server did not stop in {timeout} s")
+                time.sleep(0.001)
+            for name in os.listdir("/proc"):
+                if not name.isdigit() or int(name) in tree:
+                    continue
+                stat = _stat(name)
+                if not stat or stat[1] not in tree:
+                    continue
+                # The number can be reused before a signal is sent (the container shares the host's process numbers): hold it with a pidfd and check it again
+                try:
+                    fd = pidfd_open(int(name))
+                except ProcessLookupError:
+                    continue
+                stat = _stat(name)
+                if not stat or stat[1] not in tree:
+                    os.close(fd)
+                    continue
+                fds.append(fd)
+                _signal(fd, signal.SIGSTOP)
+                tree.append(int(name))
+                grown = True
+        for fd in reversed(fds):
+            _signal(fd, signal.SIGKILL)
+    finally:
+        for fd in fds:
+            os.close(fd)
+    killed_at = time.time()
+    process.kill()
+    process.wait(timeout)
+    deadline = time.monotonic() + timeout
+    while any((_stat(pid) or ("Z",))[0] not in "ZX" for pid in tree[1:]):
+        if time.monotonic() > deadline:
+            raise RuntimeError(f"processes of the server are still running {timeout} s after the kill")
+        time.sleep(0.01)
+    return tree, killed_at
+
+
+def remove_shared_memory(pids, prefix=None, shm="/dev/shm"):
+    """What `docker start` gives a restarted container and a child server does not get: a new shared memory. Removes the System V segments that the killed
+    processes `pids` made, and, in the test's one container only (its `/dev/shm` holds no other test's), the files of `/dev/shm` whose names start with `prefix`."""
+    libc = ctypes.CDLL(None, use_errno=True)
+    for line in Path("/proc/sysvipc/shm").read_text().splitlines()[1:]:
+        fields = line.split()
+        if int(fields[4]) in pids:  # cpid, the creator
+            libc.shmctl(int(fields[1]), 0, None)  # IPC_RMID
+    if prefix and inside():
+        for path in Path(shm).glob(prefix + "*"):
+            path.unlink(missing_ok=True)
 
 
 def stop_server(process, sig=signal.SIGTERM, timeout=600):

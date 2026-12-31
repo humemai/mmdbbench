@@ -287,3 +287,7 @@ For new measurements, the [JVM heap policy](../../docs/methodology.md#jvm-heap-p
 ## Amendment of 2026-12-31: 1, 2, and 4 clients (Refs #1065; added before any timed run of the next pass)
 
 The default counts of the timed design are 1, 2, and 4 (before: 1 and 8). The workloads, the time limit of a phase, and the other rules do not change. In a mixed pass every cell whose name has a client count, 1 included, runs in `--part clients`, so that all counts have the same CPU quota (three physical cores for the clients and three for a server).
+
+## Amendment of 2026-12-31: Redis inside the test's one container (Refs #1112; added before any timed run that uses it)
+
+The Redis server runs in one container with the harness, with one budget: a child of the driver in the pinned Redis image, one per run, on a new data directory in the run's folder, listening on loopback and ended at close. This replaces the container per run of the earlier registration, and `KV_REDIS_URL` is removed: a server started by hand cannot share the budget. The rows' memory peak, CPU time and disk bytes are the container's, so they carry no `server_*` figure except the out-of-memory flag. The time-series lane starts its Redis the same way, and a store it loaded into a Docker volume has to be loaded again.

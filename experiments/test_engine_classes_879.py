@@ -243,11 +243,11 @@ def test_neo4j_checkpoint_is_asked_at_the_creation_of_the_life_and_not_at_a_reop
 # ---------------------------------------------------------------- memory, pages
 
 
-def test_the_lifecycle_postgresql_container_has_the_memory_rule_of_every_postgresql_class():
+def test_the_lifecycle_postgresql_server_has_the_memory_rule_of_every_postgresql_class():
     for mem_gb in (2, 4, 6):
-        args = le.PostgresLife.container("bounded", mem_gb)["args"]
-        assert tuple(args[-4:]) == tl.PostgresEngine(cpus="0", mem_gb=mem_gb).memory_flags()
-    assert "shared_buffers=1536MB" in le.PostgresLife.container("strict", 6)["args"]
+        server = le.PostgresLife.child("bounded", mem_gb)[0]  # its `_launch` puts `memory_flags` on the command line
+        assert server.memory_flags() == tl.PostgresEngine(cpus="0", mem_gb=mem_gb).memory_flags()
+    assert "shared_buffers=1536MB" in le.PostgresLife.child("strict", 6)[0].memory_flags()
 
 
 def test_surrealdb_pages_by_record_range_not_by_start_offset():
@@ -345,7 +345,7 @@ def test_redis_open_waits_before_the_timed_phase_and_the_row_has_the_server_memo
 
     (tmp_path / "s").mkdir()
     (tmp_path / "s" / "redis_spec.json").write_text('{"recordcount": 1}')
-    monkeypatch.setenv("KV_REDIS_URL", "redis://127.0.0.1:1/0")
+    monkeypatch.setattr(ke.KVRedis, "_serve", lambda self, data: None)
     monkeypatch.setattr(ke.KVRedis, "_connect", lambda self: Client())
     monkeypatch.setattr(ke.KVRedis, "_fill", lambda self, r, n: None)
     e = ke.KVRedis()
@@ -360,13 +360,15 @@ def test_redis_run_stats_report_the_server_memory_like_the_other_served_engines(
     monkeypatch.setattr(
         tl.PostgresEngine,
         "run_stats",
-        lambda self: seen.setdefault("cname", self.cname) and {"server_mem_peak_mib": 12.0, "server_oom_killed": False},
+        lambda self: (
+            seen.setdefault("server", self.server) and {"server_mem_peak_mib": 12.0, "server_oom_killed": False}
+        ),
     )
     e = ke.KVRedis()
-    e.cname = "kv-redis-x"
+    e.server = "a server"
     e.client = types.SimpleNamespace(config_get=lambda k: {k: "3600 1"})
     out = e.run_stats()
-    assert seen["cname"] == "kv-redis-x" and out["server_mem_peak_mib"] == 12.0 and out["server_oom_killed"] is False
+    assert seen["server"] == "a server" and out["server_mem_peak_mib"] == 12.0 and out["server_oom_killed"] is False
 
 
 def test_the_arcadedb_server_reads_through_the_read_endpoint_and_writes_through_command(monkeypatch):

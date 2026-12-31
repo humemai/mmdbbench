@@ -252,13 +252,9 @@ def run_life(
     log_ = oracle.AckLog(ackpath)
     cls = engines.engine_class(engine)
     env = worker_env(cls, mem_gb, env)
-    box = (
-        served_mod.ServedContainer(engine, cls.container(durability, mem_gb), store, cpus, mem_gb)
-        if cls.served
-        else None
-    )
+    box = served_mod.box(engine, cls, durability, store, cpus, mem_gb) if cls.served else None
     if box is not None:
-        env = {**(env or {}), served_mod.ENDPOINT_ENV: box.endpoint}
+        env = {**(env or {}), **served_mod.box_env(box)}
 
     def spawn(create):
         # the worker process starts first: its own start-up is the harness's work, so the database's recovery clock (`db_t0`) starts when `docker start` has returned
@@ -352,7 +348,7 @@ def run_life(
                 raise RuntimeError(f"operation {nxt} failed: {rep}")
             t_kill, docker_kill_s = time.perf_counter(), 0.0
             if box is not None:
-                box.kill()  # the fault: SIGKILL of the container, from outside
+                box.kill()  # the fault: SIGKILL of the server, from outside
                 docker_kill_s = box.last_kill["docker_s"]
                 # The moment of the fault is the container's own end time, not the moment the `docker kill` command was sent: a short operation is often finished before the server dies. The
                 # reply of an operation that was in flight is looked for now, and one that came back acknowledged is acknowledged (#879).
@@ -400,7 +396,13 @@ def run_life(
             row["start_lead_s"] = info.get("start_lead_s")
             row["docker_kill_s"], row["docker_start_s"] = docker_kill_s, info.get("docker_start_s")
             row["docker_s"] = docker_kill_s + (info.get("docker_start_s") or 0.0)
-            row["kill_clock"] = "container end time (State.FinishedAt)" if box is not None else "SIGKILL of the worker"
+            row["kill_clock"] = (
+                "SIGKILL of the server's processes"
+                if isinstance(box, served_mod.ChildBox)
+                else "container end time (State.FinishedAt)"
+                if box is not None
+                else "SIGKILL of the worker"
+            )
             row["reopen_s"] = info.get("open_s")
             t_v = time.monotonic()
             st = w.call({"cmd": "state"}, 600)

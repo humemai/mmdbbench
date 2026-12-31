@@ -159,8 +159,8 @@ def matrix():
                 lifecycle = lane == "lifecycle" and backend in ("humemdb", "sqlite")
                 if lifecycle:
                     reads = "point reads during changes (smoke)"
-                    writes = "rotating insert, update and delete"
-                    missing = "competing writers"
+                    writes = "rotating and competing inserts, updates and deletes"
+                    missing = "continuous writes without barriers"
                 candidate = bool(reads or writes)
                 view_repeat = lane == "graph" and backend.endswith("_nogav") and suite == "OLTP"
                 if view_repeat:

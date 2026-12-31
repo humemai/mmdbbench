@@ -237,7 +237,9 @@ MMDB_CELL_CORES=2 uv run --no-project --with sqlean.py==3.55.0 --with ladybug==0
 
 The [lifecycle pilot](../experiments/multi_client_lifecycle.py) runs the first two steps of the seeded smoke schedule on SQLite and HumemDB embedded. The first step populates a shared store. In the second, clients take turns applying one insert batch, update, or delete per round. Each other connection reads an affected ID and must see its value before or after that operation, including absence. Statements can serialize. The trace records request order and peak overlap.
 
-After each round, every client checks all records and both ledger balances against the same committed prefix. A new connection checks the final state. This tests visibility under bounded durability (WAL with `synchronous=NORMAL`). Writer contention and crash recovery need separate tests.
+After each round, every client checks all records and both ledger balances against the same committed prefix. A new connection checks the final state. This tests visibility under bounded durability (WAL with `synchronous=NORMAL`). Crash recovery needs a separate test.
+
+Append `--writers` to either command to give every client one write in each round. The total write count stays fixed. The driver groups consecutive operations and rejects a round if two writes touch the same case ID. All transactions still update the same ledger. Any commit order must give the same records and balances at the barrier. A busy response fails the trial without a retry. Overlap includes time waiting for the single writer.
 
 ```sh
 uv run --no-project --python 3.13 --with numpy==2.5.5 --with sqlean.py==3.55.0 python -I experiments/multi_client_lifecycle.py --backend sqlite --clients 1 2 4

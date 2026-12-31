@@ -62,12 +62,12 @@ def test_matrix_matches_kit_deployments():
             "lifecycle",
             "steady state",
             "sqlite",
-        ): "point reads during changes (smoke), rotating insert, update and delete",
+        ): "point reads during changes (smoke), rotating and competing inserts, updates and deletes",
         (
             "lifecycle",
             "steady state",
             "humemdb",
-        ): "point reads during changes (smoke), rotating insert, update and delete",
+        ): "point reads during changes (smoke), rotating and competing inserts, updates and deletes",
         ("graph", "OLTP", "humemdb"): "G01-G05 (micro)",
         ("graph", "OLTP", "ladybugdb"): "G01-G05 (micro)",
         ("graph", "OLAP", "humemdb"): "G06-G09 (micro)",
@@ -99,7 +99,7 @@ def test_matrix_matches_kit_deployments():
     for r in rows:
         if r["lane"] == "lifecycle" and r["backend"] in {"sqlite", "humemdb"}:
             assert r["client_model"] == "threads, independent sessions"
-            assert r["missing_concurrent_path"] == "competing writers"
+            assert r["missing_concurrent_path"] == "continuous writes without barriers"
             assert r["restriction"] == "one writer at a time"
         if (r["lane"], r["suite"], r["backend"]) == ("table", "OLTP", "postgresql"):
             assert r["client_model"] == "processes by default, threads for the TPC-C pilot, independent sessions"

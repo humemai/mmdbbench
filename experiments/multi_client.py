@@ -85,6 +85,18 @@ ARCADE_KV = ("arcadedb", "arcadedb_jvm")
 ARCADE_TS = ("arcadedb_embedded", "arcadedb_embedded_native")
 ARCADE_TS_SERVER = ("arcadedb_server", "arcadedb_server_native")
 READ_ONLY = {"OLAP", "LSQB", "SNB BI"}
+# The deployments whose LSQB and SNB reads `multi_client_graph_queries` checks. SNB has no views-off arm.
+GRAPH_QUERIES = (
+    "arcadedb_embedded",
+    "arcadedb_embedded_native",
+    "arcadedb_server",
+    "arcadedb_server_native",
+    "arcadedb_embedded_nogav",
+    "arangodb",
+    "surrealdb_embedded",
+    "surrealdb_server",
+    "neo4j",
+)
 # These pinned BI adapters cannot execute the GDS calls in the listed requests.
 BI_EXCLUDED = {"humemdb": ("BI15", "BI19", "BI20"), "ladybugdb": ("BI15",)}
 
@@ -113,7 +125,13 @@ def client_model(lane, cls):
 def restriction(lane, backend, candidate):
     if not candidate:
         return "no concurrent workload in this suite"
-    if backend in ("arcadedb", "arcadedb_jvm", "arcadedb_embedded", "arcadedb_embedded_native"):
+    if backend in (
+        "arcadedb",
+        "arcadedb_jvm",
+        "arcadedb_embedded",
+        "arcadedb_embedded_native",
+        "arcadedb_embedded_nogav",
+    ):
         return "one opening process, no separate writer processes"
     if backend == "surrealdb_embedded":
         return "one opening process, shared SDK handle, calls may serialize under the GIL"
@@ -177,6 +195,13 @@ def matrix():
                 if bi:
                     missing = ", ".join(BI_EXCLUDED[backend])
                     reads = f"BI1-BI20 except {missing} (micro)"
+                if lane.startswith("graph_") and backend in GRAPH_QUERIES:
+                    if lane == "graph_lsqb":
+                        lsqb, reads, missing = True, "LSQB Q1-Q9 (smoke)", ""
+                    elif lane == "graph_snb":
+                        interactive, reads, missing = True, "IC1-IC14 and IS1-IS7 (micro)", "INS1-INS8 updates"
+                    else:
+                        bi, reads, missing = True, "BI1-BI20 (micro)", ""
                 linked = lane == "cross_model" and backend == "humemdb"
                 if linked:
                     reads = "CM01-CM04, CM11 and CM12 (smoke)"
@@ -248,7 +273,11 @@ def matrix():
                     "inapplicable": "writes" if suite in READ_ONLY or view_repeat else "",
                     "client_model": "threads, shared handle"
                     if ((arcade_ts or document or document_oltp) and backend in ARCADE_TS)
-                    or ((document_oltp or graph or text) and backend == "surrealdb_embedded")
+                    or (lane in ("graph_lsqb", "graph_snb", "graph_snb_bi") and backend.startswith("arcadedb_embedded"))
+                    or (
+                        (document_oltp or graph or text or lane in ("graph_lsqb", "graph_snb", "graph_snb_bi"))
+                        and backend == "surrealdb_embedded"
+                    )
                     else "processes by default, threads for the pilot, independent sessions"
                     if (lane == "kv" and backend in ARCADE_TS_SERVER) or document_oltp
                     else (

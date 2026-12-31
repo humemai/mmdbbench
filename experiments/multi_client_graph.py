@@ -402,23 +402,40 @@ def neo4j_applied(client, heap, cache):
     return applied
 
 
-def neo4j_env(root, heap, cache):
-    """Write a private copy of the image's configuration with the lane's memory settings and the store's paths."""
+def neo4j_env(root, heap, cache, plugins=False, server_settings=()):
+    """Write a private copy of the image's configuration with the lane's memory settings and the store's paths.
+
+    `plugins` installs APOC Core and GDS from the image, which is what the image's `NEO4J_PLUGINS` does in the lane's container."""
     conf = root / "conf"
     shutil.copytree(NEO4J_HOME / "conf", conf)
     path = conf / "neo4j.conf"
     kept = [line for line in path.read_text().splitlines() if not line.startswith("server.directories.")]
     settings = {f"server.directories.{name}": root / name for name in ("data", "logs", "run", "import")}
     settings.update({"server.memory.heap.max_size": heap, "server.memory.pagecache.size": cache})
+    if plugins:
+        (root / "plugins").mkdir()
+        for pattern in ("labs/apoc-*-core.jar", "products/neo4j-graph-data-science-*.jar"):
+            (jar,) = NEO4J_HOME.glob(pattern)
+            shutil.copy(jar, root / "plugins")
+        settings.update(
+            {"server.directories.plugins": root / "plugins", "dbms.security.procedures.unrestricted": "apoc.*,gds.*"}
+        )
+    settings.update(server_settings)
     path.write_text("\n".join([*kept, *(f"{name}={value}" for name, value in settings.items()), ""]))
 
 
 def neo4j_load(owner, root, env):
     """The lane's load: its CSV files, its offline import, then its indexes on the started server."""
-    admin = str(NEO4J_HOME / "bin" / "neo4j-admin")
     bolt = sys.modules[type(owner).__module__]
     bolt.write_neo4j_import_files(data.read_tables(root / "data"), str(root / "import"))
-    args = [a.replace(bolt.IMPORT_DIR, str(root / "import")) for a in bolt.NEO4J_IMPORT_ARGS]
+    neo4j_import(owner, root, env, bolt.NEO4J_IMPORT_ARGS)
+
+
+def neo4j_import(owner, root, env, import_args):
+    """The lane's offline import of the CSV files under `root/import`."""
+    admin = str(NEO4J_HOME / "bin" / "neo4j-admin")
+    bolt = sys.modules["graph_engine_bolt"]
+    args = [a.replace(bolt.IMPORT_DIR, str(root / "import")) for a in import_args]
     for command in ([admin, "dbms", "set-initial-password", bolt.NEO4J_PASSWORD], [admin, *args]):
         done = subprocess.run(
             command, env={**os.environ, **env}, cwd=root, capture_output=True, text=True, timeout=START_S
@@ -428,19 +445,33 @@ def neo4j_load(owner, root, env):
 
 
 @contextmanager
-def neo4j_store(root, cell, *, create):
+def neo4j_store(
+    root,
+    cell,
+    *,
+    create,
+    adapter=None,
+    load=neo4j_load,
+    plugins=False,
+    server_settings=(),
+    prepare=None,
+    opened=None,
+    wrap=None,
+):
+    """The pinned server on a private store. The hooks are for `multi_client_graph_queries`: its adapter class, load, indexes and sessions."""
     import neo4j
 
-    owner = engine("neo4j", cell)
+    adapter = adapter or (lambda: engine("neo4j", cell))
+    owner = adapter()
     heap, cache, _ = owner.memory()
     env = {"NEO4J_HOME": str(NEO4J_HOME), "NEO4J_CONF": str(root / "conf")}
     if create:
-        neo4j_env(root, heap, cache)
-        neo4j_load(owner, root, env)
+        neo4j_env(root, heap, cache, plugins, server_settings)
+        load(owner, root, env)
 
     @contextmanager
     def connect():
-        client = engine("neo4j", cell)
+        client = adapter()
         # One pooled connection per client. The driver would otherwise replay some failed autocommit queries once.
         with neo4j.GraphDatabase.driver(
             NEO4J_URL,
@@ -476,17 +507,21 @@ def neo4j_store(root, cell, *, create):
                     if first.server_version() != VERSIONS["neo4j"]:
                         raise ValueError(f"unexpected neo4j version: {first.server_version()}")
                     applied = neo4j_applied(first, heap, cache)
-                    if create:
+                    if create and prepare is not None:
+                        prepare(first)
+                    elif create:
                         with first.driver.session() as session:
                             for label in ("Person", "Message", "Tag"):
                                 session.run(first.index_ddl(label)).consume()
                             first.await_indexes(session)
+                    if opened is not None:
+                        opened(first)
                 cell.check(server.pid)
 
                 @contextmanager
                 def clients():
                     with connect() as (client, ident):
-                        yield Neo4jSession(client, clients.cell), ident
+                        yield wrap(client) if wrap else Neo4jSession(client, clients.cell), ident
 
                 yield clients, {"heap": heap, "pagecache": cache, "read_back": applied}
     except BaseException as exc:

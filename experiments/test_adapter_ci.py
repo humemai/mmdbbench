@@ -69,6 +69,7 @@ def test_shared_harness_or_this_workflow_brings_every_lane():
         "experiments/table_lanes/table_core.py",
         "experiments/adapter_ci.py",
         "experiments/vendor_memory.py",
+        "experiments/time_limits.py",
         ".github/workflows/adapter-smoke.yml",
     ):
         assert {j["lane"] for j in ci.build_matrix([f])[0]} == set(ci.LANES), f

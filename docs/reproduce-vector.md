@@ -107,7 +107,7 @@ For an index with adjustable search breadth, use every fifth query to choose the
 
 Memory calibration starts with a smaller budget and retries at the lane cap if the first step reaches its limit or yields no usable peak. Calibration rows stay separate from timed runs. The queue budgets 1.2 times the measured peak up to the cap, plus a scheduling margin. Check `queue.jsonl` for the reservation, enforced limit, CPU placement, overlap, temperature, throttling, and peak memory. See [result rows](results-schema.md).
 
-The load including index construction and the whole query cell each have a separate limit of 3,600 seconds at small scale and 36,000 at large scale. The queue watchdog allows extra time for shutdown. These limits apply to the static comparison. The [sustained workloads](streaming-vector.md) use their own stopping rule.
+The load including index construction and the whole query cell each have a separate limit of 3,600 seconds at small scale and 14,400 at large scale. The queue watchdog allows extra time for shutdown. These limits apply to the static comparison. The [sustained workloads](streaming-vector.md) use their own stopping rule.
 
 The folder `experiments/vector_lane/study/` holds `run_ab.sh`, which runs one phase per `OUT` (`plan`, `build`, `smoke`, `queue`, `dryrun`, `verdict`) with the same commands, for a host whose job runner starts a study as `bash ./run_ab.sh` with `OUT` set.
 

@@ -358,7 +358,7 @@ For new runs, [#1104](https://github.com/humemai/mmdbbench/issues/1104) supersed
 
 ## Amendment for the next vector study after 26.12.1 (#1070)
 
-Use `cohere1m` and `sift1m` for small, `cohere10m` and `sift10m` for large. Run each size separately with the SQLite vec1 SIFT cell of that size as its A/A control. Keep the 11 deployments, 44 cells per size plus the control copy, and the existing repetition rule. The large load and cell limits are each 36,000 seconds and the query limit is 300 seconds. Qualify memory, CPU, and concurrency separately for each size before timing.
+Use `cohere1m` and `sift1m` for small, `cohere10m` and `sift10m` for large. Run each size separately with the SQLite vec1 SIFT cell of that size as its A/A control. Keep the 11 deployments, 44 cells per size plus the control copy, and the existing repetition rule. The large load and cell limits are each 14,400 seconds and the query limit is 300 seconds. Qualify memory, CPU, and concurrency separately for each size before timing.
 
 Cohere Wikipedia uses 768-dimensional float32 rows, 5,000 queries, and cosine distance with absolute tolerance 1e-5. Take the first 1M or 10M rows and compute the top 100 by exhaustive cosine search for each prefix. Convert the stored similarities to distances by subtracting them from one. The earlier `wiki768` results used inner product and are a different experiment. SIFT uses 128 dimensions and L2 with 10,000 queries per size. SIFT1M stores distances and BIGANN 10M stores squared distances. Score each in its stored units with tolerance 1e-3. The samples are distinct.
 

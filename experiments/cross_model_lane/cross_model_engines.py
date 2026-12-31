@@ -47,6 +47,7 @@ import cross_model_data as data  # noqa: E402
 from cross_model_effort import EffortMixin, ef_ladder, nprobe_ladder  # noqa: E402
 import table_engines as tl  # noqa: E402
 import hostjob  # noqa: E402
+import time_limits  # noqa: E402
 from document_engine_arangodb import ARANGO_IMAGE, LOAD_BATCH, PASSWORD, SYNTAX_ERRORS, DocArango  # noqa: E402
 from document_engine_surrealdb import IMAGE as SURREAL_IMAGE, DocSurreal  # noqa: E402
 import graph_engine_arcadedb as ga  # noqa: E402
@@ -2390,7 +2391,7 @@ class CmNeo4j(CmBoltMixin, gb.GraphNeo4j):
             f"CREATE VECTOR INDEX {self.VEC_INDEX} IF NOT EXISTS FOR (p:Paper) ON (p.embedding) WITH [p.year] OPTIONS {{indexConfig: {{`vector.dimensions`: {self.dim}, "
             "`vector.similarity_function`: 'cosine', `vector.quantization.type`: 'NONE'}}"
         ).consume()
-        s.run("CALL db.awaitIndexes(36000)").consume()
+        s.run("CALL db.awaitIndexes($t)", t=time_limits.INDEX_WAIT_S).consume()
         cfg = s.run(
             f"SHOW VECTOR INDEXES YIELD name, options WHERE name = '{self.VEC_INDEX}' RETURN options.indexConfig AS c"
         ).single()["c"]

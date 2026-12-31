@@ -43,6 +43,7 @@ import cross_model_effort as ceff  # noqa: E402
 import table_engines as tl  # noqa: E402
 import hostjob  # noqa: E402
 import vendor_memory  # noqa: E402
+import time_limits  # noqa: E402
 from cross_model_engines import InjectedFailure, K  # noqa: E402
 
 BATCH = 5000
@@ -200,6 +201,7 @@ class Records:
 class QdrantVectors:
     PUBLIC = ("load", "top", "upsert", "delete", "has", "ids")
     COLLECTION = "papers"
+    INDEX_WAIT_S = time_limits.INDEX_WAIT_S
 
     def __init__(self, host, rest, grpc):
         from qdrant_client import QdrantClient
@@ -227,7 +229,7 @@ class QdrantVectors:
             )
         memory_peak.stage("index")
         self.qc.create_payload_index(self.COLLECTION, "year", field_schema=m.PayloadSchemaType.INTEGER, wait=True)
-        for _ in range(3600):
+        for _ in range(self.INDEX_WAIT_S):
             if self.qc.get_collection(self.COLLECTION).status == m.CollectionStatus.GREEN:
                 return
             time.sleep(1)

@@ -39,6 +39,7 @@ import time_series_engines as te  # noqa: E402
 import memory_peak  # noqa: E402
 import table_engines as tl  # noqa: E402
 import hostjob  # noqa: E402
+import time_limits  # noqa: E402
 
 data, bc = te.data, te.bc
 HOST_COL = te.HOST_COL
@@ -176,7 +177,7 @@ class TsRedis(te.TsBase, tl.Engine):
         deadline = time.time() + 600
         while True:
             try:
-                cx = redis.Redis(host="127.0.0.1", port=self.port, protocol=2, socket_timeout=3600)
+                cx = redis.Redis(host="127.0.0.1", port=self.port, protocol=2, socket_timeout=time_limits.INDEX_WAIT_S)
                 cx.ping()  # a server that loads its append-only file answers LOADING until it has replayed it
                 break
             except redis.exceptions.RedisError:

@@ -25,6 +25,8 @@ import time
 
 import numpy as np
 
+import time_limits
+
 STORE_FORMAT = 1
 META = "store.json"
 DB = "db"  # the engine's file or directory inside a store directory
@@ -115,7 +117,19 @@ def read_meta(sdir, *, arm=None):
                 f"{sdir}: HumemDB store engine_version {recorded or 'missing'!r}, expected {humemdb_pin.REQUIREMENT}. "
                 "Run build with a fresh --store-root and --workdir."
             )
+    took, limit = (meta.get("ingest_s") or 0) + (meta.get("index_s") or 0), _load_limit(meta.get("dataset"))
+    if limit and took > limit:  # built under an earlier, longer limit
+        raise StoreError(
+            f"{sdir}: the load with its index took {took:.0f} s, over the limit of {limit} s, so this store is not measured. "
+            "Run build with a fresh --store-root and --workdir."
+        )
     return meta
+
+
+def _load_limit(ds_id):
+    from .datasets import SPECS
+
+    return time_limits.LOAD_CAP_S_BY_SIZE.get(SPECS[ds_id].size) if ds_id in SPECS else None
 
 
 class StoreError(Exception):

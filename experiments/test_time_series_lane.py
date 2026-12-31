@@ -928,7 +928,7 @@ def test_prereg_states_the_profile_and_constants():
         and "--log-interval=10s" in PREREG
     )
     assert "relative 1e-8" in PREREG and data.REL_TOL == 1e-8 and data.SEED == core.SEED == 20261203
-    assert "cap of 3600 s" in PREREG and tc.INGEST_CAP_S == 3600
+    assert "cap of 3600 s" in PREREG and core.load_cap_s(tc.scale_name("small")) == 3600
     for needle in (
         "`W=3`",
         "cap 300 s",
@@ -1422,3 +1422,29 @@ def test_run_ab_times_the_roster_and_checks_answers_with_two_engines():
     }
     assert default["REAL"] == {"sqlite", "duckdb"}
     assert default["BACKENDS"] | default["REAL"] <= set(time_series_cli.BACKENDS)
+
+
+@pytest.mark.parametrize("profile, limit", [("small", 3600), ("large", 14400)])
+def test_a_timed_load_gets_the_limit_of_its_size(monkeypatch, tmp_path, profile, limit):
+    """The lane has no large profile yet, so the test adds one: the limit has to follow the name."""
+
+    class LimitSeen(Exception):
+        pass
+
+    def watchdog(seconds, on_fire, extra=None):
+        on_fire()
+        raise LimitSeen(seconds, extra)
+
+    monkeypatch.setattr(tc.tcells, "Watchdog", watchdog)
+    monkeypatch.setitem(data.PROFILES, profile, data.PROFILES["small"])
+    monkeypatch.setattr(data, "prepare_batches", lambda files, batch: ({}, [], {}))
+    engine, seen = (
+        types.SimpleNamespace(bulk_prepare=lambda prep, run_dir: 0.0, create_schema=lambda schema, with_indexes: None),
+        [],
+    )
+    with pytest.raises(LimitSeen) as e:
+        tc.run_ingest(engine, {}, {}, str(tmp_path / "run"), [], profile, {}, lambda row, hard: seen.append(dict(row)))
+    assert e.value.args == (limit, {"lower_bound_s": limit})
+    assert (
+        seen[0]["outcome"] == "over cap" and seen[0]["cap_s"] == limit and f"the cap of {limit} s" in seen[0]["error"]
+    )

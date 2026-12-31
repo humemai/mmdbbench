@@ -56,6 +56,7 @@ import table_core as core  # noqa: E402
 import table_driver as driver  # noqa: E402
 import vendor_memory  # noqa: E402
 import bounded_class as bc  # noqa: E402
+import time_limits  # noqa: E402
 import pagecache  # noqa: E402
 import smoke_check  # noqa: E402
 
@@ -110,7 +111,10 @@ def make_engine(name, a, durability=None):
         if name not in suite.ENGINES:
             raise SystemExit(f"{name}: the {suite.SUITE} suite is not built for this database in this kit")
         cls = suite.ENGINES[name]
-    return cls(cpus=a.cpus, mem_gb=a.mem_gb, durability=durability)
+    eng = cls(cpus=a.cpus, mem_gb=a.mem_gb, durability=durability)
+    if getattr(a, "data_root", None) and getattr(a, "profile", None):
+        eng.wait_s = core.load_cap_s(scale_of(a)) + time_limits.STOP_S
+    return eng
 
 
 def scale_of(a):

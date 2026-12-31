@@ -17,6 +17,7 @@ import uuid
 
 import table_engines as tl
 import hostjob  # noqa: E402  (after `table_engines`, which puts experiments/ on the path)
+import time_limits  # noqa: E402
 
 IMAGE = os.environ.get("MMDB_MONGO_SEARCH_IMAGE", "dbbench:mongo-search")
 USER, PASSWORD = (
@@ -141,6 +142,10 @@ def stop(eng):
         tl.remove_container(eng.cname, check=False)
 
 
+class IndexFailed(RuntimeError):
+    """`mongot` says that the index failed. It stays failed, so nothing waits for it."""
+
+
 def wait(fn, what, seconds):
     deadline = time.time() + seconds
     while True:
@@ -149,6 +154,8 @@ def wait(fn, what, seconds):
             if got:
                 return got
             err = "not yet"
+        except IndexFailed:
+            raise
         except Exception as e:  # noqa: BLE001
             err = f"{type(e).__name__}: {e}"
         if time.time() > deadline:
@@ -163,13 +170,13 @@ def search_index(coll, name):
     return None
 
 
-def wait_queryable(coll, name, seconds=900):
+def wait_queryable(coll, name, seconds=time_limits.INDEX_WAIT_S):
     """Wait until `mongot` reports the search index READY and queryable (its initial sync of the collection is done). A FAILED index raises at once with the server's message."""
 
     def ready():
         i = search_index(coll, name)
         if i and i.get("status") == "FAILED":
-            raise RuntimeError(f"search index {name} FAILED: {i.get('statusDetail') or i}")
+            raise IndexFailed(f"search index {name} FAILED: {i.get('statusDetail') or i}")
         return bool(i and i.get("status") == "READY" and i.get("queryable"))
 
     return wait(ready, f"search index {name}", seconds)

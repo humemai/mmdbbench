@@ -49,6 +49,7 @@ import table_engines as tl  # noqa: E402
 import arcadedb_build as ab  # noqa: E402
 import arcadedb_embedded as arc  # noqa: E402  (after `table_engines`, which puts experiments/ on the path)
 import hostjob  # noqa: E402
+import time_limits  # noqa: E402
 import client_runner  # noqa: E402
 import table_engine_surrealdb as ts  # noqa: E402
 import graph_engine_bolt as gb  # noqa: E402
@@ -362,9 +363,9 @@ class TextMixin:
         self.open(None, store, True)
         try:
             rows = self.prepare_rows(prep, store)
-            # the limit of the load (3,600 s at the small size, from outside) covers the load itself, the bulk path with the engine's index build; the corpus reading, the
-            # state digest and the counts are the harness's own work and stay outside it, as the digest of a table lane does
-            cap = core.load_cap_s(data.DATASETS[self.dataset]["scale"], "small")
+            # the limit of the load (3,600 s at the small size, 14,400 s at the large one, from outside) covers the load itself, the bulk path with the engine's
+            # index build; the corpus reading, the state digest and the counts are the harness's own work and stay outside it, as the digest of a table lane does
+            cap = core.load_cap_s(data.DATASETS[self.dataset]["scale"])
             if cap:
                 core.arm_cap(cap)
             memory_peak.stage("data")
@@ -1261,7 +1262,7 @@ class TextElasticsearch(TextMixin, tl.Engine):
         memory_peak.stage("index")  # the segment merge, as in `index_build_s`
         self.es.indices.put_settings(index=ES_INDEX, settings={"refresh_interval": "1s"})
         self.es.indices.refresh(index=ES_INDEX)
-        self.es.indices.forcemerge(index=ES_INDEX, max_num_segments=1)
+        self.es.options(request_timeout=time_limits.INDEX_WAIT_S).indices.forcemerge(index=ES_INDEX, max_num_segments=1)
         self.es.indices.flush(index=ES_INDEX)
         t2 = time.perf_counter()
         return {
@@ -2244,6 +2245,7 @@ class TextNeo4j(TextMixin, tl.Engine):
 
     name = "neo4j"
     klass = "served"
+    INDEX_WAIT_S = time_limits.INDEX_WAIT_S
     DESIGN_ROW = "neo4j"
     DOC = "https://neo4j.com/docs/cypher-manual/current/indexes/semantic-indexes/full-text-indexes/"
     IMAGE = gb.NEO4J_IMAGE
@@ -2414,7 +2416,7 @@ class TextNeo4j(TextMixin, tl.Engine):
         t1 = time.perf_counter()
         memory_peak.stage("index")
         self._run(self._index_ddl())
-        self._run("CALL db.awaitIndexes(3600)")
+        self._run(f"CALL db.awaitIndexes({self.INDEX_WAIT_S})")
         t2 = time.perf_counter()
         return {
             "path": "`UNWIND $rows AS r CREATE (:Doc {...})` batches of 1,000 over Bolt (the client path of the graph lanes; the import tool is an offline path and is not used), then `CREATE FULLTEXT INDEX` on the loaded label, polled with `db.awaitIndexes`",
@@ -2532,7 +2534,7 @@ class TextNeo4j(TextMixin, tl.Engine):
             return
         memory_peak.stage("index")
         self._run("CREATE CONSTRAINT doc_id IF NOT EXISTS FOR (d:Doc) REQUIRE d.docid IS UNIQUE")
-        self._run("CALL db.awaitIndexes(3600)")
+        self._run(f"CALL db.awaitIndexes({self.INDEX_WAIT_S})")
         memory_peak.stage("data")
         for i in range(0, len(ids), 500):
             rows = [{"id": d, "v": [float(x) for x in v]} for d, v in zip(ids[i : i + 500], matrix[i : i + 500])]
@@ -2542,7 +2544,7 @@ class TextNeo4j(TextMixin, tl.Engine):
             f"CREATE VECTOR INDEX hv IF NOT EXISTS FOR (d:Doc) ON (d.vec) OPTIONS {{indexConfig: {{`vector.dimensions`: {dim}, `vector.similarity_function`: 'cosine', "
             "`vector.quantization.type`: 'NONE', `vector.default_search_expansion_factor`: 1.0}}"
         )
-        self._run("CALL db.awaitIndexes(3600)")
+        self._run(f"CALL db.awaitIndexes({self.INDEX_WAIT_S})")
         cfg = self._run("SHOW VECTOR INDEXES YIELD name, options WHERE name = 'hv' RETURN options.indexConfig AS c")[0][
             "c"
         ]

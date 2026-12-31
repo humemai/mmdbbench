@@ -39,6 +39,7 @@ for p_ in (HERE, TL, os.path.dirname(HERE)):
         sys.path.insert(0, p_)
 
 import memory_peak  # noqa: E402
+import time_limits  # noqa: E402
 import bounded_class as bc  # noqa: E402
 
 import graph_base  # noqa: E402
@@ -405,7 +406,7 @@ class GraphNeo4j(writes.CypherWrites, GraphBolt):
     def index_ddl(self, label):
         return f"CREATE INDEX IF NOT EXISTS FOR (n:{label}) ON (n.id)"
 
-    INDEX_WAIT_S = 3600  # populating indexes over a full graph can pass the five-minute default of db.awaitIndexes; an index that fails still raises
+    INDEX_WAIT_S = time_limits.INDEX_WAIT_S  # populating indexes over a full graph can pass the five-minute default of db.awaitIndexes; an index that fails still raises
 
     def await_indexes(self, s):
         s.run("CALL db.awaitIndexes($t)", t=self.INDEX_WAIT_S).consume()

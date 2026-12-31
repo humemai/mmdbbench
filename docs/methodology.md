@@ -54,7 +54,7 @@ This common ceiling leaves room outside the heap, following [Elastic's sizing gu
 
 ## Time limits
 
-The table covers the **small size**. The [load limit](decisions.md#how-the-limits-are-chosen-and-the-larger-sizes-get-theirs-before-they-run-2026-12-20) comes from five times the slowest model's median load, rounded to whole hours. The other limits are study choices applied equally across engines. Vector and lifecycle loads also count toward the whole cell. At [large size](https://github.com/humemai/mmdbbench/issues/174), the load and whole-cell limits each rise to 36,000 s. A query keeps 300 s.
+The table covers the **small size**. The [load limit](decisions.md#how-the-limits-are-chosen-and-the-larger-sizes-get-theirs-before-they-run-2026-12-20) comes from five times the slowest model's median load, rounded to whole hours. The other limits are study choices applied equally across engines. Vector and lifecycle loads also count toward the whole cell. At [large size](https://github.com/humemai/mmdbbench/issues/174), the load and whole-cell limits each rise to 14,400 s. A query keeps 300 s.
 
 | Step | Limit |
 |---|---:|

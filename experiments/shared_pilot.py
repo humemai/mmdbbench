@@ -109,7 +109,12 @@ def inside(args):
     shm_bytes = None
     lifecycle = getattr(args, "lifecycle", None)
     ts = getattr(args, "time_series", None)
-    if args.tpch_streams or getattr(args, "tpcc_warehouses", None) or lifecycle or ts:
+    arcade_kv = not ts and args.backend in (*multi_client.ARCADE_KV, *ARCADE_TS)
+    if arcade_kv:
+        import multi_client_arcade_kv
+
+        pilot = multi_client_arcade_kv.pilot
+    elif args.tpch_streams or getattr(args, "tpcc_warehouses", None) or lifecycle or ts:
         import tpch_streams
 
         if args.backend in ("postgresql", "timescaledb"):
@@ -153,16 +158,23 @@ def inside(args):
                 row["shm_bytes"] = shm_bytes
             print(json.dumps(row), flush=True)
             if not row["ok"]:
-                if not getattr(args, "tpcc_warehouses", None):
+                if not (arcade_kv or getattr(args, "tpcc_warehouses", None)):
                     return 1
-                # Each TPC-C count has a fresh store. Keep the failure and try the other counts.
+                # Each TPC-C or ArcadeDB key-value trial has a fresh store. Keep the failure and try the other counts.
                 failed = True
     return int(failed)
 
 
 def create_command(args, engines, mask, store=None, *, libraries=None):
     image = {"redis": engines.KVRedis.IMAGE, "postgresql": engines.KVPostgres.IMAGE}.get(args.backend, BASE)
-    if args.backend in ("timescaledb", *ARCADE_TS):
+    if args.backend in ARCADE_TS and not getattr(args, "time_series", None):
+        import arcadedb_build
+
+        engine = engines.ENGINES[args.backend]
+        image = engine.IMAGE
+        if image != arcadedb_build.image(engine.ARCADEDB_BUILD):
+            raise ValueError("the key-value pilot requires the pinned ArcadeDB image")
+    elif args.backend in ("timescaledb", *ARCADE_TS):
         image = multi_client.small_pass.registry("time_series")[args.backend].IMAGE
     elif args.backend in ("surrealdb", "surrealdb_server"):
         image = engines.SURREAL_IMAGE
@@ -183,6 +195,8 @@ def create_command(args, engines, mask, store=None, *, libraries=None):
         "surrealdb": "surrealdb",
         "surrealdb_server": "surrealdb",
         "arangodb": "python-arango",
+        "arcadedb": "arcadedb",
+        "arcadedb_jvm": "arcadedb-jvm",
         "arcadedb_server": "requests",
         "arcadedb_server_native": "requests",
     }.get(args.backend, "humemdb")
@@ -332,6 +346,7 @@ def relay(child, cid, args, mask):
     transactions = getattr(args, "tpcc_warehouses", None)
     lifecycle = getattr(args, "lifecycle", None)
     ts = getattr(args, "time_series", None)
+    arcade_kv = not ts and args.backend in (*multi_client.ARCADE_KV, *ARCADE_TS)
     table = bool(getattr(args, "tpch_dir", None) or streams)
     cold = getattr(args, "cold_query", None)
 
@@ -390,13 +405,16 @@ def relay(child, cid, args, mask):
             raise ValueError("unexpected cold query")
         if row["backend"] != args.backend or (row["clients"], row["mode"]) != current:
             raise ValueError("unexpected trial")
+        # A failed shutdown can prevent the second check. Keep its failure and the original budget receipt.
         if (row["ok"] or transactions) and len(evidence) != checks:
+            raise ValueError("missing or extra budget checks")
+        if arcade_kv and not evidence:
             raise ValueError("missing or extra budget checks")
         if row["ok"] and args.backend in RESTART and row.get("restart_verified") is not True:
             raise ValueError(f"missing {args.backend} restart snapshot")
         print(json.dumps({**row, "budget_checks": evidence}), flush=True)
         if not row["ok"]:
-            if not transactions:
+            if not (transactions or arcade_kv):
                 raise RuntimeError("shared check failed")
             failed = True
         evidence = []
@@ -516,7 +534,10 @@ def _launch(args, engines, mask, *, libraries=None):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("backend", choices=(*multi_client.PILOT, *multi_client.CONTAINER_KV, "duckdb", *TIME_SERIES))
+    parser.add_argument(
+        "backend",
+        choices=(*multi_client.PILOT, *multi_client.CONTAINER_KV, *multi_client.ARCADE_KV, "duckdb", *TIME_SERIES),
+    )
     parser.add_argument("--clients", type=int, choices=multi_client.COUNTS, nargs="+", default=multi_client.COUNTS)
     parser.add_argument("--inside", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--bind-store", action="store_true", help=argparse.SUPPRESS)
@@ -546,9 +567,9 @@ def main():
     args = parser.parse_args()
     if (args.tpcc_full or args.lane_retries) and not args.tpcc_warehouses:
         parser.error("--tpcc-full and --lane-retries require --tpcc-warehouses")
-    if args.backend != "arangodb" and bool(args.time_series) != (args.backend in TIME_SERIES):
+    if args.backend not in ("arangodb", *ARCADE_TS) and bool(args.time_series) != (args.backend in TIME_SERIES):
         parser.error("--time-series requires TimescaleDB, ArangoDB, served ArcadeDB or served SurrealDB")
-    if args.backend in ARCADE_TS and args.time_series not in ("read", "append"):
+    if args.backend in ARCADE_TS and args.time_series not in (None, "read", "append"):
         parser.error("ArcadeDB commits each measurement separately, use read or append")
     if args.lifecycle and args.backend != "postgresql":
         parser.error("--lifecycle requires postgresql")
@@ -564,7 +585,13 @@ def main():
     if args.bind_store and not args.inside:
         parser.error("--bind-store is internal")
     if args.store_parent is not None and (
-        args.inside or not (args.tpch_dir or args.tpch_streams or args.tpcc_warehouses or args.backend in RESTART)
+        args.inside
+        or not (
+            args.tpch_dir
+            or args.tpch_streams
+            or args.tpcc_warehouses
+            or args.backend in (*RESTART, *multi_client.ARCADE_KV)
+        )
     ):
         parser.error("--store-parent requires a host table or a supported restart pilot")
     if args.tpch_dir is not None or args.tpch_streams is not None:
@@ -578,6 +605,10 @@ def main():
     _, engines = multi_client.kv_modules()
     engines.tl.install_term_handlers()
     if args.inside:
+        if args.backend == "arcadedb_jvm":
+            # Keep AOT cache diagnostics off the JSON control channel through JVM shutdown.
+            sys.stdout = os.fdopen(os.dup(1), "w", encoding="utf-8")
+            os.dup2(2, 1)
         return inside(args)
     mask = os.environ.get(hostjob.HELPER_CPUS_ENV) or ",".join(map(str, sorted(os.sched_getaffinity(0))))
     if hostjob.CELL_CORES_ENV not in os.environ:

@@ -930,8 +930,9 @@ def sql_positional(sql, params):
 class ArcadeEmbeddedSession(ArcadeSession):
     """The clients are threads of one process that shares one open database (the engine allows one process per database directory)."""
 
-    def __init__(self, db):
+    def __init__(self, db, *, retry=True):
         self.db = db
+        self.retry = retry
 
     def read(self, key):
         d = self.db.lookup_by_key(
@@ -953,7 +954,10 @@ class ArcadeEmbeddedSession(ArcadeSession):
             with self.db.transaction():
                 self.db.command("sql", q, *args)
 
-        retry_conflict(once)
+        if self.retry:
+            retry_conflict(once)
+        else:
+            once()
 
 
 def arcade_server_session(url, db, user, password):
@@ -964,10 +968,12 @@ class ArcadeServerSession(ArcadeSession):
     """One client of the server: SQL over HTTP, named parameters. A write is `POST /api/v1/command/<db>` (one command is one transaction); a read is `POST /api/v1/query/<db>`, the server's endpoint
     for statements that do not change data (the time-series lane reads the same way, #879)."""
 
-    def __init__(self, url, db, auth):
+    def __init__(self, url, db, auth, *, retry=True, http=None):
         import lean_http
 
-        self.http, self.url = lean_http.LeanSession(), f"{url}/api/v1/command/{db}"
+        self.retry = retry
+        self.http = http if http is not None else lean_http.LeanSession()
+        self.url = f"{url}/api/v1/command/{db}"
         self.query_url = f"{url}/api/v1/query/{db}"
         self.http.auth = auth
 
@@ -975,10 +981,11 @@ class ArcadeServerSession(ArcadeSession):
         def once():
             r = self.http.post(url, json={"language": language, "command": sql, "params": params or {}})
             if r.status_code >= 300:
-                raise RuntimeError(f"HTTP {r.status_code}: {r.text[:300]}")
+                detail = r.text[:300] if self.retry else r.text
+                raise RuntimeError(f"HTTP {r.status_code}: {detail}")
             return r.json().get("result", [])
 
-        return retry_conflict(once)
+        return retry_conflict(once) if self.retry else once()
 
     def run(self, sql, params=None, language="sql"):
         return self._post(self.url, sql, params, language)

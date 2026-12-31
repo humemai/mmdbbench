@@ -85,6 +85,19 @@ The ArangoDB and SurrealDB servers run only in the shared pilot. Both verify the
 
 By default the launcher uses the current CPU affinity and runs one, two, and four clients. Set `MMDB_HELPER_CPUS` to the common CPU list when testing a particular core type. Use `--clients 1` for a short check. PostgreSQL is a separate control. SurrealDB embedded shares one SDK handle. Check `peak_in_flight` for overlapping requests. This pilot does not time the workload, test crash recovery, or change the registered studies.
 
+### ArcadeDB key-value checks
+
+Run each embedded build in its own environment. The threads share one database handle. On the servers each thread owns an HTTP session. The pilot disables application retries and request replay. The ordinary key-value workload keeps its existing retry policy.
+
+```sh
+MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with arcadedb==26.12.1.post1 python -I experiments/shared_pilot.py arcadedb
+MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with arcadedb-jvm==26.12.1.post1 python -I experiments/shared_pilot.py arcadedb_jvm
+MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with requests==2.34.2 python -I experiments/shared_pilot.py arcadedb_server
+MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with requests==2.34.2 python -I experiments/shared_pilot.py arcadedb_server_native
+```
+
+A client stops at its first error. A conflict fails that trial and the command exits nonzero after the remaining fresh stores. Each client writes a different field even when targeting the same key. This lets the pilot check the state implied by acknowledged writes both before and after reopening the database or restarting the server. A matching snapshot after a conflict does not turn it into a pass. For a write with an unknown outcome, such as a lost reply, both snapshot comparisons are indeterminate (`null`). Keep `conflicts`, `unfinished`, and the two snapshot checks with the trace.
+
 ## One budget for the whole test
 
 Use one CPU quota and one memory ceiling for the driver, all clients, and every database service together, at every client count. Linux schedules the processes within that budget. Either side can use spare capacity. Adding a connection or a service must not increase the allowance. Apply this rule to every database and workload in an equal-budget comparison.
@@ -119,7 +132,7 @@ Each row counts deployments in one suite of the [small study](../research/studie
 | `table` | OLAP | 7 | 4 | 4 |
 | `document` | OLTP | 11 | 11 | 1 |
 | `document` | OLAP | 11 | 2 | 2 |
-| `kv` | YCSB | 10 | 10 | 6 |
+| `kv` | YCSB | 10 | 10 | 10 |
 | `lifecycle` | steady state | 10 | 3 | 3 |
 | `ts` | time series | 11 | 11 | 11 |
 | `text` | search | 10 | 10 | 2 |
@@ -130,7 +143,7 @@ Each row counts deployments in one suite of the [small study](../research/studie
 | `graph_snb_bi` | SNB BI | 10 | 2 | 2 |
 | `cross_model` | linked | 10 | 1 | 1 |
 | `vector` | vector | 11 | 2 | 2 |
-| Total | | 151 | 71 | 47 |
+| Total | | 151 | 71 | 51 |
 
 The table analytics row counts the [stand-in and SF1 checks](#concurrent-table-analytics) for SQLite, PostgreSQL, HumemDB embedded, and DuckDB. The separate HumemDB HTTP checks and the PostgreSQL key-value pilot fall outside this roster.
 

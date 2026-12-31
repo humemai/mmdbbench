@@ -67,6 +67,7 @@ TPCC_PILOT = ("sqlite", "humemdb", "duckdb", "surrealdb_embedded")
 DEADLINE = 5
 PILOT = ("sqlite", "humemdb", "humemdb_http", "redis", "postgresql", "surrealdb_embedded")
 CONTAINER_KV = ("surrealdb", "arangodb")
+ARCADE_KV = ("arcadedb", "arcadedb_jvm")
 ARCADE_TS = ("arcadedb_embedded", "arcadedb_embedded_native")
 ARCADE_TS_SERVER = ("arcadedb_server", "arcadedb_server_native")
 READ_ONLY = {"OLAP", "LSQB", "SNB BI"}
@@ -186,7 +187,7 @@ def matrix():
                     missing = "G01-G05 point reads"
                 text = lane == "text" and backend in ("humemdb", "sqlite")
                 checked = f"{reads}, {writes}" if time_series or vector or linked or lifecycle else "unverified"
-                if lane == "kv" and backend in (*PILOT, *CONTAINER_KV):
+                if lane == "kv" and backend in (*PILOT, *CONTAINER_KV, *ARCADE_KV, *ARCADE_TS_SERVER):
                     checked = "read, disjoint update, hot row update"
                 elif (lane, suite) == ("table", "OLTP") and backend in TPCC_PILOT:
                     checked = "TPC-C mix (fixture)"
@@ -213,6 +214,8 @@ def matrix():
                     "inapplicable": "writes" if suite in READ_ONLY or view_repeat else "",
                     "client_model": "threads, shared handle"
                     if arcade_ts and backend in ARCADE_TS
+                    else "processes by default, threads for the pilot, independent sessions"
+                    if lane == "kv" and backend in ARCADE_TS_SERVER
                     else (
                         {"duckdb": "threads, independent cursors", "surrealdb_embedded": "threads, shared handle"}.get(
                             backend, "threads, independent sessions"
@@ -876,6 +879,7 @@ def run_trial(
     deadline_s=None,
     checkpoints=None,
     checkpoint_diff=None,
+    conflict=None,
 ):
     """Optional checkpoints require one request per client per round and a common state after it."""
     if checkpoints is not None and any(len(stream) != len(checkpoints) for stream in streams):
@@ -923,7 +927,7 @@ def run_trial(
                                 request["action"] = action
                         result = "success"
                     except Exception as exc:
-                        result = "error"
+                        result = "conflict" if conflict and conflict(exc) else "error"
                         sqlite_name = getattr(exc, "sqlite_errorname", "") or ""
                         # The pinned HumemDB binding has no sqlite_errorname. Match its SQLite diagnostics only.
                         humemdb_busy = (

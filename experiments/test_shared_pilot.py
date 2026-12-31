@@ -116,6 +116,13 @@ def test_served_surreal_refuses_image_override(monkeypatch, name):
         pilot.launch(Namespace(backend="surrealdb_server", time_series="windows"), None, "0,1")
 
 
+@pytest.mark.parametrize("name", ["TABLELANES_ARANGO_IMAGE", "KV_ARANGODB_IMAGE"])
+def test_arango_time_series_refuses_image_override(monkeypatch, name):
+    monkeypatch.setenv(name, "other")
+    with pytest.raises(ValueError, match="pinned ArangoDB"):
+        pilot.launch(Namespace(backend="arangodb", time_series="windows"), None, "0,1")
+
+
 def test_time_series_pilot_refuses_image_override(monkeypatch):
     monkeypatch.setenv("TSLANE_TIMESCALE_IMAGE", "other")
     with pytest.raises(ValueError, match="pinned TimescaleDB"):
@@ -150,9 +157,17 @@ def test_restart_checks_host_identities_before_approval(monkeypatch, streams, ch
     assert child.stdin.getvalue() == "ok\n" * (1 if error else 2)
 
 
-@pytest.mark.parametrize("backend", ["humemdb_http", "surrealdb", "arangodb", "surrealdb_server"])
-def test_restart_requires_second_approval(monkeypatch, capsys, backend):
-    ts = "windows" if backend == "surrealdb_server" else None
+@pytest.mark.parametrize(
+    "backend,ts",
+    [
+        ("humemdb_http", None),
+        ("surrealdb", None),
+        ("arangodb", None),
+        ("surrealdb_server", "windows"),
+        ("arangodb", "ordered"),
+    ],
+)
+def test_restart_requires_second_approval(monkeypatch, capsys, backend, ts):
     args = Namespace(backend=backend, clients=[1], time_series=ts)
     messages = []
     for mode, *_ in [(ts,)] if ts else pilot.multi_client.plans(1):

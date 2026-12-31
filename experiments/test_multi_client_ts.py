@@ -293,6 +293,30 @@ def test_reopen_failure_includes_server_exit(monkeypatch, tmp_path):
     assert row["errors"] == ["reopen check: ConnectionError: lost connection", "server exit -9"]
 
 
+def test_arango_counts_share_one_statement():
+    calls = []
+
+    def query(statement):
+        calls.append(statement)
+        return [[3, 5]]
+
+    engine = SimpleNamespace(schema=SimpleNamespace(m=["mem", "cpu"]), aql=query)
+    client = ts.ArangoSession(engine, None)
+    check = ts.CountCheck("unused", (1, 3), (3, 5))
+    assert client.update(0, check) == "after"
+    assert calls == ["RETURN [LENGTH(FOR d IN `cpu` RETURN 1), LENGTH(FOR d IN `mem` RETURN 1)]"]
+
+
+@pytest.mark.parametrize("other", [True, None, 0])
+def test_arango_requires_explicit_bounded_sync_on_every_collection(other):
+    def collection(name):
+        return SimpleNamespace(properties=lambda: {"sync": False} if name == "cpu" else {"sync": other})
+
+    engine = SimpleNamespace(schema=SimpleNamespace(m=["cpu", "mem"]), db=SimpleNamespace(collection=collection))
+    with pytest.raises(ValueError, match="collection sync"):
+        ts.arango_settings(engine)
+
+
 def test_served_surreal_retains_cleanup_and_does_not_retry(monkeypatch, tmp_path):
     calls = []
 
@@ -315,7 +339,7 @@ def test_served_surreal_retains_cleanup_and_does_not_retry(monkeypatch, tmp_path
     monkeypatch.setattr(ts, "version", lambda package: "3.0.0")
     cell = SimpleNamespace(memory_mib=2048, store_dir=tmp_path)
     with pytest.raises(RuntimeError, match="transaction conflict") as exc:
-        next(ts.surreal_pilot("surrealdb_server", 1, cell=cell, mode="append"))
+        next(ts.served_pilot("surrealdb_server", 1, cell=cell, mode="append"))
     assert exc.value.__notes__ == ["server exit -9"]
     assert len(calls) == 1
 

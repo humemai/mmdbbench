@@ -160,6 +160,7 @@ def matrix():
                     "timescaledb",
                     "surrealdb_embedded",
                     "surrealdb_server",
+                    "arangodb",
                 )
                 if time_series:
                     reads = "time windows on fixed and changing data (stand-in)"
@@ -505,29 +506,24 @@ def _arango_client(url):
 
 
 @contextmanager
-def arango_server(root, count, cleanup_errors, cell):
+def arango_database(root, initialize, cleanup_errors, cell, database):
     """Run the pinned server directly with a private data directory per trial."""
     import requests
 
-    data, engines = kv_modules()
+    _, engines = kv_modules()
     common = engines.arango_common
     cores = hostjob.cell_cores()
     env = common.server_env(cores, cell.memory_mib / 1024)
     auth = dict(username="root", password=engines.ARANGO_PASSWORD)
     url = "http://127.0.0.1:8529"
-    sync = engines.ARANGO_SYNC["bounded"]
 
     @contextmanager
     def connect():
         with closing(_arango_client(url)) as cx:
-            db = cx.db(engines.ARANGO_DB, **auth, verify=True)
-            col = db.collection(data.TABLE)
-            if col.properties().get("sync") is not sync:
-                raise RuntimeError("unexpected ArangoDB waitForSync")
-            yield engines.ArangoSession(cx, db, col), id(cx)
+            yield cx, cx.db(database, **auth, verify=True)
 
     paths = ["--database.directory", str(root / "db"), "--javascript.app-path", str(root / "apps")]
-    if count:
+    if initialize:
         (root / "db").mkdir()
         (root / "apps").mkdir()
         # Use the image's initializer with the same paths as the final process.
@@ -566,10 +562,29 @@ def arango_server(root, count, cleanup_errors, cell):
         if info.get("options", info).get("rocksdb.sync-interval") != engines.ARANGO_SYNC_INTERVAL_MS:
             raise RuntimeError("unexpected ArangoDB RocksDB sync interval")
         cell.check(server.pid)
-        if count:
+        if initialize:
             with closing(_arango_client(url)) as cx:
-                cx.db("_system", **auth).create_database(engines.ARANGO_DB)
-                cx.db(engines.ARANGO_DB, **auth).create_collection(data.TABLE, sync=sync)
+                cx.db("_system", **auth).create_database(database)
+        yield connect
+
+
+@contextmanager
+def arango_server(root, count, cleanup_errors, cell):
+    data, engines = kv_modules()
+    sync = engines.ARANGO_SYNC["bounded"]
+    with arango_database(root, bool(count), cleanup_errors, cell, engines.ARANGO_DB) as open_db:
+
+        @contextmanager
+        def connect():
+            with open_db() as (cx, db):
+                col = db.collection(data.TABLE)
+                if col.properties().get("sync") is not sync:
+                    raise RuntimeError("unexpected ArangoDB waitForSync")
+                yield engines.ArangoSession(cx, db, col), id(cx)
+
+        if count:
+            with open_db() as (_, db):
+                db.create_collection(data.TABLE, sync=sync)
             with connect() as (loader, _):
                 for _, key, values in data.iter_records(count):
                     loader.insert(key, dict(zip(data.FIELDS, values)))

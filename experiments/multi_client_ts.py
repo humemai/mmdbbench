@@ -22,6 +22,7 @@ import time_series_data as data  # noqa: E402
 VERSIONS = {"sqlite": sqlite_pin.VERSION, "humemdb": humemdb_pin.VERSION, "duckdb": "2.0.1"}
 SURREAL = "surrealdb_embedded"
 SERVED = "surrealdb_server"
+ARANGO = "arangodb"
 PROFILES = {"read": "smoke", "append": "micro"}
 
 
@@ -265,25 +266,56 @@ def surreal_sessions(root, schema, queries):
         )
 
 
+class ArangoSession(Session):
+    def update(self, key, step):
+        if isinstance(step, CountCheck):
+            # One AQL statement gives all measurements the same read snapshot.
+            counts = ", ".join(f"LENGTH(FOR d IN `{m}` RETURN 1)" for m in sorted(self.engine.schema.m))
+            (row,) = self.engine.aql(f"RETURN [{counts}]")
+            return step.check(row)
+        return super().update(key, step)
+
+
+def arango_settings(engine):
+    sync = {m: engine.db.collection(m).properties().get("sync") for m in engine.schema.m}
+    if not sync or any(v is not False for v in sync.values()):
+        raise ValueError(f"unexpected ArangoDB collection sync settings: {sync}")
+    # arango_database checks the server interval on every start.
+    _, engines = driver.kv_modules()
+    return {"waitForSync": False, "rocksdb.sync-interval": engines.ARANGO_SYNC_INTERVAL_MS}
+
+
 @contextmanager
-def served_sessions(root, schema, queries, cell):
-    sdk = version("surrealdb")
-    if sdk != "3.0.0":
-        raise ValueError(f"unexpected SurrealDB SDK: {sdk}")
+def served_sessions(root, schema, queries, cell, backend):
+    arango = backend == ARANGO
+    package, pin = ("python-arango", "8.4.0") if arango else ("surrealdb", "3.0.0")
+    sdk = version(package)
+    if sdk != pin:
+        raise ValueError(f"unexpected {package} version: {sdk}")
 
     @contextmanager
-    def opened():
+    def opened(initialize):
         errors = []
+        service = (
+            driver.arango_database(root, initialize, errors, cell, ENGINES[ARANGO].DBNAME)
+            if arango
+            else driver.surreal_sockets(root, errors, cell, "timeseries")
+        )
         try:
-            with driver.surreal_sockets(root, errors, cell, "timeseries") as socket:
+            with service as socket:
 
                 @contextmanager
                 def connect():
-                    with socket() as cx:
-                        engine = SurrealServer(durability="bounded", mem_gb=cell.memory_mib / 1024)
-                        engine.cx = engine.db = cx
+                    with socket() as handle:
+                        cls = ENGINES[ARANGO] if arango else SurrealServer
+                        engine = cls(durability="bounded", mem_gb=cell.memory_mib / 1024)
                         engine.schema = schema
-                        yield SurrealSession(engine, queries), id(cx)
+                        if arango:
+                            engine.client, engine.db = handle
+                            yield ArangoSession(engine, queries), id(engine.client)
+                        else:
+                            engine.cx = engine.db = handle
+                            yield SurrealSession(engine, queries), id(handle)
 
                 yield connect
         except BaseException as exc:
@@ -295,32 +327,26 @@ def served_sessions(root, schema, queries, cell):
 
     @contextmanager
     def reopen():
-        with opened() as connect, connect() as verify:
+        with opened(False) as connect, connect() as verify:
+            if arango:
+                arango_settings(verify[0].engine)
             yield verify
 
-    with opened() as connect:
+    with opened(True) as connect:
         with connect() as (loader, _):
             owner = loader.engine
             server = owner.db.version()
-            if server != "surrealdb-4.1.4":
-                raise ValueError(f"unexpected SurrealDB server: {server}")
+            if server != ("3.12.15" if arango else "surrealdb-4.1.4"):
+                raise ValueError(f"unexpected {backend} server: {server}")
             owner.create_schema(schema, with_indexes=False)
             owner.ingest(data.prepare_batches(data.files_of(root), 10_000))
-        yield (
-            connect,
-            reopen,
-            {
-                "version": server,
-                "packages": {"surrealdb": sdk},
-                "sync": "1s",
-                "lastpoint": owner.FORMS["lastpoint"][0],
-            },
-        )
+            settings = arango_settings(owner) if arango else {"sync": "1s", "lastpoint": owner.FORMS["lastpoint"][0]}
+        yield connect, reopen, {"version": server, "packages": {package: sdk}, **settings}
 
 
-def surreal_pilot(backend, clients, *, cell, mode):
-    if backend != SERVED or clients not in driver.COUNTS or mode not in (*PROFILES, "ordered", "windows"):
-        raise ValueError("unsupported SurrealDB trial")
+def served_pilot(backend, clients, *, cell, mode):
+    if backend not in (SERVED, ARANGO) or clients not in driver.COUNTS or mode not in (*PROFILES, "ordered", "windows"):
+        raise ValueError("unsupported served time-series trial")
     with tempfile.TemporaryDirectory(dir=cell.store_dir or "/tmp") as work:
         result = trial(Path(work) / "fixture", backend, mode, clients, cell=cell)
     yield dict(result, restart_verified=result["reopened_verified"])
@@ -512,8 +538,8 @@ def trial(root, backend, mode, clients, *, cell=None, open_pg=None):
     try:
         if backend == "timescaledb":
             sessions = timescale_store(root, schema, initial, queries, cell, open_pg)
-        elif backend == SERVED:
-            sessions = served_sessions(root, schema, queries, cell)
+        elif backend in (SERVED, ARANGO):
+            sessions = served_sessions(root, schema, queries, cell, backend)
         else:
             sessions = store(root, backend, mode, schema, initial, queries)
         with sessions as (connect, reopen, settings):
@@ -554,7 +580,7 @@ def trial(root, backend, mode, clients, *, cell=None, open_pg=None):
     result["ok"] = result["ok"] and reopened is True and result["final_snapshots_verified"] == clients
     return {
         "backend": backend,
-        "version": settings["version"] if backend in ("timescaledb", SURREAL, SERVED) else VERSIONS[backend],
+        "version": settings["version"] if backend in ("timescaledb", SURREAL, SERVED, ARANGO) else VERSIONS[backend],
         **({"settings": settings} if settings else {}),
         "lane": "time_series",
         "cell": mode,

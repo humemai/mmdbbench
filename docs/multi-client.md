@@ -255,7 +255,7 @@ MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with 'psy
 
 ### Time-series queries and appends
 
-SQLite and HumemDB use separate connections to the same store. DuckDB uses one cursor per thread in a single process, with a shared worker pool and the lane’s memory setting for a 2 GiB cell. The pilot closes the database before reopening the file to check the final state. For reads, clients start at different positions in the query list and check every answer against the generated reference. For writes, clients divide the append steps among themselves. Each step adds a disjoint batch. If every call succeeds, all connections check the final table digests and a fresh connection checks them again after reopening. The `reopened_verified` field is `null` when the trial stops short and `false` when the reopen check fails.
+SQLite and HumemDB use separate connections to the same store. DuckDB uses one cursor per thread in a single process, with a shared worker pool and the lane’s memory setting for a 2 GiB cell. The pilot closes the database before reopening the file to check the final state. For reads, clients start at different positions in the query list and check every answer against the generated reference. For writes, clients divide the append steps among themselves. Each step adds a disjoint batch. If every call succeeds, all connections check the final table digests and a fresh connection checks them again after reopening. The `reopened_verified` field is `null` if the trial stops short or the database fails to close. It is `false` if the reopen check runs and fails.
 
 ```sh
 uv run --no-project --with sqlean.py==3.55.0 python -I experiments/multi_client_ts.py --backend sqlite --clients 1 2 4

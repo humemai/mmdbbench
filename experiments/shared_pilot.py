@@ -41,6 +41,8 @@ SERVED = {
 DOCUMENT_SERVERS = ("postgresql", "mongodb")
 DOCUMENT_PILOTS = ("surrealdb", "surrealdb_embedded", *DOCUMENT_SERVERS)
 MEMORY_MIB = 2048
+# The names of the graph lane's embedded ArcadeDB arms, which only `--graph-suite` runs.
+GRAPH_ARCADE_EMBEDDED = ("arcadedb_embedded", "arcadedb_embedded_native", "arcadedb_embedded_nogav")
 
 
 class Cell:
@@ -144,6 +146,11 @@ def inside(args):
         import multi_client_text_reads
 
         pilot = multi_client_text_reads.cell_pilot
+    elif graph and getattr(args, "graph_suite", None):
+        import multi_client_graph_queries
+
+        pilot = multi_client_graph_queries.container_pilot
+        kwargs["suite"] = args.graph_suite
     elif graph:
         import multi_client_graph
 
@@ -267,6 +274,8 @@ def create_command(args, engines, mask, store=None, *, libraries=None):
         "pgvector": "psycopg",
         "qdrant": "qdrant-client",
         "mongodb": "pymongo",
+        **dict.fromkeys(("arcadedb_embedded", "arcadedb_embedded_nogav"), "arcadedb-jvm"),
+        "arcadedb_embedded_native": "arcadedb",
     }.get(args.backend, "humemdb")
     packages = Path(distribution(wheel).locate_file("")).resolve()
     if (
@@ -297,6 +306,8 @@ def create_command(args, engines, mask, store=None, *, libraries=None):
             mounts = ["--shm-size", str(engines.tl.PG_TABLE_SHM_BYTES)]
     elif getattr(args, "graph", False):
         flags = ["--graph"]
+        if getattr(args, "graph_suite", None):
+            flags += ["--graph-suite", args.graph_suite]
         if args.backend == "neo4j":
             # Neo4j resolves its own host name, which a container without a network cannot.
             mounts = ["--hostname", "localhost"]
@@ -442,6 +453,10 @@ def relay(child, cid, args, mask):
     def modes(count):
         if text:
             return ("read", "T09", "T10", "T11")
+        if graph and getattr(args, "graph_suite", None):
+            import multi_client_graph_queries
+
+            return ((multi_client_graph_queries.cell_name(args.graph_suite), "read"),)
         if graph:
             import multi_client_graph
 
@@ -509,7 +524,9 @@ def relay(child, cid, args, mask):
         # A failed shutdown can prevent the second check. Keep its failure and the original budget receipt.
         if (row["ok"] or transactions or row.get("restart_verified")) and len(evidence) != checks:
             raise ValueError("missing or extra budget checks")
-        if fresh_store(args) and not evidence:
+        # A graph query trial whose database failed to load or start sent nothing, so it may have no receipt.
+        unstarted = bool(getattr(args, "graph_suite", None)) and not row["ok"] and row.get("planned") == 0
+        if fresh_store(args) and not evidence and not unstarted:
             raise ValueError("missing or extra budget checks")
         restarts = args.backend in RESTART or (document and args.backend in DOCUMENT_SERVERS)
         if row["ok"] and restarts and row.get("restart_verified") is not True:
@@ -564,6 +581,17 @@ def launch(args, engines, mask):
         "GRAPHLANES_NEO4J_IMAGE" in os.environ or "DOCLANES_SURREALDB_IMAGE" in os.environ
     ):
         raise ValueError("the graph pilot requires the pinned images")
+    if getattr(args, "graph_suite", None) and any(
+        name in os.environ
+        for name in (
+            "KV_ARCADEDB_IMAGE",
+            "KV_ARANGODB_IMAGE",
+            "KV_SURREALDB_IMAGE",
+            "TABLELANES_ARANGO_IMAGE",
+            "TABLELANES_SURREALDB_IMAGE",
+        )
+    ):
+        raise ValueError("the graph query pilot requires the pinned images")
     if getattr(args, "document", False) and (
         (args.backend == "postgresql" and "TABLELANES_PG_IMAGE" in os.environ)
         or (args.backend == "mongodb" and "DOCLANES_MONGO_IMAGE" in os.environ)
@@ -677,6 +705,7 @@ def main():
             "duckdb",
             "neo4j",
             "mongodb",
+            *GRAPH_ARCADE_EMBEDDED,
             *TIME_SERIES,
             *VECTOR,
         ),
@@ -690,6 +719,9 @@ def main():
     )
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--graph", action="store_true", help="check Neo4j or SurrealDB graph reads")
+    parser.add_argument(
+        "--graph-suite", choices=("lsqb", "snb", "snb-bi"), help="with --graph, check the reads of this suite"
+    )
     group.add_argument("--document", action="store_true", help="check document reads and writes")
     group.add_argument("--text", action="store_true", help="check SurrealDB or ArangoDB text searches and writes")
     group.add_argument(
@@ -718,8 +750,15 @@ def main():
         parser.error(f"--document requires one of {', '.join(DOCUMENT_PILOTS)}")
     if args.backend == "mongodb" and not args.document:
         parser.error("mongodb requires --document")
-    if args.graph and args.backend not in ("neo4j", "surrealdb_embedded", "surrealdb_server"):
+    if args.graph_suite:
+        import multi_client_graph_queries
+
+        if not args.graph or args.backend not in multi_client_graph_queries.backends(args.graph_suite):
+            parser.error("--graph-suite requires --graph and a database of that suite")
+    elif args.graph and args.backend not in ("neo4j", "surrealdb_embedded", "surrealdb_server"):
         parser.error("--graph requires neo4j, surrealdb_embedded or surrealdb_server")
+    if args.backend in GRAPH_ARCADE_EMBEDDED and not args.graph_suite:
+        parser.error("the embedded ArcadeDB graph arms require --graph-suite")
     if args.backend == "neo4j" and not args.graph:
         parser.error("neo4j requires --graph")
     if args.text and args.backend not in ("surrealdb", "surrealdb_embedded", "arangodb"):
@@ -774,7 +813,7 @@ def main():
     _, engines = multi_client.kv_modules()
     engines.tl.install_term_handlers()
     if args.inside:
-        if args.backend == "arcadedb_jvm":
+        if args.backend in ("arcadedb_jvm", *GRAPH_ARCADE_EMBEDDED):
             # Keep AOT cache diagnostics off the JSON control channel through JVM shutdown.
             sys.stdout = os.fdopen(os.dup(1), "w", encoding="utf-8")
             os.dup2(2, 1)

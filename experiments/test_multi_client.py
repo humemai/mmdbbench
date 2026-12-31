@@ -50,6 +50,7 @@ def test_matrix_matches_kit_deployments():
         "arcadedb_embedded_native",
         "arcadedb_server",
         "arcadedb_server_native",
+        "arcadedb_embedded_nogav",
         "sqlite_vec1",
         "pgvector",
         "qdrant",
@@ -109,6 +110,16 @@ def test_matrix_matches_kit_deployments():
         ("graph", "OLAP", "surrealdb_server"): "G06-G09 (micro)",
         ("graph_lsqb", "LSQB", "humemdb"): "LSQB Q1-Q9 (smoke)",
         ("graph_lsqb", "LSQB", "ladybugdb"): "LSQB Q1-Q9 (smoke)",
+        **{
+            (lane, suite, backend): reads
+            for lane, suite, reads in (
+                ("graph_lsqb", "LSQB", "LSQB Q1-Q9 (smoke)"),
+                ("graph_snb", "SNB interactive", "IC1-IC14 and IS1-IS7 (micro)"),
+                ("graph_snb_bi", "SNB BI", "BI1-BI20 (micro)"),
+            )
+            for backend in pilot.GRAPH_QUERIES
+            if lane == "graph_lsqb" or not backend.endswith("_nogav")
+        },
         ("vector", "vector", "sqlite_vec1"): "indexed L2 search (synthetic), disjoint add, replace, delete",
         ("vector", "vector", "humemdb"): "indexed L2 search (synthetic), disjoint add, replace, delete",
         ("vector", "vector", "pgvector"): "indexed L2 search (synthetic), disjoint add, replace, delete",

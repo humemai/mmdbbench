@@ -55,7 +55,8 @@ def test_missing_transfer_with_correct_total(monkeypatch):
     assert any("snapshot mismatch after round 0" in e for e in result["errors"])
 
 
-def test_loss_on_reopen(monkeypatch):
+@pytest.mark.parametrize("fail_open", [False, True])
+def test_loss_on_reopen(monkeypatch, fail_open):
     pytest.importorskip("sqlean")
     cls = life.ENGINES["sqlite"]
     original = cls.open
@@ -66,9 +67,14 @@ def test_loss_on_reopen(monkeypatch):
         info = original(self, create=create)
         opens += 1
         if opens == 3:  # setup, one client, then a fresh connection
+            if fail_open:
+                raise RuntimeError("unavailable")
             self.cx.execute("DELETE FROM ledger")
         return info
 
     monkeypatch.setattr(cls, "open", lose_ledger)
     result = life.pilot("sqlite", 1)
-    assert not result["ok"] and result["errors"] == ["reopened snapshot mismatch"]
+    reason = "RuntimeError: unavailable" if fail_open else "ValueError: reopened snapshot mismatch"
+    assert not result["ok"] and result["errors"] == [f"reopen check: {reason}"]
+    assert result["trace"] and result["successful"] == result["planned"]
+    assert not result["reopened_verified"]

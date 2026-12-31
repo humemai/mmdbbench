@@ -15,6 +15,9 @@ import sqlite_pin  # noqa: E402
 ENGINES = driver.small_pass.registry("lifecycle")
 import lifecycle_data as data  # noqa: E402
 
+sys.path.insert(0, str(Path(__file__).resolve().parent / "table_lanes"))
+import table_engines  # noqa: E402
+
 VERSIONS = {"sqlite": sqlite_pin.VERSION, "humemdb": humemdb_pin.VERSION}
 DURABILITY = "bounded"
 
@@ -84,7 +87,7 @@ def pilot(backend, clients):
                     DURABILITY
                 ):
                     raise ValueError(f"unexpected lifecycle deployment: {info}")
-                yield Session(engine), id(engine.cx)
+                yield Session(engine), engine.cx
             finally:
                 engine.close()
 
@@ -96,10 +99,13 @@ def pilot(backend, clients):
         )
         reopened = False
         if result["ok"]:
-            with connect() as (session, _):
-                reopened = driver.snapshot(session) == checkpoints[-1]
-            if not reopened:
-                result["errors"].append("reopened snapshot mismatch")
+            try:
+                with connect() as (session, _):
+                    if driver.snapshot(session) != checkpoints[-1]:
+                        raise ValueError("reopened snapshot mismatch")
+                reopened = True
+            except Exception as exc:
+                result["errors"].append(f"reopen check: {type(exc).__name__}: {exc}")
                 result["ok"] = False
     return dict(
         result,
@@ -119,6 +125,7 @@ def main():
     parser.add_argument("--backend", choices=VERSIONS, required=True)
     parser.add_argument("--clients", type=int, choices=driver.COUNTS, nargs="+", default=driver.COUNTS)
     args = parser.parse_args()
+    table_engines.install_term_handlers()
     ok = True
     for count in args.clients:
         result = pilot(args.backend, count)

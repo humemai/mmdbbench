@@ -14,6 +14,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import _arcadedb_import as AI  # noqa: E402
+import time_limits  # noqa: E402
 
 
 def _fake(name, **attrs):
@@ -55,7 +56,7 @@ def test_native_first_open_uses_the_registered_heap(reset, monkeypatch, opener):
     kwargs = {"heap_size": "1g", "jvm_args": "-Darcadedb.txWalFlush=1"}
     getattr(AI.load(), opener)(jvm_kwargs=kwargs)
     # The independent durability check must still be able to see a conflicting property.
-    assert seen == ["-Dlog=keep -Darcadedb.txWalFlush=0 -Xmx1g"]
+    assert seen == [f"-Dlog=keep -Darcadedb.txWalFlush=0 -Xmx1g {time_limits.ARCADE_OPTS}"]
 
 
 def test_native_without_a_registered_maximum_preserves_the_environment():
@@ -80,7 +81,8 @@ def test_native_cpu_audit_applies_the_same_heap_before_open(reset, monkeypatch, 
     out = {}
     env = dict(out=out, sys=sys, here=str(tmp_path), threads=lambda: 1, load4=lambda fn: None, range=lambda n: ())
     exec(audit.SCOPE_PROBES["arcadedb-native"], env)
-    assert seen == out["native_heap_args"] == [f"-Xmx{audit.HEAP}"]
+    assert seen == [f"-Xmx{audit.HEAP} {time_limits.ARCADE_OPTS}"]
+    assert out["native_heap_args"] == [f"-Xmx{audit.HEAP}"]
 
 
 def test_new_name_wins_when_both_exist(reset):

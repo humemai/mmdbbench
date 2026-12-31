@@ -5,6 +5,8 @@ import signal
 import tempfile
 import threading
 
+import arcadedb_build
+
 
 def restore_hup(owner):
     # The JVM wheel restores Python's SIGINT and SIGTERM handlers but leaves SIGHUP with HotSpot.
@@ -77,7 +79,7 @@ def server_command(owner, root):
     home = "/home/arcadedb"
     db_root = root / "databases"
     db_root.mkdir(exist_ok=True)
-    flags = owner.java_opts() + f" -Darcadedb.server.databaseDirectory={db_root}"
+    flags = arcadedb_build.with_limits(owner.java_opts()) + f" -Darcadedb.server.databaseDirectory={db_root}"
     if owner.ARCADEDB_BUILD == "jvm":
         cmd = [home + "/bin/server.sh"]
         env = dict(JAVA_OPTS=flags, ARCADEDB_OPTS_GC="", ARCADEDB_PID=str(root / "db.pid"))

@@ -35,6 +35,7 @@ import uuid
 import table_engines as tl
 import memory_peak  # noqa: E402
 import hostjob  # noqa: E402
+import time_limits  # noqa: E402
 import table_mongo_queries as mq
 import table_native as nat
 import table_tpch as tpch
@@ -138,6 +139,7 @@ class MongoEngine(nat.NativeMixin, tl.Engine):
             str(cache_gb(self.mem_gb)),
             "--journalCommitInterval",
             str(JOURNAL_INTERVAL_MS),
+            *time_limits.MONGO_SERVER_ARGS,
         ]
         self.cname = cname  # recorded before the container exists, so close() removes it however `docker run -d` ends
         with tl.term_deferred():

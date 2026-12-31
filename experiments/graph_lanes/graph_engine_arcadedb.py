@@ -533,7 +533,10 @@ class GraphArcadeServer(ArcadeGraphBase):
         r = self._session().post(self.url + path, json=body, timeout=self.wait_s, **kw)
         if r.status_code >= 300:
             raise RuntimeError(f"HTTP {r.status_code} {path}: {r.text[:300]}")
-        return r.json()
+        out = r.json()
+        if out.get("truncated"):
+            raise RuntimeError(f"the server cut the answer at {out.get('limit')} rows (`truncated`)")
+        return out
 
     def run(self, language, text, params=None):
         body = {"language": language, "command": text}

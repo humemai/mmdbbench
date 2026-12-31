@@ -110,6 +110,7 @@ def start(eng, vols, prefix):
         str(cache_gb(eng.mem_gb)),
         "--journalCommitInterval",
         str(JOURNAL_INTERVAL_MS),
+        *time_limits.MONGO_SERVER_ARGS,  # the entrypoint passes these to mongod
     ]
     eng.cname = cname  # recorded before the container exists, so close() removes it however `docker run -d` ends
     with tl.term_deferred():

@@ -1001,7 +1001,10 @@ class ArcadeServerSession(ArcadeSession):
             if r.status_code >= 300:
                 detail = r.text[:300] if self.retry else r.text
                 raise RuntimeError(f"HTTP {r.status_code}: {detail}")
-            return r.json().get("result", [])
+            out = r.json()
+            if out.get("truncated"):
+                raise RuntimeError(f"the server cut the answer at {out.get('limit')} rows (`truncated`)")
+            return out.get("result", [])
 
         return retry_conflict(once) if self.retry else once()
 
@@ -1673,6 +1676,7 @@ class KVMongoDB(KVMixin, tl.Engine):
             str(self.cache_gb()),
             "--journalCommitInterval",
             str(MONGO_JOURNAL_MS),
+            *time_limits.MONGO_SERVER_ARGS,
         ]
         r = subprocess.run(args, capture_output=True, text=True)
         if r.returncode:

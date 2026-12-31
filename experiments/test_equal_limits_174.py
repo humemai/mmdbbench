@@ -4,12 +4,22 @@ import ast
 import inspect
 import os
 import sys
+import tempfile
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 HERE = Path(__file__).resolve().parent
-for sub in ("", "table_lanes", "lifecycle_lane", "key_value_lane", "time_series_lane"):
+for sub in (
+    "",
+    "table_lanes",
+    "lifecycle_lane",
+    "key_value_lane",
+    "time_series_lane",
+    "graph_lanes",
+    "text_search_lane",
+):
     sys.path.insert(0, str(HERE / sub))
 
 import hostjob  # noqa: E402
@@ -187,3 +197,142 @@ def test_every_qdrant_server_the_harness_starts_gets_the_query_limit():
     )
     for name in starts:
         assert "time_limits.QDRANT_SERVER_ENV" in (HERE / name).read_text(), name
+
+
+# ------------------------------------------------------------ server settings: MongoDB, ArcadeDB, Elasticsearch
+
+# `audit_cell_cores.py` counts threads and asks no query of a test, so it starts every server as shipped.
+STARTS = {p.relative_to(HERE).as_posix(): p.read_text() for p in SOURCES if p.name != "audit_cell_cores.py"}
+
+
+def test_every_mongodb_server_the_harness_starts_gets_the_query_limit():
+    """MongoDB's own defaults end a transaction after 60 s and wait 5 ms for a lock inside one."""
+    assert time_limits.MONGO_SERVER_ARGS == (
+        "--setParameter",
+        "transactionLifetimeLimitSeconds=300",
+        "--setParameter",
+        "maxTransactionLockRequestTimeoutMillis=300000",
+    )
+    # a start names the `mongod` of the image, or starts the image with MongoDB Search, whose entrypoint passes the arguments on
+    found = {name for name, text in STARTS.items() if '"mongod",' in text or "f\"{vols['state_volume']}" in text}
+    assert found == {
+        "document_lanes/document_engine_mongodb.py",
+        "key_value_lane/key_value_engines.py",
+        "lifecycle_lane/lifecycle_engines.py",
+        "mongo_search_common.py",
+        "multi_client_server_document.py",
+        "table_lanes/table_engine_mongodb.py",
+    }
+    for name in found - {"multi_client_server_document.py"}:
+        assert "*time_limits.MONGO_SERVER_ARGS" in STARTS[name], name
+    # the multi-client server takes the flags of the document lane's class
+    assert '["mongod", *owner.server_flags()' in STARTS["multi_client_server_document.py"]
+    assert '"$@"' in (HERE / "docker-conf" / "mongo-search-entrypoint.sh").read_text()
+
+
+def test_every_arcadedb_server_the_harness_starts_gets_the_query_limit():
+    """ArcadeDB's own defaults wait 5 s for a commit or explicit lock and 30 s in the query queue."""
+    import arcade_pilot
+    import arcadedb_build as ab
+
+    assert time_limits.ARCADE_SETTINGS == {
+        "arcadedb.commitLockTimeout": "300000",
+        "arcadedb.explicitLockTimeout": "300000",
+        "arcadedb.queryQueueTimeout": "300000",
+        "arcadedb.index.buildCommitLockTimeout": "300000",
+    }
+    wanted = {f"-D{k}={v}" for k, v in time_limits.ARCADE_SETTINGS.items()}
+    jvm, native = ab.env_args("jvm", "-Xmx1g"), ab.command_args("native", "-Xmx1g")
+    assert wanted <= set(jvm[1].removeprefix("JAVA_OPTS=").split()) and wanted <= set(native)
+    for build in ab.BUILDS:
+        owner = SimpleNamespace(ARCADEDB_BUILD=build, java_opts=lambda: "-Xmx1g")
+        cmd, env = arcade_pilot.server_command(owner, Path(tempfile.mkdtemp()))
+        assert wanted <= set(cmd) | set(env.get("JAVA_OPTS", "").split()), build
+    for name, text in STARTS.items():  # no start builds its own `JAVA_OPTS` without them
+        for line in text.splitlines():
+            if '"JAVA_OPTS": ' in line or "JAVA_OPTS={" in line:
+                assert "with_limits(" in line, (name, line)
+        if "JAVA_OPTS=flags" in text:
+            assert "flags = arcadedb_build.with_limits(" in text, name
+
+
+@pytest.mark.parametrize("build", ["jvm", "native"])
+def test_every_embedded_arcadedb_start_gets_the_query_limit(build, monkeypatch):
+    import _arcadedb_import
+
+    seen = []
+    lib = SimpleNamespace(
+        __backend__=build,
+        create_database=lambda path, **kw: seen.append(kw["jvm_kwargs"]),
+        open_database=lambda path, **kw: seen.append(kw["jvm_kwargs"]),
+    )
+    monkeypatch.setattr(_arcadedb_import, "_isolate_created", False)
+    monkeypatch.setenv(_arcadedb_import.NATIVE_ENV, "")  # set, so that what the start writes is undone
+    monkeypatch.setattr(_arcadedb_import, "_engine_started", False)
+    _arcadedb_import._wrap(lib)
+    lib.create_database("a")
+    lib.open_database("a", jvm_kwargs={"heap_size": "1g", "jvm_args": "-Darcadedb.txWalFlush=1"})
+    for kw in seen:
+        assert set(time_limits.ARCADE_OPTS.split()) <= set(kw["jvm_args"].split())
+    assert seen[1]["heap_size"] == "1g" and "-Darcadedb.txWalFlush=1" in seen[1]["jvm_args"]
+    if build == "native":
+        assert set(time_limits.ARCADE_OPTS.split()) <= set(os.environ[_arcadedb_import.NATIVE_ENV].split())
+    # every embedded start of the harness goes through `_arcadedb_import.load()`
+    for name, text in STARTS.items():
+        assert not any(line.strip().startswith("import arcadedb_embedded as arcadedb") for line in text.splitlines()), (
+            name
+        )
+
+
+def test_every_elasticsearch_server_the_harness_starts_fails_a_partial_answer():
+    """Elasticsearch's own default answers with a part of the result when a shard fails."""
+    assert time_limits.ELASTIC_SERVER_ENV == {"search.default_allow_partial_results": "false"}
+    found = {name for name, text in STARTS.items() if '"discovery.type=single-node"' in text}
+    assert found == {"document_lanes/document_engine_elasticsearch.py", "text_search_lane/text_search_engines.py"}
+    for name in found:
+        assert "time_limits.ELASTIC_SERVER_ENV.items()" in STARTS[name], name
+
+
+def test_a_cut_arcadedb_answer_is_never_taken_for_the_answer():
+    """The server cuts an answer at 20,000 rows unless the request or the statement says otherwise."""
+    import graph_engine_arcadedb as ge
+    import key_value_engines as ke
+    import lifecycle_engines as le
+    import text_search_engine_arcadedb_server as ts
+    from vector_lane import engines as ve
+
+    out = {"result": [{"a": 1}], "truncated": True, "limit": 20000}
+    reply = SimpleNamespace(status_code=200, json=lambda: out)
+    session = SimpleNamespace(post=lambda *a, **kw: reply)
+    graph = SimpleNamespace(url="", wait_s=1, _session=lambda: session)
+    kv = SimpleNamespace(http=session, retry=False)
+    paths = {
+        "graph": lambda: ge.GraphArcadeServer._post(graph, "/api/v1/command/db", {}),
+        "key_value": lambda: ke.ArcadeServerSession._post(kv, "", "SELECT", None, "sql"),
+        "lifecycle": lambda: le.ArcadeLife.sql(
+            SimpleNamespace(INSERT_ROWS="x", DB="db", _http=lambda *a, **kw: (out, None)), "SELECT 1"
+        ),
+        "vector": lambda: ve.ArcadeServer._sql(SimpleNamespace(DB="db", _http=lambda *a, **kw: out), "SELECT 1"),
+        "text": lambda: ts.TextArcadeServer.run(SimpleNamespace(_http=lambda *a, **kw: out), "SELECT 1"),
+    }
+    for name, ask in paths.items():
+        with pytest.raises(Exception, match="cut the answer at 20000 rows"):
+            ask()
+        out["truncated"] = False
+        ask()
+        out["truncated"] = True
+
+
+def test_a_later_arcadedb_open_without_settings_stays_without_them(monkeypatch):
+    """The running JVM refuses a call whose settings differ from the ones it started with."""
+    import types
+
+    import _arcadedb_import
+
+    seen = []
+    mod = types.SimpleNamespace(__backend__="jvm", create_database=lambda *a, **kw: seen.append(kw), open_database=None)
+    monkeypatch.setattr(_arcadedb_import, "_engine_started", False)
+    _arcadedb_import._wrap(mod)
+    mod.create_database("a", jvm_kwargs={"heap_size": "1g"})
+    mod.create_database("b")
+    assert "jvm_kwargs" in seen[0] and "jvm_kwargs" not in seen[1]

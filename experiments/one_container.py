@@ -1,0 +1,190 @@
+"""One container for one test: the driver and every server process under one CPU quota and one memory ceiling (humemai/mmdbbench#1112).
+
+No image is built for the harness. The container is the database's own pinned image; the uv-managed Python, its environment, the harness folder and the work and data
+folders are bind mounted at the paths they have on the host, so the command that runs inside is the command that ran outside. The server is a child of the driver.
+The pilots (`shared_pilot.py`) take their flags and mounts from here too.
+
+The container shares the host's PID and cgroup namespaces: a process has one PID inside and outside (the foreign-load covariates and the driver's process walks keep
+working), and `cell_budget.check_driver` reads the container's own scope as it reads an embedded test's."""
+
+import json
+import os
+from pathlib import Path
+import re
+import signal
+import subprocess
+
+import hostjob
+import memory_peak
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ID_FILE_ENV = "MMDB_CONTAINER_ID_FILE"  # set in the container: the file `docker run --cidfile` wrote its full ID to
+FORWARDED = re.compile(r"^(MMDB_|HUMEMOPS_JOB$|HUMEMDB|TABLELANES_|[A-Z]*LANE[A-Z]*_|KV_|PYTHON|OMP_|OPENBLAS_|MKL_)")
+# The lane CLIs whose PostgreSQL tests run in one container. They share `table_engines.PostgresEngine`.
+POSTGRES_CLIS = ("table_cli.py", "document_cli.py", "time_series_cli.py", "text_search_cli.py")
+
+
+def image_for(cli, backend):
+    """The image of the one container of a test of `backend` under the lane CLI `cli`, or None when it has not moved into one container."""
+    if backend == "postgresql" and os.path.basename(cli or "") in POSTGRES_CLIS:
+        import table_engines
+
+        return table_engines.PG_IMAGE
+    return None
+
+
+def bind(source, target, *, writable=False):
+    # Docker parses --mount as CSV, including the src= prefix.
+    escaped = str(source).replace('"', '""')
+    mode = "" if writable else ",readonly"
+    return ["--mount", f'type=bind,"src={escaped}",dst={target}{mode}']
+
+
+def confinement(cpus, *, cores=None):
+    """The `docker run` or `docker create` flags of the one container of a test, beside its memory limit (`hostjob.memory_flags`): placement, CPU quota, no
+    privileges, the caller's user."""
+    cpu = list(hostjob.container_cpu_flags(cpus))
+    if cores is not None:  # the driver that launches knows the share; its own environment does not carry it
+        cpu[cpu.index("--cpu-quota") + 1] = str(cores * hostjob.CPU_PERIOD_US)
+    return [
+        *cpu,
+        "--cap-drop=ALL",
+        "--security-opt=no-new-privileges",
+        "--user",
+        f"{os.getuid()}:{os.getgid()}",
+    ]
+
+
+def python_paths(python, run=subprocess.run):
+    """The folders the interpreter `python` needs, as it names them: its environment, its installation and every folder of its `sys.path`."""
+    code = "import json,sys;print(json.dumps([sys.prefix,sys.base_prefix,*[p for p in sys.path[1:] if p]]))"
+    out = run([python, "-c", code], capture_output=True, text=True, check=True).stdout
+    paths = json.loads(out.strip().splitlines()[-1])
+    if os.path.islink(python) and os.path.isabs(os.readlink(python)):
+        paths.append(os.path.dirname(os.path.dirname(os.readlink(python))))  # the path the venv's link names
+    if any(p == "/usr" or p.startswith("/usr/") for p in paths[:2]):
+        raise ValueError(f"{python} is the system's Python: a test in one container needs a uv-managed one")
+    return [p for p in dict.fromkeys(paths) if os.path.isdir(p)]
+
+
+def linked_folders(root, depth=2):
+    """The targets of the links in `root` (to `depth`) that point outside it: a data folder can link into a shared dataset folder."""
+    real, found, level = os.path.realpath(root), [], [root]
+    for _ in range(depth):
+        following = []
+        for folder in level:
+            with os.scandir(folder) as entries:
+                for e in entries:
+                    if e.is_symlink():
+                        target = os.path.realpath(e.path)
+                        if os.path.exists(target) and not Path(target).is_relative_to(real):
+                            found.append(os.readlink(e.path) if os.path.isabs(os.readlink(e.path)) else target)
+                    elif e.is_dir():
+                        following.append(e.path)
+        level = following
+    return list(dict.fromkeys(found))
+
+
+def command(argv, *, image, cidfile, cpus, memory_mib, cores, python, env, rw, ro=(), labels=(), shm_bytes=None):
+    """The `docker run` that runs `argv` (which starts `python`, possibly behind `nice` and `taskset`) as the one container of a test. `env` is the environment the
+    command would have had as a process of the host; the harness's own variables go in. `rw` and `ro` are host folders, mounted at the same paths (`cidfile` is in one
+    of `rw`). The container is
+    kept after it ends (its `State.OOMKilled` is evidence): the caller removes it."""
+    import row_provenance
+
+    mounts = []
+    readable = [HERE, *ro, *(t for f in ro for t in linked_folders(f)), *python_paths(python)]
+    writable = [os.path.abspath(p) for p in rw]
+    for p in dict.fromkeys(os.path.abspath(p) for p in readable):
+        if p not in writable:
+            mounts += bind(os.path.realpath(p), p)
+    for p in dict.fromkeys(writable):
+        mounts += bind(os.path.realpath(p), p, writable=True)
+    inner = {k: v for k, v in env.items() if FORWARDED.match(k)}
+    inner.update(
+        {
+            "HOME": "/tmp",
+            "NO_PROXY": "127.0.0.1",
+            "no_proxy": "127.0.0.1",
+            ID_FILE_ENV: cidfile,
+            hostjob.HELPER_CPUS_ENV: str(cpus),
+        }
+    )
+    commit = row_provenance.harness_commit()
+    if commit:  # the checkout's .git is not in the container
+        inner[row_provenance.ENV] = commit
+    inner.pop(hostjob.DRIVER_SCOPE_ENV, None)  # `adopt` sets it from the container's own ID
+    inner.pop(hostjob.NO_QUOTA_ENV, None)  # the container has a quota
+    return [
+        "docker",
+        "run",
+        *hostjob.JOB_LABEL,
+        *(x for label in labels for x in ("--label", label)),
+        *hostjob.memory_flags(f"{int(memory_mib)}m"),
+        *confinement(cpus, cores=cores),
+        *(("--shm-size", str(shm_bytes)) if shm_bytes else ()),
+        "--network=none",
+        "--pid=host",
+        "--cgroupns=host",
+        "--cidfile",
+        cidfile,
+        "--workdir",
+        os.getcwd(),  # a relative path of the command still names the mounted folder
+        *(x for k, v in inner.items() for x in ("--env", f"{k}={v}")),
+        *mounts,
+        "--entrypoint",
+        argv[0],
+        image,
+        *argv[1:],
+    ]
+
+
+def inside():
+    return ID_FILE_ENV in os.environ
+
+
+def adopt(environ=os.environ):
+    """In the container: name its own scope as the driver's, so the checks of a budget read it."""
+    cid = Path(environ[ID_FILE_ENV]).read_text().strip()
+    if not re.fullmatch("[0-9a-f]{64}", cid):
+        raise ValueError(f"invalid container ID in {environ[ID_FILE_ENV]}")
+    environ[hostjob.DRIVER_SCOPE_ENV] = f"docker-{cid}.scope"
+
+
+def container_id(cidfile):
+    """The ID of the container of `cidfile`, or None while docker has not written it."""
+    try:
+        cid = Path(cidfile).read_text().strip()
+    except OSError:
+        return None
+    return cid if re.fullmatch("[0-9a-f]{64}", cid) else None
+
+
+def peak_mib(cidfile):
+    cid = container_id(cidfile)
+    return memory_peak.container_peak_mib(cid) if cid else None
+
+
+def split_mib(cidfile):
+    cid = container_id(cidfile)
+    return memory_peak.container_split_mib(cid) if cid else {}
+
+
+def end(cidfile, run=subprocess.run):
+    """Kill the container: a signal to the `docker run` client does not end it, and its processes are not below that client."""
+    cid = container_id(cidfile)
+    if cid:
+        run(["docker", "kill", cid], capture_output=True)
+
+
+def stop_server(process, sig=signal.SIGTERM, timeout=600):
+    """Ask a server that the driver started to stop, and wait. False when it had to be killed."""
+    if process.poll() is None:
+        process.send_signal(sig)
+    try:
+        process.wait(timeout)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        process.wait()
+        return False
+    return True

@@ -19,6 +19,8 @@ import cell_budget  # noqa: E402
 import hostjob  # noqa: E402
 import memory_peak  # noqa: E402
 import multi_client  # noqa: E402
+import one_container  # noqa: E402
+from one_container import bind  # noqa: E402
 import pagecache  # noqa: E402
 
 BASE = "python@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016"
@@ -371,12 +373,6 @@ def create_command(args, engines, mask, store=None, *, libraries=None):
     ):
         raise ValueError("use a uv-managed Python and a separate environment for packages")
 
-    def bind(source, target, *, writable=False):
-        # Docker parses --mount as CSV, including the src= prefix.
-        escaped = str(source).replace('"', '""')
-        mode = "" if writable else ",readonly"
-        return ["--mount", f'type=bind,"src={escaped}",dst={target}{mode}']
-
     mounts = []
     flags = []
     if cross:
@@ -460,16 +456,12 @@ def create_command(args, engines, mask, store=None, *, libraries=None):
         "docker",
         "create",
         *hostjob.JOB_LABEL,
-        *(() if "--cpu-period" in hostjob.JOB_LABEL else hostjob.container_cpu_flags(mask)),
         *hostjob.memory_flags(f"{MEMORY_MIB}m"),
+        *one_container.confinement(mask),
         "-i",
         "--init",
         "--network=none",
         "--pull=never",
-        "--cap-drop=ALL",
-        "--security-opt=no-new-privileges",
-        "--user",
-        f"{os.getuid()}:{os.getgid()}",
         "--workdir=/tmp",
         "--env",
         "HOME=/tmp",

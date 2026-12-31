@@ -882,6 +882,8 @@ def run_envelope(
     `cache_drop_*`, and a cell whose drop failed runs no queries (outcome `cache drop failed`). The lifecycle lane has its own cold reopen and passes False."""
     row = dict(cell)
     row.update(harness=harness or core.HARNESS, ts_utc=core.now_utc(), pid=os.getpid(), **hostjob.cell_fields())
+    row.pop("driver_budget_rechecked", None)  # a cell that is an earlier result must not carry its check into this run
+    row["budget_shared"] = False  # until the live check below proves it, so a run that ends early claims nothing
     try:
         allocation = cell_budget.driver_fields()
         row.update(allocation)
@@ -938,9 +940,9 @@ def run_envelope(
             if not member:
                 raise cell_budget.Rejected("missing shared server placement")
             row["scoped_server"] = dict(member)
-        for name in getattr(eng, "container_names", lambda: [getattr(eng, "cname", None)])():
-            if name:
-                meter.add_container_name(name)
+        containers = [n for n in getattr(eng, "container_names", lambda: [getattr(eng, "cname", None)])() if n]
+        for name in containers:
+            meter.add_container_name(name)
         meter.reset()  # the copy of the store and the start of the engine are the harness's: the peaks count from here
         # T6: the engine process that answers the queries started after the drop (the copy is dropped inside `open`, before the start)
         if cold_start:
@@ -977,6 +979,9 @@ def run_envelope(
                 row.update(
                     outcome="error", valid=False, invalid_reason=core.sq.DRIVER_BUDGET, error=str(exc), metrics={}
                 )
+        # A container is outside the driver's scope whatever the adapter calls itself.
+        separate = bool(containers) or not (eng.klass == "in-process" or scoped_service)
+        row.update(cell_budget.shared_fields(row, separate=separate))
         core.publish_cap_row(
             row
         )  # untimed, once: the driver completes it into the over-cap row if it has to end the run (#725)

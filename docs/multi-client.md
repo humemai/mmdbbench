@@ -114,6 +114,8 @@ Save the JSON and require exit status zero. The check reads the declared process
 
 This is a standalone diagnostic. The current Docker launches can give the driver and each container independent limits. Keep these tests out of equal-budget comparisons until [#1112](https://github.com/humemai/mmdbbench/issues/1112) enforces and checks a common budget. The untimed correctness pilot below can still exercise these deployments.
 
+Each row of the single-client lanes says which case it is in `budget_shared`. It is `true` only when the driver’s scope passed the check before the database opened and again after, and no database process runs outside that scope. That covers embedded databases and a server that the driver starts inside its own scope. It is `false` for a database in one or more Docker containers, and for a run that did not reach the second check. Compare rows as equal-budget only when both say `true`.
+
 ## Trial and reporting
 
 1. Re-run the one-client baseline with the same driver, data snapshot, durability settings, cache procedure, CPU quota, and memory cap as each concurrent test. Keep the total resources of the test fixed as clients increase. Restore a fresh copy of the starting store before each repetition.

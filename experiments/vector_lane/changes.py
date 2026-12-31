@@ -32,7 +32,7 @@ NOISE = 0.3  # the length of the noise added to a unit vector: cosine about 0.96
 SCORE_BLOCK = 250  # searches scored together
 COPIED = (  # the columns of the cell's row that say what ran
     "lane backend dataset scale rep mode run job role exec_id modality mixed_pass harness_commit host mem_cap cpus_ok cell_cores cell_cpus n "
-    "engine_version engine_backend container_image durability_class_engine operating_breadth breadth_kind"
+    "engine_version engine_backend container_image durability_class_engine operating_breadth breadth_kind budget_shared"
 ).split()
 LINE = (  # what a run prints of its second row
     "backend workload outcome ops_run stopped_by failed_op failed_kind failed_id failed_query recall10 deleted_rows_returned rows_expected rows_after "

@@ -157,6 +157,13 @@ def run_search_pass(engine, queries, k=scoring.K, conds=None):
     return ids, secs
 
 
+def cold_fields(row, secs):
+    """The median of the first pass after the restart, each query's first run (#799). None when the restart did not happen or
+    a search-effort choice searched the store first in this process: the pass is then not cold."""
+    cold = row.get("cache_drop_restart_done") and not row.get("calibrated")
+    return {"cold_ms": scoring.latency_summary(secs)["p50_ms"] if cold else None}
+
+
 def answers_sha256(ids):
     """SHA-256 of the answers of a pass: the returned ids of every query, in query order. Equal in a monolithic run and a measure run on a copy of the same build."""
     return hashlib.sha256(json.dumps([[int(x) for x in r] for r in ids], separators=(",", ":")).encode()).hexdigest()
@@ -228,7 +235,8 @@ def _measure_scoped(row, engine, spec, ds, cell, calibrate, calibrate_if_missing
         }
     )
     warm = slice(EXACT_WARM) if exact_scan else slice(None)
-    run(qs[warm], cs[warm])  # warm pass, untimed
+    _, first = run_search_pass(engine, qs[warm], conds=cs[warm])  # warm pass; its median is the cold figure
+    row.update(cold_fields(row, first))
     humemdb_engine.watch(engine)
     memory_peak.window_mark("start")  # the CPU window is the timed loop only (#901)
     t0 = time.perf_counter()
@@ -603,9 +611,10 @@ def run_cell(
         row["calibration_tried"] = point["tried"] or None
         if engine.breadth_kind is not None:
             engine.set_breadth(point["breadth"])
-        run_search_pass(
+        _, first = run_search_pass(
             engine, ds.queries[: row["query_subset"]["warm"]] if "query_subset" in row else ds.queries
-        )  # warm pass, untimed
+        )  # warm pass; its median is the cold figure
+        row.update(cold_fields(row, first))
         humemdb_engine.watch(engine)
         memory_peak.window_mark("start")
         t0 = time.perf_counter()

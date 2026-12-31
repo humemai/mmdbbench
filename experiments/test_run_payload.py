@@ -1171,3 +1171,22 @@ def test_the_page_says_what_a_latency_holds_and_who_runs_it(built, tmp_path, mon
     assert "2 µs" not in method
     assert "MMDBBench's author, Taewoon Kim, works on ArcadeDB and maintains HumemDB" in sections["who"][0]
     assert "both are on the list for that reason" in sections["who"][0]
+
+
+def test_the_cold_figure_stands_beside_the_warm_one_and_is_never_bold():
+    def cell(warm, cold):
+        return {
+            "n": 3,
+            "p50_ms": {"geomean": warm, "median": warm, "min": warm, "max": warm},
+            "resources": {"cold_ms": {"median": cold, "min": cold, "max": cold, "n": 3}},
+        }
+
+    rows = []
+    for name, warm, cold in (("a", 1.0, 100.0), ("b", 50.0, 5.0)):
+        stats = rp.figure_stats("vector", name, cell(warm, cold))
+        rows.append((rp.entry(name, name, "embedded", name, {}, "embedded", stats), None))
+    columns = [rp.column_names("p50_ms")[0], rp.COLD_COLUMN]
+    table = rp.table_of("t", "T", "small", "source", rows, columns, runs=False)
+    assert table["columns"][:2] == columns and rp.COLD_COLUMN not in table["directions"]
+    shown = [e["metrics"][rp.COLD_COLUMN] for e in table["entries"]]
+    assert [s["median"] for s in shown] == [100.0, 5.0] and not any(s.get("best") for s in shown)

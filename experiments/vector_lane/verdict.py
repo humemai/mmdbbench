@@ -140,8 +140,9 @@ def _outside(lo, hi, b):
     return lo > math.log(1.0 + b) or hi < math.log(1.0 / (1.0 + b))
 
 
-# the resources a row may hold, carried into the verdict as they are (#901): owned peak memory, CPU seconds of the timed parts, disk of a built vector store
-RESOURCES = ("mem_owned_mib", "cpu_window_s", "disk_bytes")
+# the unranked figures a row may hold, carried into the verdict as they are: owned peak memory, CPU seconds of the timed parts, disk of a built vector
+# store (#901), and the cold latency, the first run of each query after the restart (#799)
+RESOURCES = ("mem_owned_mib", "cpu_window_s", "disk_bytes", "cold_ms")
 
 
 def over_runs(values):

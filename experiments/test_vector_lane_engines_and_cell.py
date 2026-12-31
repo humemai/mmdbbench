@@ -654,3 +654,16 @@ def test_arangodb_is_pinned_expresses_every_metric_and_sets_waitforsync_by_class
         engines.find_key({"a": {"rocksdb.sync-interval": 100}}, "sync-interval") == 100
         and engines.find_key({"a": 1}, "x") is None
     )
+
+
+@pytest.mark.parametrize(
+    "row, cold",
+    [
+        ({"cache_drop_restart_done": True}, True),
+        ({"cache_drop_restart_done": False}, False),
+        ({"cache_drop_restart_done": True, "calibrated": True}, False),
+    ],
+)
+def test_the_first_pass_is_cold_only_after_a_restart_with_no_search_before_it(row, cold):
+    got = cell.cold_fields(row, [0.002, 0.004, 0.009])["cold_ms"]
+    assert got == (pytest.approx(4.0) if cold else None)

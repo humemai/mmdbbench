@@ -32,6 +32,8 @@ Per-engine notes appear only where they say something new: a note that the paylo
 
 Only measured columns are drawn. A run of the new design has no solo pass, so no solo column appears (`page_model_check.py` fails a run that has one and does not declare `"solo": true`). Where a parallel verdict exists, it is a column of its own with the bound it was judged against.
 
+`cold ms` stands beside the warm figures in the per-operation tables and the vector table: the first run of each query after the database was restarted with its files out of the page cache, as the median over the counted runs. None of its cells is bold, and it ranks nothing. Later queries of that first pass find some data already loaded, so it is a first-run latency and not the latency of an empty cache for every query. A vector run that chose its search effort searched the store first, so it has no cold figure.
+
 ## How it is built
 
 - `experiments/runs/<YY.MM>/run.json` names the run, its payload, the tables of each lane, per-lane overrides and the comparability sentence.

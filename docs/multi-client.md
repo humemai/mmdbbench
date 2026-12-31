@@ -130,7 +130,7 @@ Each row counts deployments in one suite of the [small study](../research/studie
 | --- | --- | ---: | ---: | ---: |
 | `table` | OLTP | 7 | 7 | 5 |
 | `table` | OLAP | 7 | 4 | 4 |
-| `document` | OLTP | 11 | 11 | 2 |
+| `document` | OLTP | 11 | 11 | 4 |
 | `document` | OLAP | 11 | 2 | 2 |
 | `kv` | YCSB | 10 | 10 | 10 |
 | `lifecycle` | steady state | 10 | 3 | 3 |
@@ -143,7 +143,7 @@ Each row counts deployments in one suite of the [small study](../research/studie
 | `graph_snb_bi` | SNB BI | 10 | 2 | 2 |
 | `cross_model` | linked | 10 | 1 | 1 |
 | `vector` | vector | 11 | 2 | 2 |
-| Total | | 151 | 71 | 52 |
+| Total | | 151 | 71 | 54 |
 
 The table analytics row counts the [stand-in and SF1 checks](#concurrent-table-analytics) for SQLite, PostgreSQL, HumemDB embedded, and DuckDB. The separate HumemDB HTTP checks and the PostgreSQL key-value pilot fall outside this roster.
 
@@ -514,3 +514,14 @@ The pilot uses each engine’s document loader, indexes, and operations. Both st
 - `D06` upserts disjoint keys. Each client updates eight existing works and inserts eight new ones.
 
 Each client compares every key and full JSON document with the expected state before and after the requests. Both engines have a test for unintended field deletion. A separate SQLite test checks that each blocked writer stops on its first busy response. Same-field write races and the other document writes require separate checks.
+
+#### SurrealDB
+
+Both SurrealDB deployments run the same cases in the [single-container setup](#single-container-key-value-pilot). Embedded client threads share one SDK handle, so calls can serialize. Each client of the server opens its own WebSocket.
+
+```sh
+MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with 'surrealdb[embedded]==3.0.0' python -I experiments/shared_pilot.py surrealdb_embedded --document
+MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with surrealdb==3.0.0 python -I experiments/shared_pilot.py surrealdb --document
+```
+
+The pilot loads a fresh store for each case with the lane’s insert statement and indexes. It checks the SDK and engine versions and the one-second sync setting on every open. Each write is sent once. A client stops at its first error, and a conflict fails that trial without ending the run. The command exits nonzero after the remaining cases. A new observer then compares every document with the state implied by the acknowledged writes, both before and after reopening the store or restarting the server. For a write with an unknown outcome, both comparisons are `null`. `scanned_rows` records the number of documents each full scan returned, in completion order, so a short reply can be told apart from a wrong document.

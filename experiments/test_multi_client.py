@@ -67,6 +67,8 @@ def test_matrix_matches_kit_deployments():
         ("table", "OLTP", "postgresql"): "TPC-C mix (shared PostgreSQL fixture)",
         ("document", "OLTP", "sqlite"): "D01, disjoint D04a and D06, disjoint and hot D04b and D05",
         ("document", "OLTP", "humemdb"): "D01, disjoint D04a and D06, disjoint and hot D04b and D05",
+        ("document", "OLTP", "surrealdb"): "D01, disjoint D04a and D06, disjoint and hot D04b and D05",
+        ("document", "OLTP", "surrealdb_embedded"): "D01, disjoint D04a and D06, disjoint and hot D04b and D05",
         ("table", "OLAP", "sqlite"): "TPC-H Q1-Q22 (stand-in and SF1)",
         ("table", "OLAP", "duckdb"): "TPC-H Q1-Q22 (stand-in and SF1)",
         ("table", "OLAP", "humemdb"): "TPC-H Q1-Q22 (stand-in and SF1)",

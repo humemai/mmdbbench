@@ -19,11 +19,17 @@ def test_replay_preserves_only_acknowledged_values():
         dict(client=1, key="k", outcome="deadline"),
         dict(client=0, key="k", outcome="conflict"),
     ]
-    assert kv.acknowledged("hot", initial, streams, trace) == {"k": {"a": 1, "b": 3}}
-    assert kv.acknowledged("read", initial, streams, trace) == initial
+
+    def replay(mode, requests):
+        return kv.driver.acknowledged(
+            mode, initial, streams, requests, lambda rows, key, fields: rows[key].update(fields)
+        )
+
+    assert replay("hot", trace) == {"k": {"a": 1, "b": 3}}
+    assert replay("read", trace) == initial
     assert initial["k"]["a"] == 0
     with pytest.raises(ValueError, match="after a failure"):
-        kv.acknowledged("hot", initial, streams, [*trace, trace[0]])
+        replay("hot", [*trace, trace[0]])
 
 
 @pytest.mark.parametrize("mismatch", [True, False])

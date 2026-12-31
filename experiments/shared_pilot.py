@@ -110,7 +110,12 @@ def inside(args):
     lifecycle = getattr(args, "lifecycle", None)
     ts = getattr(args, "time_series", None)
     arcade_kv = not ts and args.backend in (*multi_client.ARCADE_KV, *ARCADE_TS)
-    if arcade_kv:
+    document = getattr(args, "document", False)
+    if document:
+        import multi_client_surreal_document
+
+        pilot = multi_client_surreal_document.pilot
+    elif arcade_kv:
         import multi_client_arcade_kv
 
         pilot = multi_client_arcade_kv.pilot
@@ -158,9 +163,9 @@ def inside(args):
                 row["shm_bytes"] = shm_bytes
             print(json.dumps(row), flush=True)
             if not row["ok"]:
-                if not (arcade_kv or getattr(args, "tpcc_warehouses", None)):
+                if not (arcade_kv or document or getattr(args, "tpcc_warehouses", None)):
                     return 1
-                # Each TPC-C or ArcadeDB key-value trial has a fresh store. Keep the failure and try the other counts.
+                # These trials each have a fresh store. Keep the failure and try the other cases.
                 failed = True
     return int(failed)
 
@@ -216,7 +221,9 @@ def create_command(args, engines, mask, store=None, *, libraries=None):
 
     mounts = []
     flags = []
-    if getattr(args, "lifecycle", None) or getattr(args, "time_series", None):
+    if getattr(args, "document", False):
+        flags = ["--document"]
+    elif getattr(args, "lifecycle", None) or getattr(args, "time_series", None):
         if args.backend in ("postgresql", "timescaledb"):
             mounts = ["--shm-size", str(engines.tl.PG_TABLE_SHM_BYTES)]
         flags = (
@@ -347,10 +354,13 @@ def relay(child, cid, args, mask):
     lifecycle = getattr(args, "lifecycle", None)
     ts = getattr(args, "time_series", None)
     arcade_kv = not ts and args.backend in (*multi_client.ARCADE_KV, *ARCADE_TS)
+    document = getattr(args, "document", False)
     table = bool(getattr(args, "tpch_dir", None) or streams)
     cold = getattr(args, "cold_query", None)
 
     def modes(count):
+        if document:
+            return multi_client.DOCUMENT_CASES
         if lifecycle or ts:
             return (lifecycle or ts,)
         if transactions:
@@ -403,18 +413,19 @@ def relay(child, cid, args, mask):
             continue
         if cold and row.get("query") != cold:
             raise ValueError("unexpected cold query")
-        if row["backend"] != args.backend or (row["clients"], row["mode"]) != current:
+        observed = (row["cell"], row["mode"]) if document else row["mode"]
+        if row["backend"] != args.backend or (row["clients"], observed) != current:
             raise ValueError("unexpected trial")
         # A failed shutdown can prevent the second check. Keep its failure and the original budget receipt.
         if (row["ok"] or transactions) and len(evidence) != checks:
             raise ValueError("missing or extra budget checks")
-        if arcade_kv and not evidence:
+        if (arcade_kv or document) and not evidence:
             raise ValueError("missing or extra budget checks")
         if row["ok"] and args.backend in RESTART and row.get("restart_verified") is not True:
             raise ValueError(f"missing {args.backend} restart snapshot")
         print(json.dumps({**row, "budget_checks": evidence}), flush=True)
         if not row["ok"]:
-            if not (transactions or arcade_kv):
+            if not (transactions or arcade_kv or document):
                 raise RuntimeError("shared check failed")
             failed = True
         evidence = []
@@ -446,6 +457,12 @@ def launch(args, engines, mask):
         )
     ):
         raise ValueError("the time-series pilot requires the pinned ArangoDB image")
+    if (
+        getattr(args, "document", False)
+        and args.backend == "surrealdb"
+        and ("KV_SURREALDB_IMAGE" in os.environ or "DOCLANES_SURREALDB_IMAGE" in os.environ)
+    ):
+        raise ValueError("the document pilot requires the pinned SurrealDB image")
     if args.backend == "surrealdb_server" and (
         "KV_SURREALDB_IMAGE" in os.environ
         or "TABLELANES_SURREALDB_IMAGE" in os.environ
@@ -546,6 +563,7 @@ def main():
         "--cold-query", type=int, choices=range(1, 23), metavar="N", help="check one cold query from the first stream"
     )
     group = parser.add_mutually_exclusive_group()
+    group.add_argument("--document", action="store_true", help="check SurrealDB document reads and writes")
     group.add_argument(
         "--time-series",
         choices=("read", "append", "ordered", "windows"),
@@ -565,6 +583,8 @@ def main():
         help="use checked TPC-H inputs (stand-in or SF1)",
     )
     args = parser.parse_args()
+    if args.document and args.backend not in ("surrealdb", "surrealdb_embedded"):
+        parser.error("--document requires surrealdb or surrealdb_embedded")
     if (args.tpcc_full or args.lane_retries) and not args.tpcc_warehouses:
         parser.error("--tpcc-full and --lane-retries require --tpcc-warehouses")
     if args.backend not in ("arangodb", *ARCADE_TS) and bool(args.time_series) != (args.backend in TIME_SERIES):
@@ -590,6 +610,7 @@ def main():
             args.tpch_dir
             or args.tpch_streams
             or args.tpcc_warehouses
+            or args.document
             or args.backend in (*RESTART, *multi_client.ARCADE_KV)
         )
     ):

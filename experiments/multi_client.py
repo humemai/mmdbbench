@@ -4,6 +4,7 @@ import argparse
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, closing, contextmanager, nullcontext
+import copy
 import json
 import os
 from pathlib import Path
@@ -141,7 +142,11 @@ def matrix():
                     writes = "disjoint add, replace, delete"
                     missing = "visibility during writes"
                 document = lane == "document" and suite == "OLAP" and backend in ("humemdb", "sqlite")
-                document_oltp = lane == "document" and suite == "OLTP" and backend in ("humemdb", "sqlite")
+                document_oltp = (
+                    lane == "document"
+                    and suite == "OLTP"
+                    and backend in ("humemdb", "sqlite", "surrealdb", "surrealdb_embedded")
+                )
                 if document:
                     reads, missing = "D08-D19 (synthetic)", ""
                 interactive = lane == "graph_snb" and backend in ("humemdb", "ladybugdb")
@@ -215,7 +220,7 @@ def matrix():
                     "missing_concurrent_path": missing,
                     "inapplicable": "writes" if suite in READ_ONLY or view_repeat else "",
                     "client_model": "threads, shared handle"
-                    if arcade_ts and backend in ARCADE_TS
+                    if (arcade_ts and backend in ARCADE_TS) or (document_oltp and backend == "surrealdb_embedded")
                     else "processes by default, threads for the pilot, independent sessions"
                     if (lane == "kv" and backend in ARCADE_TS_SERVER) or document_oltp
                     else (
@@ -834,12 +839,53 @@ def postgres_store(root, count, cleanup_errors, cell=None):
         yield connect
 
 
+# Operation and write pattern of each document trial, in order.
+DOCUMENT_CASES = (
+    ("D01", "read"),
+    ("D04a", "disjoint"),
+    ("D04b", "disjoint"),
+    ("D04b", "hot"),
+    ("D05", "disjoint"),
+    ("D05", "hot"),
+    ("D06", "disjoint"),
+)
+
+
 def snapshot(session):
     records = list(session.all_rows())
     rows = dict(records)
     if len(records) != len(rows):
         raise ValueError("duplicate key at checkpoint")
     return rows
+
+
+def acknowledged(mode, initial, streams, trace, apply):
+    """Replay each client's acknowledged prefix. Hot writes must give the same state in any order across clients."""
+    rows = copy.deepcopy(initial)
+    certain = True
+    offsets = [0] * len(streams)
+    stopped = set()
+    for request in trace:
+        client = request["client"]
+        if client in stopped:
+            raise ValueError("request after a failure")
+        key, fields = streams[client][offsets[client]]
+        offsets[client] += 1
+        if request["key"] != key:
+            raise ValueError("request out of order")
+        if request["outcome"] not in ("success", "deadline"):
+            # A timeout or lost reply can follow a commit. Keep the failed trial without inferring data loss.
+            if mode != "read" and request["outcome"] != "conflict":
+                certain = False
+            stopped.add(client)
+        elif mode != "read":
+            apply(rows, key, fields)
+    return rows if certain else None
+
+
+def matches(observer, target):
+    actual = snapshot(observer)
+    return actual == target if target is not None else None
 
 
 def plans(clients):

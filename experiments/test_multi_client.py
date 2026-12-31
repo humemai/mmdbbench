@@ -68,8 +68,8 @@ def test_matrix_matches_kit_deployments():
         ("graph_snb", "SNB interactive", "ladybugdb"): "IC1-IC14 and IS1-IS7 (micro)",
         ("graph_snb_bi", "SNB BI", "humemdb"): "BI1-BI20 except BI15, BI19, BI20 (micro)",
         ("graph_snb_bi", "SNB BI", "ladybugdb"): "BI1-BI20 except BI15 (micro)",
-        ("text", "search", "sqlite"): "aligned T01-T07 (synthetic)",
-        ("text", "search", "humemdb"): "aligned T01-T07 (synthetic)",
+        ("text", "search", "sqlite"): "aligned T01-T07 (synthetic), disjoint T09-T11",
+        ("text", "search", "humemdb"): "aligned T01-T07 (synthetic), disjoint T09-T11",
         ("ts", "time series", "sqlite"): "time windows (stand-in), disjoint append steps",
         ("ts", "time series", "humemdb"): "time windows (stand-in), disjoint append steps",
     }
@@ -92,8 +92,9 @@ def test_matrix_matches_kit_deployments():
             assert r["client_model"] == "threads, independent sessions"
         if r["lane"] == "text" and r["backend"] in {"sqlite", "humemdb"}:
             assert r["concurrent_reads"] == "aligned T02"
-            assert r["client_model"] == "processes, independent sessions"
-            assert not r["concurrent_writes"] and r["missing_concurrent_path"]
+            assert r["client_model"] == "processes for T02, threads for synthetic pilots, independent sessions"
+            assert r["concurrent_writes"] == "disjoint T09-T11"
+            assert r["missing_concurrent_path"] == "visibility during writes"
         if r["lane"] == "ts" and r["backend"] in {"sqlite", "humemdb"}:
             assert r["adapter"] == "path present" and r["concurrent_reads"] and r["concurrent_writes"]
             assert r["client_model"] == "threads, independent sessions"
@@ -116,7 +117,7 @@ def test_matrix_matches_kit_deployments():
     assert all("threads" in r["client_model"] for r in rows if r["lane"] == "kv" and r["backend"] == "arcadedb")
     assert all("processes" in r["client_model"] for r in rows if r["lane"] == "kv" and r["backend"] == "redis")
     writers = [r for r in rows if r["backend"] == "humemdb" and r["concurrent_writes"]]
-    assert {r["lane"] for r in writers} == {"table", "document", "kv", "ts", "vector"}
+    assert {r["lane"] for r in writers} == {"table", "document", "kv", "ts", "vector", "text"}
     assert all(r["restriction"] == "one writer at a time" for r in writers)
     repeat = [r for r in rows if r["backend"].endswith("_nogav") and r["suite"] == "OLTP"]
     assert repeat and all(r["inapplicable"] == "writes" and "G10" not in r["missing_concurrent_path"] for r in repeat)

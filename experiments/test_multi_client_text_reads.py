@@ -70,6 +70,51 @@ def test_missing_match_outside_top_k_fails(monkeypatch):
     assert all("wrong match set" in error for error in row["errors"])
 
 
+@pytest.mark.parametrize("backend", reads.VERSIONS)
+@pytest.mark.parametrize("clients", reads.driver.COUNTS)
+def test_disjoint_changes(backend, clients):
+    pytest.importorskip("sqlean" if backend == "sqlite" else "humemdb")
+    rows = list(reads.pilot(clients, backend, changes=True))
+    assert [row["mode"] for row in rows] == ["T09", "T10", "T11"]
+    for row, delta in zip(rows, (clients, 0, -clients), strict=True):
+        assert row["ok"] and row["reopened_verified"], row
+        assert row["initial"]["docs"] + delta == row["observed"]["docs"]
+        assert row["observed"] == row["expected"] != row["initial"]
+        assert row["successful"] == row["connections"] == row["final_snapshots_verified"] == clients
+        assert len({call["key"] for call in row["trace"]}) == clients
+
+
+@pytest.mark.parametrize("mode", reads.WRITES)
+def test_stale_matches_fail_with_correct_documents(tmp_path, monkeypatch, mode):
+    pytest.importorskip("sqlean")
+    engine = reads.ENGINES["sqlite"]
+    original = engine.match_all
+    before = {}
+
+    def stale(self, binding):
+        term = binding["terms"][0]
+        return before.setdefault(term, original(self, binding))
+
+    monkeypatch.setattr(engine, "match_all", stale)
+    row = reads.trial(tmp_path / "data", "sqlite", 1, mode)
+    assert row["successful"] == 1
+    assert row["final_snapshots_verified"] == 0 and not row["ok"]
+    assert row["reopened_verified"] is False
+    assert all("wrong match set" in error for error in row["errors"])
+
+
+def test_failed_write_skips_reopen(tmp_path, monkeypatch):
+    pytest.importorskip("sqlean")
+
+    def fail(self, doc):
+        raise TimeoutError("no acknowledgment")
+
+    monkeypatch.setattr(reads.ENGINES["sqlite"], "insert_one", fail)
+    row = reads.trial(tmp_path / "data", "sqlite", 1, "T09")
+    assert not row["ok"] and row["timeouts"] == 1
+    assert row["reopened_verified"] is None and row["observed"] is None
+
+
 def test_missing_binding_fails(tmp_path, monkeypatch):
     reads.data.write_synthetic(tmp_path)
     draw = reads.data.draw_bindings

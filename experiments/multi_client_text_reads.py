@@ -1,4 +1,4 @@
-"""Untimed aligned text searches on a shared embedded store of synthetic passages."""
+"""Untimed aligned text searches and write visibility on a shared synthetic corpus."""
 
 import argparse
 from contextlib import contextmanager
@@ -21,6 +21,7 @@ import text_search_data as data  # noqa: E402
 VERSIONS = {"sqlite": sqlite_pin.VERSION, "humemdb": humemdb_pin.VERSION}
 PROFILE = "smoke"
 CLASSES = tuple(qid for qid in data.CLASS_OPS if qid != "T08")
+WRITES = {cells.T09: "insert_one", cells.T10: "update_one", cells.T11: "delete_one"}
 
 
 def digest(value):
@@ -28,7 +29,8 @@ def digest(value):
 
 
 class Session:
-    def __init__(self, engine, queries):
+    def __init__(self, engine, queries, terms=()):
+        self.terms = terms
         self.engine = engine
         self.queries = queries
 
@@ -39,7 +41,19 @@ class Session:
         keys = cx.execute("SELECT id, rid FROM fts_ids").fetchall()
         if sorted(keys) != sorted((doc, rid) for doc, _, _, rid in rows):
             raise ValueError("FTS key index mismatch")
-        return [(doc, (share, contents)) for doc, share, contents, _ in rows]
+        records = [(doc, (share, contents)) for doc, share, contents, _ in rows]
+        if self.terms:
+            for term, expected in matches(dict(records), self.terms).items():
+                actual = self.engine.match_all({"op": "term", "terms": [term]})
+                if sorted(actual) != expected:
+                    raise ValueError(f"wrong match set for {term}")
+        return records
+
+    def update(self, key, fields):
+        mode, doc = fields
+        if key != doc["id"]:
+            raise ValueError("wrong write target")
+        getattr(self.engine, WRITES[mode])(doc)
 
     def read(self, key):
         qid, binding, expected = self.queries[key]
@@ -83,7 +97,54 @@ def read_plan(directory, clients):
     return queries, streams, counts, expected
 
 
-def store(root, backend, docs, queries):
+def matches(rows, terms):
+    indexed = {doc: set(data.tokenize(contents)) for doc, (_, contents) in rows.items()}
+    return {term: sorted(doc for doc, tokens in indexed.items() if term in tokens) for term in terms}
+
+
+def write_plan(directory, clients, mode, initial):
+    corpus = directory / data.CORPUS
+    # Draw once at the largest client count. Lower counts use a prefix of exactly the same targets.
+    count = max(driver.COUNTS)
+    if mode == cells.T09:
+        targets = data.insert_docs(corpus, count)
+    else:
+        _, df, _ = data.corpus_stats(corpus, data.SEED, count)
+        targets = data.change_docs(corpus, df, count)
+    targets = targets[:clients]
+    if len({doc["id"] for doc in targets}) != clients:
+        raise ValueError("expected one distinct document per client")
+    expected = initial.copy()
+    terms = set()
+    streams = []
+    for doc in targets:
+        key = doc["id"]
+        if mode != cells.T09:
+            terms.add(doc["old"])
+            if doc["old"] not in data.tokenize(initial[key][1]):
+                raise ValueError(f"missing original term for {key}")
+        elif key in initial:
+            raise ValueError(f"insert target already exists: {key}")
+        if mode == cells.T11:
+            del expected[key]
+        else:
+            terms.add(doc["marker"])
+            contents = data.flat_text(doc["title"], doc["text"])
+            if mode == cells.T10 and doc["old"] in data.tokenize(contents):
+                raise ValueError(f"replacement kept the old term for {key}")
+            expected[key] = (doc["share"], contents)
+        streams.append([(key, (mode, doc))])
+
+    before, after = matches(initial, terms), matches(expected, terms)
+    if mode != cells.T11:
+        for doc in targets:
+            marker = doc["marker"]
+            if before[marker] or after[marker] != [doc["id"]]:
+                raise ValueError(f"expected a new unique marker for {doc['id']}")
+    return streams, expected, sorted(terms), {"before": before, "after": after}
+
+
+def store(root, backend, docs, queries, terms=()):
     engine = ENGINES[backend]
     directory = root / "store"
     directory.mkdir()
@@ -104,7 +165,7 @@ def store(root, backend, docs, queries):
         client.path = loader.path
         client.BUSY_TIMEOUT_S = driver.DEADLINE
         try:
-            client.client_connect(False)
+            client.client_connect(bool(terms))
             settings = client.settings()
             timeout = client.cx.execute("PRAGMA busy_timeout").fetchall()[0][0]
             if (
@@ -114,14 +175,14 @@ def store(root, backend, docs, queries):
                 or client.version() != f"{backend} {VERSIONS[backend]}"
             ):
                 raise ValueError(f"unexpected {client.version()} settings: {settings}, timeout={timeout}")
-            yield Session(client, queries), client.cx
+            yield Session(client, queries, terms), client.cx
         finally:
             client.close()
 
     return connect
 
 
-def trial(root, backend, clients):
+def trial(root, backend, clients, mode="read"):
     root.mkdir()
     data.write_synthetic(root, PROFILE)
     directory = root / "nq"
@@ -129,22 +190,28 @@ def trial(root, backend, clients):
     initial = {doc: (share, data.flat_text(title, text)) for doc, share, title, text in docs}
     if len(initial) != len(docs):
         raise ValueError("duplicate document ID")
-    queries, streams, counts, expected = read_plan(directory, clients)
-    connect = store(root, backend, docs, queries)
-    trace = []
-    result = driver.run_trial(connect, "read", initial, streams, initial, trace=trace)
-    observed = None
-    try:
-        with connect() as (session, _):
-            observed = driver.snapshot(session)
-    except Exception as exc:
-        result["errors"].append(f"reopen check: {type(exc).__name__}: {exc}")
+    if mode == "read":
+        queries, streams, counts, answers = read_plan(directory, clients)
+        expected, terms = initial, ()
     else:
-        if observed != initial:
-            result["errors"].append("reopened snapshot mismatch")
-    reopened = observed == initial
-    result["ok"] = result["ok"] and reopened and result["final_snapshots_verified"] == clients
-    snapshot = {"docs": len(initial), "sha256": digest(initial)}
+        streams, expected, terms, answers = write_plan(directory, clients, mode, initial)
+        queries, counts = {}, {mode: clients}
+    connect = store(root, backend, docs, queries, terms)
+    trace = []
+    result = driver.run_trial(connect, mode, initial, streams, expected, trace=trace)
+    observed = reopened = None
+    if mode == "read" or result["successful"] == result["planned"]:
+        reopened = False
+        try:
+            with connect() as (session, _):
+                observed = driver.snapshot(session)
+        except Exception as exc:
+            result["errors"].append(f"reopen check: {type(exc).__name__}: {exc}")
+        else:
+            reopened = observed == expected
+            if not reopened:
+                result["errors"].append("reopened snapshot mismatch")
+    result["ok"] = result["ok"] and reopened is True and result["final_snapshots_verified"] == clients
     return {
         "backend": backend,
         "version": VERSIONS[backend],
@@ -156,9 +223,9 @@ def trial(root, backend, clients):
         "client_model": "one thread per connection",
         "deadline_s": driver.DEADLINE,
         "binding_counts": counts,
-        "answers_sha256": digest(expected),
-        "initial": snapshot,
-        "expected": snapshot,
+        "answers_sha256": digest(answers),
+        "initial": {"docs": len(initial), "sha256": digest(initial)},
+        "expected": {"docs": len(expected), "sha256": digest(expected)},
         "observed": {"docs": len(observed), "sha256": digest(observed)} if observed is not None else None,
         "reopened_verified": reopened,
         "trace": trace,
@@ -166,25 +233,27 @@ def trial(root, backend, clients):
     }
 
 
-def pilot(clients, backend="sqlite"):
+def pilot(clients, backend="sqlite", *, changes=False):
     if clients not in driver.COUNTS:
         raise ValueError(f"client count must be one of {driver.COUNTS}")
     if backend not in VERSIONS:
         raise ValueError(f"unknown text search backend {backend}")
-    with tempfile.TemporaryDirectory(dir="/tmp") as temp:
-        result = trial(Path(temp) / "data", backend, clients)
-    yield result
+    for mode in WRITES if changes else ("read",):
+        with tempfile.TemporaryDirectory(dir="/tmp") as temp:
+            result = trial(Path(temp) / "data", backend, clients, mode)
+        yield result
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--backend", choices=VERSIONS, default="sqlite")
     parser.add_argument("--clients", type=int, choices=driver.COUNTS, nargs="+", default=driver.COUNTS)
+    parser.add_argument("--changes", action="store_true", help="check disjoint writes instead of static reads")
     args = parser.parse_args()
     table_engines.install_term_handlers()
     ok = True
     for count in args.clients:
-        for result in pilot(count, args.backend):
+        for result in pilot(count, args.backend, changes=args.changes):
             print(json.dumps(result), flush=True)
             ok &= result["ok"]
     return 0 if ok else 1

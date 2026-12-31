@@ -769,8 +769,8 @@ def main():
         parser.error(f"--document requires one of {', '.join(DOCUMENT_PILOTS)}")
     if args.analytics and not args.document:
         parser.error("--analytics requires --document")
-    if args.backend in ARCADE_DOCUMENTS and not args.document:
-        parser.error(f"{args.backend} requires --document")
+    if args.backend in ARCADE_DOCUMENTS and not (args.document or args.graph_suite):
+        parser.error(f"{args.backend} requires --document or --graph-suite")
     if args.backend == "mongodb" and not args.document:
         parser.error("mongodb requires --document")
     if args.graph_suite:
@@ -780,8 +780,8 @@ def main():
             parser.error("--graph-suite requires --graph and a database of that suite")
     elif args.graph and args.backend not in ("neo4j", "surrealdb_embedded", "surrealdb_server"):
         parser.error("--graph requires neo4j, surrealdb_embedded or surrealdb_server")
-    if args.backend in GRAPH_ARCADE_EMBEDDED and not args.graph_suite:
-        parser.error("the embedded ArcadeDB graph arms require --graph-suite")
+    if args.backend == "arcadedb_embedded_nogav" and not args.graph_suite:
+        parser.error("arcadedb_embedded_nogav requires --graph-suite")
     if args.backend == "neo4j" and not args.graph:
         parser.error("neo4j requires --graph")
     if args.text and args.backend not in ("surrealdb", "surrealdb_embedded", "arangodb"):

@@ -67,6 +67,7 @@ TPCC_PILOT = ("sqlite", "humemdb", "duckdb", "surrealdb_embedded")
 DEADLINE = 5
 PILOT = ("sqlite", "humemdb", "humemdb_http", "redis", "postgresql", "surrealdb_embedded")
 CONTAINER_KV = ("surrealdb", "arangodb")
+ARCADE_TS = ("arcadedb_embedded", "arcadedb_embedded_native")
 READ_ONLY = {"OLAP", "LSQB", "SNB BI"}
 # These pinned BI adapters cannot execute the GDS calls in the listed requests.
 BI_EXCLUDED = {"humemdb": ("BI15", "BI19", "BI20"), "ladybugdb": ("BI15",)}
@@ -153,7 +154,9 @@ def matrix():
                     writes = "linked CM06-CM10 (smoke)"
                     missing = ""
                 read_pilot = analytics or graph or lsqb or vector or document or interactive or bi or linked
+                arcade_ts = lane == "ts" and backend in ARCADE_TS
                 time_series = lane == "ts" and backend in (
+                    *ARCADE_TS,
                     "humemdb",
                     "sqlite",
                     "duckdb",
@@ -166,6 +169,10 @@ def matrix():
                     reads = "time windows on fixed and changing data (stand-in)"
                     writes = "disjoint and ordered append steps"
                     missing = "continuous ingestion without barriers"
+                if arcade_ts:
+                    reads = "fixed time windows (stand-in)"
+                    writes = "disjoint append steps"
+                    missing = "non-atomic appends, no cross-table watermark"
                 lifecycle = lane == "lifecycle" and backend in ("humemdb", "sqlite", "postgresql")
                 if lifecycle:
                     reads = "point reads during changes (smoke)"
@@ -202,7 +209,9 @@ def matrix():
                     "concurrent_writes": writes,
                     "missing_concurrent_path": missing,
                     "inapplicable": "writes" if suite in READ_ONLY or view_repeat else "",
-                    "client_model": (
+                    "client_model": "threads, shared handle"
+                    if arcade_ts
+                    else (
                         {"duckdb": "threads, independent cursors", "surrealdb_embedded": "threads, shared handle"}.get(
                             backend, "threads, independent sessions"
                         )

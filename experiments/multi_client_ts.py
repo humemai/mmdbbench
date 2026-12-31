@@ -23,6 +23,7 @@ VERSIONS = {"sqlite": sqlite_pin.VERSION, "humemdb": humemdb_pin.VERSION, "duckd
 SURREAL = "surrealdb_embedded"
 SERVED = "surrealdb_server"
 ARANGO = "arangodb"
+SHARED = (SURREAL, *driver.ARCADE_TS)
 PROFILES = {"read": "smoke", "append": "micro"}
 
 
@@ -227,6 +228,58 @@ class SurrealSession(Session):
         return super().update(key, step)
 
 
+def arcade_settings(owner):
+    observed = owner.settings()
+    if owner.ARCADEDB_BUILD == "native":
+        args = (owner.ai.effective_native_args() or "").split()
+    else:
+        import jpype
+
+        factory = jpype.JClass("java.lang.management.ManagementFactory")
+        args = list(map(str, factory.getRuntimeMXBean().getInputArguments()))
+    heap = [a for a in args if a.startswith(("-Xmx", "-Xms"))]
+    if observed["txWalFlush"] != 0 or heap != [f"-Xmx{observed['heap']}"]:
+        raise ValueError(f"unexpected ArcadeDB settings: {observed}, heap arguments {heap}")
+    return dict(observed, heap_args=heap, version=observed["arcadedb_package"], append_atomic=owner.APPEND_ATOMIC)
+
+
+@contextmanager
+def arcade_sessions(root, backend, schema, queries):
+    owner = ENGINES[backend](durability="bounded", mem_gb=2)
+    for dep in owner.EXTRA_DEPS:
+        package, pin = dep.split("==")
+        if version(package) != pin:
+            raise ValueError(f"unexpected {package} version")
+    lib = owner._lib()
+
+    @contextmanager
+    def connect():
+        yield Session(owner, queries), id(owner.db)
+
+    @contextmanager
+    def opened(create=False):
+        opener = lib.create_database if create else lib.open_database
+        try:
+            owner.db = owner.cx = opener(str(root / "db"), **owner._kw())
+            settings = arcade_settings(owner)
+            if create:
+                owner.create_schema(schema, with_indexes=False)
+                owner.ingest(data.prepare_batches(data.files_of(root), 10_000))
+            yield settings
+        finally:
+            owner.close()
+
+    @contextmanager
+    def reopen():
+        with opened() as observed, connect() as connection:
+            if observed != settings:
+                raise ValueError("ArcadeDB settings changed on reopen")
+            yield connection
+
+    with opened(create=True) as settings:
+        yield connect, reopen, settings
+
+
 @contextmanager
 def surreal_sessions(root, schema, queries):
     packages = {name: version(name) for name in ("surrealdb", "surrealdb-embedded")}
@@ -354,6 +407,10 @@ def served_pilot(backend, clients, *, cell, mode):
 
 @contextmanager
 def store(root, backend, mode, schema, initial, queries):
+    if backend in driver.ARCADE_TS:
+        with arcade_sessions(root, backend, schema, queries) as sessions:
+            yield sessions
+        return
     if backend == SURREAL:
         with surreal_sessions(root, schema, queries) as sessions:
             yield sessions
@@ -512,6 +569,8 @@ def digest_diff(expected, actual):
 
 
 def trial(root, backend, mode, clients, *, cell=None, open_pg=None):
+    if backend in driver.ARCADE_TS and mode not in PROFILES:
+        raise ValueError("ArcadeDB time-series appends are not atomic across measurements")
     root.mkdir()
     profile = PROFILES["append" if mode in ("ordered", "windows") else mode]
     settings = data.PROFILES[profile]
@@ -549,7 +608,7 @@ def trial(root, backend, mode, clients, *, cell=None, open_pg=None):
                 initial,
                 streams,
                 expected,
-                shared_handle=backend == SURREAL,
+                shared_handle=backend in SHARED,
                 trace=trace,
                 checkpoints=checkpoints,
                 checkpoint_diff=digest_diff,
@@ -580,15 +639,16 @@ def trial(root, backend, mode, clients, *, cell=None, open_pg=None):
     result["ok"] = result["ok"] and reopened is True and result["final_snapshots_verified"] == clients
     return {
         "backend": backend,
-        "version": settings["version"] if backend in ("timescaledb", SURREAL, SERVED, ARANGO) else VERSIONS[backend],
+        "version": settings["version"] if backend in ("timescaledb", *SHARED, SERVED, ARANGO) else VERSIONS[backend],
         **({"settings": settings} if settings else {}),
         "lane": "time_series",
         "cell": mode,
         "profile": profile,
         "generator_kind": manifest["generator"]["kind"],
-        "client_model": {SURREAL: "threads sharing one SDK handle", "duckdb": "one cursor per thread"}.get(
-            backend, "one thread per connection"
-        ),
+        "client_model": {
+            **dict.fromkeys(SHARED, "threads sharing one SDK handle"),
+            "duckdb": "one cursor per thread",
+        }.get(backend, "one thread per connection"),
         "deadline_s": driver.DEADLINE,
         "answers_sha256": answer_hash,
         "initial": initial,
@@ -603,7 +663,7 @@ def trial(root, backend, mode, clients, *, cell=None, open_pg=None):
 def pilot(clients, backend="sqlite", *, ordered=False, windows=False):
     if clients not in driver.COUNTS:
         raise ValueError(f"client count must be one of {driver.COUNTS}")
-    if backend not in (*VERSIONS, SURREAL):
+    if backend not in (*VERSIONS, *SHARED):
         raise ValueError(f"unknown time-series pilot backend {backend}")
     if ordered and windows:
         raise ValueError("choose one ordered check")
@@ -616,7 +676,7 @@ def pilot(clients, backend="sqlite", *, ordered=False, windows=False):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--backend", choices=(*VERSIONS, SURREAL), default="sqlite")
+    parser.add_argument("--backend", choices=(*VERSIONS, *SHARED), default="sqlite")
     parser.add_argument("--clients", type=int, choices=driver.COUNTS, nargs="+", default=driver.COUNTS)
     checks = parser.add_mutually_exclusive_group()
     checks.add_argument("--ordered", action="store_true", help="Run only the ordered append and count check.")

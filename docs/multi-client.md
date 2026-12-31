@@ -121,7 +121,7 @@ Each row counts deployments in one suite of the [small study](../research/studie
 | `document` | OLAP | 11 | 2 | 2 |
 | `kv` | YCSB | 10 | 10 | 6 |
 | `lifecycle` | steady state | 10 | 3 | 3 |
-| `ts` | time series | 11 | 7 | 7 |
+| `ts` | time series | 11 | 9 | 9 |
 | `text` | search | 10 | 10 | 2 |
 | `graph` | OLTP | 11 | 2 | 2 |
 | `graph` | OLAP | 11 | 2 | 2 |
@@ -130,7 +130,7 @@ Each row counts deployments in one suite of the [small study](../research/studie
 | `graph_snb_bi` | SNB BI | 10 | 2 | 2 |
 | `cross_model` | linked | 10 | 1 | 1 |
 | `vector` | vector | 11 | 2 | 2 |
-| Total | | 151 | 67 | 43 |
+| Total | | 151 | 69 | 45 |
 
 The table analytics row counts the [stand-in and SF1 checks](#concurrent-table-analytics) for SQLite, PostgreSQL, HumemDB embedded, and DuckDB. The separate HumemDB HTTP checks and the PostgreSQL key-value pilot fall outside this roster.
 
@@ -266,7 +266,14 @@ MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with 'sur
 
 Embedded SurrealDB uses one SDK handle for all client threads. Calls can serialize. In both SurrealDB deployments, the pilot’s `lastpoint_correlated` query selects the latest reading for each host in one statement. The single-client lane’s separate requests per host can span an append. The state check scans every record because appended rows can have generated IDs outside the numeric range used during loading.
 
-The default append check allows out-of-order commits. Add `--ordered` to any command to run the ordered check alone. At each timestamp one client appends a batch and the writer rotates. The other clients each read all table counts in one statement. The counts must match either the previous or the new state (`before` or `after` in the trace). Once the requests finish, every client checks all table digests against the committed data up to that timestamp before the next batch can start. The trace marks each successful check with `checkpoint_verified`. If a table digest differs, `checkpoint_mismatch` records the expected and observed row count and hash for each affected table. The mismatch fails the trial even if a separate check after reopening succeeds.
+Embedded ArcadeDB runs each build in its own process. Client threads share one database handle. Both builds check the heap arguments and `txWalFlush` on creation and reopen. The native check reads the isolate arguments supplied by the harness. A disjoint append uses `append_samples` for each measurement and waits for completion. The engine can commit measurements separately, so the pilot rejects `--ordered` and `--windows`, which require an atomic step across tables.
+
+```sh
+MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with arcadedb-jvm==26.12.1.post1 --with numpy==2.5.5 python -I experiments/multi_client_ts.py --backend arcadedb_embedded --clients 1 2 4
+MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with arcadedb==26.12.1.post1 --with numpy==2.5.5 python -I experiments/multi_client_ts.py --backend arcadedb_embedded_native --clients 1 2 4
+```
+
+The default append check allows out-of-order commits. For engines with atomic steps, add `--ordered` to run the ordered check alone. At each timestamp one client appends a batch and the writer rotates. The other clients each read all table counts in one statement. The counts must match either the previous or the new state (`before` or `after` in the trace). Once the requests finish, every client checks all table digests against the committed data up to that timestamp before the next batch can start. The trace marks each successful check with `checkpoint_verified`. If a table digest differs, `checkpoint_mismatch` records the expected and observed row count and hash for each affected table. The mismatch fails the trial even if a separate check after reopening succeeds.
 
 Use `--windows` instead of `--ordered` to run the query suite as each batch arrives. The queries keep the seeded hosts and metrics and move each window to include the new timestamp. Each reader runs all query types in order. A statement may see the previous state or the new one. Once an answer uniquely identifies the new state, later statements must also match it. The trace labels an answer that matches both states as `same`.
 

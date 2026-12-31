@@ -44,6 +44,8 @@ def test_matrix_matches_kit_deployments():
         "surrealdb_server",
         "arcadedb_embedded",
         "arcadedb_embedded_native",
+        "arcadedb_server",
+        "arcadedb_server_native",
         "sqlite_vec1",
     }
     assert "postgresql" in pilot.PILOT and "postgresql" not in config["KV_BACKENDS"].split(",")
@@ -52,6 +54,8 @@ def test_matrix_matches_kit_deployments():
         for r in rows
         if r["lane"] != "kv" and r["pilot"] != "unverified"
     } == {
+        ("ts", "time series", "arcadedb_server"): "fixed time windows (stand-in), disjoint append steps",
+        ("ts", "time series", "arcadedb_server_native"): "fixed time windows (stand-in), disjoint append steps",
         ("ts", "time series", "arcadedb_embedded"): "fixed time windows (stand-in), disjoint append steps",
         ("ts", "time series", "arcadedb_embedded_native"): "fixed time windows (stand-in), disjoint append steps",
         ("table", "OLTP", "sqlite"): "point_read, disjoint and hot read_modify_write, TPC-C mix (fixture)",
@@ -176,7 +180,7 @@ def test_matrix_matches_kit_deployments():
             assert r["deployment"] == "embedded"
             assert "shared SDK handle" in r["restriction"]
             assert r["client_model"] == "threads, shared handle"
-        if r["lane"] == "ts" and r["backend"] in {"surrealdb_server", "arangodb"}:
+        if r["lane"] == "ts" and r["backend"] in {"surrealdb_server", "arangodb", *pilot.ARCADE_TS_SERVER}:
             assert r["deployment"] == "server"
             assert r["client_model"] == "threads, independent sessions"
         if r["lane"] == "ts" and r["backend"] == "timescaledb":

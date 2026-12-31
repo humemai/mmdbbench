@@ -235,7 +235,8 @@ class LeanSession:
 
     client_name = LEAN_NAME
 
-    def __init__(self):
+    def __init__(self, *, retry_reused=True):
+        self.retry_reused = retry_reused
         self.auth = None
         self._conns = {}
 
@@ -364,7 +365,7 @@ class LeanSession:
                     e, (http.client.RemoteDisconnected, ConnectionResetError, http.client.BadStatusLine)
                 )
                 safe = replayable and (not sent_but_unanswered or _is_read(method, path))
-                if reused and not retried and safe:
+                if self.retry_reused and reused and not retried and safe:
                     self._drop(key)
                     retried = True
                     continue

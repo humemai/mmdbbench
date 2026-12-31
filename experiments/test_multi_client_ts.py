@@ -292,6 +292,26 @@ ts.jvm_cli(None)
     assert b"cache log" in run.stderr
 
 
+@pytest.mark.parametrize("backend", ts.ARCADE_SERVED)
+@pytest.mark.parametrize("mode", ["ordered", "windows"])
+def test_arcade_server_refuses_atomic_steps(tmp_path, backend, mode):
+    with pytest.raises(ValueError, match="not atomic"):
+        next(ts.served_pilot(backend, 2, cell=SimpleNamespace(store_dir=tmp_path), mode=mode))
+
+
+def test_arcade_server_checks_heap_wal_and_directory(tmp_path):
+    settings = dict(txWalFlush=0, heap_max_bytes_read_back=2**30)
+    owner = SimpleNamespace(settings=lambda: settings, version=lambda: "test", APPEND_ATOMIC=False)
+    assert ts.verify_arcade_server(owner, tmp_path)["retry_reused"] is False
+    with pytest.raises(ValueError, match="private store"):
+        ts.verify_arcade_server(owner, tmp_path / "missing")
+    for key in ("heap_max_bytes_read_back", "txWalFlush"):
+        settings[key] += 1
+        with pytest.raises(ValueError, match="server settings"):
+            ts.verify_arcade_server(owner, tmp_path)
+        settings[key] -= 1
+
+
 def test_arcade_shared_handle_and_reopen(tmp_path, monkeypatch):
     backend = "arcadedb_embedded_native"
     engine = ts.ENGINES[backend]

@@ -68,6 +68,7 @@ DEADLINE = 5
 PILOT = ("sqlite", "humemdb", "humemdb_http", "redis", "postgresql", "surrealdb_embedded")
 CONTAINER_KV = ("surrealdb", "arangodb")
 ARCADE_TS = ("arcadedb_embedded", "arcadedb_embedded_native")
+ARCADE_TS_SERVER = ("arcadedb_server", "arcadedb_server_native")
 READ_ONLY = {"OLAP", "LSQB", "SNB BI"}
 # These pinned BI adapters cannot execute the GDS calls in the listed requests.
 BI_EXCLUDED = {"humemdb": ("BI15", "BI19", "BI20"), "ladybugdb": ("BI15",)}
@@ -154,9 +155,10 @@ def matrix():
                     writes = "linked CM06-CM10 (smoke)"
                     missing = ""
                 read_pilot = analytics or graph or lsqb or vector or document or interactive or bi or linked
-                arcade_ts = lane == "ts" and backend in ARCADE_TS
+                arcade_ts = lane == "ts" and backend in (*ARCADE_TS, *ARCADE_TS_SERVER)
                 time_series = lane == "ts" and backend in (
                     *ARCADE_TS,
+                    *ARCADE_TS_SERVER,
                     "humemdb",
                     "sqlite",
                     "duckdb",
@@ -210,7 +212,7 @@ def matrix():
                     "missing_concurrent_path": missing,
                     "inapplicable": "writes" if suite in READ_ONLY or view_repeat else "",
                     "client_model": "threads, shared handle"
-                    if arcade_ts
+                    if arcade_ts and backend in ARCADE_TS
                     else (
                         {"duckdb": "threads, independent cursors", "surrealdb_embedded": "threads, shared handle"}.get(
                             backend, "threads, independent sessions"

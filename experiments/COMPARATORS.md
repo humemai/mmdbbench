@@ -578,7 +578,7 @@ The embedded SurrealDB arm is the Python package `surrealdb` 3.0.0 (core 4.0.0),
 | Pin | Old | New | What changes for us |
 |---|---|---|---|
 | SurrealDB server | v4.1.4, `sha256:c53cdf22…` (amd64 manifest) | v4.1.5, `sha256:e6be8b48…` (multi-arch index; its amd64 manifest is `sha256:6fab040f…`) | surrealdb.com/releases now lists 4.1.5. Its notes change SurrealDS (Enterprise), update `rquickjs` and `wasmtime`, and are stricter about expired sessions, live queries after a token with other claims, MCP tokens, and errors in embedded JavaScript. The lanes use none of the last three, and the notes name no change to the storage engine, the `sync` setting, or a limit. The delete study of #483 has not been repeated on 4.1.5 |
-| numpy (the instrument) | 2.5.5 | 2.6.0 | wheels for CPython 3.12 to 3.15, glibc and musl; needs Python 3.12 or later, the floor of this repository |
+| numpy (the instrument) | 2.5.5 | `numpy==2.6.0` | wheels for CPython 3.12 to 3.15, glibc and musl; needs Python 3.12 or later, the floor of this repository |
 
 4.1.6 was pushed to Docker Hub on 2026-12-30 and is not on the release page, so it stays out until it is listed there (`comparator_constraints.json`).
 

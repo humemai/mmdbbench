@@ -1,4 +1,4 @@
-"""Untimed linked reads from separate HumemDB connections to one synthetic store."""
+"""Untimed linked reads and changes from separate HumemDB connections to one synthetic store."""
 
 import argparse
 from contextlib import contextmanager
@@ -31,11 +31,9 @@ def source_rows(root, dim):
         yield ("vectors", i), struct.pack(f"{dim}f", *vector)
 
 
-class Session:
-    def __init__(self, db, grader, observations):
+class StoreSession:
+    def __init__(self, db):
         self.db = db
-        self.grader = grader
-        self.observations = observations
 
     def all_rows(self):
         for i, *rest in self.db.query("SELECT id,title,year,court,cites,views,valid FROM records"):
@@ -44,6 +42,13 @@ class Session:
             yield ("edges", i, j), True
         for i, vector in self.db.query("SELECT id,v FROM vectors"):
             yield ("vectors", i), bytes(vector)
+
+
+class Session(StoreSession):
+    def __init__(self, db, grader, observations):
+        super().__init__(db)
+        self.grader = grader
+        self.observations = observations
 
     def read(self, key):
         client, op, i = key
@@ -65,10 +70,9 @@ def read_plan(params, golden, clients):
     return [[((c, op, i), True) for op, i in keys[c:] + keys[:c]] for c in range(clients)]
 
 
-def trial(root, clients):
+def fixture(root):
     data.generate(root, PROFILE)
     params, golden = data.draw_params(root, PROFILE)
-    streams = read_plan(params, golden, clients)
     source = list(source_rows(root, params["dim"]))
     initial = dict(source)
     if len(initial) != len(source):
@@ -79,30 +83,42 @@ def trial(root, clients):
         loader.load(root, store)
     finally:
         loader.close()
+    return params, golden, initial, store
+
+
+@contextmanager
+def connection(store, params, writes):
+    db = ENGINE(durability="bounded")
+    db.path = str(store / db.FILE)
+    db.dim = params["dim"]
+    try:
+        db.client_connect(writes)
+        settings = db.settings()
+        if (
+            db.version() != f"humemdb {humemdb_pin.VERSION}"
+            or settings["journal_mode"] != "WAL"
+            or settings["synchronous"] != "NORMAL"
+        ):
+            raise ValueError(f"unexpected {db.version()} settings: {settings}")
+        db.check_plan()
+        yield db
+    finally:
+        db.close()
+
+
+def trial(root, clients):
+    params, golden, initial, store = fixture(root)
+    streams = read_plan(params, golden, clients)
     observations = [{op: [None] * len(params[op]) for op in cells.READS} for _ in range(clients)]
 
     @contextmanager
     def connect():
-        db = ENGINE(durability="bounded")
-        db.path = str(store / db.FILE)
-        db.dim = params["dim"]
-        try:
-            db.client_connect(False)
-            settings = db.settings()
-            if (
-                db.version() != f"humemdb {humemdb_pin.VERSION}"
-                or settings["journal_mode"] != "WAL"
-                or settings["synchronous"] != "NORMAL"
-            ):
-                raise ValueError(f"unexpected {db.version()} settings: {settings}")
-            db.check_plan()
+        with connection(store, params, writes=False) as db:
             grader = cells.Grader(root, params, golden)
             # Load the oracle before the start barrier, outside the first request's deadline.
             if len(grader.corpus.rec) != params["n"]:
                 raise ValueError("unexpected record count in the reference corpus")
             yield Session(db, grader, observations), db.cx
-        finally:
-            db.close()
 
     trace = []
     result = driver.run_trial(connect, "read", initial, streams, initial, trace=trace)
@@ -152,22 +168,162 @@ def trial(root, clients):
     }
 
 
-def pilot(clients):
+def linked_rows(root, params, clients):
+    # Put the original and the citing paper of each pair in separate rounds.
+    pool = list(params["CM08"])
+    seed = params["seed"]
+    while len(pool) < 2 * clients:
+        seed += 1
+        extra, _ = data.draw_params(root, PROFILE, seed=seed)
+        pool.extend(extra["CM08"])
+    first = pool[0]["id"]
+    rows = []
+    for pos, original in enumerate(pool[: 2 * clients]):
+        i = first + pos
+        record = [f"case {i}", *original["record"][1:]]
+        refs = list(original["refs"])
+        if pos < clients:
+            record[-1] = 0  # CM06 must change both views and validity.
+        else:
+            refs[-1] = i - clients  # CM09 must also clear this incoming edge.
+        rows.append(dict(original, id=i, record=record, refs=refs))
+    if len({tuple(r["vector"]) for r in rows}) != len(rows):
+        raise ValueError("linked inserts need distinct vectors")
+    return rows
+
+
+def linked_snapshot(corpus):
+    state = {("records", i): list(row) for i, row in corpus.rec.items()}
+    for i, destinations in corpus.out.items():
+        for dest in destinations:
+            state["edges", i, dest] = True
+    for i, vector in corpus.vec.items():
+        state["vectors", i] = struct.pack(f"{corpus.dim}f", *vector)
+    return state
+
+
+def change_plan(root, rows, rotating):
+    corpus = data.open_corpus(root)
+    clients = len(rows) // 2
+    streams = [[] for _ in range(clients)]
+    checkpoints = []
+    steps = [("CM08", 0), ("CM08", clients), ("CM06", 0), ("CM09", 0), ("CM09", clients)]
+    for op, offset in steps:
+        for turn in range(clients if rotating else 1):
+            for c in range(clients):
+                row = rows[c + offset]
+                i = row["id"]
+                if rotating and c != turn:
+                    # Only the writer's pair changes. No citation links two clients' pairs.
+                    action = ("read", corpus.state_of([i]))
+                else:
+                    before = corpus.state_of([i])[str(i)]
+                    action = ("write", before)
+                    getattr(corpus, "apply_" + op.lower())(row)
+                streams[c].append(((c, op, turn, c + offset), action))
+            checkpoints.append(linked_snapshot(corpus))
+    return streams, checkpoints
+
+
+class ChangeSession(StoreSession):
+    def __init__(self, db, rows):
+        super().__init__(db)
+        self.rows = rows
+
+    def update(self, key, action):
+        _, op, _, index = key
+        binding = self.rows[index]
+        i = binding["id"]
+        kind, expected = action
+        if kind == "read":
+            if self.db.state_of([i]) != expected:
+                raise ValueError(f"{op}: changed unrelated ID {i}")
+        else:
+            result = cells.call(self.db, op.lower(), binding)
+            if op == "CM06" and result != {"paper": [i, *expected["rec"]], "refs": expected["out"]}:
+                raise ValueError(f"{op}: wrong pre-update paper or references for {i}")
+        return kind
+
+
+def verify_deletes(db, rows, corpus):
+    for row in rows:
+        binding = {"q": row["vector"]}
+        for method in ("cm01", "cm03"):
+            result = cells.call(db, method, binding)
+            seeds = result["seeds"]
+            if len(seeds) != data.K or len(set(seeds)) != data.K or not set(seeds).issubset(corpus.rec):
+                raise ValueError(f"{method}: stale or invalid neighbors after deletion")
+            if [list(r) for r in result["rows"]] != getattr(corpus, method)(seeds):
+                raise ValueError(f"{method}: wrong linked rows after deletion")
+
+
+def change_trial(root, clients, rotating):
+    params, _, initial, store = fixture(root)
+    rows = linked_rows(root, params, clients)
+    streams, checkpoints = change_plan(root, rows, rotating)
+    if checkpoints[-1] != initial:
+        raise ValueError("planned changes must restore the input")
+
+    @contextmanager
+    def connect():
+        with connection(store, params, writes=True) as db:
+            yield ChangeSession(db, rows), db.cx
+
+    trace = []
+    result = driver.run_trial(
+        connect, "rotate" if rotating else "disjoint", initial, streams, initial, trace=trace, checkpoints=checkpoints
+    )
+    reopened = False
+    try:
+        with connect() as (session, _):
+            if driver.snapshot(session) != initial:
+                raise ValueError("reopened snapshot mismatch")
+            verify_deletes(session.db, rows, data.open_corpus(root))
+            reopened = True
+    except Exception as exc:
+        result["errors"].append(f"reopen check: {type(exc).__name__}: {exc}")
+    result["ok"] = result["ok"] and reopened and result["final_snapshots_verified"] == clients
+    return {
+        "backend": "humemdb",
+        "version": humemdb_pin.VERSION,
+        "lane": "cross_model",
+        "cell": "linked",
+        "profile": PROFILE,
+        "generator_kind": "standin",
+        "client_model": "one thread per connection",
+        "deadline_s": driver.DEADLINE,
+        "insert_ids": [r["id"] for r in rows],
+        "reopened_verified": reopened,
+        "trace": trace,
+        **result,
+    }
+
+
+def pilot(clients, changes=False):
     if clients not in driver.COUNTS:
         raise ValueError(f"client count must be one of {driver.COUNTS}")
-    with tempfile.TemporaryDirectory(dir="/tmp") as temp:
-        result = trial(Path(temp), clients)
-    yield result
+    if not changes:
+        with tempfile.TemporaryDirectory(dir="/tmp") as temp:
+            result = trial(Path(temp), clients)
+        yield result
+        return
+    for rotating in [False, True] if clients > 1 else [False]:
+        with tempfile.TemporaryDirectory(dir="/tmp") as temp:
+            result = change_trial(Path(temp), clients, rotating)
+        yield result
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--clients", type=int, choices=driver.COUNTS, nargs="+", default=driver.COUNTS)
+    parser.add_argument(
+        "--changes", action="store_true", help="check linked inserts, updates, and deletes instead of fixed reads"
+    )
     args = parser.parse_args()
     table_engines.install_term_handlers()
     ok = True
     for count in args.clients:
-        for result in pilot(count):
+        for result in pilot(count, args.changes):
             print(json.dumps(result), flush=True)
             ok &= result["ok"]
     return 0 if ok else 1

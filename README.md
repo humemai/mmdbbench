@@ -20,7 +20,7 @@ The [coverage table](docs/coverage.md) shows the operations tested in each workl
 
 The [fresh comparison](experiments/COMPARATORS.md#fresh-comparison) starts with all models at the small size, then repeats the same [one-, two-, and four-client tests](docs/multi-client.md) at large. See [concurrent checks by workload](docs/multi-client.md#concurrent-workload-coverage), including [transaction conflicts and retries](docs/multi-client.md#transaction-mix), [SNB answers](docs/multi-client.md#snb-bi-reads), [time windows during appends](docs/multi-client.md#time-series-queries-and-appends), and visibility after [text](docs/multi-client.md#text-search) and [vector](docs/multi-client.md#vector-visibility-after-writes) writes. The [26.12.1 kit](research/studies/small-pass-20261227/README.txt) reproduces the one-client setup. [Changes between searches](docs/reproduce-vector.md#changes-between-searches) and [sustained vector updates](docs/streaming-vector.md) use separate protocols.
 
-For a new cross-model study, [check concurrent reads](docs/multi-client.md#cross-model-reads) and [prepare separate tuning queries](docs/reproduce-next.md#disjoint-cross-model-tuning) before choosing a search setting.
+For a new cross-model study, check [concurrent reads](docs/multi-client.md#cross-model-reads) and [linked changes](docs/multi-client.md#linked-inserts-updates-and-deletes). [Prepare separate tuning queries](docs/reproduce-next.md#disjoint-cross-model-tuning) before choosing a search setting.
 
 ## Cite and contribute
 

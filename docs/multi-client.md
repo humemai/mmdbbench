@@ -400,6 +400,12 @@ MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --with humemdb==0.10.0 --wit
 
 The [lane grader](../experiments/cross_model_lane/cross_model_cells.py) checks the returned IDs and the rows linked to them. CM11 ranks the reachable set exactly. Each client must meet the lane’s mean recall floor of 0.95 for each operation separately, at 100 neighbors for CM12 and 10 otherwise. This checks only the first query form on a fixed snapshot. It does not tune the index, try the CM02 fallback, or exercise concurrent writes.
 
+### Linked inserts, updates, and deletes
+
+Add `--changes` to the cross-model command to check the write path separately. Each client inserts two papers with vectors and citations (CM08). The second cites the first. The client reads the first paper and its references, increments its view count, and changes its validity flag from zero to one (CM06). It then deletes the first paper before the second to expose dangling incoming citations (CM09). The pilot draws from successive generator seeds when it needs more than the three inserts in the smoke fixture.
+
+In the first trial all clients write to their own IDs. With two or four clients, another trial rotates the writer while the other connections check their own unchanged IDs. After each round every connection compares all three tables with the expected state before anyone continues. After reopening, CM01 and CM03 look for stale IDs using the deleted vectors as queries. These checks cover committed states and reads of other IDs during writes. CM07 and the CM10 rollback test remain separate.
+
 ### Document analytics
 
 The SQLite and HumemDB pilots run `D08` through `D19` on a shared store of synthetic works. Each client uses an independent connection, starts at a different point in the query list, and checks every result against the Python reference. The driver also checks the documents on every connection and after reopening. These trials cover reads on a fixed snapshot.

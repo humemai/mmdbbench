@@ -809,6 +809,12 @@ class PgVector(ServedEngine):
 
     def docker_args(self):
         gib = self.cfg.mem_gib
+
+        def pg_memory(quarters):
+            # Preserve the registered whole-GiB settings. PostgreSQL rejects zero shared buffers.
+            whole = gib * quarters // 4
+            return f"{whole}GB" if whole else f"{gib * quarters * 256}MB"
+
         # /dev/shm of a container is 64 MB by default, and the parallel HNSW build of pgvector asks the server for a shared memory segment of
         # maintenance_work_mem (12 GiB at the 24 GiB cap): "DiskFull: could not resize shared memory segment". The segment lives in the container's
         # memory cap, so /dev/shm gets maintenance_work_mem plus 1 GiB. Resource fitting of the documented memory setting, not a tuning knob.
@@ -835,11 +841,11 @@ class PgVector(ServedEngine):
             PG_IMAGE,
             "postgres",
             "-c",
-            f"shared_buffers={gib // 4}GB",
+            f"shared_buffers={pg_memory(1)}",
             "-c",
-            f"maintenance_work_mem={gib // 2}GB",
+            f"maintenance_work_mem={pg_memory(2)}",
             "-c",
-            f"effective_cache_size={gib * 3 // 4}GB",
+            f"effective_cache_size={pg_memory(3)}",
             "-c",
             f"max_parallel_maintenance_workers={max(self.cfg.n_cpus - 1, 0)}",
             "-c",

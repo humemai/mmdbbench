@@ -656,9 +656,7 @@ def judge_vector(rows, durability):
 
 
 def run_vector_job(arms, work, expected, cpus, mem_gb):
-    mem_gb = max(
-        mem_gb, 8
-    )  # the memory cap of the container: pgvector derives shared_buffers from it (a quarter), which must be at least 1 GB
+    mem_gb = max(mem_gb, 8)  # Keep the same smoke-test floor across vector adapters.
     data = os.path.join(work, "data")
     os.makedirs(work, exist_ok=True)
     failures, summary = [], []

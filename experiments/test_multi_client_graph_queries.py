@@ -1,0 +1,127 @@
+"""The LSQB and SNB read trials on embedded SurrealDB, and that a failing or wrong query cannot pass."""
+
+from contextlib import nullcontext
+from pathlib import Path
+import sys
+from types import SimpleNamespace
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import multi_client_graph_queries as queries  # noqa: E402
+
+BACKEND = "surrealdb_embedded"
+COUNTS = {"lsqb": 9, "snb": 114, "snb-bi": 60}
+
+
+def fake_cell(checks=None):
+    checks = [] if checks is None else checks
+    return SimpleNamespace(cpu_window=nullcontext, check=checks.append, memory_mib=2048, store_dir=None)
+
+
+@pytest.fixture
+def surrealdb():
+    pytest.importorskip("surrealdb")
+    pytest.importorskip("surrealdb_embedded")
+    pytest.importorskip("sqlean")
+
+
+def test_views_off_arm_has_only_lsqb():
+    assert "arcadedb_embedded_nogav" in queries.backends("lsqb")
+    for suite in ("snb", "snb-bi"):
+        assert set(queries.backends(suite)) == set(queries.BACKENDS) - {"arcadedb_embedded_nogav"}
+    assert set(queries.BACKENDS) == set(queries.driver.GRAPH_QUERIES)
+
+
+@pytest.mark.parametrize("suite", queries.SUITES)
+def test_clients(surrealdb, suite):
+    checks = []
+    (row,) = queries.container_pilot(BACKEND, 2, cell=fake_cell(checks), suite=suite)
+    assert row["ok"], row["errors"]
+    assert checks == [None]
+    assert row["single_client_failures"] == {}
+    assert row["planned"] == row["successful"] == 2 * COUNTS[suite] == 2 * sum(row["binding_counts"].values())
+    assert row["connections"] == 1 and row["final_snapshots_verified"] == 2
+    assert row["observer_matches_acknowledged"] and row["reopened_matches_acknowledged"]
+    # Each client starts at another binding.
+    assert row["first_requests"][0] != row["first_requests"][1]
+
+
+@pytest.mark.parametrize("fault", ["wrong answer", "error", "lost reply"])
+def test_a_query_that_fails_alone_is_recorded_and_not_sent_again(surrealdb, monkeypatch, fault):
+    cls = queries.lsqb.ENGINES[BACKEND]
+    sql = cls.sql
+    calls = []
+
+    def read(engine, qid, binding):
+        if qid != "LSQB3":
+            return sql(engine, qid, binding)
+        calls.append(qid)
+        if fault == "error":
+            raise RuntimeError("cannot express")
+        if fault == "lost reply":
+            raise TimeoutError("no response")
+        return [(-1,)]
+
+    monkeypatch.setattr(cls, "sql", read)
+    (row,) = queries.container_pilot(BACKEND, 2, cell=fake_cell(), suite="lsqb")
+    assert not row["ok"]
+    assert calls == ["LSQB3"]
+    assert list(row["single_client_failures"]) == ["LSQB3"]
+    # The other queries still run concurrently.
+    assert row["planned"] == row["successful"] == 16
+    assert all(request["key"][0] != "LSQB3" for request in row["trace"])
+
+
+def test_every_query_failing_cannot_pass(surrealdb, monkeypatch):
+    def read(engine, qid, binding):
+        raise RuntimeError("no")
+
+    monkeypatch.setattr(queries.lsqb.ENGINES[BACKEND], "sql", read)
+    (row,) = queries.container_pilot(BACKEND, 1, cell=fake_cell(), suite="lsqb")
+    assert not row["ok"] and row["planned"] == 0 and len(row["single_client_failures"]) == 9
+
+
+def test_a_wrong_answer_under_concurrency_fails(surrealdb, monkeypatch):
+    cls = queries.lsqb.ENGINES[BACKEND]
+    sql = cls.sql
+    seen = []
+
+    def read(engine, qid, binding):
+        seen.append(qid)
+        # Right for the single client, wrong from the second time on.
+        return [(-1,)] if seen.count(qid) > 1 else sql(engine, qid, binding)
+
+    monkeypatch.setattr(cls, "sql", read)
+    (row,) = queries.container_pilot(BACKEND, 2, cell=fake_cell(), suite="lsqb")
+    assert not row["ok"] and row["single_client_failures"] == {}
+    assert row["failed"] == 2 and row["successful"] == 0
+
+
+def test_a_changed_record_fails(surrealdb, monkeypatch):
+    cls = queries.lsqb.ENGINES[BACKEND]
+    sql = cls.sql
+    calls = []
+
+    def read(engine, qid, binding):
+        calls.append(qid)
+        # After the single client has sent all nine queries.
+        if len(calls) == 10:
+            engine.cx.query("CREATE tag:999999 RETURN NONE").execute()
+        return sql(engine, qid, binding)
+
+    monkeypatch.setattr(cls, "sql", read)
+    (row,) = queries.container_pilot(BACKEND, 1, cell=fake_cell(), suite="lsqb")
+    assert not row["ok"] and row["successful"] == 9 and row["final_snapshots_verified"] == 0
+    assert row["observer_matches_acknowledged"] is row["reopened_matches_acknowledged"] is False
+    assert "state differs from the loaded state" in row["errors"]
+
+
+def test_a_database_that_cannot_load_is_recorded(surrealdb, monkeypatch):
+    def load(engine, data_dir):
+        raise RuntimeError("cannot load")
+
+    monkeypatch.setattr(queries.lsqb.ENGINES[BACKEND], "_load_data", load)
+    (row,) = queries.container_pilot(BACKEND, 1, cell=fake_cell(), suite="lsqb")
+    assert not row["ok"] and row["successful"] == 0
+    assert "RuntimeError: cannot load" in row["errors"]

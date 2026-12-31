@@ -122,6 +122,21 @@ This is a standalone diagnostic. The current Docker launches can give the driver
 4. Count successful operations completed per second and report p50, p95, and p99 end-to-end latency by operation, with sample counts. Include wait time. Report attempted, successful, failed, and unfinished requests separately, including requests still outstanding at the window boundary. Drain them for the correctness check. Suppress performance figures for incorrect results.
 5. Use the same seeded order as the single-client study. Collect three valid repetitions per cell at each client count, including the baseline. Replace attempts invalidated by documented interference. Keep the full observed range. Compare each count with its own one-client baseline. Report memory, CPU time, and quota throttling alongside throughput. Publish the exact client model, limits, and coverage exceptions with the results.
 
+### LSQB and SNB reads on the other graph databases
+
+`shared_pilot.py --graph --graph-suite lsqb`, `snb`, or `snb-bi` checks ArcadeDB (both embedded builds and both servers), ArangoDB, both SurrealDB deployments, and Neo4j with the driver and the database in [one container](#single-container-key-value-pilot). The embedded ArcadeDB arm without the graph analytical view runs LSQB only. Each client count gets a fresh store, loaded by the graph lane’s own loader on the generated stand-in (LSQB smoke, SNB micro) and checked by the lane’s record counts. Answers are compared with LSQB’s reference counts or the lane’s SQLite reference.
+
+Each binding is first sent once by one client. A query that fails there is listed in `single_client_failures`, the trial fails, and the concurrent part runs the remaining queries. Each client then runs every remaining binding, starting at a different one, and stops at its first failure. Every client reads all records before its requests, and again after them if every request succeeded. The pilot reads them again on a new connection and after reopening or restarting. No failed request is sent again.
+
+Some BI texts write while they run. ArangoDB’s `BI15` stores the weights of its dates in the `weight15` collection, which the record check leaves out (`not_compared`), and ArcadeDB writes and deletes `BI15_WEIGHT` edges. Neo4j’s official `BI15` projects a graph under the fixed name `bi15`. Neo4j gets APOC Core and GDS from its image, and builds the `BI19` and `BI20` projections at every server start.
+
+```sh
+MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with sqlean.py==3.55.0 --with neo4j==6.4.1 python -I experiments/shared_pilot.py neo4j --graph --graph-suite snb-bi
+MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with sqlean.py==3.55.0 --with numpy==2.5.5 --with arcadedb-jvm==26.12.1.post1 python -I experiments/shared_pilot.py arcadedb_embedded --graph --graph-suite lsqb
+```
+
+The other databases take `python-arango==8.4.0`, `requests==2.34.2` (ArcadeDB servers), `arcadedb==26.12.1.post1` (`arcadedb_embedded_native`), `surrealdb[embedded]==3.0.0`, or `surrealdb==3.0.0`. These checks do not run updates, qualify the full datasets, or produce LDBC benchmark results.
+
 ## Concurrent workload coverage
 
 Each row counts deployments in one suite of the [small study](../research/studies/small-pass-20261227/config.env). A database can appear in several rows. **Any concurrent path** means the harness can issue at least one operation in that suite from multiple clients. **Pilot** counts deployments with a repeatable, untimed correctness check in this repository. Neither column counts passed queries or qualified deployments.
@@ -138,12 +153,12 @@ Each row counts deployments in one suite of the [small study](../research/studie
 | `text` | search | 10 | 10 | 5 |
 | `graph` | OLTP | 11 | 5 | 5 |
 | `graph` | OLAP | 11 | 5 | 5 |
-| `graph_lsqb` | LSQB | 11 | 2 | 2 |
-| `graph_snb` | SNB interactive | 10 | 2 | 2 |
-| `graph_snb_bi` | SNB BI | 10 | 2 | 2 |
+| `graph_lsqb` | LSQB | 11 | 11 | 11 |
+| `graph_snb` | SNB interactive | 10 | 10 | 10 |
+| `graph_snb_bi` | SNB BI | 10 | 10 | 10 |
 | `cross_model` | linked | 10 | 1 | 1 |
 | `vector` | vector | 11 | 4 | 4 |
-| Total | | 151 | 82 | 70 |
+| Total | | 151 | 107 | 95 |
 
 The table analytics row counts the [stand-in and SF1 checks](#concurrent-table-analytics) for SQLite, PostgreSQL, HumemDB embedded, and DuckDB, and the [stand-in checks](#native-table-requests) for ArangoDB and both SurrealDB deployments. The separate HumemDB HTTP checks and the PostgreSQL key-value pilot fall outside this roster.
 

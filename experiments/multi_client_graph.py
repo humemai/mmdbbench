@@ -497,15 +497,17 @@ def neo4j_store(root, cell, *, create):
 @contextmanager
 def surreal_store(root, backend, cell, *, create):
     """Both deployments, loaded by the lane's statements and indexes."""
+    import multi_client_surreal_document
+
     embedded = backend == "surrealdb_embedded"
-    # The fixture is tiny. The lane's five-second index poll would dominate every fresh store.
-    sys.modules["document_engine_surrealdb"].INDEX_POLL_S = 0.05
 
     def prepare(owner):
         if owner.cx.version() != VERSIONS[backend]:
             raise ValueError(f"unexpected {backend} version: {owner.cx.version()}")
         if create:
-            owner._load_data(str(root / "data"))
+            # The graph lane loads through the document lane's SurrealDB engine, so it needs the same guard.
+            with multi_client_surreal_document.setup():
+                owner._load_data(str(root / "data"))
 
     if embedded:
         owner = engine(backend, cell)

@@ -778,9 +778,41 @@ def test_a_cell_inside_its_budget_is_untouched(study, lanes, monkeypatch):
     assert row["outcome"] == "answered" and "reached" not in row
 
 
+def test_a_cell_run_by_the_kit_is_ended_from_outside_at_its_limit(study, lanes, monkeypatch):
+    """`cell` has no driver over it (mmdbbench#174): a life that hangs in a call is ended with its worker, which runs in a session of its own."""
+    monkeypatch.setenv(core.CELL_LIMIT_ENV, "3")
+    monkeypatch.setattr(core, "CAP_GRACE_S", 0.2)
+    real_call, seen = kill.WorkerProc.call, os.path.join(study.work, "worker.pid")
+
+    def call(self, msg, timeout=kill.OP_TIMEOUT_S):
+        if msg["cmd"] == "state":
+            with open(seen, "w") as f:
+                f.write(str(self.proc.pid))
+            time.sleep(60)
+        return real_call(self, msg, timeout)
+
+    monkeypatch.setattr(kill.WorkerProc, "call", call)
+    t0 = time.monotonic()
+    row = run_cell(study, "sqlite", "growth", "strict")
+    assert time.monotonic() - t0 < 30
+    assert row["outcome"] == "over cap" and row["cap_scope"] == "cell" and row["cap_s"] == 3
+    with open(seen) as f:
+        pid = int(f.read())
+    for _ in range(100):
+        try:
+            with open(f"/proc/{pid}/stat") as f:
+                if f.read().rpartition(")")[2].split()[0] == "Z":
+                    return
+        except FileNotFoundError:
+            return
+        time.sleep(0.05)
+    pytest.fail("the worker of the ended cell is still running")
+
+
 def test_the_untimed_checks_of_a_growth_do_not_use_up_the_budget_of_the_cell(study, lanes, monkeypatch):
     """The read of the whole state after each step is untimed (#879): a cell whose checks take longer than its budget still finishes if its operations fit."""
     with_budget(monkeypatch, 500)
+    monkeypatch.setattr(lifecycle_cli, "cmd_cell", lifecycle_cli._cell_body)  # in this process, where `offset` is read
     real_mono, real_call, offset = time.monotonic, kill.WorkerProc.call, [0.0]
     monkeypatch.setattr(time, "monotonic", lambda: real_mono() + offset[0])
 

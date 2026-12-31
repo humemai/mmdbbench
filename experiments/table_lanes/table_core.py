@@ -751,11 +751,12 @@ def run_in_child(target):
     return child.exitcode
 
 
-def run_supervised(target, slot_path, on_kill, grace_s=None, poll_s=0.5, on_fail=None):
+def run_supervised(target, slot_path, on_kill, grace_s=None, poll_s=0.5, on_fail=None, limit_s=None, on_limit=None):
     """Run `target()` in a forked child of its own process group and end it when a deadline in its slot is past by `grace_s`. Returns the child's exit code (a
     shell's 128 + signal after a signal), or what `on_kill(slot, slot_path)` returns after the child was ended. This process opens no engine, so the fork copies none:
     a Java VM that runs here is refused (`refuse_fork_with_jvm`). A child that failed by itself is given to `on_fail(slot, slot_path)`, while the slot files still
-    stand: what it returns, when it is not None, is the result."""
+    stand: what it returns, when it is not None, is the result. `limit_s` bounds the whole child, counted here from its start, whatever it arms or disarms itself:
+    a child that is past it is ended and `on_limit(slot, slot_path)` is returned."""
     import multiprocessing
 
     refuse_fork_with_jvm()
@@ -773,12 +774,16 @@ def run_supervised(target, slot_path, on_kill, grace_s=None, poll_s=0.5, on_fail
     try:
         child = multiprocessing.get_context("fork").Process(target=child_main)
         child.start()
+        started = time.monotonic()
         slot.child_pid = child.pid  # `on_kill` finds what the ended child left, by its owner label
         while child.exitcode is None:
             child.join(poll_s)
             if child.exitcode is None and slot.overdue(grace_s) is not None:
                 _kill_group(child)
                 return on_kill(slot, slot_path)
+            if child.exitcode is None and limit_s is not None and time.monotonic() - started > limit_s:
+                _kill_group(child)
+                return on_limit(slot, slot_path)
         # A child that failed, or came back late, can leave processes of its group running, and what follows may delete the store they write: end the group
         # first, and read the kill evidence after it (their last marks are written then; our SIGKILL raises no kill count and sets no `OOMKilled`).
         late = os.path.exists(slot_path + ".late")
@@ -815,6 +820,9 @@ def _clear_slot_files(slot_path):
 def _kill_group(child, wait_s=10.0):
     import signal
 
+    below = _descendants(
+        child.pid
+    )  # read first: a process in a session of its own (a lifecycle worker) is in no group of ours
     try:
         os.killpg(
             child.pid, signal.SIGKILL
@@ -822,6 +830,11 @@ def _kill_group(child, wait_s=10.0):
     except (ProcessLookupError, PermissionError):
         child.kill()
     child.kill()
+    for pid in below:
+        try:
+            os.kill(pid, signal.SIGKILL)
+        except (ProcessLookupError, PermissionError):
+            pass
     child.join()
     end = time.monotonic() + wait_s
     while time.monotonic() < end:  # the signal is delivered later: wait until no process of the group is left
@@ -882,16 +895,83 @@ def types_ns(d):
     return types.SimpleNamespace(**{k: d.get(k) for k in RESOURCE_ATTRS})
 
 
-def qualify_supervised(work, name, fpath, body, label=""):
+def queries_on_file(fpath):
+    """The queries a check has on file (a key with a leading `_` is a note about the file, not a query)."""
+    try:
+        with open(fpath) as f:
+            return {k: v for k, v in json.load(f).items() if not k.startswith("_")}
+    except (OSError, ValueError):
+        return {}
+
+
+def end_check_over_limit(slot, slot_path, fpath, had, limit_s, work, name, scale, into=None, key=None, remove=None):
+    """`on_limit` of a check's child (`run_supervised`): its per-run server goes, as for a query over its cap, then `check_over_limit` says how the check goes on."""
+    names = {}
+    for suffix in (".opening", ".extra"):  # a hang in the first open has only the mark
+        try:
+            with open(slot_path + suffix) as f:
+                note = json.load(f)
+        except (OSError, ValueError):
+            continue
+        names.update({k: note[k] for k in RUN_ATTRS if note.get(k)})
+    outcome = stopped_outcome(slot=slot, slot_path=slot_path, names=[names.get("cname")])  # before the server goes
+    (remove or remove_server_detached)(types_ns(names))
+    return check_over_limit(outcome, fpath, had, limit_s, work, name, scale, into=into, key=key)
+
+
+def check_over_limit(outcome, fpath, had, limit_s, work, name, scale, into=None, key=None):
+    """One start of a check's child passed the step limit and was ended. When a query was put on file since it started (`had` is what was on file then), the check
+    goes on in a new child (`OVER_CAP_EXIT`). Otherwise it stops here with the record of a store that could not be opened (`record_unopened`): a query with no
+    answer on file is shown as over the limit, and one that has an answer keeps it. Returns 0 then."""
+    if queries_on_file(fpath) != had:
+        print(name, f"qualify passed the limit of {limit_s} s, it goes on in a new process", flush=True)
+        return OVER_CAP_EXIT
+    how = "was killed for memory" if outcome == "out of memory" else f"passed the limit of {limit_s} s"
+    write_check_record(
+        into or load_over_cap_path(work, name),
+        key,
+        {
+            "name": name,
+            "step": "qualify",
+            "outcome": outcome,
+            "cap_s": limit_s,
+            "scale": scale,
+            "error": f"qualify {how} with no new query on file; the run was stopped",
+            "ts_utc": now_utc(),
+        },
+    )
+    print(name, "qualify", outcome, "(no new query on file)", flush=True)
+    return 0
+
+
+def write_check_record(into, key, rec):
+    """The record of a check that could not go on: the file `into`, or entry `key` of it."""
+    if key:
+        done = {}
+        if os.path.exists(into):
+            with open(into) as f:
+                done = json.load(f)
+        rec = {**done, key: rec}
+    write_json_atomic(into, rec)
+
+
+def qualify_supervised(work, name, fpath, body, label="", scale=None, into=None, key=None):
     """The untimed check of one engine of a lane, under the cap of one query: `body()` runs supervised, and a query that is over it is on file as `over cap` before
-    the next child goes on with the next query. Returns the code of the last child."""
+    the next child goes on with the next query. Every child also has the step limit of its size (`load_cap_s`), see `end_check_over_limit`; `into` and `key` say
+    where its record goes when it is not the engine's. There is no limit on the whole check. Returns the code of the last child."""
     slot_path = os.path.join(work, f"qualify_{name}.cap")
+    limit_s = load_cap_s(scale)
     for _ in range(10_000):
+        had = queries_on_file(fpath)
         rc = run_supervised(
             body,
             slot_path,
             lambda slot, path: record_killed(slot, path, fpath, label=label or name),
             on_fail=lambda slot, path: record_failed(slot, path, fpath, label=label or name),
+            limit_s=limit_s,
+            on_limit=lambda slot, path: end_check_over_limit(
+                slot, path, fpath, had, limit_s, work, name, scale, into=into, key=key
+            ),
         )
         if rc != OVER_CAP_EXIT:
             return rc
@@ -975,13 +1055,7 @@ def record_unopened(mark, remove=None, slot_path=None):
         "error": "the database ran out of memory while qualify opened its loaded store",
         "ts_utc": now_utc(),
     }
-    if note["key"]:
-        done = {}
-        if os.path.exists(note["into"]):
-            with open(note["into"]) as f:
-                done = json.load(f)
-        rec = {**done, note["key"]: rec}
-    write_json_atomic(note["into"], rec)
+    write_check_record(note["into"], note["key"], rec)
     print(note["name"], "out of memory while its store was opened", flush=True)
     return True
 
@@ -1106,7 +1180,7 @@ def over_cap_notes(work):
     ]
     stores = [f"- {r['name']}: {r['outcome']}, {r['error']}" for r in recs if r.get("step") == "qualify"]
     text = ("\n## Loads over their limit\n\n" + "\n".join(loads) + "\n") if loads else ""
-    text += ("\n## Stores that did not open\n\n" + "\n".join(stores) + "\n") if stores else ""
+    text += ("\n## Stores with no finished check\n\n" + "\n".join(stores) + "\n") if stores else ""
     return recs, text
 
 
@@ -1173,8 +1247,14 @@ def check_over_cap_path(work, step, name):
     return os.path.join(work, f"check_over_cap_{step}_{name}.json")
 
 
+def tracked(eng):
+    """`eng`, its server container and volumes named to the supervisor of the check that is about to open it."""
+    track_resources(eng, begin_load=False)
+    return eng
+
+
 def check_supervised(work, step, name, scale, body, size=None):
-    """An untimed whole-store step of a lane (`capabilities`, `durability`, `integrity`) under the load limit of its size (`load_cap_s`), enforced from outside like a
+    """An untimed step of a lane that starts a database (`capabilities`, `integrity`, `readback` and so on) under the load limit of its size (`load_cap_s`), enforced from outside like a
     load: `body()` runs in a forked child of its own process group. A step that passes the limit is ended with everything it started (its server container and
     volumes removed), one record written (`check_over_cap_<step>_<name>.json`) and a line printed, and the step returns 0 so that the data phase goes on, as an
     over-cap load does. No limit for the size: the body runs here. Callers that already run in a forked child (a smoke) call the body, not this: it forks once."""

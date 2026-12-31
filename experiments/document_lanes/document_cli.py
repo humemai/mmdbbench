@@ -154,7 +154,7 @@ def cmd_qualify(a):
         print(name, "load over cap: no queries to check")
         return 0
     return core.qualify_supervised(
-        a.work, name, p(a.work, f"forms_{a.backend}.json"), lambda: _qualify_body(a), label=a.backend
+        a.work, name, p(a.work, f"forms_{a.backend}.json"), lambda: _qualify_body(a), label=a.backend, scale=SCALE
     )
 
 
@@ -217,11 +217,16 @@ def cmd_readback(a):
     """Untimed: the class applied at open and read back from the running engine on the loaded store, at `bounded` and, where the engine has a check cell, at `strict` (#329). Writes
     `durability_readback_<backend>.json`; exit 1 when a class read back differs from the class applied."""
     os.makedirs(a.work, exist_ok=True)
+    name = a.backend + (f".{a.only_class}" if a.only_class else "")  # an engine that reads one class per process
+    return core.check_supervised(a.work, "readback", name, SCALE, lambda: _readback_body(a))
+
+
+def _readback_body(a):
     classes = [tengines.CLASS_BOUNDED] + ([tengines.CLASS_STRICT] if ENGINES[a.backend].has_check_cell() else [])
     return bc.readback_classes(
         p(a.work, f"durability_readback_{a.backend}.json"),
         classes,
-        lambda cls: make_engine(a.backend, a, cls),
+        lambda cls: core.tracked(make_engine(a.backend, a, cls)),
         lambda eng, run_dir: eng.open(p(a.work, "store", a.backend), run_dir, True),
         lambda cls: p(a.work, "run", f"readback-{a.backend}-{cls}"),
         a.only_class,
@@ -232,6 +237,10 @@ def cmd_durability(a):
     """Untimed: per class, the setting read back from the opened engine and the durability calls per commit under a tracer (design 3.0). In-process engines;
     the document engines are the table engines with another schema, so the probe is theirs."""
     os.makedirs(a.work, exist_ok=True)
+    return core.check_supervised(a.work, "durability", a.backend, SCALE, lambda: _durability_body(a))
+
+
+def _durability_body(a):
     if (
         de.ENGINES[a.backend].klass == "served"
     ):  # a served engine's calls are counted on the server side (docs/durability-audit.md), not under this tracer

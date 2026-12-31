@@ -347,6 +347,7 @@ def cmd_qualify(a):
         p(a.work, f"forms_{a.backend}.{a.config}.{a.dataset}.json"),
         lambda: _qualify_body(a),
         label=f"{a.backend} {a.config} {a.dataset}",
+        scale=data.DATASETS[a.dataset]["scale"],
     )
 
 
@@ -491,7 +492,16 @@ def cmd_t02_apart(a):
         text = f"error ({rec['error']})" if rec.get("outcome") == "error" else f"{rec['seconds']:.3f} s"
         return text + (" [fresh process]" if rec["fresh_process"] else "")
 
-    rc = core.qualify_supervised(a.work, "t02-apart-" + name, out_path, body, label=name)
+    rc = core.qualify_supervised(
+        a.work,
+        "t02-apart-" + name,
+        out_path,
+        body,
+        label=name,
+        scale=data.DATASETS[a.dataset]["scale"],
+        into=out_path,  # a diagnostic: in its own file, never the engine's result
+        key="open",
+    )
     done = read_json(out_path) if os.path.exists(out_path) else {}
     if "open" in done:
         print(f"{name}: {done['open']['outcome']}, {done['open']['error']}")
@@ -507,6 +517,12 @@ def cmd_t02_apart(a):
 def cmd_sample_check(a):
     """Once, on one fast engine (untimed): the top 100 of EVERY judged question of the dataset, scored over the fixed sample and over all of them, side by side.
     It runs the whole judged set once (3,452 searches for NQ), so choose an engine that answers in milliseconds; nothing here is timed or a result."""
+    name = f"{a.backend}.{a.config}.{a.dataset}"
+    scale = data.DATASETS[a.dataset]["scale"]
+    return core.check_supervised(a.work, "sample-check", name, scale, lambda: _sample_check_body(a))
+
+
+def _sample_check_body(a):
     params = read_json(p(a.work, "params.json"))
     ds = ds_ctx(a, params, a.dataset)
     fp = p(a.work, f"forms_{a.backend}.{a.config}.{a.dataset}.json")
@@ -521,7 +537,7 @@ def cmd_sample_check(a):
         if qid in qrels
     ]
     sample = [b["qid"] for b in ds["bindings"]["T02"]]
-    eng = make_engine(a.backend, a)
+    eng = core.tracked(make_engine(a.backend, a))
     run_dir = p(a.work, "run", "sample-check-" + a.backend)
     eng.open(store_of(a.work, a.dataset, a.backend, a.config), run_dir, True)
     try:
@@ -706,6 +722,12 @@ def _durability_body(a):
 def cmd_readback(a):
     """Untimed: the engine opened at each class on a loaded store, the setting asked of it compared with the setting read back from the running engine (design 3.0, 6.6).
     Works for a served engine too, which `durability` cannot count under a client-side tracer. Writes durability_readback_<engine>.json; exit 1 when a class differs."""
+    name = f"{a.backend}.{a.config}.{a.dataset}"
+    scale = data.DATASETS[a.dataset]["scale"]
+    return core.check_supervised(a.work, "readback", name, scale, lambda: _readback_body(a))
+
+
+def _readback_body(a):
     why = ENGINES[a.backend].unavailable_reason()
     if why:
         print(f"{a.backend}: skipped, {why}")
@@ -713,7 +735,7 @@ def cmd_readback(a):
     out, bad_any = {}, False
     for cls in bc.CLASSES:
         run_dir = p(a.work, "run", f"readback-{a.backend}-{cls}")
-        eng = make_engine(a.backend, a, cls)
+        eng = core.tracked(make_engine(a.backend, a, cls))
         eng.open(store_of(a.work, a.dataset, a.backend, a.config), run_dir, True)
         try:
             ok, bad = eng.settings_ok()

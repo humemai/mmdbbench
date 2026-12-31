@@ -512,6 +512,18 @@ def read_json_files(study, prefix):
 READBACK_LANES = ("document", "graph", "key_value", "time_series", "cross_model")
 
 
+def steps_over_limit(study, backend):
+    """The untimed steps of one engine that passed their limit (`table_core.check_supervised` ends such a step with 0, and the file it writes is missing)."""
+    out = []
+    for fn in sorted(os.listdir(study)) if os.path.isdir(study) else []:
+        if fn.startswith("check_over_cap_") and fn.endswith(".json"):
+            with open(os.path.join(study, fn)) as f:
+                rec = json.load(f)
+            if rec["name"].split(".")[0] == backend:
+                out.append(rec["error"])
+    return out
+
+
 def read_readback(study, backend):
     """The classes of an engine that were read back, {class: record}: `durability_readback_<engine>.json` (the `readback` step) and `durability_<engine>.json` (what the time series
     and cross-model `qualify` writes, where each record has the setting read back and the sync count of its class)."""
@@ -954,6 +966,7 @@ def run_job(lane, backends, work, expected, cpus, mem_gb):
                     problems.append(f"step {st} exited {rc}")
                     if st == "load":
                         break
+            problems += steps_over_limit(study, b)
             forms, caps = read_forms(study, b), read_caps(study, b)
             more, declared = judge(forms, caps, TABLE_DECLARED if lane == "table" else (DECLARED,))
             problems += more

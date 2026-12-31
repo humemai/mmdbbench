@@ -305,13 +305,20 @@ def cmd_readback(a):
         return 1
     try:
         classes = [bc.BOUNDED] + ([bc.STRICT] if bc.has_check_cell(ENGINES[a.backend].DESIGN_ROW) else [])
-        return bc.readback_classes(
-            p(a.work, f"durability_readback_{a.backend}.json"),
-            classes,
-            lambda cls: make_engine(a.backend, a, cls),
-            lambda eng, run_dir: eng.open(p(a.work, "store", a.backend), run_dir, False),
-            lambda cls: p(a.work, "run", f"readback-{a.backend}-{cls}"),
-            a.only_class,
+        name = a.backend + (f".{a.only_class}" if a.only_class else "")  # an engine that reads one class per process
+        return core.check_supervised(
+            a.work,
+            "readback",
+            name,
+            scale_of(a),
+            lambda: bc.readback_classes(
+                p(a.work, f"durability_readback_{a.backend}.json"),
+                classes,
+                lambda cls: core.tracked(make_engine(a.backend, a, cls)),
+                lambda eng, run_dir: eng.open(p(a.work, "store", a.backend), run_dir, False),
+                lambda cls: p(a.work, "run", f"readback-{a.backend}-{cls}"),
+                a.only_class,
+            ),
         )
     finally:
         lock.close()
@@ -350,22 +357,44 @@ def _qualify_loop(a):
     )  # a record found under the lock belongs to a stopped run: its resources go before the first child can overwrite the record
     cap_s = getattr(a, "cap_s", None) or core.CAP_S
     ppath = p(a.work, f"qualify_partial_{a.backend}.json")
+    fpath = p(a.work, f"forms_{a.backend}.json")
+    scale = scale_of(a)
+    limit_s = core.load_cap_s(scale)  # of each child; there is no limit on the whole check
     while True:
         _remove_running(a)  # a record left by a stopped run must never end a new child
         if os.path.exists(_opening_path(a)):
             os.remove(_opening_path(a))
+        had, before = core.queries_on_file(fpath), core.kill_baseline()
         child = ctx.Process(target=_qualify_child, args=(a,))
         child.start()
-        killed = False
+        started = time.monotonic()
+        killed = over_limit = False
         while True:
-            child.join(1)
+            child.join(min(1.0, limit_s))
             if child.exitcode is not None:
                 break
             if _over_cap_form(a, cap_s) and _kill_over_cap(a, cap_s, child, ppath):
                 killed = True
                 break
+            if time.monotonic() - started > limit_s:
+                core._kill_group(child)
+                over_limit = True
+                break
         running = _read_running(a)
         _remove_running(a)
+        if over_limit:
+            mark = _opening_path(a)
+            names = {}
+            if os.path.exists(mark):  # a hang in the first open: its server is named in the mark only
+                names = {k: v for k, v in read_json(mark).items() if k in core.RUN_ATTRS}
+                os.remove(mark)
+            outcome = core.stopped_outcome(names=[names.get("cname") or _server_name(a)], before=before)
+            core.remove_server_detached(core.types_ns(names))
+            _release_killed(a)
+            rc = core.check_over_limit(outcome, fpath, had, limit_s, a.work, a.backend, scale)
+            if rc == core.OVER_CAP_EXIT:
+                continue
+            return rc
         if child.exitcode and core.record_unopened(_opening_path(a)):
             _release_killed(a)
             return 0

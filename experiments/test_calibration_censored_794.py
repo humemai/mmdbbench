@@ -791,7 +791,7 @@ def test_a_graph_query_stopped_at_its_cap(tmp_path, monkeypatch, steps, server):
     import graph_cli
 
     steps.server = server
-    a = SimpleNamespace(work=str(tmp_path), backend="e", cap_s=1)
+    a = SimpleNamespace(work=str(tmp_path), data_root=str(tmp_path), profile="micro", backend="e", cap_s=1)
     seen = tmp_path / "seen"
 
     def child(a):

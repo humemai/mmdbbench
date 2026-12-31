@@ -54,12 +54,15 @@ This common ceiling leaves room outside the heap, following [Elastic's sizing gu
 
 ## Time limits
 
-The table covers the **small size**. The [load limit](decisions.md#how-the-limits-are-chosen-and-the-larger-sizes-get-theirs-before-they-run-2026-12-20) comes from five times the slowest model's median load, rounded to whole hours. The other limits are study choices applied equally across engines. Vector and lifecycle loads also count toward the whole cell. At [large size](https://github.com/humemai/mmdbbench/issues/174), the load and whole-cell limits each rise to 14,400 s. A query keeps 300 s.
+There are three limits, the same for every database: 300 s for one query, 1 hour for a small step, and 4 hours for a large step. A step is a load with its index build, a whole cell, or anything else that starts a database, the untimed preparation included. [How the limits are chosen](decisions.md#how-the-limits-are-chosen-and-the-larger-sizes-get-theirs-before-they-run-2026-12-20) gives the reasons and says how the answer check goes on after a limit. Vector and lifecycle loads also count toward the whole cell.
+
+The table gives the **small size**, with the shorter limits inside a step. At [large size](https://github.com/humemai/mmdbbench/issues/174), the 3,600 s limits rise to 14,400 s. A query keeps 300 s.
 
 | Step | Limit |
 |---|---:|
 | one load with its index build | 3,600 s |
 | one whole cell | 3,600 s |
+| any other step that starts a database, such as one start of the answer check | 3,600 s |
 | one query, timed or in the untimed check | 300 s |
 | one lifecycle life, inside the whole-cell limit | 3,300 s |
 | one key-value timed run, and its warm-up | 120 s, 20 s |

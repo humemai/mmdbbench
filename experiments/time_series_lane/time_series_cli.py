@@ -367,7 +367,12 @@ def cmd_qualify(a):
         print(name, "load over cap: no queries to check")
         return 0
     return core.qualify_supervised(
-        a.work, name, p(a.work, f"forms_{a.backend}.json"), lambda: _qualify_body(a), label=a.backend
+        a.work,
+        name,
+        p(a.work, f"forms_{a.backend}.json"),
+        lambda: _qualify_body(a),
+        label=a.backend,
+        scale=tc.scale_name(a.profile),
     )
 
 

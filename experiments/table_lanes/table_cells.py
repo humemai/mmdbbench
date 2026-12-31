@@ -913,6 +913,7 @@ def run_envelope(
     cov = Cov(claim_cpus)
     cov.start()
     t_start = time.time()
+    scope_base = memory_peak.own_scope_use()  # the container's start-up is not the cell's work
     state_box = {}
 
     def on_cap(now):
@@ -1041,6 +1042,7 @@ def run_envelope(
     wall_s = time.time() - t_start
     # the server is in no figure of this process: take the whole scope's, over the same span as `wall_s`
     scope_use = memory_peak.own_scope_use() if row.get("scoped_server") else {}
+    scope_use = {k: v - scope_base.get(k, 0.0) for k, v in scope_use.items()}
     pending = row.get("pending_check")
     if pending:  # TPC-C: the check of the database is a process of its own (`table_driver.Run`), and it opens the store this one leaves
         eng.keep_store = True

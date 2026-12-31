@@ -47,7 +47,7 @@ def solo_stats(rows):
             return statistics.median(v) if v else default
 
         wall = med("wall_s", 1.0)
-        cpu, io = core.cpu_and_io(rs, med)
+        cpu, io = core.cpu_and_io(rs)
         heat = (
             (med("temp_max_c", None) or 0) - (med("temp_start_c", None) or 0)
             if any(r.get("temp_max_c") is not None for r in rs)

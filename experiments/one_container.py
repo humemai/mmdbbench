@@ -176,7 +176,7 @@ def command(argv, *, image, cidfile, cpus, memory_mib, cores, python, env, rw, r
         *(x for k, v in inner.items() for x in ("--env", f"{k}={v}")),
         *mounts,
         "--entrypoint",
-        argv[0],
+        mounted_form(argv[0]),
         image,
         *map(mounted_form, argv[1:]),
     ]

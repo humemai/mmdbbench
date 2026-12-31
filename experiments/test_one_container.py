@@ -467,7 +467,8 @@ def test_the_scope_is_read_before_the_server_stops(monkeypatch, tmp_path):
         def close(self):
             closed.append(1)
 
-    monkeypatch.setattr(table_cells.memory_peak, "own_scope_use", lambda: {"scope_cpu_s": 2.0 if closed else 1.0})
+    reads = []  # the start, then the end of the cell's span; a read after the close would show 9
+    monkeypatch.setattr(table_cells.memory_peak, "own_scope_use", lambda: (reads.append(1), {"scope_cpu_s": 9.0 if closed else float(len(reads))})[1])
     cell = {"backend": "x", "lane": "t", "scale": "s", "workload": "w", "durability_class": "bounded"}
     table_cells.run_envelope(
         {**cell, "scoped_server": {"pid": 1}},

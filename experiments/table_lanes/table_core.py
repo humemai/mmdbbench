@@ -2013,23 +2013,33 @@ FALLBACK_WALL_S = (
 )
 
 
-def cpu_and_io(rows, med):
-    """(CPU seconds, MiB moved) of a cell's runs, from their medians (`med`). A server inside the driver's scope (`scoped_server`, #1112) has no `server_*`
-    figures, and `cpu_s` and `io_blocks` are the driver's alone: the scope's own figures cover both. CPU and disk are chosen each by itself, since a scope may
-    have no `io.stat`."""
+def cpu_and_io(rows):
+    """(CPU seconds, MiB moved) of a cell: the median over its runs of each run's own figures. A server inside the driver's scope (`scoped_server`, #1112) has
+    no `server_*` figures, and `cpu_s` and `io_blocks` are the driver's alone, so such a run is read from the scope's figures; a run with its own server
+    container is read from the driver's and the server's. Each run chooses by itself, and CPU and disk by themselves, since a scope may have no `io.stat`.
+    A scoped run without the scope's figure is left out, unless no run has one: then the driver's own figure is all there is."""
 
-    def scoped(key):
-        return any(r.get("scoped_server") and r.get(key) is not None for r in rows)
+    def num(r, key):
+        return r.get(key) or 0.0
 
-    if scoped("scope_cpu_s"):
-        cpu = med("scope_cpu_s")
-    else:
-        cpu = med("cpu_s") + med("server_cpu_s")
-    if scoped("scope_io_read_mib"):
-        io = med("scope_io_read_mib") + med("scope_io_write_mib")
-    else:
-        io = med("io_blocks") * 512 / 1048576 + med("server_io_read_mib") + med("server_io_write_mib")
-    return cpu, io
+    def driver_and_server_cpu(r):
+        return num(r, "cpu_s") + num(r, "server_cpu_s")
+
+    def driver_and_server_io(r):
+        return num(r, "io_blocks") * 512 / 1048576 + num(r, "server_io_read_mib") + num(r, "server_io_write_mib")
+
+    def scope_cpu(r):
+        return r.get("scope_cpu_s")
+
+    def scope_io(r):
+        return None if r.get("scope_io_read_mib") is None else num(r, "scope_io_read_mib") + num(r, "scope_io_write_mib")
+
+    def median(scoped, plain):
+        values = [scoped(r) if r.get("scoped_server") else plain(r) for r in rows]
+        values = [v for v in values if v is not None] or [plain(r) for r in rows]
+        return statistics.median(values) if values else 0.0
+
+    return median(scope_cpu, driver_and_server_cpu), median(scope_io, driver_and_server_io)
 
 
 def calibration_stats(rows):
@@ -2048,7 +2058,7 @@ def calibration_stats(rows):
 
         walls = [w for w in map(run_wall_s, rs) if w is not None]
         wall = max(statistics.median(walls), 1e-6) if walls else FALLBACK_WALL_S
-        cpu, io = cpu_and_io(rs, med)
+        cpu, io = cpu_and_io(rs)
         out[cid] = {"wall": wall, "cores": cpu / wall, "io_rate": io / wall, "heat": cpu}
         if not any(r.get("outcome", "answered") in ANSWERED for r in rs):
             out[cid]["answered"] = False

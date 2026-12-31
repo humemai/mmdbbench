@@ -78,6 +78,10 @@ uv run --no-project --with numpy --with arcadedb-jvm \
   python -m vector_lane smoke --data-root "$MMDB_DATA" --workdir "${BENCH_WORKDIR:-/tmp}/vector_lane" --out-dir /tmp/vector_lane-smoke --arms arcadedb_jvm --heap 4g
 ```
 
+### Small pgvector budgets
+
+For a smoke test with `--mem-gib 2`, PostgreSQL gets `shared_buffers=512MB`. The adapter uses MiB for a setting only when rounding its share down to whole GiB would give zero. This also covers `maintenance_work_mem` and `effective_cache_size` at 1 GiB. The container cap stays unchanged.
+
 ## The study
 
 There is one study: the whole-host parallel pass (section 12 of `experiments/vector_lane/PREREG-vector-lane.md`, decided 2026-12-08). There are no solo or anchor runs. `plan` writes the schedule from a fixed seed (the 44 cells and the A/A control). The study is one shared queue (`experiments/shared_queue.py`): every cell runs until it has 3 valid runs (a cell that fails on its own 3 times is reported broken), N equal workers share one memory budget, and the order is a seeded shuffle chosen by a neighbour-balance score. The cells are started through `uv run` with the dependencies of their arm. Pass the version of the ArcadeDB wheels with `--arcadedb`.

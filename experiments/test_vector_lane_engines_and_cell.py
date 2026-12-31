@@ -221,6 +221,18 @@ def test_pgvector_image_is_the_pinned_digest_of_the_repository_pin():
     assert "synchronous_commit=off" in args and "fsync=on" in args
 
 
+@pytest.mark.parametrize(
+    "gib,buffers,maintenance,cache",
+    [(1, "256MB", "512MB", "768MB"), (2, "512MB", "1GB", "1GB"), (3, "768MB", "1GB", "2GB"), (4, "1GB", "2GB", "3GB")],
+)
+def test_pgvector_small_caps_start_without_changing_existing_whole_gib_settings(gib, buffers, maintenance, cache):
+    args = engines.PgVector(engines.Config(128, "l2", 2, mem_gib=gib, run_id="t")).docker_args()
+    assert f"shared_buffers={buffers}" in args
+    assert f"maintenance_work_mem={maintenance}" in args
+    assert f"effective_cache_size={cache}" in args
+    assert args[args.index("--memory") + 1] == f"{gib}g"
+
+
 @pytest.mark.parametrize("gib", [6, 24, 48])
 def test_pgvector_shared_memory_holds_the_maintenance_work_mem_the_parallel_build_asks_for(gib):
     """The parallel HNSW build takes a shared memory segment of maintenance_work_mem in /dev/shm (64 MB by default in a container)."""

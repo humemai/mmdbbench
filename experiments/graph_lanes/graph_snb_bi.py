@@ -275,6 +275,41 @@ def scale_name(root, profile):
     return f"snbbi_{size}"
 
 
+def positive_bindings(sqlite, *, include_bi20=False):
+    """Extra checks on the stand-in only. Never change the workload's binding file."""
+    q = sqlite.cx.execute
+    name, day = q(
+        "SELECT t.name, m.creationDate / 86400000, count(*) n FROM Tag t JOIN Message_hasTag_Tag mt ON mt.TagId = t.id JOIN Message m USING (MessageId) "
+        "GROUP BY 1, 2 ORDER BY n DESC, 1, 2"
+    ).fetchone()[:2]
+    ms = day * DAY
+    both = {"tagA": name, "dateA": ms, "tagB": name, "dateB": ms, "maxKnowsLimit": 1000}
+    if not sqlite.sql("BI16", both):
+        raise ValueError("no matching day for BI16")
+    cases = {"BI16": both}
+    for (tag,) in q("SELECT name FROM Tag ORDER BY name").fetchall():
+        candidate = {"tag": tag, "delta": 0}
+        if sqlite.sql("BI17", candidate):
+            cases["BI17"] = candidate
+            break
+    else:
+        raise ValueError("no matching tag for BI17")
+    if include_bi20:
+        # A weighted edge to a company employee guarantees a reachable target other than the start.
+        employers = dict(
+            q(
+                "SELECT w.PersonId, min(c.name) FROM Person_workAt_Company w JOIN Company c ON c.id = w.CompanyId GROUP BY 1"
+            ).fetchall()
+        )
+        for person, employee, _ in sorted(q(sql_text("BI20")).fetchall()):
+            if person != employee and employee in employers:
+                cases["BI20"] = {"person2Id": person, "company": employers[employee]}
+                break
+        else:
+            raise ValueError("no reachable employee for BI20")
+    return cases
+
+
 def draw_params(root, work):
     """The bindings of every cell and their answers from the SQLite reference."""
     params = bindings(root)

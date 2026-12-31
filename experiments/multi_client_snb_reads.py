@@ -123,6 +123,22 @@ def snapshot_summary(rows):
     return {"counts": {name: len(values) for name, values in rows.items()}, "sha256": digest(rows)}
 
 
+def positive_plan(source, root, backend):
+    reference = bi.ENGINES["sqlite"](**engine_options())
+    try:
+        store = root / "reference"
+        reference.load(str(source), str(store))
+        reference.open(str(store), str(root / "verify"), False)
+        cases = bi.positive_bindings(reference, include_bi20=backend == "ladybugdb")
+        answers = {q: reference.sql(q, p) for q, p in cases.items()}
+        for q, rows in answers.items():
+            if not rows:
+                raise ValueError(f"empty positive reference for {q}")
+        return {q: [p] for q, p in cases.items()}, {q: [rows] for q, rows in answers.items()}
+    finally:
+        reference.close()
+
+
 def trial(root, backend, clients, suite="interactive"):
     cores = driver.hostjob.cell_cores()
     root.mkdir()
@@ -131,13 +147,19 @@ def trial(root, backend, clients, suite="interactive"):
     directory = root / "store"
     directory.mkdir()
     snb.add_reference(graph_engines.GraphSQLite)
-    lane = {"interactive": snb, "bi": bi}[suite]
+    lane = {"interactive": snb, "bi": bi, "bi-positive": bi}[suite]
     if lane is bi:
         bi.add_reference(graph_engines.GraphSQLite)
     lane.generate(source, PROFILE)
-    params, golden = lane.draw_params(source, root)
     engine = lane.ENGINES[backend]
-    if lane is bi:
+    if suite == "bi-positive":
+        params, golden = positive_plan(source, root, backend)
+        ids = list(params)
+        forms = {q: engine.form(q) for q in ids}
+        excluded = ["BI20"] if backend == "humemdb" else []
+        cell = "Nonempty BI controls: " + ", ".join(ids)
+    elif lane is bi:
+        params, golden = lane.draw_params(source, root)
         excluded = list(driver.BI_EXCLUDED[backend])
         ids = [q for q in bi.IDS if q not in excluded]
         for q in ids:
@@ -146,6 +168,7 @@ def trial(root, backend, clients, suite="interactive"):
         forms = {q: engine.form(q) for q in ids}
         cell = "BI1-BI20 except " + ", ".join(excluded)
     else:
+        params, golden = lane.draw_params(source, root)
         excluded = []
         ids = snb.sd.READS
         forms = {q: "sql" if backend == "humemdb" and q == "IC14" else "cypher" for q in ids}
@@ -181,6 +204,7 @@ def trial(root, backend, clients, suite="interactive"):
         "version": VERSIONS[backend],
         "lane": "graph_snb_bi" if lane is bi else "graph_snb",
         "cell": cell,
+        "suite": suite,
         "excluded_queries": excluded,
         "profile": PROFILE,
         "generator_kind": "standin",
@@ -215,7 +239,7 @@ def pilot(clients, backend="humemdb", suite="interactive"):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--backend", choices=VERSIONS, default="humemdb")
-    parser.add_argument("--suite", choices=("interactive", "bi"), default="interactive")
+    parser.add_argument("--suite", choices=("interactive", "bi", "bi-positive"), default="interactive")
     parser.add_argument("--clients", type=int, choices=driver.COUNTS, nargs="+", default=driver.COUNTS)
     args = parser.parse_args()
     table_engines.install_term_handlers()

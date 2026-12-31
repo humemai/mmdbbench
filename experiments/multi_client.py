@@ -147,7 +147,9 @@ def matrix():
                     reads = f"BI1-BI20 except {missing} (micro)"
                 linked = lane == "cross_model" and backend == "humemdb"
                 if linked:
-                    reads, missing = "CM01-CM04, CM11 and CM12 (smoke)", "linked writes and atomicity checks"
+                    reads = "CM01-CM04, CM11 and CM12 (smoke)"
+                    writes = "linked CM08, CM06 and CM09"
+                    missing = "CM07 updates and CM10 atomicity trials"
                 read_pilot = analytics or graph or lsqb or vector or document or interactive or bi or linked
                 time_series = lane == "ts" and backend in ("humemdb", "sqlite")
                 if time_series:
@@ -159,7 +161,7 @@ def matrix():
                 if view_repeat:
                     missing = "G01-G05 point reads"
                 text = lane == "text" and backend in ("humemdb", "sqlite")
-                checked = f"{reads}, {writes}" if time_series or vector else "unverified"
+                checked = f"{reads}, {writes}" if time_series or vector or linked else "unverified"
                 if lane == "kv" and backend in (*PILOT, *CONTAINER_KV):
                     checked = "read, disjoint update, hot row update"
                 elif (lane, suite) == ("table", "OLTP") and backend in TPCC_PILOT:
@@ -197,7 +199,7 @@ def matrix():
                     if candidate
                     else "unverified",
                     "restriction": restriction(lane, backend, candidate),
-                    "pilot": reads if read_pilot and not vector else checked,
+                    "pilot": reads if read_pilot and not (vector or linked) else checked,
                 }
 
 

@@ -100,3 +100,62 @@ def test_incomplete_binding_set_fails():
     params = {op: [{}] * 3 for op in OPS}
     with pytest.raises(ValueError, match="CM11"):
         linked.read_plan(params, {**params, "CM11": []}, 2)
+
+
+@pytest.mark.parametrize("clients", linked.driver.COUNTS)
+def test_linked_changes(clients):
+    pytest.importorskip("humemdb")
+    rows = list(linked.pilot(clients, changes=True))
+    assert [r["mode"] for r in rows] == (["disjoint", "rotate"] if clients > 1 else ["disjoint"])
+    for row in rows:
+        assert row["ok"] and row["reopened_verified"], row["errors"]
+        assert row["connections"] == row["final_snapshots_verified"] == clients
+        assert len(set(row["insert_ids"])) == clients
+        turns = clients if row["mode"] == "rotate" else 1
+        assert row["successful"] == row["planned"] == 3 * turns * clients
+        streams = [[r for r in row["trace"] if r["client"] == c] for c in range(clients)]
+        for c, stream in enumerate(streams):
+            assert [r["key"] for r in stream] == [(c, op, t) for op in ("CM08", "CM06", "CM09") for t in range(turns)]
+            actions = ["write" if turns == 1 or t == c else "read" for t in range(turns)]
+            assert [r["action"] for r in stream] == actions * 3
+            assert all(r["checkpoint_verified"] for r in stream)
+        for pos in range(1, turns * 3):
+            assert max(s[pos - 1]["end"] for s in streams) < min(s[pos]["start"] for s in streams)
+        json.dumps(row)
+
+
+def test_lost_linked_increment_fails_before_deletion(monkeypatch):
+    pytest.importorskip("humemdb")
+
+    def no_increment(self, row):
+        return {"paper": [row["id"], *row["record"]], "refs": sorted(row["refs"])}
+
+    monkeypatch.setattr(linked.ENGINE, "cm06", no_increment)
+    (row,) = linked.pilot(1, changes=True)
+    assert not row["ok"] and row["successful"] == 2 and row["unfinished"] == 1
+    assert any("snapshot mismatch" in e for e in row["errors"])
+
+
+def test_other_clients_check_their_unchanged_id(monkeypatch):
+    pytest.importorskip("humemdb")
+    monkeypatch.setattr(linked.ENGINE, "state_of", lambda self, ids: {})
+    disjoint, rotating = linked.pilot(2, changes=True)
+    assert disjoint["ok"]
+    assert not rotating["ok"] and any("changed unrelated ID" in e for e in rotating["errors"])
+
+
+@pytest.mark.parametrize("method", ["cm01", "cm03"])
+def test_stale_index_result_after_reopen_fails(monkeypatch, method):
+    pytest.importorskip("humemdb")
+    call = linked.cells.call
+
+    def stale(db, form, binding):
+        result = call(db, form, binding)
+        if form == method:
+            result["seeds"][0] = linked.data.PROFILES[linked.PROFILE]["n"]
+        return result
+
+    monkeypatch.setattr(linked.cells, "call", stale)
+    (row,) = linked.pilot(1, changes=True)
+    assert row["successful"] == row["planned"] and not row["ok"]
+    assert not row["reopened_verified"] and any("stale or invalid" in e for e in row["errors"])

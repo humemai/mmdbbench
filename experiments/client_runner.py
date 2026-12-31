@@ -256,7 +256,22 @@ def _one(session, x):
 
 
 def _client(
-    t, opener, warm, timed, start, go, release, failed, out, cap, deadline, run_s, variants, keep_all, one_pass, interrupted=None
+    t,
+    opener,
+    warm,
+    timed,
+    start,
+    go,
+    release,
+    failed,
+    out,
+    cap,
+    deadline,
+    run_s,
+    variants,
+    keep_all,
+    one_pass,
+    interrupted=None,
 ):
     session = None
     try:

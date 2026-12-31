@@ -137,7 +137,9 @@ def test_the_lane_cell_goes_round_the_stream_for_the_window_and_the_conditions_h
     finally:
         eng.close()
     assert row["answer_ok"], row["answer_note"]  # the check counts every run of a repeated transaction
-    assert row["ops"] > 100 and row["run_limit_s"] == 5 and row["total_s"] > 4.9  # the window starts at the release, the wall figure at the first client
+    assert (
+        row["ops"] > 100 and row["run_limit_s"] == 5 and row["total_s"] > 4.9
+    )  # the window starts at the release, the wall figure at the first client
     assert sum(t["count"] for t in row["transactions"].values()) == row["ops"]
 
 

@@ -252,11 +252,11 @@ class _TableEng:
 
 
 def _point_read(eng, monkeypatch):
-    """The one-client point-read cell, each key once."""
+    """The one-client point-read cell over a short window (`_Clock` moves perf_counter only, so each read takes the seconds it adds)."""
     import client_runner
     import table_cells
 
-    monkeypatch.setenv(client_runner.RUN_ENV, "0")
+    monkeypatch.setenv(client_runner.RUN_ENV, "0.2")
     cell = {"workload": "point_read.1clients"}
     return table_cells.run_oltp(eng, cell, {"point_read": ([1], [2])}, {})
 

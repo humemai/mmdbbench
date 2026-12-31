@@ -66,6 +66,7 @@ def test_matrix_matches_kit_deployments():
         ("table", "OLTP", "surrealdb_embedded"): "TPC-C mix (fixture)",
         ("table", "OLTP", "postgresql"): "TPC-C mix (shared PostgreSQL fixture)",
         ("document", "OLTP", "sqlite"): "D01, disjoint D04a and D06, disjoint and hot D04b and D05",
+        ("document", "OLTP", "humemdb"): "D01, disjoint D04a and D06, disjoint and hot D04b and D05",
         ("table", "OLAP", "sqlite"): "TPC-H Q1-Q22 (stand-in and SF1)",
         ("table", "OLAP", "duckdb"): "TPC-H Q1-Q22 (stand-in and SF1)",
         ("table", "OLAP", "humemdb"): "TPC-H Q1-Q22 (stand-in and SF1)",
@@ -161,6 +162,10 @@ def test_matrix_matches_kit_deployments():
             assert r["client_model"] == "threads, independent sessions"
             assert r["restriction"]
             assert not r["concurrent_writes"]
+        if (r["lane"], r["suite"]) == ("document", "OLTP") and r["backend"] in {"sqlite", "humemdb"}:
+            assert r["concurrent_writes"] == "D04a, D04b, D05, D06 (synthetic)"
+            assert "threads for the pilot" in r["client_model"]
+            assert "same-field" in r["missing_concurrent_path"]
         if r["lane"] == "cross_model" and r["backend"] == "humemdb":
             assert r["concurrent_writes"] == "linked CM06-CM10 (smoke)"
             assert r["missing_concurrent_path"] == ""

@@ -130,7 +130,7 @@ Each row counts deployments in one suite of the [small study](../research/studie
 | --- | --- | ---: | ---: | ---: |
 | `table` | OLTP | 7 | 7 | 5 |
 | `table` | OLAP | 7 | 4 | 4 |
-| `document` | OLTP | 11 | 11 | 1 |
+| `document` | OLTP | 11 | 11 | 2 |
 | `document` | OLAP | 11 | 2 | 2 |
 | `kv` | YCSB | 10 | 10 | 10 |
 | `lifecycle` | steady state | 10 | 3 | 3 |
@@ -143,7 +143,7 @@ Each row counts deployments in one suite of the [small study](../research/studie
 | `graph_snb_bi` | SNB BI | 10 | 2 | 2 |
 | `cross_model` | linked | 10 | 1 | 1 |
 | `vector` | vector | 11 | 2 | 2 |
-| Total | | 151 | 71 | 51 |
+| Total | | 151 | 71 | 52 |
 
 The table analytics row counts the [stand-in and SF1 checks](#concurrent-table-analytics) for SQLite, PostgreSQL, HumemDB embedded, and DuckDB. The separate HumemDB HTTP checks and the PostgreSQL key-value pilot fall outside this roster.
 
@@ -499,17 +499,18 @@ uv run --no-project --with sqlean.py==3.55.0 python -I experiments/multi_client_
 uv run --no-project --with humemdb==0.10.0 python -I experiments/multi_client_document_reads.py --backend humemdb --clients 1 2 4
 ```
 
-### SQLite document OLTP
+### Document OLTP
 
 ```sh
-uv run --no-project --with sqlean.py==3.55.0 python -I experiments/multi_client_document.py
+uv run --no-project --with sqlean.py==3.55.0 python -I experiments/multi_client_document.py --backend sqlite
+uv run --no-project --with humemdb==0.10.0 python -I experiments/multi_client_document.py --backend humemdb
 ```
 
-The document pilot uses the lane’s SQLite loader, indexes, and operations. Each case starts with a fresh WAL store of 256 synthetic works and 32 additional keys reserved for inserts. The first work has four authors so each writer can modify a separate array position. One, two, or four threads each open an independent connection with `synchronous=NORMAL` and a five-second busy timeout. Each client issues 16 requests without retries.
+The pilot uses each engine’s document loader, indexes, and operations. Both store the JSON in SQLite. The driver checks the engine version and bundled SQLite version on each client. Each case starts with a fresh WAL store of 256 synthetic works and 32 additional keys reserved for inserts. The first work has four authors so each writer can modify a separate array position. One, two, or four threads each open an independent connection with `synchronous=NORMAL` and a five-second busy timeout. Each client issues 16 requests without retries.
 
 - `D01` reads a seeded sample of keys and checks each returned document.
 - `D04a` updates access status and citation count on disjoint works. `D04b` changes the corresponding-author flag on disjoint works or on one shared work, with one author per client.
 - `D05` appends a unique keyword and increments the citation count in one statement, on disjoint works or one shared work. The check preserves the original keyword order and each client’s append order while allowing interleaving across clients.
 - `D06` upserts disjoint keys. Each client updates eight existing works and inserts eight new ones.
 
-Each client compares every key and full JSON document with the expected state before and after the requests. Tests also check that the driver catches an unrelated field deletion and stops each blocked writer on its first busy response. Same-field write races and the other document writes require separate checks.
+Each client compares every key and full JSON document with the expected state before and after the requests. Both engines have a test for unintended field deletion. A separate SQLite test checks that each blocked writer stops on its first busy response. Same-field write races and the other document writes require separate checks.

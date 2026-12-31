@@ -10,6 +10,7 @@ import tempfile
 from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import arcadedb_build  # noqa: E402
 import humemdb_pin  # noqa: E402
 import multi_client as driver  # noqa: E402
 import sqlite_pin  # noqa: E402
@@ -21,16 +22,25 @@ import text_search_data as data  # noqa: E402
 
 LOCAL = ("sqlite", "humemdb")
 SURREAL = ("surrealdb_embedded", "surrealdb")
-SERVED = ("surrealdb", "arangodb")
+ARCADE_EMBEDDED = ("arcadedb_embedded", "arcadedb_embedded_native")
+ARCADE_SERVERS = ("arcadedb_server", "arcadedb_server_native")
+SERVED = ("surrealdb", "arangodb", *ARCADE_SERVERS, "elasticsearch")
+# The clients of these deployments are threads on one database handle.
+SHARED_HANDLE = ("surrealdb_embedded", *ARCADE_EMBEDDED)
 VERSIONS = {
     "sqlite": sqlite_pin.VERSION,
     "humemdb": humemdb_pin.VERSION,
     "surrealdb_embedded": "surrealdb-4.0.0",
     "surrealdb": "surrealdb-4.1.4",
     "arangodb": "3.12.15",
+    **{name: arcadedb_build.RELEASE for name in (*ARCADE_EMBEDDED, *ARCADE_SERVERS)},
+    "elasticsearch": "9.6.0",
 }
 # When a committed write shows up in a search, and what the check waits for.
-VISIBILITY = {"arangodb": "arangosearch view, `OPTIONS {waitForSync: true}` before each match-set check"}
+VISIBILITY = {
+    "arangodb": "arangosearch view, `OPTIONS {waitForSync: true}` before each match-set check",
+    "elasticsearch": "near real time, an index refresh before each state check",
+}
 PROFILE = "smoke"
 CLASSES = tuple(qid for qid in data.CLASS_OPS if qid != "T08")
 WRITES = {cells.T09: "insert_one", cells.T10: "update_one", cells.T11: "delete_one"}
@@ -211,6 +221,10 @@ def opener(root, backend, docs, queries, terms, forms, cell):
     if backend in LOCAL:
         connect = store(root, backend, docs, queries, terms, forms)
         return lambda *, create: nullcontext((connect, {}))
+    if backend in (*ARCADE_EMBEDDED, *ARCADE_SERVERS, "elasticsearch"):
+        import multi_client_text_engines as engines
+
+        return engines.opener(root, backend, docs, queries, terms, forms, cell)
     import multi_client_text_served as served
 
     return served.opener(root, backend, docs, queries, terms, forms, cell)
@@ -258,7 +272,7 @@ def trial(root, backend, clients, mode="read", *, cell=None):
                     initial,
                     streams,
                     expected,
-                    shared_handle=backend == "surrealdb_embedded",
+                    shared_handle=backend in SHARED_HANDLE,
                     trace=trace,
                     conflict=conflict,
                 )
@@ -300,9 +314,7 @@ def trial(root, backend, clients, mode="read", *, cell=None):
         "dataset": "nq",
         "profile": PROFILE,
         "generator_kind": "standin",
-        "client_model": "threads sharing one SDK handle"
-        if backend == "surrealdb_embedded"
-        else "one thread per connection",
+        "client_model": "threads sharing one SDK handle" if backend in SHARED_HANDLE else "one thread per connection",
         "visibility": VISIBILITY.get(backend, "at commit"),
         "settings": settings,
         "forms": forms,
@@ -335,7 +347,7 @@ def pilot(clients, backend="sqlite", *, changes=False):
 
 def cell_pilot(backend, clients, *, cell):
     """The reads and the three writes, each on a fresh store, inside one verified container."""
-    if backend not in (*SURREAL, *SERVED) or clients not in driver.COUNTS:
+    if backend not in (*SURREAL, *SERVED, *ARCADE_EMBEDDED) or clients not in driver.COUNTS:
         raise ValueError("unsupported shared text search trial")
     for mode in ("read", *WRITES):
         with tempfile.TemporaryDirectory(dir=cell.store_dir or "/tmp") as work:

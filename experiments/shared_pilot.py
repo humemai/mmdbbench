@@ -24,18 +24,32 @@ import pagecache  # noqa: E402
 BASE = "python@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016"
 ARCADE_TS = multi_client.ARCADE_TS_SERVER
 TIME_SERIES = ("timescaledb", "surrealdb_server", *ARCADE_TS)
+# Server images that need the Python base image's glibc loader.
+MUSL_IMAGES = ("arangodb", "timescaledb", *ARCADE_TS)
+COMPOSED = "composed_qdrant_neo4j_sqlite"
 VECTOR = ("pgvector", "qdrant")
 VECTOR_MODES = ("read", "add", "replace", "delete")
-RESTART = (*multi_client.CONTAINER_KV, "surrealdb_server", "neo4j", *ARCADE_TS, *VECTOR)
+RESTART = (*multi_client.CONTAINER_KV, "surrealdb_server", "neo4j", *ARCADE_TS, *VECTOR, "elasticsearch")
+TEXT_PILOTS = (
+    "surrealdb",
+    "surrealdb_embedded",
+    "arangodb",
+    "arcadedb_embedded",
+    "arcadedb_embedded_native",
+    *ARCADE_TS,
+    "elasticsearch",
+)
 SERVED = {
     "redis",
     "postgresql",
     "humemdb_http",
+    COMPOSED,
     "neo4j",
     "mongodb",
     *TIME_SERIES,
     *multi_client.CONTAINER_KV,
     *VECTOR,
+    "elasticsearch",
 }
 # The document pilots that start the lane's server in the shared container and restart it. SurrealDB server is in RESTART.
 DOCUMENT_SERVERS = ("postgresql", "mongodb")
@@ -113,11 +127,22 @@ def store_mounted(mountinfo="/proc/self/mountinfo"):
         return any(line.split()[4] == "/store" for line in mounts)
 
 
+def _lifecycle_deployment(args):
+    """The lifecycle module for a database other than PostgreSQL, else None."""
+    if not getattr(args, "lifecycle", None) or args.backend == "postgresql":
+        return None
+    import multi_client_lifecycle_deployments
+
+    return multi_client_lifecycle_deployments
+
+
 def fresh_store(args):
     """Whether every trial has its own store. A failed one still needs its budget checks, and the others still run."""
     arcade_kv = not getattr(args, "time_series", None) and args.backend in (*multi_client.ARCADE_KV, *ARCADE_TS)
     return bool(
         arcade_kv
+        or getattr(args, "cross_model", None)
+        or _lifecycle_deployment(args)
         or args.backend in VECTOR
         or getattr(args, "document", False)
         or getattr(args, "graph", False)
@@ -145,7 +170,18 @@ def inside(args):
     document = getattr(args, "document", False)
     text = getattr(args, "text", False)
     graph = getattr(args, "graph", False)
-    if text:
+    cross = getattr(args, "cross_model", None)
+    if cross:
+        import multi_client_cross_model_native
+
+        pilot = multi_client_cross_model_native.cell_pilot
+        kwargs["mode"] = cross
+    elif lifecycle and args.backend != "postgresql":
+        import multi_client_lifecycle_deployments
+
+        pilot = multi_client_lifecycle_deployments.pilot
+        kwargs["mode"] = lifecycle
+    elif text:
         import multi_client_text_reads
 
         pilot = multi_client_text_reads.cell_pilot
@@ -216,9 +252,12 @@ def inside(args):
                 kwargs["shm_bytes"] = shm_bytes
             kwargs["inputs"] = args.tpch_streams
         else:
-            import tpcc_postgres
+            if args.backend == "postgresql":
+                import tpcc_postgres as transactions
+            else:
+                import multi_client_tpcc_documents as transactions
 
-            pilot = tpcc_postgres.pilot
+            pilot = transactions.pilot
             kwargs.update(warehouses=args.tpcc_warehouses, full=args.tpcc_full, lane_retries=args.lane_retries)
     elif args.tpch_dir:
         import multi_client_tpch
@@ -241,7 +280,10 @@ def inside(args):
 
 def create_command(args, engines, mask, store=None, *, libraries=None):
     image = {"redis": engines.KVRedis.IMAGE, "postgresql": engines.KVPostgres.IMAGE}.get(args.backend, BASE)
-    if args.backend in VECTOR:
+    lifecycle_module = _lifecycle_deployment(args)
+    if lifecycle_module:
+        image = lifecycle_module.image(args.backend) if args.backend in lifecycle_module.SERVED else BASE
+    elif args.backend in VECTOR:
         from vector_lane import engines as vector_engines
 
         image = {"pgvector": vector_engines.PG_IMAGE, "qdrant": vector_engines.QDRANT_IMAGE}[args.backend]
@@ -260,10 +302,21 @@ def create_command(args, engines, mask, store=None, *, libraries=None):
         image = engines.ARANGO_IMAGE
     elif args.backend == "neo4j":
         image = multi_client.small_pass.registry("graph")["neo4j"].IMAGE
+    elif args.backend == "elasticsearch":
+        image = sys.modules[multi_client.small_pass.registry("text_search")["elasticsearch"].__module__].ES_IMAGE
     elif args.backend == "mongodb":
         image = sys.modules[multi_client.small_pass.registry("document")["mongodb"].__module__].MONGO_IMAGE
-    if not re.fullmatch(r"[\w./:-]+@sha256:[0-9a-f]{64}", image):
+    if args.backend != COMPOSED and not re.fullmatch(r"[\w./:-]+@sha256:[0-9a-f]{64}", image):
         raise ValueError("the shared pilot requires a pinned image digest")
+    cross = getattr(args, "cross_model", None)
+    if cross and args.backend == "postgresql":
+        from vector_lane import engines as vector_engines
+
+        image = vector_engines.PG_IMAGE
+    elif args.backend == COMPOSED:
+        import composed_image
+
+        image = composed_image.tag()  # built here from pinned digests, so it has no registry digest
     version = f"python{sys.version_info.major}.{sys.version_info.minor}"
     runtime = Path(sys.base_prefix).resolve()
     # uv can put the requested wheels in a second site-packages directory.
@@ -285,10 +338,14 @@ def create_command(args, engines, mask, store=None, *, libraries=None):
         "arcadedb_server": "requests",
         "arcadedb_server_native": "requests",
         "pgvector": "psycopg",
+        "elasticsearch": "elasticsearch",
         "qdrant": "qdrant-client",
         "mongodb": "pymongo",
+        COMPOSED: "qdrant-client",
         "arcadedb_embedded_nogav": "arcadedb-jvm",
     }.get(args.backend, "humemdb")
+    if lifecycle_module:
+        wheel = lifecycle_module.WHEELS[args.backend]
     packages = Path(distribution(wheel).locate_file("")).resolve()
     if (
         packages.name != "site-packages"
@@ -305,13 +362,22 @@ def create_command(args, engines, mask, store=None, *, libraries=None):
 
     mounts = []
     flags = []
-    if args.backend == "pgvector":
+    if cross:
+        flags = ["--cross-model", cross]
+        if args.backend == "postgresql":
+            mounts = ["--shm-size", str(engines.tl.PG_TABLE_SHM_BYTES)]
+        elif args.backend == COMPOSED:
+            # Neo4j resolves its own host name, which a container without a network cannot.
+            mounts = ["--hostname", "localhost", "--env", "NO_PROXY=127.0.0.1", "--env", "no_proxy=127.0.0.1"]
+    elif args.backend == "pgvector":
         # The lane's server asks for this shared memory at a 1 GiB setting. It counts against the cell's limit.
         mounts = ["--shm-size", "1g"]
     elif args.backend == "qdrant":
         mounts = ["--env", "NO_PROXY=127.0.0.1", "--env", "no_proxy=127.0.0.1"]
     elif getattr(args, "text", False):
         flags = ["--text"]
+        if args.backend == "elasticsearch":
+            mounts = ["--env", "NO_PROXY=127.0.0.1", "--env", "no_proxy=127.0.0.1"]
     elif getattr(args, "document", False):
         flags = ["--document", *(["--analytics"] if getattr(args, "analytics", False) else [])]
         if args.backend == "postgresql":
@@ -333,7 +399,8 @@ def create_command(args, engines, mask, store=None, *, libraries=None):
         )
     elif getattr(args, "tpcc_warehouses", None):
         mounts = bind(Path(args.tpcc_data).resolve(strict=True), "/data")
-        mounts += ["--shm-size", str(engines.tl.PG_TABLE_SHM_BYTES)]
+        if args.backend == "postgresql":
+            mounts += ["--shm-size", str(engines.tl.PG_TABLE_SHM_BYTES)]
         flags = ["--tpcc-warehouses", str(args.tpcc_warehouses)]
         if args.tpcc_full:
             flags.append("--tpcc-full")
@@ -362,7 +429,7 @@ def create_command(args, engines, mask, store=None, *, libraries=None):
     python = f"/runtime/bin/{version}"
     entry = python
     prefix = []
-    if args.backend in ("arangodb", "timescaledb", *ARCADE_TS):
+    if args.backend in MUSL_IMAGES or (lifecycle_module and args.backend == "arcadedb"):
         # The server image uses musl. Give only the Python driver the pinned glibc loader.
         if libraries is None:
             raise ValueError(f"{args.backend} needs the Python base libraries")
@@ -408,12 +475,12 @@ def create_command(args, engines, mask, store=None, *, libraries=None):
     ]
 
 
-def verify(cid, backend, mask, request, proc=Path("/proc"), root=Path("/sys/fs/cgroup")):
+def verify(cid, backend, mask, request, proc=Path("/proc"), root=Path("/sys/fs/cgroup"), *, served=None):
     """Resolve container process IDs within this exact scope, then use the regular host preflight."""
     parent = f"/system.slice/docker-{cid}.scope"
     group = root / parent.lstrip("/")
     service = request["server"]
-    if (service is not None) != (backend in SERVED):
+    if (service is not None) != (backend in SERVED if served is None else served):
         raise ValueError("unexpected service count")
     services = [] if service is None else [service]
     if "connection" in request:
@@ -462,7 +529,13 @@ def relay(child, cid, args, mask):
     table = bool(getattr(args, "tpch_dir", None) or streams)
     cold = getattr(args, "cold_query", None)
 
+    cross = getattr(args, "cross_model", None)
+
     def modes(count):
+        if cross:
+            import multi_client_cross_model_native
+
+            return multi_client_cross_model_native.modes(cross, count)
         if text:
             return ("read", "T09", "T10", "T11")
         if graph and getattr(args, "graph_suite", None):
@@ -487,8 +560,15 @@ def relay(child, cid, args, mask):
 
     restart = args.backend in ("humemdb_http", *RESTART) and (not table or bool(streams))
     restart = restart or (document and args.backend in DOCUMENT_SERVERS)
+    lifecycle_module = _lifecycle_deployment(args)
+    if lifecycle_module:
+        restart = args.backend in lifecycle_module.SERVED
+    if cross:
+        import multi_client_cross_model_native
+
+        restart = args.backend in multi_client_cross_model_native.SERVERS
     cold_pg = bool(cold and args.backend == "postgresql")
-    stream_pg = bool(
+    stream_pg = not cross and bool(
         args.backend == "timescaledb"
         or ((streams or transactions or lifecycle) and not cold and args.backend == "postgresql")
     )
@@ -509,9 +589,11 @@ def relay(child, cid, args, mask):
         if "driver" in row:
             if len(evidence) >= checks:
                 raise ValueError("extra budget checks")
-            if ("connection" in row) != (cold_pg or stream_pg):
+            # The composed stack has two server processes; the second goes in the connection slot.
+            if ("connection" in row) != (cold_pg or stream_pg or args.backend == COMPOSED):
                 raise ValueError("unexpected PostgreSQL connection count")
-            check = verify(cid, args.backend, mask, row)
+            served = {"served": args.backend in lifecycle_module.SERVED} if lifecycle_module else {}
+            check = verify(cid, args.backend, mask, row, **served)
             if evidence:
                 if identity(evidence[0], "clients") != identity(check, "clients"):
                     raise ValueError("driver changed during trial")
@@ -537,10 +619,14 @@ def relay(child, cid, args, mask):
         if (row["ok"] or transactions or row.get("restart_verified")) and len(evidence) != checks:
             raise ValueError("missing or extra budget checks")
         # A graph query trial whose database failed to load or start sent nothing, so it may have no receipt.
-        unstarted = bool(getattr(args, "graph_suite", None)) and not row["ok"] and row.get("planned") == 0
+        unstarted = bool(getattr(args, "graph_suite", None) or cross) and not row["ok"] and row.get("planned") == 0
         if fresh_store(args) and not evidence and not unstarted:
             raise ValueError("missing or extra budget checks")
         restarts = args.backend in RESTART or (document and args.backend in DOCUMENT_SERVERS)
+        if lifecycle_module:
+            restarts = args.backend in lifecycle_module.SERVED
+            if row["ok"] and not restarts and row.get("reopened_verified") is not True:
+                raise ValueError(f"missing {args.backend} reopen snapshot")
         if row["ok"] and restarts and row.get("restart_verified") is not True:
             raise ValueError(f"missing {args.backend} restart snapshot")
         print(json.dumps({**row, "budget_checks": evidence}), flush=True)
@@ -559,14 +645,34 @@ def relay(child, cid, args, mask):
 def launch(args, engines, mask):
     if getattr(args, "lifecycle", None) and ("TABLELANES_PG_IMAGE" in os.environ or "LIFELANE_PG_IMAGE" in os.environ):
         raise ValueError("the lifecycle pilot requires the pinned PostgreSQL image")
-    if getattr(args, "tpcc_warehouses", None):
+    if _lifecycle_deployment(args) and any(
+        name in os.environ
+        for name in (
+            "LIFELANE_ARCADEDB_IMAGE",
+            "LIFELANE_ARANGODB_IMAGE",
+            "LIFELANE_SURREAL_IMAGE",
+            "KV_ARANGODB_IMAGE",
+        )
+    ):
+        raise ValueError("the lifecycle pilot requires the pinned server images")
+    if getattr(args, "tpcc_warehouses", None) and not getattr(args, "tpcc_data", None):
         import multi_client_tpcc as mix
 
         if "TABLELANES_PG_IMAGE" in os.environ:
             raise ValueError("the transaction pilot requires the pinned PostgreSQL image")
+        if any(
+            name in os.environ
+            for name in (
+                "KV_ARANGODB_IMAGE",
+                "KV_SURREALDB_IMAGE",
+                "TABLELANES_ARANGO_IMAGE",
+                "TABLELANES_SURREALDB_IMAGE",
+            )
+        ):
+            raise ValueError("the transaction pilot requires the pinned server images")
         with tempfile.TemporaryDirectory(dir=args.store_parent) as tmp:
             data = mix.tpcc.data_dir(tmp, args.tpcc_warehouses)
-            return _launch(argparse.Namespace(**vars(args), tpcc_data=data), engines, mask)
+            return launch(argparse.Namespace(**vars(args), tpcc_data=data), engines, mask)
     if (
         args.backend == "arangodb"
         and getattr(args, "time_series", None)
@@ -620,6 +726,8 @@ def launch(args, engines, mask):
         and ("KV_SURREALDB_IMAGE" in os.environ or "TABLELANES_SURREALDB_IMAGE" in os.environ)
     ):
         raise ValueError("the text pilot requires the pinned SurrealDB image")
+    if getattr(args, "text", False) and args.backend == "elasticsearch" and "TEXTLANE_ES_IMAGE" in os.environ:
+        raise ValueError("the text pilot requires the pinned Elasticsearch image")
     if args.backend == "surrealdb_server" and (
         "KV_SURREALDB_IMAGE" in os.environ
         or "TABLELANES_SURREALDB_IMAGE" in os.environ
@@ -633,7 +741,7 @@ def launch(args, engines, mask):
         raise ValueError("the native table pilot requires the pinned server images")
     if args.backend == "timescaledb" and "TSLANE_TIMESCALE_IMAGE" in os.environ:
         raise ValueError("the time-series pilot requires the pinned TimescaleDB image")
-    if args.backend not in ("arangodb", "timescaledb", *ARCADE_TS):
+    if args.backend not in MUSL_IMAGES and not (getattr(args, "lifecycle", None) and args.backend == "arcadedb"):
         return _launch(args, engines, mask)
     with tempfile.TemporaryDirectory(prefix="mmdb-python-") as temp:
         libraries = Path(temp).resolve() / "libs"
@@ -720,12 +828,15 @@ def main():
             *multi_client.CONTAINER_KV,
             *multi_client.ARCADE_KV,
             *ARCADE_DOCUMENTS,
+            "surrealdb_served",
             "duckdb",
             "neo4j",
             "mongodb",
             *GRAPH_ARCADE_EMBEDDED,
             *TIME_SERIES,
             *VECTOR,
+            "elasticsearch",
+            COMPOSED,
         ),
     )
     parser.add_argument("--clients", type=int, choices=multi_client.COUNTS, nargs="+", default=multi_client.COUNTS)
@@ -741,15 +852,23 @@ def main():
         "--graph-suite", choices=("lsqb", "snb", "snb-bi"), help="with --graph, check the reads of this suite"
     )
     group.add_argument("--document", action="store_true", help="check document reads and writes")
+    group.add_argument(
+        "--cross-model", choices=("read", "changes", "CM07", "CM10"), help="check the linked cross-model operations"
+    )
     parser.add_argument("--analytics", action="store_true", help="with --document, check the D08-D19 reads instead")
-    group.add_argument("--text", action="store_true", help="check SurrealDB or ArangoDB text searches and writes")
+    group.add_argument("--text", action="store_true", help="check text searches and writes")
     group.add_argument(
         "--time-series",
         choices=("read", "append", "ordered", "windows"),
         help="check TimescaleDB, ArangoDB, served ArcadeDB or served SurrealDB",
     )
-    group.add_argument("--lifecycle", choices=("steady", "writers"), help="check PostgreSQL lifecycle changes")
-    group.add_argument("--tpcc-warehouses", type=int, choices=(1, 2), help="check the PostgreSQL transaction mix")
+    group.add_argument("--lifecycle", choices=("steady", "writers"), help="check lifecycle changes")
+    group.add_argument(
+        "--tpcc-warehouses",
+        type=int,
+        choices=(1, 2),
+        help="check the PostgreSQL, ArangoDB or served SurrealDB transaction mix",
+    )
     parser.add_argument("--tpcc-full", action="store_true", help="use the full transaction count on this fixture")
     parser.add_argument(
         "--lane-retries", action="store_true", help="separate diagnostic with the table lane's conflict retries"
@@ -765,12 +884,23 @@ def main():
         "--native-draws", help="the checked qgen parameters, for --tpch-streams on ArangoDB or SurrealDB (stand-in)"
     )
     args = parser.parse_args()
+    if args.cross_model:
+        import multi_client_cross_model_native
+
+        if args.backend not in multi_client_cross_model_native.BACKENDS:
+            parser.error(f"--cross-model requires one of {', '.join(multi_client_cross_model_native.BACKENDS)}")
+    elif args.backend == COMPOSED:
+        parser.error(f"{COMPOSED} requires --cross-model")
     if args.document and args.backend not in DOCUMENT_PILOTS:
         parser.error(f"--document requires one of {', '.join(DOCUMENT_PILOTS)}")
     if args.analytics and not args.document:
         parser.error("--analytics requires --document")
-    if args.backend in ARCADE_DOCUMENTS and not args.document:
-        parser.error(f"{args.backend} requires --document")
+    if args.backend in ARCADE_DOCUMENTS and not (
+        args.document or args.graph_suite or args.text or args.lifecycle or args.cross_model
+    ):
+        parser.error(f"{args.backend} requires --document or --graph-suite")
+    if args.backend == "surrealdb_served" and not args.lifecycle:
+        parser.error("surrealdb_served requires --lifecycle")
     if args.backend == "mongodb" and not args.document:
         parser.error("mongodb requires --document")
     if args.graph_suite:
@@ -780,29 +910,32 @@ def main():
             parser.error("--graph-suite requires --graph and a database of that suite")
     elif args.graph and args.backend not in ("neo4j", "surrealdb_embedded", "surrealdb_server"):
         parser.error("--graph requires neo4j, surrealdb_embedded or surrealdb_server")
-    if args.backend in GRAPH_ARCADE_EMBEDDED and not args.graph_suite:
-        parser.error("the embedded ArcadeDB graph arms require --graph-suite")
+    if args.backend == "arcadedb_embedded_nogav" and not args.graph_suite:
+        parser.error("arcadedb_embedded_nogav requires --graph-suite")
     if args.backend == "neo4j" and not args.graph:
         parser.error("neo4j requires --graph")
-    if args.text and args.backend not in ("surrealdb", "surrealdb_embedded", "arangodb"):
-        parser.error("--text requires surrealdb, surrealdb_embedded or arangodb")
+    if args.text and args.backend not in TEXT_PILOTS:
+        parser.error(f"--text requires one of {', '.join(TEXT_PILOTS)}")
+    if args.backend == "elasticsearch" and not args.text:
+        parser.error("elasticsearch requires --text")
     if (args.tpcc_full or args.lane_retries) and not args.tpcc_warehouses:
         parser.error("--tpcc-full and --lane-retries require --tpcc-warehouses")
     native = args.backend in ("arangodb", "surrealdb", "surrealdb_embedded") and args.tpch_streams is not None
     if native != (args.native_draws is not None):
         parser.error("--native-draws goes with --tpch-streams on ArangoDB or SurrealDB, and only there")
     if (
-        not (args.graph or args.text)
+        not (args.graph or args.text or args.lifecycle or args.cross_model)
         and args.backend not in ("arangodb", *ARCADE_TS)
         and bool(args.time_series) != (args.backend in TIME_SERIES)
     ):
         parser.error("--time-series requires TimescaleDB, ArangoDB, served ArcadeDB or served SurrealDB")
     if args.backend in ARCADE_TS and args.time_series not in (None, "read", "append"):
         parser.error("ArcadeDB commits each measurement separately, use read or append")
-    if args.lifecycle and args.backend != "postgresql":
-        parser.error("--lifecycle requires postgresql")
-    if args.tpcc_warehouses and args.backend != "postgresql":
-        parser.error("--tpcc-warehouses requires postgresql")
+    module = _lifecycle_deployment(args)
+    if module and args.backend not in module.BACKENDS:
+        parser.error("--lifecycle requires postgresql, ArcadeDB, ArangoDB or SurrealDB")
+    if args.tpcc_warehouses and args.backend not in ("postgresql", "arangodb", "surrealdb"):
+        parser.error("--tpcc-warehouses requires postgresql, arangodb or surrealdb")
     if args.cold_query and (
         not args.tpch_streams
         or args.clients != [1]
@@ -819,6 +952,7 @@ def main():
             or args.tpch_streams
             or args.tpcc_warehouses
             or args.document
+            or args.cross_model
             or args.graph
             or args.text
             or args.backend in (*RESTART, *multi_client.ARCADE_KV)

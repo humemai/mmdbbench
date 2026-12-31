@@ -65,7 +65,22 @@ WORKLOADS = {
     "lifecycle": [("steady state", "", "", "read, insert, update and delete")],
 }
 COUNTS = (1, 2, 4)
+# The deployments with a cross-model check: `multi_client_cross_model` (HumemDB) and `multi_client_cross_model_native`.
+CROSS_MODEL_PILOT = (
+    "humemdb",
+    "arcadedb_embedded",
+    "arcadedb_embedded_native",
+    "arcadedb_server",
+    "arcadedb_server_native",
+    "arangodb",
+    "surrealdb_embedded",
+    "surrealdb_server",
+    "postgresql",
+    "composed_qdrant_neo4j_sqlite",
+)
 TPCC_PILOT = ("sqlite", "humemdb", "duckdb", "surrealdb_embedded")
+# Served document databases whose TPC-C check runs in the shared container.
+TPCC_SHARED_DOCUMENTS = ("arangodb", "surrealdb")
 ARCADE_DOCUMENTS = ("arcadedb_embedded", "arcadedb_embedded_native", "arcadedb_server", "arcadedb_server_native")
 DOCUMENT_PILOT = (
     "humemdb",
@@ -202,7 +217,7 @@ def matrix():
                         interactive, reads, missing = True, "IC1-IC14 and IS1-IS7 (micro)", "INS1-INS8 updates"
                     else:
                         bi, reads, missing = True, "BI1-BI20 (micro)", ""
-                linked = lane == "cross_model" and backend == "humemdb"
+                linked = lane == "cross_model" and backend in CROSS_MODEL_PILOT
                 if linked:
                     reads = "CM01-CM04, CM11 and CM12 (smoke)"
                     writes = "linked CM06-CM10 (smoke)"
@@ -228,7 +243,17 @@ def matrix():
                     reads = "fixed time windows (stand-in)"
                     writes = "disjoint append steps"
                     missing = "non-atomic appends, no cross-table watermark"
-                lifecycle = lane == "lifecycle" and backend in ("humemdb", "sqlite", "postgresql")
+                lifecycle = lane == "lifecycle" and backend in (
+                    "humemdb",
+                    "sqlite",
+                    "postgresql",
+                    *ARCADE_TS,
+                    "arcadedb",
+                    "arcadedb_server_native",
+                    "arangodb",
+                    "surrealdb_embedded",
+                    "surrealdb_served",
+                )
                 if lifecycle:
                     reads = "point reads during changes (smoke)"
                     writes = "rotating and competing inserts, updates and deletes"
@@ -243,6 +268,9 @@ def matrix():
                     "surrealdb",
                     "surrealdb_embedded",
                     "arangodb",
+                    *ARCADE_TS,
+                    *ARCADE_TS_SERVER,
+                    "elasticsearch",
                 )
                 checked = f"{reads}, {writes}" if time_series or vector or linked or lifecycle else "unverified"
                 if lane == "kv" and backend in (*PILOT, *CONTAINER_KV, *ARCADE_KV, *ARCADE_TS_SERVER):
@@ -253,6 +281,8 @@ def matrix():
                         checked = f"point_read, disjoint and hot read_modify_write, {checked}"
                 elif (lane, suite, backend) == ("table", "OLTP", "postgresql"):
                     checked = "TPC-C mix (shared PostgreSQL fixture)"
+                elif (lane, suite) == ("table", "OLTP") and backend in TPCC_SHARED_DOCUMENTS:
+                    checked = "TPC-C mix (shared fixture)"
                 elif text:
                     writes = "disjoint T09-T11"
                     missing = "visibility during writes"
@@ -272,7 +302,10 @@ def matrix():
                     "missing_concurrent_path": missing,
                     "inapplicable": "writes" if suite in READ_ONLY or view_repeat else "",
                     "client_model": "threads, shared handle"
-                    if ((arcade_ts or document or document_oltp) and backend in ARCADE_TS)
+                    if (linked and backend.endswith(("_embedded", "_embedded_native")))
+                    or ((arcade_ts or document or document_oltp) and backend in ARCADE_TS)
+                    or (lifecycle and backend in (*ARCADE_TS, "surrealdb_embedded"))
+                    or (text and backend in ARCADE_TS)
                     or (lane in ("graph_lsqb", "graph_snb", "graph_snb_bi") and backend.startswith("arcadedb_embedded"))
                     or (
                         (document_oltp or graph or text or lane in ("graph_lsqb", "graph_snb", "graph_snb_bi"))
@@ -287,7 +320,7 @@ def matrix():
                     )
                     if read_pilot or time_series or lifecycle
                     else "processes by default, threads for the TPC-C pilot, independent sessions"
-                    if (lane, suite, backend) == ("table", "OLTP", "postgresql")
+                    if (lane, suite) == ("table", "OLTP") and backend in ("postgresql", *TPCC_SHARED_DOCUMENTS)
                     else "processes for T02, threads for synthetic pilots, independent sessions"
                     if text
                     else client_model(lane, cls)
@@ -584,7 +617,7 @@ def _arango_client(url):
 
 
 @contextmanager
-def arango_database(root, initialize, cleanup_errors, cell, database):
+def arango_database(root, initialize, cleanup_errors, cell, database, *, server_args=()):
     """Run the pinned server directly with a private data directory per trial."""
     import requests
 
@@ -622,7 +655,7 @@ def arango_database(root, initialize, cleanup_errors, cell, database):
             check=True,
             timeout=60,
         )
-    command = ["arangod", *paths, "--server.options-api", "admin", *common.pool_flags(cores)]
+    command = ["arangod", *paths, "--server.options-api", "admin", *common.pool_flags(cores), *server_args]
     with tempfile.TemporaryFile() as log, cell.process(root, command, cleanup_errors, log=log, extra_env=env) as server:
         deadline = time.monotonic() + 60
         while True:

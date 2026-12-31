@@ -123,3 +123,42 @@ def test_both_pgvector_lanes_build_with_the_same_settings():
     assert "maintenance_work_mem=512MB" in hostjob.pg_hnsw_build(1, 1)[1]
     for rel in ("vector_lane/engines.py", "cross_model_lane/cross_model_engines.py"):
         assert "pg_hnsw_build(" in (HERE / rel).read_text(), rel
+
+
+def test_a_check_ended_at_its_step_limit_removes_every_server_and_copy_it_started(monkeypatch):
+    import table_core as core
+    import table_engines as tl
+
+    state = {"ps": ["kept"], "volume": ["loaded"]}
+    removed = []
+
+    def run(args, **kw):
+        assert "label=" + tl.RUN_LABEL in args
+        return type("R", (), {"returncode": 0, "stdout": "\n".join(state[args[1]])})()
+
+    monkeypatch.setattr(core.subprocess, "run", run)
+    monkeypatch.setattr(core, "_remove_detached", lambda containers, vols: removed.append((containers, vols)))
+    before = core.run_resources()
+    state = {"ps": ["kept", "c1", "c2"], "volume": ["loaded", "copy1", "copy2"]}
+    core.remove_started_since(before)
+    assert removed == [(["c1", "c2"], ["copy1", "copy2"])]
+    core.remove_started_since(None)  # the list could not be read before the check: nothing is guessed
+    assert len(removed) == 1
+
+
+def test_the_copies_of_a_stack_are_named_to_the_supervisor(monkeypatch):
+    import table_core as core
+
+    eng = type("E", (), {"cname": "c", "run_vols": {"volume": "a", "state_volume": "b"}})()
+    assert core.resources_of(eng, core.RUN_ATTRS)["run_vols"] == ["a", "b"]
+    removed = []
+    monkeypatch.setattr(core, "_remove_detached", lambda containers, vols: removed.append((containers, vols)))
+    core.remove_server_detached(core.types_ns(core.resources_of(eng, core.RUN_ATTRS)))
+    assert removed == [(["c"], ["a", "b"])]
+
+
+def test_the_first_open_of_a_life_is_not_cut_short():
+    import lifecycle_kill as kill
+
+    assert kill.open_wait_s(True) == time_limits.INDEX_WAIT_S
+    assert kill.open_wait_s(False) > time_limits.QUERY_LIMIT_S

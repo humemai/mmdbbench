@@ -231,12 +231,14 @@ LOAD_CAP_S_BY_SIZE = time_limits.LOAD_CAP_S_BY_SIZE  # one load with its index b
 RESOURCE_ATTRS = (
     "cname",
     "run_vol",
+    "run_vols",
     "golden_vol",
     "volume",
 )  # what an engine object calls its server container and its volumes
 RUN_ATTRS = (
     "cname",
     "run_vol",
+    "run_vols",
 )  # the per-run ones: a query over its cap may remove only these, never the loaded store (`golden_vol`, `volume`)
 
 
@@ -308,6 +310,10 @@ def resources_of(eng, attrs=RESOURCE_ATTRS):
     out = {k: getattr(eng, k, None) for k in attrs} if eng is not None else {}
     if "run_vol" in out and not out["run_vol"] and getattr(eng, "own_volume", False):
         out["run_vol"] = getattr(eng, "volume", None)  # a per-run copy that the adapter keeps under `volume`
+    if "run_vols" in out:  # a stack with a copy per server keeps them in a list or a dict
+        vols = out["run_vols"]
+        vols = vols.values() if isinstance(vols, dict) else vols
+        out["run_vols"] = list(vols) if isinstance(vols, (list, tuple, type({}.values()))) else None
     return out
 
 
@@ -343,18 +349,25 @@ def track_resources(eng, every_s=2.0, begin_load=True):
 def remove_server_detached(eng):
     """Remove the engine's server container and its volumes in a process of its own: the caller goes on at once, and neither a slow docker nor the query that
     ends when its server stops can hold it or change the recorded outcome."""
+    names = {k: getattr(eng, k, None) for k in RESOURCE_ATTRS}
+    vols = []
+    for k, v in names.items():
+        if k != "cname" and v:
+            vols += [v] if isinstance(v, str) else list(v.values() if isinstance(v, dict) else v)
+    _remove_detached([names["cname"]] if names["cname"] else [], vols)
+
+
+def _remove_detached(containers, vols):
     import subprocess
 
-    names = {k: getattr(eng, k, None) for k in RESOURCE_ATTRS}
-    vols = [v for k, v in names.items() if k != "cname" and v]
-    if names["cname"] or vols:
+    if containers or vols:
         subprocess.Popen(
             [
                 "sh",
                 "-c",
                 'for c in $1; do docker rm -f -v "$c"; done; for v in $2; do docker volume rm -f "$v"; done',
                 "sh",
-                names["cname"] or "",
+                " ".join(containers),
                 " ".join(vols),
             ],
             stdin=subprocess.DEVNULL,
@@ -362,6 +375,33 @@ def remove_server_detached(eng):
             stderr=subprocess.DEVNULL,
             start_new_session=True,
         )
+
+
+def run_resources():
+    """(containers, volumes) that carry this run's label now, or None when they cannot be listed. A check opens engines that no slot file names (the bulk load check and
+    the durability record of a lane, a read and a write copy open at once), so what a check that was ended from outside left is what is here and was not there before."""
+    tl = sys.modules.get("table_engines")
+    if tl is None:
+        return None
+    out = []
+    for cmd in (["ps", "-aq"], ["volume", "ls", "-q"]):
+        try:
+            r = subprocess.run(
+                ["docker", *cmd, "--filter", "label=" + tl.RUN_LABEL], capture_output=True, text=True, timeout=60
+            )
+        except (OSError, subprocess.SubprocessError):
+            return None
+        if r.returncode:
+            return None
+        out.append(set(r.stdout.split()))
+    return tuple(out)
+
+
+def remove_started_since(before):
+    """Remove the containers and volumes of this run that appeared since `before` (`run_resources`): never a store that was loaded before the check began."""
+    now = run_resources() if before is not None else None
+    if now is not None:
+        _remove_detached(sorted(now[0] - before[0]), sorted(now[1] - before[1]))
 
 
 def mark_server_oom(names):
@@ -966,15 +1006,20 @@ def qualify_supervised(work, name, fpath, body, label="", scale=None, into=None,
     limit_s = load_cap_s(scale)
     for _ in range(10_000):
         had = queries_on_file(fpath)
+        before = run_resources()
+
+        def over_limit(slot, path):
+            rc = end_check_over_limit(slot, path, fpath, had, limit_s, work, name, scale, into=into, key=key)
+            remove_started_since(before)
+            return rc
+
         rc = run_supervised(
             body,
             slot_path,
             lambda slot, path: record_killed(slot, path, fpath, label=label or name),
             on_fail=lambda slot, path: record_failed(slot, path, fpath, label=label or name),
             limit_s=limit_s,
-            on_limit=lambda slot, path: end_check_over_limit(
-                slot, path, fpath, had, limit_s, work, name, scale, into=into, key=key
-            ),
+            on_limit=over_limit,
         )
         if rc != OVER_CAP_EXIT:
             return rc
@@ -1281,6 +1326,7 @@ def check_supervised(work, step, name, scale, body, size=None):
         outcome = stopped_outcome(killed)
         # the per-run resources only: a check works on a loaded store, and its end must never remove that store (`golden_vol`, `volume`), as for a query
         remove_server_detached(types_ns({k: v for k, v in names.items() if k in RUN_ATTRS}))
+        remove_started_since(before)
         write_json_atomic(
             rec_path,
             {
@@ -1304,6 +1350,7 @@ def check_supervised(work, step, name, scale, body, size=None):
         exit_if_late()
         return rc
 
+    before = run_resources()
     return run_supervised(
         child,
         os.path.join(work, f"check_{step}_{name}.cap"),

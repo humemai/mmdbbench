@@ -476,6 +476,15 @@ def timescale_pilot(backend, clients, *, cell, mode):
     yield dict(result, snapshot="new connection on the same postmaster", statement_timeout_s=driver.DEADLINE)
 
 
+def digest_diff(expected, actual):
+    """Retain the first failed observation without asking the database to repeat it."""
+    return {
+        name: {"expected": expected.get(name), "observed": actual.get(name)}
+        for name in sorted(expected.keys() | actual.keys())
+        if expected.get(name) != actual.get(name)
+    }
+
+
 def trial(root, backend, mode, clients, *, cell=None, open_pg=None):
     root.mkdir()
     profile = PROFILES["append" if mode in ("ordered", "windows") else mode]
@@ -517,6 +526,7 @@ def trial(root, backend, mode, clients, *, cell=None, open_pg=None):
                 shared_handle=backend == SURREAL,
                 trace=trace,
                 checkpoints=checkpoints,
+                checkpoint_diff=digest_diff,
             )
     except Exception as exc:
         if result is None:

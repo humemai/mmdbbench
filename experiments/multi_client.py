@@ -839,7 +839,17 @@ def plans(clients):
 
 
 def run_trial(
-    connect, mode, initial, streams, expected, *, shared_handle=False, trace=None, deadline_s=None, checkpoints=None
+    connect,
+    mode,
+    initial,
+    streams,
+    expected,
+    *,
+    shared_handle=False,
+    trace=None,
+    deadline_s=None,
+    checkpoints=None,
+    checkpoint_diff=None,
 ):
     """Optional checkpoints require one request per client per round and a common state after it."""
     if checkpoints is not None and any(len(stream) != len(checkpoints) for stream in streams):
@@ -942,7 +952,10 @@ def run_trial(
                         break
                     if checkpoints is not None:
                         barrier.wait()
-                        if snapshot(session) != checkpoints[position]:
+                        actual = snapshot(session)
+                        if actual != checkpoints[position]:
+                            if trace is not None and checkpoint_diff is not None:
+                                request["checkpoint_mismatch"] = checkpoint_diff(checkpoints[position], actual)
                             raise ValueError(f"snapshot mismatch after round {position}")
                         if trace is not None:
                             request["checkpoint_verified"] = True

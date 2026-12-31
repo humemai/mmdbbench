@@ -2032,7 +2032,9 @@ def cpu_and_io(rows):
         return r.get("scope_cpu_s")
 
     def scope_io(r):
-        return None if r.get("scope_io_read_mib") is None else num(r, "scope_io_read_mib") + num(r, "scope_io_write_mib")
+        return (
+            None if r.get("scope_io_read_mib") is None else num(r, "scope_io_read_mib") + num(r, "scope_io_write_mib")
+        )
 
     def median(scoped, plain):
         values = [scoped(r) if r.get("scoped_server") else plain(r) for r in rows]

@@ -11,16 +11,35 @@ import pytest
 
 HERE = Path(__file__).resolve().parent
 TRIAL = """
-import contextlib, ctypes, sys, time
+import contextlib, ctypes, sys, threading, time
 sys.path.insert(0, {here!r})
 import multi_client, pilot_limit
 
 pilot_limit.GRACE_S = 0.5
 
+# Set when the other client has left the limit of its one request. The stalled request waits for it: once the interpreter is held below,
+# that client could not leave its limit, and its request would be the one out longest.
+other_done = threading.Event()
+real_limit = pilot_limit.limit
+
+
+@contextlib.contextmanager
+def limit(*args, **facts):
+    if facts.get("key") == "stall":
+        other_done.wait()  # before the limit is armed, so that the wait itself can never be what the watcher ends
+    with real_limit(*args, **facts):
+        yield
+    if facts.get("key") == "b":
+        other_done.set()
+
+
+pilot_limit.limit = limit
+
 
 class Session:
     def all_rows(self):
         yield "a", 1
+        yield "b", 1
 
     def read(self, key):
         if key == "stall":
@@ -36,7 +55,8 @@ def connect():
 
 
 print("started", flush=True)
-multi_client.run_trial(connect, "read", {{"a": 1}}, [[("a", 1), ("stall", 1)], [("a", 1)]], {{"a": 1}}, deadline_s=0.5)
+rows = {{"a": 1, "b": 1}}
+multi_client.run_trial(connect, "read", rows, [[("a", 1), ("stall", 1)], [("b", 1)]], rows, deadline_s=2)
 print("returned")
 """
 
@@ -49,7 +69,7 @@ def test_a_stalled_query_ends_the_pilot_and_is_recorded(library):
     started, line = done.stdout.splitlines()
     record = json.loads(line)
     assert started == "started"
-    assert record["over_limit"] is True and record["ok"] is False and record["limit_s"] == 0.5
+    assert record["over_limit"] is True and record["ok"] is False and record["limit_s"] == 2
     assert (record["clients"], record["client"], record["key"]) == (2, 0, "stall")
 
 

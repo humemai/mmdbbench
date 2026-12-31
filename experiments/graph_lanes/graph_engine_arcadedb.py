@@ -304,7 +304,7 @@ class GraphArcadeEmbedded(ArcadeGraphBase):
     klass = "in-process"
     EXTRA_DEPS = [
         f"arcadedb-jvm{JAR_PIN}",
-        "numpy==2.5.5",
+        "numpy==2.6.0",
     ]  # numpy: the client turns a vector answer of the engine into arrays
     JAVA = "21"
     ARCADEDB_BUILD = "jvm"  # `arcadedb_embedded_native` is this class on the `arcadedb` wheel (arcadedb_build.variant)
@@ -673,7 +673,7 @@ CLASSES = (
         "arcadedb_embedded_native",
         "native",
         ARM="on",
-        EXTRA_DEPS=[ab.wheel_dep("native"), "numpy==2.5.5"],
+        EXTRA_DEPS=[ab.wheel_dep("native"), "numpy==2.6.0"],
         ANALYTICS_KEY="arcadedb_embedded",  # the option row of the registration is the JVM build's: one row per engine
     ),
     ab.variant(GraphArcadeServer, "arcadedb_server_native", "native", ARM="on", ANALYTICS_KEY="arcadedb_server"),
@@ -685,7 +685,7 @@ CLASSES = (
         "arcadedb_embedded_native_nogav",
         "native",
         ARM="off",
-        EXTRA_DEPS=[ab.wheel_dep("native"), "numpy==2.5.5"],
+        EXTRA_DEPS=[ab.wheel_dep("native"), "numpy==2.6.0"],
         ANALYTICS_KEY="arcadedb_embedded",
     ),
     ab.variant(GraphArcadeServer, "arcadedb_server_native_nogav", "native", ARM="off", ANALYTICS_KEY="arcadedb_server"),

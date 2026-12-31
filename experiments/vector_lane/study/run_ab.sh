@@ -40,7 +40,7 @@ esac
 
 # numpy is imported at module top (datasets, scoring, engines), so every subcommand needs it, also plan and verdict, which read no data.
 # The host has no numpy in its Python and this folder is no project. Per-arm dependencies come from cell_argv (run-plan) and the smoke loop.
-vl() { uv run --no-project --with numpy==2.5.5 python -m vector_lane "$@"; }
+vl() { uv run --no-project --with numpy==2.6.0 python -m vector_lane "$@"; }
 
 case "$OUT" in
   plan)
@@ -52,17 +52,17 @@ case "$OUT" in
     . "$HERE/../../humemdb.env"
     for arm in arcadedb_native arcadedb_jvm arcadedb_server arcadedb_server_native sqlite_vec1 humemdb surrealdb surrealdb_server pgvector qdrant arangodb; do
       case "$arm" in
-        arcadedb_native) deps=(--with numpy==2.5.5 --with "arcadedb==$AVER") ;;
-        arcadedb_jvm) deps=(--with numpy==2.5.5 --with "arcadedb-jvm==$AVER") ;;
-        sqlite_vec1) deps=(--with numpy==2.5.5 --with apsw==3.55.0.0) ;;
-        arcadedb_server) deps=(--with numpy==2.5.5) ;;
-        arcadedb_server_native) deps=(--with numpy==2.5.5) ;;
-        humemdb) deps=(--with numpy==2.5.5 --with "humemdb==$HUMEMDB_VERSION") ;;
-        surrealdb) deps=(--with numpy==2.5.5 --with 'surrealdb[embedded]==3.0.0') ;;
-        surrealdb_server) deps=(--with numpy==2.5.5 --with 'surrealdb[embedded]==3.0.0') ;;
-        pgvector) deps=(--with numpy==2.5.5 --with 'psycopg[binary]==3.3.11' --with pgvector==0.5.1) ;;
-        qdrant) deps=(--with numpy==2.5.5 --with qdrant-client==1.21.0) ;;
-        arangodb) deps=(--with numpy==2.5.5 --with python-arango==8.4.0) ;;
+        arcadedb_native) deps=(--with numpy==2.6.0 --with "arcadedb==$AVER") ;;
+        arcadedb_jvm) deps=(--with numpy==2.6.0 --with "arcadedb-jvm==$AVER") ;;
+        sqlite_vec1) deps=(--with numpy==2.6.0 --with apsw==3.55.0.0) ;;
+        arcadedb_server) deps=(--with numpy==2.6.0) ;;
+        arcadedb_server_native) deps=(--with numpy==2.6.0) ;;
+        humemdb) deps=(--with numpy==2.6.0 --with "humemdb==$HUMEMDB_VERSION") ;;
+        surrealdb) deps=(--with numpy==2.6.0 --with 'surrealdb[embedded]==3.0.0') ;;
+        surrealdb_server) deps=(--with numpy==2.6.0 --with 'surrealdb[embedded]==3.0.0') ;;
+        pgvector) deps=(--with numpy==2.6.0 --with 'psycopg[binary]==3.3.11' --with pgvector==0.5.1) ;;
+        qdrant) deps=(--with numpy==2.6.0 --with qdrant-client==1.21.0) ;;
+        arangodb) deps=(--with numpy==2.6.0 --with python-arango==8.4.0) ;;
       esac
       uv run --no-project "${deps[@]}" python -m vector_lane smoke --data-root "$DATA" --workdir "$WORK" \
         --out-dir "$HERE/$OUT" --arms "$arm" --heap 4g --mem-gib 6

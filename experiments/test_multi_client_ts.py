@@ -445,7 +445,7 @@ def test_served_surreal_retains_cleanup_and_does_not_retry(monkeypatch, tmp_path
 
     @contextmanager
     def connect():
-        yield SimpleNamespace(version=lambda: "surrealdb-4.1.4", query=conflict)
+        yield SimpleNamespace(version=lambda: "surrealdb-4.1.5", query=conflict)
 
     @contextmanager
     def server(root, errors, cell, database):

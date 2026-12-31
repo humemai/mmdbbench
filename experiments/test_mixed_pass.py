@@ -378,9 +378,9 @@ def test_the_environment_is_derived_from_the_lane_wrappers_and_checked_before_th
         "duckdb==2.0.1" in doc and "psycopg[binary]==3.3.11" in doc and "arcadedb==26.12.1.post1" in kv
     )  # the ${VAR:-default} form
     assert mp.wrapper_deps(str(tmp_path / "x_cli.py")) == []
-    assert mp.union_deps({"d": ["duckdb==2.0.1", "numpy==2.5.5"], "t": ["duckdb==2.0.1"]}) == [
+    assert mp.union_deps({"d": ["duckdb==2.0.1", "numpy==2.6.0"], "t": ["duckdb==2.0.1"]}) == [
         "duckdb==2.0.1",
-        "numpy==2.5.5",
+        "numpy==2.6.0",
     ]
     with pytest.raises(
         shared_queue.QueueError, match=r"arcadedb-jvm==26\.11\.1 \(d\).*arcadedb-jvm==26\.11\.1\.post4 \(c\)"

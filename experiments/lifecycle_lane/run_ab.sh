@@ -26,7 +26,7 @@ case ",$BACKENDS,$REAL," in
     LL_ARCADE_PACKAGE=arcadedb==26.12.1.post1 ;;
 esac
 . "$HERE/../humemdb.env"  # HUMEMDB_VERSION
-cli() { uv run --no-project --with "humemdb==$HUMEMDB_VERSION" --with numpy==2.5.5 --with duckdb==2.0.1 --with sqlean.py==3.55.0 --with "${LL_ARCADE_PACKAGE:-arcadedb-jvm==26.12.1.post1}" --with python-arango==8.4.0 --with ladybug==0.24.1 --with neo4j==6.4.1 --with 'psycopg[binary]==3.3.11' --with pyarrow==27.0.0 --with pymongo==4.20.3 --with qdrant-client==1.21.0 --with redis==8.2.1 --with requests==2.34.2 --with 'surrealdb[embedded]==3.0.0' python -I "$CLI" "$@"; }
+cli() { uv run --no-project --with "humemdb==$HUMEMDB_VERSION" --with numpy==2.6.0 --with duckdb==2.0.1 --with sqlean.py==3.55.0 --with "${LL_ARCADE_PACKAGE:-arcadedb-jvm==26.12.1.post1}" --with python-arango==8.4.0 --with ladybug==0.24.1 --with neo4j==6.4.1 --with 'psycopg[binary]==3.3.11' --with pyarrow==27.0.0 --with pymongo==4.20.3 --with qdrant-client==1.21.0 --with redis==8.2.1 --with requests==2.34.2 --with 'surrealdb[embedded]==3.0.0' python -I "$CLI" "$@"; }
 COMMON=(--data-root "$LL_DATA" --work "$LL_WORK" --mem-gb "${LL_MEM_GB:-24}" --cpus "$CPUS" --kills "${LL_KILLS:-10}" --settle-s "${LL_SETTLE_S:-0}")
 STUDY=(--backends "$BACKENDS" --scale "$PROFILE" --solo-cpus "$CPUS" ${QUEUE_BUDGET_GB:+--budget-gb "$QUEUE_BUDGET_GB"} ${QUEUE_MARGIN_MB:+--margin-mb "$QUEUE_MARGIN_MB"} --run-name "$LL_RUN")
 cell() { cli cell "${COMMON[@]}" --cell-json "{\"backend\": \"$1\", \"lane\": \"lifecycle\", \"scale\": \"$PROFILE\", \"workload\": \"$2\", \"durability_class\": \"$3\"}"; }

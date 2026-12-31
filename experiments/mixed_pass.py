@@ -45,7 +45,7 @@ import worker_sets  # noqa: E402
 
 SEP = "|"
 VECTOR_DEPS = [
-    "numpy==2.5.5"
+    "numpy==2.6.0"
 ]  # what the vector lane's own process imports; each cell child brings the packages of its arm (`vector_lane.__main__.ARM_DEPS`)
 
 

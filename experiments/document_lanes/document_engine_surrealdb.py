@@ -71,10 +71,10 @@ import hostjob  # noqa: E402
 import surreal_common  # noqa: E402
 import time_limits  # noqa: E402
 
-# surrealdb/surrealdb v4.1.4 by digest (the tag can move, the digest cannot): the pin of every served SurrealDB arm of the repository (`runner.BACKENDS`, COMPARATORS.md).
+# surrealdb/surrealdb v4.1.5 by digest (the tag can move, the digest cannot): the pin of every served SurrealDB arm of the repository (`runner.BACKENDS`, COMPARATORS.md).
 IMAGE = os.environ.get(
     "DOCLANES_SURREALDB_IMAGE",
-    "surrealdb/surrealdb@sha256:c53cdf22fd66201d891d1364bea6ee9d9a90db8c5b5d3e23c4f8ce3f0f826371",
+    "surrealdb/surrealdb@sha256:e6be8b4861a993cf2a6214723540c090716efb95c205e8be10904d56327467dc",
 )
 NS, DBNAME = "bench", "docs"
 LOAD_BATCH = 1000

@@ -1,0 +1,131 @@
+"""Untimed checks of lifecycle point reads during the second step of the smoke schedule."""
+
+import argparse
+from contextlib import contextmanager
+import json
+from pathlib import Path
+import sys
+import tempfile
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import humemdb_pin  # noqa: E402
+import multi_client as driver  # noqa: E402
+import sqlite_pin  # noqa: E402
+
+ENGINES = driver.small_pass.registry("lifecycle")
+import lifecycle_data as data  # noqa: E402
+
+VERSIONS = {"sqlite": sqlite_pin.VERSION, "humemdb": humemdb_pin.VERSION}
+DURABILITY = "bounded"
+
+
+def expected(model, count):
+    a = model.ledger_a(count)
+    state = {"a": a, "b": data.LEDGER_TOTAL - a}
+    for i, ver in model.after(count).items():
+        state[i] = data.derive(model.p.seed, i, ver, 0)
+    return state
+
+
+def plan(schedule, clients):
+    """One writer per round keeps every prefix comparable to the single-client model."""
+    model = data.Model(schedule)
+    initial = expected(model, len(schedule.step_ops(1)))
+    streams = [[] for _ in range(clients)]
+    checkpoints = []
+    before = initial
+    for pos, op in enumerate(schedule.step_ops(2)):
+        after = expected(model, op["n"] + 1)
+        for client, stream in enumerate(streams):
+            if client == pos % clients:
+                stream.append((op["n"], op))
+            else:
+                i = op["lo"] + client % (op["hi"] - op["lo"]) if op["k"] == "insert" else op["id"]
+                stream.append((op["n"], (i, before.get(i), after.get(i))))
+        checkpoints.append(after)
+        before = after
+    return initial, streams, checkpoints
+
+
+class Session:
+    def __init__(self, engine):
+        self.engine = engine
+
+    def all_rows(self):
+        for row in self.engine.rows():
+            yield row[0], row
+        yield from self.engine.cx.execute("SELECT k, v FROM ledger").fetchall()
+
+    def update(self, number, request):
+        if isinstance(request, dict):
+            self.engine.apply(request, self.engine.prepare(request))
+            return request["k"]
+        i, before, after = request
+        if self.engine.point_get(i) not in (before, after):
+            raise ValueError(f"unexpected point read of {i} during operation {number}")
+        return "read"
+
+
+def pilot(backend, clients):
+    if clients not in driver.COUNTS or backend not in VERSIONS:
+        raise ValueError("unsupported deployment or client count")
+    p = data.params_of("smoke")
+    schedule = data.generate(p)
+    initial, streams, checkpoints = plan(schedule, clients)
+    trace = []
+    with tempfile.TemporaryDirectory() as root:
+
+        @contextmanager
+        def connect(create=False):
+            engine = ENGINES[backend](root, DURABILITY, p.seed, p.dim)
+            try:
+                info = engine.open(create=create)
+                if info["version"] != f"{backend} {VERSIONS[backend]}" or info["settings"] != engine.expected_settings(
+                    DURABILITY
+                ):
+                    raise ValueError(f"unexpected lifecycle deployment: {info}")
+                yield Session(engine), id(engine.cx)
+            finally:
+                engine.close()
+
+        with connect(create=True) as (session, _):
+            for op in schedule.step_ops(1):
+                session.update(op["n"], op)
+        result = driver.run_trial(
+            connect, "steady", initial, streams, checkpoints[-1], trace=trace, checkpoints=checkpoints
+        )
+        reopened = False
+        if result["ok"]:
+            with connect() as (session, _):
+                reopened = driver.snapshot(session) == checkpoints[-1]
+            if not reopened:
+                result["errors"].append("reopened snapshot mismatch")
+                result["ok"] = False
+    return dict(
+        result,
+        backend=backend,
+        version=VERSIONS[backend],
+        durability=DURABILITY,
+        profile="smoke",
+        seed=p.seed,
+        rounds=len(checkpoints),
+        trace=trace,
+        reopened_verified=reopened,
+    )
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--backend", choices=VERSIONS, required=True)
+    parser.add_argument("--clients", type=int, choices=driver.COUNTS, nargs="+", default=driver.COUNTS)
+    args = parser.parse_args()
+    ok = True
+    for count in args.clients:
+        result = pilot(args.backend, count)
+        print(json.dumps(result), flush=True)
+        ok &= result["ok"]
+    return 0 if ok else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

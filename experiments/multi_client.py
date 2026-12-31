@@ -156,12 +156,17 @@ def matrix():
                     reads = "time windows on fixed and changing data (stand-in)"
                     writes = "disjoint and ordered append steps"
                     missing = "continuous ingestion without barriers"
+                lifecycle = lane == "lifecycle" and backend in ("humemdb", "sqlite")
+                if lifecycle:
+                    reads = "point reads during changes (smoke)"
+                    writes = "rotating insert, update and delete"
+                    missing = "competing writers"
                 candidate = bool(reads or writes)
                 view_repeat = lane == "graph" and backend.endswith("_nogav") and suite == "OLTP"
                 if view_repeat:
                     missing = "G01-G05 point reads"
                 text = lane == "text" and backend in ("humemdb", "sqlite")
-                checked = f"{reads}, {writes}" if time_series or vector or linked else "unverified"
+                checked = f"{reads}, {writes}" if time_series or vector or linked or lifecycle else "unverified"
                 if lane == "kv" and backend in (*PILOT, *CONTAINER_KV):
                     checked = "read, disjoint update, hot row update"
                 elif (lane, suite) == ("table", "OLTP") and backend in TPCC_PILOT:
@@ -190,7 +195,7 @@ def matrix():
                     "client_model": (
                         "threads, independent cursors" if backend == "duckdb" else "threads, independent sessions"
                     )
-                    if read_pilot or time_series
+                    if read_pilot or time_series or lifecycle
                     else "processes by default, threads for the TPC-C pilot, independent sessions"
                     if (lane, suite, backend) == ("table", "OLTP", "postgresql")
                     else "processes for T02, threads for synthetic pilots, independent sessions"

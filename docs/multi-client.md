@@ -120,7 +120,7 @@ Each row counts deployments in one suite of the [small study](../research/studie
 | `document` | OLTP | 11 | 11 | 1 |
 | `document` | OLAP | 11 | 2 | 2 |
 | `kv` | YCSB | 10 | 10 | 6 |
-| `lifecycle` | steady state | 10 | 0 | 0 |
+| `lifecycle` | steady state | 10 | 2 | 2 |
 | `ts` | time series | 11 | 2 | 2 |
 | `text` | search | 10 | 10 | 2 |
 | `graph` | OLTP | 11 | 2 | 2 |
@@ -130,7 +130,7 @@ Each row counts deployments in one suite of the [small study](../research/studie
 | `graph_snb_bi` | SNB BI | 10 | 2 | 2 |
 | `cross_model` | linked | 10 | 1 | 1 |
 | `vector` | vector | 11 | 2 | 2 |
-| Total | | 151 | 59 | 35 |
+| Total | | 151 | 61 | 37 |
 
 The table analytics row counts the [stand-in and SF1 checks](#concurrent-table-analytics) for SQLite, PostgreSQL, HumemDB embedded, and DuckDB. The separate HumemDB HTTP checks and the PostgreSQL key-value pilot fall outside this roster.
 
@@ -231,6 +231,17 @@ Run `--suite bi-positive` separately to check for missing rows. It reuses the gr
 ```sh
 MMDB_CELL_CORES=2 uv run --no-project --with sqlean.py==3.55.0 --with humemdb==0.10.0 python -I experiments/multi_client_snb_reads.py --suite bi-positive --backend humemdb --clients 1 2 4
 MMDB_CELL_CORES=2 uv run --no-project --with sqlean.py==3.55.0 --with ladybug==0.24.1 python -I experiments/multi_client_snb_reads.py --suite bi-positive --backend ladybugdb --clients 1 2 4
+```
+
+### Lifecycle reads during writes
+
+The [lifecycle pilot](../experiments/multi_client_lifecycle.py) runs the first two steps of the seeded smoke schedule on SQLite and HumemDB embedded. The first step populates a shared store. In the second, clients take turns applying one insert batch, update, or delete per round. Each other connection reads an affected ID and must see its value before or after that operation, including absence. Statements can serialize. The trace records request order and peak overlap.
+
+After each round, every client checks all records and both ledger balances against the same committed prefix. A new connection checks the final state. This tests visibility under bounded durability (WAL with `synchronous=NORMAL`). Writer contention and crash recovery need separate tests.
+
+```sh
+uv run --no-project --python 3.13 --with numpy==2.5.5 --with sqlean.py==3.55.0 python -I experiments/multi_client_lifecycle.py --backend sqlite --clients 1 2 4
+uv run --no-project --python 3.13 --with numpy==2.5.5 --with humemdb==0.10.0 python -I experiments/multi_client_lifecycle.py --backend humemdb --clients 1 2 4
 ```
 
 ### Time-series queries and appends

@@ -183,7 +183,8 @@ def test_only_a_conflict_is_rerun_and_counted(message, retried):
     assert len(retries) == retried and len(calls) == retried + 1
 
 
-def test_a_conflict_that_outlasts_the_retries_stays_a_conflict():
+def test_a_conflict_that_outlasts_the_retries_stays_a_conflict(monkeypatch):
+    monkeypatch.setattr(queries.time, "sleep", lambda s: None)
     def writing_rows(text, params):
         raise ValueError("ConcurrentModificationException: Please retry")
 

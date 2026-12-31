@@ -684,7 +684,7 @@ The rules of the single-client kit limited its timed part to 48 hours on the hos
 
 Changed, before any timed run that uses them:
 
-- A write that the database reports as a conflict, with nothing committed, is sent again at most 200 times everywhere. TPC-C used 50 attempts, the key-value clients 100, and the SurrealDB loads 8. The wait between the retries of a SurrealDB load still grows by 0.5 s per retry, now up to 3.5 s.
+- A write that the database reports as a conflict, with nothing committed, is sent again at most 200 times everywhere; in TPC-C that holds for any of its transactions, the two read-only ones included. TPC-C used 50 attempts, the key-value clients 100, and the SurrealDB statements of the table, document, and graph tests (loads and single-client writes) 8. The wait between the retries of a SurrealDB load still grows by 0.5 s per retry, now up to 3.5 s.
 - The timed part of the time series append ends after 60 s (was 120 s) or 1,000 steps.
 - The graph tests no longer have budgets for their phases (600 s and 1,800 s for point and write cells, 1,200 s and 1,500 s for SNB BI). Only the limit of a whole test ends them, 1 hour small and 4 hours large, as `over cap`.
 

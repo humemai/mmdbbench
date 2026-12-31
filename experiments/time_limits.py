@@ -15,10 +15,10 @@ MONGO_SERVER_ARGS = (
     *("--setParameter", f"transactionLifetimeLimitSeconds={QUERY_LIMIT_S}"),
     *("--setParameter", f"maxTransactionLockRequestTimeoutMillis={QUERY_LIMIT_S * 1000}"),
 )
-# ArcadeDB (every build, server and embedded) waits 5 s for a commit or explicit lock and 30 s in its query queue.
+# ArcadeDB (every build, server and embedded) waits 5 s for a commit or explicit lock, 60 s for one while it builds an index, and 30 s in its query queue.
 ARCADE_SETTINGS = {
     f"arcadedb.{name}": str(QUERY_LIMIT_S * 1000)
-    for name in ("commitLockTimeout", "explicitLockTimeout", "queryQueueTimeout")
+    for name in ("commitLockTimeout", "explicitLockTimeout", "queryQueueTimeout", "index.buildCommitLockTimeout")
 }
 ARCADE_OPTS = " ".join(f"-D{name}={value}" for name, value in ARCADE_SETTINGS.items())
 # Elasticsearch answers with a part of the result when a shard fails: with this it fails the request.

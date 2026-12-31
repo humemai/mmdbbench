@@ -239,6 +239,7 @@ def test_every_arcadedb_server_the_harness_starts_gets_the_query_limit():
         "arcadedb.commitLockTimeout": "300000",
         "arcadedb.explicitLockTimeout": "300000",
         "arcadedb.queryQueueTimeout": "300000",
+        "arcadedb.index.buildCommitLockTimeout": "300000",
     }
     wanted = {f"-D{k}={v}" for k, v in time_limits.ARCADE_SETTINGS.items()}
     jvm, native = ab.env_args("jvm", "-Xmx1g"), ab.command_args("native", "-Xmx1g")

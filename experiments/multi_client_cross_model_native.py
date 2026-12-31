@@ -298,8 +298,6 @@ def surreal_load(owner, fixture):
 
 @contextmanager
 def surreal_server(backend, root, cell, fixture, create):
-    import surreal_common
-
     database = "crossmodel"
     errors = []
     with driver.surreal_sockets(root, errors, cell, database) as socket:
@@ -315,7 +313,7 @@ def surreal_server(backend, root, cell, fixture, create):
             if create:
                 with surreal_load(owner, fixture):
                     pass
-            version = surreal_common.engine_stamp(owner.cx)
+            version = str(owner.cx.version())  # the server's own name; `engine_stamp` names the embedded core
         yield Store(connect, surreal_rows, {"version": version, "sync": "1s"})
     if errors:
         raise RuntimeError("; ".join(errors))

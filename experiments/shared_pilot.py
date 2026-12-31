@@ -24,8 +24,8 @@ import pagecache  # noqa: E402
 BASE = "python@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016"
 ARCADE_TS = multi_client.ARCADE_TS_SERVER
 TIME_SERIES = ("timescaledb", "surrealdb_server", *ARCADE_TS)
-RESTART = (*multi_client.CONTAINER_KV, "surrealdb_server", *ARCADE_TS)
-SERVED = {"redis", "postgresql", "humemdb_http", *TIME_SERIES, *multi_client.CONTAINER_KV}
+RESTART = (*multi_client.CONTAINER_KV, "surrealdb_server", "neo4j", *ARCADE_TS)
+SERVED = {"redis", "postgresql", "humemdb_http", "neo4j", *TIME_SERIES, *multi_client.CONTAINER_KV}
 MEMORY_MIB = 2048
 
 
@@ -53,7 +53,7 @@ class Cell:
 
     @staticmethod
     @contextmanager
-    def process(root, command, errors, *, log=None, extra_env=None, stop_codes=(0,)):
+    def process(root, command, errors, *, log=None, extra_env=None, stop_codes=(0,), stop_s=10):
         pg = command[0] == "postgres"
         env = os.environ.copy()
         env.update(extra_env or {})
@@ -77,7 +77,7 @@ class Cell:
                 if child.poll() is None:
                     child.send_signal(signal.SIGINT if pg else signal.SIGTERM)
                     try:
-                        child.wait(timeout=10)
+                        child.wait(timeout=stop_s)
                     except subprocess.TimeoutExpired:
                         child.kill()
                         errors.append("shutdown timed out")
@@ -111,7 +111,12 @@ def inside(args):
     ts = getattr(args, "time_series", None)
     arcade_kv = not ts and args.backend in (*multi_client.ARCADE_KV, *ARCADE_TS)
     document = getattr(args, "document", False)
-    if document:
+    graph = getattr(args, "graph", False)
+    if graph:
+        import multi_client_graph
+
+        pilot = multi_client_graph.container_pilot
+    elif document:
         import multi_client_surreal_document
 
         pilot = multi_client_surreal_document.pilot
@@ -169,7 +174,7 @@ def inside(args):
             print(json.dumps(row), flush=True)
             if not row["ok"]:
                 native = getattr(args, "native_draws", None)
-                if not (arcade_kv or document or native or getattr(args, "tpcc_warehouses", None)):
+                if not (arcade_kv or document or graph or native or getattr(args, "tpcc_warehouses", None)):
                     return 1
                 # These trials each have a fresh store. Keep the failure and try the other cases.
                 failed = True
@@ -191,6 +196,8 @@ def create_command(args, engines, mask, store=None, *, libraries=None):
         image = engines.SURREAL_IMAGE
     elif args.backend == "arangodb":
         image = engines.ARANGO_IMAGE
+    elif args.backend == "neo4j":
+        image = multi_client.small_pass.registry("graph")["neo4j"].IMAGE
     if not re.fullmatch(r"[\w./:-]+@sha256:[0-9a-f]{64}", image):
         raise ValueError("the shared pilot requires a pinned image digest")
     version = f"python{sys.version_info.major}.{sys.version_info.minor}"
@@ -205,6 +212,7 @@ def create_command(args, engines, mask, store=None, *, libraries=None):
         "surrealdb_embedded": "surrealdb",
         "surrealdb": "surrealdb",
         "surrealdb_server": "surrealdb",
+        "neo4j": "neo4j",
         "arangodb": "python-arango",
         "arcadedb": "arcadedb",
         "arcadedb_jvm": "arcadedb-jvm",
@@ -229,6 +237,11 @@ def create_command(args, engines, mask, store=None, *, libraries=None):
     flags = []
     if getattr(args, "document", False):
         flags = ["--document"]
+    elif getattr(args, "graph", False):
+        flags = ["--graph"]
+        if args.backend == "neo4j":
+            # Neo4j resolves its own host name, which a container without a network cannot.
+            mounts = ["--hostname", "localhost"]
     elif getattr(args, "lifecycle", None) or getattr(args, "time_series", None):
         if args.backend in ("postgresql", "timescaledb"):
             mounts = ["--shm-size", str(engines.tl.PG_TABLE_SHM_BYTES)]
@@ -364,10 +377,15 @@ def relay(child, cid, args, mask):
     ts = getattr(args, "time_series", None)
     arcade_kv = not ts and args.backend in (*multi_client.ARCADE_KV, *ARCADE_TS)
     document = getattr(args, "document", False)
+    graph = getattr(args, "graph", False)
     table = bool(getattr(args, "tpch_dir", None) or streams)
     cold = getattr(args, "cold_query", None)
 
     def modes(count):
+        if graph:
+            import multi_client_graph
+
+            return tuple((name, "read") for name in (*multi_client_graph.CELLS, multi_client_graph.ANALYTICS))
         if document:
             return multi_client.DOCUMENT_CASES
         if lifecycle or ts:
@@ -422,14 +440,14 @@ def relay(child, cid, args, mask):
             continue
         if cold and row.get("query") != cold:
             raise ValueError("unexpected cold query")
-        observed = (row["cell"], row["mode"]) if document else row["mode"]
+        observed = (row["cell"], row["mode"]) if document or graph else row["mode"]
         if row["backend"] != args.backend or (row["clients"], observed) != current:
             raise ValueError("unexpected trial")
         # A failed shutdown can prevent the second check. Keep its failure and the original budget receipt.
         if (row["ok"] or transactions) and len(evidence) != checks:
             raise ValueError("missing or extra budget checks")
         native = getattr(args, "native_draws", None) is not None
-        if (arcade_kv or document or native) and not evidence:
+        if (arcade_kv or document or graph or native) and not evidence:
             raise ValueError("missing or extra budget checks")
         if native and row.get("restart_verified") and len(evidence) != checks:
             raise ValueError("missing or extra budget checks")
@@ -437,7 +455,7 @@ def relay(child, cid, args, mask):
             raise ValueError(f"missing {args.backend} restart snapshot")
         print(json.dumps({**row, "budget_checks": evidence}), flush=True)
         if not row["ok"]:
-            if not (transactions or arcade_kv or document or native):
+            if not (transactions or arcade_kv or document or graph or native):
                 raise RuntimeError("shared check failed")
             failed = True
         evidence = []
@@ -475,6 +493,10 @@ def launch(args, engines, mask):
         and ("KV_SURREALDB_IMAGE" in os.environ or "DOCLANES_SURREALDB_IMAGE" in os.environ)
     ):
         raise ValueError("the document pilot requires the pinned SurrealDB image")
+    if getattr(args, "graph", False) and (
+        "GRAPHLANES_NEO4J_IMAGE" in os.environ or "DOCLANES_SURREALDB_IMAGE" in os.environ
+    ):
+        raise ValueError("the graph pilot requires the pinned images")
     if args.backend == "surrealdb_server" and (
         "KV_SURREALDB_IMAGE" in os.environ
         or "TABLELANES_SURREALDB_IMAGE" in os.environ
@@ -570,7 +592,14 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "backend",
-        choices=(*multi_client.PILOT, *multi_client.CONTAINER_KV, *multi_client.ARCADE_KV, "duckdb", *TIME_SERIES),
+        choices=(
+            *multi_client.PILOT,
+            *multi_client.CONTAINER_KV,
+            *multi_client.ARCADE_KV,
+            "duckdb",
+            "neo4j",
+            *TIME_SERIES,
+        ),
     )
     parser.add_argument("--clients", type=int, choices=multi_client.COUNTS, nargs="+", default=multi_client.COUNTS)
     parser.add_argument("--inside", action="store_true", help=argparse.SUPPRESS)
@@ -580,6 +609,7 @@ def main():
         "--cold-query", type=int, choices=range(1, 23), metavar="N", help="check one cold query from the first stream"
     )
     group = parser.add_mutually_exclusive_group()
+    group.add_argument("--graph", action="store_true", help="check Neo4j or SurrealDB graph reads")
     group.add_argument("--document", action="store_true", help="check SurrealDB document reads and writes")
     group.add_argument(
         "--time-series",
@@ -605,12 +635,20 @@ def main():
     args = parser.parse_args()
     if args.document and args.backend not in ("surrealdb", "surrealdb_embedded"):
         parser.error("--document requires surrealdb or surrealdb_embedded")
+    if args.graph and args.backend not in ("neo4j", "surrealdb_embedded", "surrealdb_server"):
+        parser.error("--graph requires neo4j, surrealdb_embedded or surrealdb_server")
+    if args.backend == "neo4j" and not args.graph:
+        parser.error("neo4j requires --graph")
     if (args.tpcc_full or args.lane_retries) and not args.tpcc_warehouses:
         parser.error("--tpcc-full and --lane-retries require --tpcc-warehouses")
     native = args.backend in ("arangodb", "surrealdb", "surrealdb_embedded") and args.tpch_streams is not None
     if native != (args.native_draws is not None):
         parser.error("--native-draws goes with --tpch-streams on ArangoDB or SurrealDB, and only there")
-    if args.backend not in ("arangodb", *ARCADE_TS) and bool(args.time_series) != (args.backend in TIME_SERIES):
+    if (
+        not args.graph
+        and args.backend not in ("arangodb", *ARCADE_TS)
+        and bool(args.time_series) != (args.backend in TIME_SERIES)
+    ):
         parser.error("--time-series requires TimescaleDB, ArangoDB, served ArcadeDB or served SurrealDB")
     if args.backend in ARCADE_TS and args.time_series not in (None, "read", "append"):
         parser.error("ArcadeDB commits each measurement separately, use read or append")
@@ -634,6 +672,7 @@ def main():
             or args.tpch_streams
             or args.tpcc_warehouses
             or args.document
+            or args.graph
             or args.backend in (*RESTART, *multi_client.ARCADE_KV)
         )
     ):

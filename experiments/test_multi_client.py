@@ -40,6 +40,7 @@ def test_matrix_matches_kit_deployments():
         "surrealdb",
         "arangodb",
         "ladybugdb",
+        "neo4j",
         "timescaledb",
         "surrealdb_server",
         "arcadedb_embedded",
@@ -95,6 +96,12 @@ def test_matrix_matches_kit_deployments():
         ("graph", "OLTP", "ladybugdb"): "G01-G05 (micro)",
         ("graph", "OLAP", "humemdb"): "G06-G09 (micro)",
         ("graph", "OLAP", "ladybugdb"): "G06-G09 (micro)",
+        ("graph", "OLTP", "neo4j"): "G01-G05 (micro)",
+        ("graph", "OLAP", "neo4j"): "G06-G09 (micro)",
+        ("graph", "OLTP", "surrealdb_embedded"): "G01-G05 (micro)",
+        ("graph", "OLAP", "surrealdb_embedded"): "G06-G09 (micro)",
+        ("graph", "OLTP", "surrealdb_server"): "G01-G05 (micro)",
+        ("graph", "OLAP", "surrealdb_server"): "G06-G09 (micro)",
         ("graph_lsqb", "LSQB", "humemdb"): "LSQB Q1-Q9 (smoke)",
         ("graph_lsqb", "LSQB", "ladybugdb"): "LSQB Q1-Q9 (smoke)",
         ("vector", "vector", "sqlite_vec1"): "indexed L2 search (synthetic), disjoint add, replace, delete",
@@ -167,6 +174,11 @@ def test_matrix_matches_kit_deployments():
             assert r["client_model"] == "threads, independent sessions"
             assert r["restriction"]
             assert not r["concurrent_writes"]
+        if r["lane"] == "graph" and r["backend"] in {"neo4j", "surrealdb_embedded", "surrealdb_server"}:
+            assert r["adapter"] == "path present" and not r["concurrent_writes"]
+            shared = r["backend"] == "surrealdb_embedded"
+            assert r["client_model"] == ("threads, shared handle" if shared else "threads, independent sessions")
+            assert ("shared SDK handle" in r["restriction"]) is shared
         if (r["lane"], r["suite"]) == ("document", "OLTP") and r["backend"] in {"sqlite", "humemdb"}:
             assert r["concurrent_writes"] == "D04a, D04b, D05, D06 (synthetic)"
             assert "threads for the pilot" in r["client_model"]
@@ -211,7 +223,7 @@ def test_matrix_matches_kit_deployments():
         if r["suite"] == "OLAP":
             pilots = {
                 "table": {"sqlite", "humemdb", "duckdb", "postgresql", "arangodb", "surrealdb", "surrealdb_embedded"},
-                "graph": {"humemdb", "ladybugdb"},
+                "graph": {"humemdb", "ladybugdb", "neo4j", "surrealdb_embedded", "surrealdb_server"},
                 "document": {"humemdb", "sqlite"},
             }
             if r["backend"] in pilots[r["lane"]]:

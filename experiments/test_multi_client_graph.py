@@ -1,7 +1,9 @@
 """Check the real graph lane and ensure incorrect answers cannot pass the pilot."""
 
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
 import sys
+from types import SimpleNamespace
 
 import pytest
 
@@ -126,3 +128,194 @@ def test_changed_creator_fails_final_snapshot(tmp_path, monkeypatch, humemdb):
     assert result["successful"] == 1
     assert result["final_snapshots_verified"] == 0
     assert "final snapshot mismatch" in result["errors"][0]
+
+
+def fake_cell(checks=None):
+    checks = [] if checks is None else checks
+    return SimpleNamespace(cpu_window=nullcontext, check=checks.append, memory_mib=2048, store_dir=None)
+
+
+@pytest.fixture
+def surrealdb():
+    pytest.importorskip("surrealdb")
+    pytest.importorskip("surrealdb_embedded")
+    return graph.ENGINES["surrealdb_embedded"]
+
+
+@pytest.mark.parametrize("count", graph.driver.COUNTS)
+def test_embedded_surrealdb_clients(surrealdb, count):
+    checks = []
+    rows = list(graph.container_pilot("surrealdb_embedded", count, cell=fake_cell(checks)))
+    assert [row["cell"] for row in rows] == [*graph.CELLS, graph.ANALYTICS]
+    assert checks == [None] * 6
+    for row in rows:
+        assert row["ok"], row["errors"]
+        assert row["connections"] == 1 and row["final_snapshots_verified"] == count
+        assert row["observer_matches_acknowledged"] and row["reopened_matches_acknowledged"]
+        assert row["reopened_verified"] and "restart_verified" not in row
+        each = 4 if row["cell"] == graph.ANALYTICS else 1
+        assert row["planned"] == row["successful"] == each * count
+    assert rows[2]["form"] == {"G03": "native"}
+    assert rows[5]["form"] == {q: "sql" for q in ("G06", "G07", "G08", "G09")}
+
+
+@pytest.mark.parametrize("fault", ["wrong answer", "conflict", "lost reply"])
+def test_surrealdb_failures_are_kept_and_sent_once(surrealdb, tmp_path, monkeypatch, fault):
+    calls = []
+
+    def read(engine, qid, binding):
+        calls.append(qid)
+        if fault == "conflict":
+            raise RuntimeError("Transaction conflict: Operation failed. Try again.")
+        if fault == "lost reply":
+            raise TimeoutError("no response")
+        return []
+
+    monkeypatch.setattr(surrealdb, "sql", read)
+    row = graph.container_trial(tmp_path, "surrealdb_embedded", "G01", 2, fake_cell())
+    assert not row["ok"] and not row["reopened_verified"]
+    assert calls == ["G01", "G01"] and row["failed"] == 2 and row["final_snapshots_verified"] == 0
+    assert row["timeouts"] == (2 if fault == "lost reply" else 0)
+    assert row["conflicts"] == (2 if fault == "conflict" else 0)
+    assert row["observer_matches_acknowledged"] and row["reopened_matches_acknowledged"]
+
+
+def test_surrealdb_changed_edge_fails(surrealdb, tmp_path, monkeypatch):
+    read = surrealdb.sql
+
+    def change(engine, qid, binding):
+        answer = read(engine, qid, binding)
+        engine.cx.query("UPDATE knows SET since += 1 RETURN NONE").execute()
+        return answer
+
+    monkeypatch.setattr(surrealdb, "sql", change)
+    row = graph.container_trial(tmp_path, "surrealdb_embedded", "G01", 1, fake_cell())
+    assert row["successful"] == 1 and not row["ok"] and row["final_snapshots_verified"] == 0
+    assert row["observer_matches_acknowledged"] is row["reopened_matches_acknowledged"] is False
+    assert "state differs from the fixture" in row["errors"]
+
+
+@pytest.mark.parametrize("fault", [None, "wrong answer", "lost reply", "lost on restart", "server exit"])
+def test_neo4j_trial_with_a_substitute_store(tmp_path, monkeypatch, fault):
+    """Neo4j needs its container. This covers the trial's verdicts, not the server."""
+    monkeypatch.setattr(graph, "version", lambda package: graph.PINS[package])
+    _, oracle = graph.fixture(tmp_path / "expected")
+
+    @contextmanager
+    def store(root, backend, name, cell, *, create):
+        rows, _ = graph.fixture(root / "data")
+        if fault == "lost on restart" and not create:
+            rows.popitem()
+
+        def read(binding):
+            if fault == "lost reply":
+                raise TimeoutError("no response")
+            return (
+                [] if fault == "wrong answer" else getattr(oracle, graph.graph_cells.BY_ID["G01"]["oracle"])(*binding)
+            )
+
+        @contextmanager
+        def connect():
+            yield SimpleNamespace(all_rows=lambda: rows.items(), read=read), object()
+
+        yield connect, {}
+        if fault == "server exit" and create:
+            raise RuntimeError("server exit 1")
+
+    monkeypatch.setattr(graph, "container_store", store)
+    row = graph.container_trial(tmp_path, "neo4j", "G01", 2, fake_cell())
+    assert row["form"] == {"G01": "cypher"}
+    assert row["ok"] is row["restart_verified"] is (fault is None), row["errors"]
+    if fault == "lost on restart":
+        assert row["observer_matches_acknowledged"] and row["reopened_matches_acknowledged"] is False
+    if fault == "server exit":
+        assert row["errors"] == ["RuntimeError: server exit 1"] and row["reopened_matches_acknowledged"] is None
+
+
+def test_neo4j_keeps_the_lane_memory_in_the_shared_budget():
+    assert graph.engine("neo4j", fake_cell()).memory()[:2] == ("1g", "512m")
+
+
+def test_the_container_runs_the_lane_images():
+    _, engines = graph.driver.kv_modules()
+    served = sys.modules[graph.ENGINES["surrealdb_server"].__module__]._doc_surreal
+    assert engines.SURREAL_IMAGE == served.IMAGE
+
+
+@pytest.mark.parametrize("backend, count", [("sqlite", 1), ("neo4j", 3)])
+def test_unsupported_container_trial(backend, count):
+    with pytest.raises(ValueError, match="unsupported"):
+        next(graph.container_pilot(backend, count, cell=fake_cell()))
+
+
+@pytest.mark.parametrize("change", ["string id", "other table"])
+def test_surrealdb_endpoint_identity_is_part_of_the_snapshot(surrealdb, change):
+    from surrealdb import RecordID
+
+    other = RecordID("person", "2") if change == "string id" else RecordID("tag", 2)
+    one = RecordID("person", 1)
+    answers = {
+        "person": [{"id": one, "pid": 1, "first_name": "a", "city": 1}],
+        "knows": [{"id": RecordID("knows", "x"), "in": one, "out": other, "src": 1, "dst": 2, "since": 0}],
+        "message": [],
+        "tag": [],
+        "has_tag": [],
+    }
+    engine = SimpleNamespace(_last=lambda text: answers[text.split()[-1]])
+    with pytest.raises(ValueError, match="expected an integer person record"):
+        list(graph.SurrealSession(engine, "G01").all_rows())
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [None, ("KNOWS", ["Person"], ["Tag"], 1, 7, {"since": 0}), ("LIKES", ["Person"], ["Tag"], 1, 7, {}), "node"],
+)
+def test_neo4j_snapshot_reads_every_node_and_relationship(extra):
+    nodes = [(["Person"], {"id": 1, "first_name": "a", "city": 1}), (["Tag"], {"id": 7})]
+    edges = []
+    if extra == "node":
+        nodes.append((["Other"], {"id": 1}))
+    elif extra:
+        edges.append(extra)
+    engine = SimpleNamespace(run=lambda text, params: edges if "-[r]->" in text else nodes)
+    session = graph.Neo4jSession(engine, "G01")
+    if extra is None:
+        assert dict(session.all_rows()) == {("person", 1): (1, "a", 1), ("tag", 7): (7,)}
+    else:
+        with pytest.raises(ValueError, match="unexpected"):
+            list(session.all_rows())
+
+
+@pytest.mark.parametrize("applied", [("1.00GiB", "512.00MiB"), ("1.00GiB", "1.00GiB"), ("1.00GiB",)])
+def test_neo4j_memory_settings_must_be_applied(applied):
+    names = ("server.memory.heap.max_size", "server.memory.pagecache.size")
+    client = SimpleNamespace(run=lambda text, params: list(zip(names, applied)))
+    if applied == ("1.00GiB", "512.00MiB"):
+        assert graph.neo4j_applied(client, "1g", "512m") == dict(zip(names, applied))
+    else:
+        with pytest.raises(ValueError, match="neo4j applied"):
+            graph.neo4j_applied(client, "1g", "512m")
+
+
+def test_surrealdb_extra_property_fails_the_snapshot(surrealdb, tmp_path, monkeypatch):
+    read = surrealdb.sql
+
+    def add(engine, qid, binding):
+        answer = read(engine, qid, binding)
+        engine.cx.query("UPDATE person SET extra = 42 RETURN NONE").execute()
+        return answer
+
+    monkeypatch.setattr(surrealdb, "sql", add)
+    row = graph.container_trial(tmp_path, "surrealdb_embedded", "G01", 1, fake_cell())
+    assert not row["ok"] and row["final_snapshots_verified"] == 0
+    assert any("unexpected fields in person" in error for error in row["errors"])
+
+
+@pytest.mark.parametrize("cause, raised", [(TimeoutError("timed out"), TimeoutError), (OSError("reset"), RuntimeError)])
+def test_neo4j_wrapped_timeout_is_a_timeout(cause, raised):
+    def fail(qid, binding):
+        raise RuntimeError("service unavailable") from cause
+
+    engine = SimpleNamespace(FORMS={"G01": ["cypher"]}, cypher=fail)
+    with pytest.raises(raised, match="service unavailable"):
+        graph.Neo4jSession(engine, "G01").read((1,))

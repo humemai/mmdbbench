@@ -133,7 +133,13 @@ def matrix():
                 )
                 if native:
                     reads, missing = "TPC-H Q1-Q22 (stand-in)", ""
-                graph = lane == "graph" and backend in ("humemdb", "ladybugdb")
+                graph = lane == "graph" and backend in (
+                    "humemdb",
+                    "ladybugdb",
+                    "neo4j",
+                    "surrealdb_embedded",
+                    "surrealdb_server",
+                )
                 lsqb = lane == "graph_lsqb" and backend in ("humemdb", "ladybugdb")
                 vector = lane == "vector" and backend in ("humemdb", "sqlite_vec1")
                 if graph and suite == "OLTP":
@@ -225,7 +231,8 @@ def matrix():
                     "missing_concurrent_path": missing,
                     "inapplicable": "writes" if suite in READ_ONLY or view_repeat else "",
                     "client_model": "threads, shared handle"
-                    if (arcade_ts and backend in ARCADE_TS) or (document_oltp and backend == "surrealdb_embedded")
+                    if (arcade_ts and backend in ARCADE_TS)
+                    or ((document_oltp or graph) and backend == "surrealdb_embedded")
                     else "processes by default, threads for the pilot, independent sessions"
                     if (lane == "kv" and backend in ARCADE_TS_SERVER) or document_oltp
                     else (

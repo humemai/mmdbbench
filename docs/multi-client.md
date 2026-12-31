@@ -136,8 +136,8 @@ Each row counts deployments in one suite of the [small study](../research/studie
 | `lifecycle` | steady state | 10 | 3 | 3 |
 | `ts` | time series | 11 | 11 | 11 |
 | `text` | search | 10 | 10 | 2 |
-| `graph` | OLTP | 11 | 2 | 2 |
-| `graph` | OLAP | 11 | 2 | 2 |
+| `graph` | OLTP | 11 | 5 | 5 |
+| `graph` | OLAP | 11 | 5 | 5 |
 | `graph_lsqb` | LSQB | 11 | 2 | 2 |
 | `graph_snb` | SNB interactive | 10 | 2 | 2 |
 | `graph_snb_bi` | SNB BI | 10 | 2 | 2 |
@@ -197,6 +197,18 @@ uv run --no-project --with humemdb==0.10.0 python -I experiments/multi_client_gr
 uv run --no-project --with ladybug==0.24.1 python -I experiments/multi_client_graph.py --backend ladybugdb
 uv run --no-project --with humemdb==0.10.0 --with numpy==2.5.5 python -I experiments/multi_client_vector.py
 uv run --no-project --with apsw==3.55.0.0 --with numpy==2.5.5 python -I experiments/multi_client_vector.py --backend sqlite_vec1
+```
+
+#### Neo4j and SurrealDB graph reads
+
+`shared_pilot.py --graph` runs G01 through G09 on the same fixture with the driver and the database in [one container](#single-container-key-value-pilot). Each query count and client count gets a fresh store, loaded by the graph lane’s own loader and indexes. Neo4j opens one driver with a single pooled connection per client, with the lane’s 1 GiB heap and 512 MiB page cache for a 2 GiB budget. The served SurrealDB opens one WebSocket per client. Embedded SurrealDB shares one SDK handle, so calls can serialize.
+
+Each query is sent in the first form that the lane declares for it, with no fallback to a later form, and the row records the form. Every client compares all nodes and edges before and after its reads. The pilot checks them again on a new connection and after a clean reopen or server restart. Neo4j and served SurrealDB need their lane images available locally.
+
+```sh
+MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with neo4j==6.4.1 python -I experiments/shared_pilot.py neo4j --graph
+MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with 'surrealdb[embedded]==3.0.0' python -I experiments/shared_pilot.py surrealdb_embedded --graph
+MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with surrealdb==3.0.0 python -I experiments/shared_pilot.py surrealdb_server --graph
 ```
 
 The base graph check uses the graph lane’s micro dataset. For G01 through G05, each client issues one query with a distinct starting vertex. In a separate analytical trial, each client runs all four queries from G06 through G09. These queries take no parameters, so each client starts at a different query and wraps around. The report records each client’s planned order. The driver checks every answer against the graph reference implementation.

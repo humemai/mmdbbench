@@ -76,13 +76,17 @@ def pilot(backend, clients):
     schedule = data.generate(p)
     initial, streams, checkpoints = plan(schedule, clients)
     trace = []
-    with tempfile.TemporaryDirectory() as root:
+    with tempfile.TemporaryDirectory(dir="/tmp") as root:
 
         @contextmanager
         def connect(create=False):
             engine = ENGINES[backend](root, DURABILITY, p.seed, p.dim)
             try:
                 info = engine.open(create=create)
+                wait_ms = driver.DEADLINE * 1000
+                engine.cx.execute(f"PRAGMA busy_timeout={wait_ms}").fetchall()
+                if engine.cx.execute("PRAGMA busy_timeout").fetchone()[0] != wait_ms:
+                    raise ValueError("unexpected busy timeout")
                 if info["version"] != f"{backend} {VERSIONS[backend]}" or info["settings"] != engine.expected_settings(
                     DURABILITY
                 ):

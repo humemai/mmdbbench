@@ -29,6 +29,25 @@ def test_steady_state(backend, clients):
         assert next(r["client"] for r in group if r["action"] != "read") == position % clients
 
 
+@pytest.mark.parametrize("backend", life.VERSIONS)
+def test_busy_wait_and_fixture_location(backend, monkeypatch):
+    pytest.importorskip("sqlean" if backend == "sqlite" else backend)
+    cls = life.ENGINES[backend]
+    original = cls.rows
+    checked = []
+
+    def rows(self):
+        assert Path(self.path).parent == Path("/tmp")
+        assert self.cx.execute("PRAGMA busy_timeout").fetchone()[0] == life.driver.DEADLINE * 1000
+        checked.append(self.path)
+        yield from original(self)
+
+    monkeypatch.setattr(cls, "rows", rows)
+    result = life.pilot(backend, 1)
+    assert result["ok"], result["errors"]
+    assert checked and not Path(checked[0]).exists()
+
+
 def test_wrong_point_read(monkeypatch):
     pytest.importorskip("sqlean")
     monkeypatch.setattr(life.ENGINES["sqlite"], "point_get", lambda self, i: ("unknown",))

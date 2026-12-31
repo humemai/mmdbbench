@@ -28,8 +28,6 @@ How a setting reaches the engine (the same meaning in the four, read back from t
 
 import os
 
-import time_limits
-
 RELEASE = "26.12.1"  # the engine: the images, their digests and every row's `arcadedb_release`
 # The two wheels at the release of the bindings that carries this engine: 26.12.1.post1 (2026-12-20) holds the 26.12.1 engine jars (the Python
 # glue changed, the JDK AOT cache is on by default in the JVM wheel as shipped), so a row says `arcadedb_release` 26.12.1 and, in
@@ -128,6 +126,8 @@ def variant(cls, name, build, **attrs):
 
 def with_limits(opts):
     """`opts` with the query limit as every server-side timeout (`time_limits.ARCADE_SETTINGS`)."""
+    import time_limits  # here, so that `python -I arcadedb_build.py names ...` needs no directory on the path
+
     return f"{opts} {time_limits.ARCADE_OPTS}"
 
 

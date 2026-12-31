@@ -266,7 +266,7 @@ def test_every_embedded_arcadedb_start_gets_the_query_limit(build, monkeypatch):
         open_database=lambda path, **kw: seen.append(kw["jvm_kwargs"]),
     )
     monkeypatch.setattr(_arcadedb_import, "_isolate_created", False)
-    monkeypatch.delenv(_arcadedb_import.NATIVE_ENV, raising=False)
+    monkeypatch.setenv(_arcadedb_import.NATIVE_ENV, "")  # set, so that what the start writes is undone
     _arcadedb_import._wrap(lib)
     lib.create_database("a")
     lib.open_database("a", jvm_kwargs={"heap_size": "1g", "jvm_args": "-Darcadedb.txWalFlush=1"})

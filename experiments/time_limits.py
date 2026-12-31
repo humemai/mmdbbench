@@ -7,6 +7,8 @@ that does the work. Every database gets the same ones, and no client sends a fai
 LOAD_CAP_S_BY_SIZE = {"small": 3600, "large": 14_400}  # one load with its index build
 CELL_LIMIT_S_BY_SIZE = {"small": 3600, "large": 14_400}  # one whole query cell
 QUERY_LIMIT_S = 300  # one query or request: also every server-side time limit and lock wait
+# Qdrant's server ends a search after 60 s unless told otherwise (v1.21.0, DEFAULT_SEARCH_TIMEOUT): every Qdrant server the harness starts gets the query limit.
+QDRANT_SERVER_ENV = {"QDRANT__STORAGE__PERFORMANCE__SEARCH_TIMEOUT_SEC": str(QUERY_LIMIT_S)}
 CLIENT_WAIT_S = 330  # a served client's wait for one reply: above QUERY_LIMIT_S, so that the limit fires first
 
 # How long an adapter waits for one call of a load, such as an index build. It is longer than every limit above plus the time the supervisor needs to stop a run, so the

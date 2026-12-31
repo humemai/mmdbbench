@@ -711,6 +711,7 @@ class CmComposedServed(CmComposed):
                 ),
                 "-e",
                 f"NEO4J_AUTH=neo4j/{NEO4J_PASSWORD}",
+                *(a for k, v in time_limits.QDRANT_SERVER_ENV.items() for a in ("-e", f"{k}={v}")),
                 "-e",
                 f"NEO4J_server_memory_heap_max__size={heap}",
                 "-e",

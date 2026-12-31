@@ -2850,6 +2850,7 @@ class QdrantLife(ServedLife):
                 "QDRANT__STORAGE__SNAPSHOTS_PATH": "/qdrant/storage/snapshots",
                 "QDRANT__STORAGE__TEMP_PATH": "/qdrant/storage/tmp",
                 "QDRANT__TELEMETRY_DISABLED": "true",
+                **time_limits.QDRANT_SERVER_ENV,
             },
             "args": [],
         }

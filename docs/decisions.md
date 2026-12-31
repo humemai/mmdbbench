@@ -349,7 +349,7 @@ One hour is also a published limit. The [LDBC Graphalytics paper](https://www.vl
 
 **The same rules inside a step, for every database (2026-12-31, [#174](https://github.com/humemai/mmdbbench/issues/174)).**
 
-- One query or request has 300 s. Server-side time limits and lock waits are set to 300 s where a lower default would end a request first. A served client waits 330 s for one reply, so that the limit fires first.
+- One query or request has 300 s. Server-side time limits and lock waits are set to 300 s where a lower default would end a request first. Qdrant is one such server: by default it ends a search after 60 s, so every Qdrant server the harness starts gets `QDRANT__STORAGE__PERFORMANCE__SEARCH_TIMEOUT_SEC=300`. A served client waits 330 s for one reply, so that the limit fires first.
 - A wait inside a step is never shorter than the step limit. This covers index builds, a green cluster or collection, and time series compaction. A wait that ends without the state it waits for is an error.
 - The first answer after a kill in the lifecycle lane has 300 s.
 - No client sends a failed request again. Automatic retries of the Redis, MongoDB, ArangoDB, SurrealDB, and ArcadeDB clients are off. A SurrealDB call that finds its connection dropped fails, the next call opens a new connection, and the row counts the reconnects. Retrying a write conflict is a different thing: it is part of a workload and stays.

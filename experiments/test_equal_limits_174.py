@@ -174,3 +174,16 @@ def test_the_first_open_of_a_life_is_not_cut_short():
 
     assert kill.open_wait_s(True) == time_limits.INDEX_WAIT_S
     assert kill.open_wait_s(False) > time_limits.QUERY_LIMIT_S
+
+
+def test_every_qdrant_server_the_harness_starts_gets_the_query_limit():
+    """Qdrant's own default ends a search after 60 s."""
+    assert time_limits.QDRANT_SERVER_ENV == {"QDRANT__STORAGE__PERFORMANCE__SEARCH_TIMEOUT_SEC": "300"}
+    starts = (
+        "vector_lane/engines.py",
+        "lifecycle_lane/lifecycle_engines.py",
+        "multi_client_vector.py",
+        "cross_model_lane/cross_model_composed.py",
+    )
+    for name in starts:
+        assert "time_limits.QDRANT_SERVER_ENV" in (HERE / name).read_text(), name

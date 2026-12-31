@@ -15,6 +15,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import hostjob  # noqa: E402
 import humemdb_pin  # noqa: E402
+import time_limits  # noqa: E402
 import multi_client as driver  # noqa: E402
 from vector_lane import changes, containers, engines, scoring, vec1_ext  # noqa: E402
 
@@ -414,6 +415,7 @@ def qdrant_store(root, cell, errors, base):
         "QDRANT__STORAGE__SNAPSHOTS_PATH": str(root / "snapshots"),
         "QDRANT__SERVICE__HOST": "127.0.0.1",
         "QDRANT__TELEMETRY_DISABLED": "true",
+        **time_limits.QDRANT_SERVER_ENV,
     }
 
     @contextmanager

@@ -1196,7 +1196,15 @@ class Qdrant(ServedEngine):
     def open(self):
         from qdrant_client import QdrantClient
 
-        self.name, ports = start_container(self.cfg, QDRANT_IMAGE, [6333, 6334], args=self.volume_args())
+        self.name, ports = start_container(
+            self.cfg,
+            QDRANT_IMAGE,
+            [6333, 6334],
+            args=[
+                *self.volume_args(),
+                *(a for k, v in time_limits.QDRANT_SERVER_ENV.items() for a in ("-e", f"{k}={v}")),
+            ],
+        )
         self.rest_port = ports[6333]
         self.cl = QdrantClient(host="127.0.0.1", port=ports[6333], grpc_port=ports[6334], prefer_grpc=True, timeout=600)
         wait_until(self.cl.get_collections, "qdrant")

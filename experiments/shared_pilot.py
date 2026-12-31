@@ -137,6 +137,11 @@ def inside(args):
 
             pilot = multi_client_lifecycle.postgres_pilot
             kwargs["mode"] = lifecycle
+        elif args.tpch_streams and args.backend in tpch_streams.NATIVE:
+            import multi_client_tpch_native
+
+            pilot = multi_client_tpch_native.pilot
+            kwargs["inputs"] = (*args.tpch_streams, args.native_draws)
         elif args.tpch_streams:
             pilot = tpch_streams.pilot
             if args.cold_query:
@@ -163,7 +168,8 @@ def inside(args):
                 row["shm_bytes"] = shm_bytes
             print(json.dumps(row), flush=True)
             if not row["ok"]:
-                if not (arcade_kv or document or getattr(args, "tpcc_warehouses", None)):
+                native = getattr(args, "native_draws", None)
+                if not (arcade_kv or document or native or getattr(args, "tpcc_warehouses", None)):
                     return 1
                 # These trials each have a fresh store. Keep the failure and try the other cases.
                 failed = True
@@ -248,6 +254,9 @@ def create_command(args, engines, mask, store=None, *, libraries=None):
         flags = ["--tpch-streams", target, "/streams.json"]
         if args.backend == "postgresql":
             mounts += ["--shm-size", str(engines.tl.PG_TABLE_SHM_BYTES)]
+        if getattr(args, "native_draws", None):
+            mounts += bind(Path(args.native_draws).resolve(strict=True), "/draws.json")
+            flags.extend(["--native-draws", "/draws.json"])
         if getattr(args, "cold_query", None):
             flags.extend(["--cold-query", str(args.cold_query)])
     elif getattr(args, "tpch_dir", None):
@@ -419,13 +428,16 @@ def relay(child, cid, args, mask):
         # A failed shutdown can prevent the second check. Keep its failure and the original budget receipt.
         if (row["ok"] or transactions) and len(evidence) != checks:
             raise ValueError("missing or extra budget checks")
-        if (arcade_kv or document) and not evidence:
+        native = getattr(args, "native_draws", None) is not None
+        if (arcade_kv or document or native) and not evidence:
+            raise ValueError("missing or extra budget checks")
+        if native and row.get("restart_verified") and len(evidence) != checks:
             raise ValueError("missing or extra budget checks")
         if row["ok"] and args.backend in RESTART and row.get("restart_verified") is not True:
             raise ValueError(f"missing {args.backend} restart snapshot")
         print(json.dumps({**row, "budget_checks": evidence}), flush=True)
         if not row["ok"]:
-            if not (transactions or arcade_kv or document):
+            if not (transactions or arcade_kv or document or native):
                 raise RuntimeError("shared check failed")
             failed = True
         evidence = []
@@ -469,6 +481,11 @@ def launch(args, engines, mask):
         or engines.SURREAL_IMAGE != multi_client.small_pass.registry("time_series")[args.backend].IMAGE
     ):
         raise ValueError("the time-series pilot requires the pinned SurrealDB image")
+    if getattr(args, "native_draws", None) and any(
+        name in os.environ
+        for name in ("KV_SURREALDB_IMAGE", "KV_ARANGODB_IMAGE", "TABLELANES_SURREALDB_IMAGE", "TABLELANES_ARANGO_IMAGE")
+    ):
+        raise ValueError("the native table pilot requires the pinned server images")
     if args.backend == "timescaledb" and "TSLANE_TIMESCALE_IMAGE" in os.environ:
         raise ValueError("the time-series pilot requires the pinned TimescaleDB image")
     if args.backend not in ("arangodb", "timescaledb", *ARCADE_TS):
@@ -582,11 +599,17 @@ def main():
         metavar=("TABLES", "ANSWERS"),
         help="use checked TPC-H inputs (stand-in or SF1)",
     )
+    parser.add_argument(
+        "--native-draws", help="the checked qgen parameters, for --tpch-streams on ArangoDB or SurrealDB (stand-in)"
+    )
     args = parser.parse_args()
     if args.document and args.backend not in ("surrealdb", "surrealdb_embedded"):
         parser.error("--document requires surrealdb or surrealdb_embedded")
     if (args.tpcc_full or args.lane_retries) and not args.tpcc_warehouses:
         parser.error("--tpcc-full and --lane-retries require --tpcc-warehouses")
+    native = args.backend in ("arangodb", "surrealdb", "surrealdb_embedded") and args.tpch_streams is not None
+    if native != (args.native_draws is not None):
+        parser.error("--native-draws goes with --tpch-streams on ArangoDB or SurrealDB, and only there")
     if args.backend not in ("arangodb", *ARCADE_TS) and bool(args.time_series) != (args.backend in TIME_SERIES):
         parser.error("--time-series requires TimescaleDB, ArangoDB, served ArcadeDB or served SurrealDB")
     if args.backend in ARCADE_TS and args.time_series not in (None, "read", "append"):
@@ -618,7 +641,7 @@ def main():
     if args.tpch_dir is not None or args.tpch_streams is not None:
         allowed = {"sqlite", "humemdb", "humemdb_http"}
         if args.tpch_streams:
-            allowed.update(("duckdb", "postgresql"))
+            allowed.update(("duckdb", "postgresql", "arangodb", "surrealdb", "surrealdb_embedded"))
         if args.backend not in allowed or not all(args.tpch_streams or [args.tpch_dir]):
             parser.error("table checks require input paths and a supported table backend")
     elif args.backend == "duckdb":

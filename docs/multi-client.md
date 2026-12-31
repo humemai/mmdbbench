@@ -129,7 +129,7 @@ Each row counts deployments in one suite of the [small study](../research/studie
 | Lane | Suite | Deployments | Any concurrent path | Pilot |
 | --- | --- | ---: | ---: | ---: |
 | `table` | OLTP | 7 | 7 | 5 |
-| `table` | OLAP | 7 | 4 | 4 |
+| `table` | OLAP | 7 | 7 | 7 |
 | `document` | OLTP | 11 | 11 | 4 |
 | `document` | OLAP | 11 | 2 | 2 |
 | `kv` | YCSB | 10 | 10 | 10 |
@@ -143,9 +143,9 @@ Each row counts deployments in one suite of the [small study](../research/studie
 | `graph_snb_bi` | SNB BI | 10 | 2 | 2 |
 | `cross_model` | linked | 10 | 1 | 1 |
 | `vector` | vector | 11 | 2 | 2 |
-| Total | | 151 | 71 | 54 |
+| Total | | 151 | 74 | 57 |
 
-The table analytics row counts the [stand-in and SF1 checks](#concurrent-table-analytics) for SQLite, PostgreSQL, HumemDB embedded, and DuckDB. The separate HumemDB HTTP checks and the PostgreSQL key-value pilot fall outside this roster.
+The table analytics row counts the [stand-in and SF1 checks](#concurrent-table-analytics) for SQLite, PostgreSQL, HumemDB embedded, and DuckDB, and the [stand-in checks](#native-table-requests) for ArangoDB and both SurrealDB deployments. The separate HumemDB HTTP checks and the PostgreSQL key-value pilot fall outside this roster.
 
 Regenerate the table from the repository root with the first command. The second prints each deployment’s operations, restrictions, and missing paths. Update the table when the inventory changes. The test in [test_multi_client.py](../experiments/test_multi_client.py) compares it with the generated rows.
 
@@ -363,7 +363,21 @@ For ArangoDB and both SurrealDB deployments, add `--native-draws "$answers.draws
 
 The [native adapters](../experiments/table_lanes/table_stream_queries.py) check the SQL, parameter sequence, and translated requests separately. On the stand-in, three clients return no rows for Q18. Comparing those answers alone would miss a request sent with another client’s threshold.
 
-For an untimed check, construct `NativeBindings(bundle["queries"], draws, language)` from the checked JSON files. Use `aql` or `surrealql` for `language`. Pass the result to `engine.run_stream_query(bindings, client, n, stmts)`, with a zero-based client, query number 1 through 22, and the original statements. Compare the returned rows with `bundle["answers"][client][n - 1]`. The fixed validation path remains separate. These checks do not qualify a deployment for timing.
+The [native pilot](../experiments/multi_client_tpch_native.py) runs the same 22 templates at one, two, and four clients on the stand-in, with the table lane’s loader and indexes. Each command runs in the [single-container setup](#single-container-key-value-pilot):
+
+```sh
+set -e
+tables="$HOME/datasets/tpch-standin-001/data"
+answers="$HOME/datasets/tpch-standin-001-streams.json"
+run() {
+    MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with "$1" python -I experiments/shared_pilot.py "$2" --tpch-streams "$tables" "$answers" --native-draws "$answers.draws" --store-parent "$HOME/build-scratch"
+}
+run 'surrealdb[embedded]==3.0.0' surrealdb_embedded
+run surrealdb==3.0.0 surrealdb
+run python-arango==8.4.0 arangodb
+```
+
+The server deployments use one connection per client. Embedded SurrealDB clients are threads that share one SDK handle. Each client count loads a fresh store. The pilot checks each table’s row count on every connection, and hashes every stored row, record keys included, before the streams, afterwards on a new connection, and again after a server restart or an embedded reopen. A request that passes the five-second deadline counts as failed, and that client sends nothing more, so its later templates are not checked in that trial. The pilot covers the stand-in only. These checks do not qualify a deployment for timing.
 
 #### Single-client cold query
 

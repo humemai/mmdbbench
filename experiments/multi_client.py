@@ -128,6 +128,11 @@ def matrix():
                 )
                 if analytics:
                     reads, missing = "TPC-H Q1-Q22 (stand-in and SF1)", ""
+                native = (
+                    lane == "table" and suite == "OLAP" and backend in ("arangodb", "surrealdb", "surrealdb_embedded")
+                )
+                if native:
+                    reads, missing = "TPC-H Q1-Q22 (stand-in)", ""
                 graph = lane == "graph" and backend in ("humemdb", "ladybugdb")
                 lsqb = lane == "graph_lsqb" and backend in ("humemdb", "ladybugdb")
                 vector = lane == "vector" and backend in ("humemdb", "sqlite_vec1")
@@ -161,7 +166,7 @@ def matrix():
                     reads = "CM01-CM04, CM11 and CM12 (smoke)"
                     writes = "linked CM06-CM10 (smoke)"
                     missing = ""
-                read_pilot = analytics or graph or lsqb or vector or document or interactive or bi or linked
+                read_pilot = analytics or native or graph or lsqb or vector or document or interactive or bi or linked
                 arcade_ts = lane == "ts" and backend in (*ARCADE_TS, *ARCADE_TS_SERVER)
                 time_series = lane == "ts" and backend in (
                     *ARCADE_TS,

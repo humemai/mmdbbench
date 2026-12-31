@@ -502,3 +502,34 @@ def test_document_conflict_preserves_remaining_trials(monkeypatch, capsys, backe
         run([dict(row, cell="D05") if row.get("cell") == "D04b" else row for row in messages])
     with pytest.raises(ValueError, match="budget checks"):
         run([row for row in messages if "driver" not in row])
+
+
+@pytest.mark.parametrize("backend", ["arangodb", "surrealdb", "surrealdb_embedded"])
+@pytest.mark.parametrize("draws", [True, False])
+def test_native_streams_need_the_parameters(monkeypatch, backend, draws):
+    seen = []
+    monkeypatch.setenv("MMDB_CELL_CORES", "2")
+    monkeypatch.setattr(pilot, "launch", lambda args, *_: seen.append(args.native_draws))
+    argv = ["shared_pilot.py", backend, "--tpch-streams", "t", "a"] + (["--native-draws", "d"] if draws else [])
+    monkeypatch.setattr(sys, "argv", argv)
+    if draws:
+        assert pilot.main() == 0 and seen == ["d"]
+    else:
+        with pytest.raises(SystemExit):
+            pilot.main()
+        assert not seen
+
+
+@pytest.mark.parametrize(
+    "backend,receipts,restart", [("surrealdb", 0, False), ("surrealdb", 1, True), ("surrealdb_embedded", 0, None)]
+)
+def test_failed_native_stream_still_needs_its_budget_checks(monkeypatch, backend, receipts, restart):
+    args = Namespace(backend=backend, clients=[1], tpch_streams=["data", "bundle"], native_draws="draws")
+    row = {"backend": backend, "clients": 1, "mode": "tpch", "ok": False}
+    if restart is not None:
+        row["restart_verified"] = restart
+    messages = [{"driver": 2, "server": 3} for _ in range(receipts)] + [row]
+    monkeypatch.setattr(pilot, "verify", verified)
+    child = Namespace(stdout=map(json.dumps, messages), stdin=io.StringIO(), wait=lambda: 1)
+    with pytest.raises(ValueError, match="budget checks"):
+        pilot.relay(child, CID, args, "0-3")

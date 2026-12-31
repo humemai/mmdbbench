@@ -73,6 +73,9 @@ def test_matrix_matches_kit_deployments():
         ("table", "OLAP", "duckdb"): "TPC-H Q1-Q22 (stand-in and SF1)",
         ("table", "OLAP", "humemdb"): "TPC-H Q1-Q22 (stand-in and SF1)",
         ("table", "OLAP", "postgresql"): "TPC-H Q1-Q22 (stand-in and SF1)",
+        ("table", "OLAP", "arangodb"): "TPC-H Q1-Q22 (stand-in)",
+        ("table", "OLAP", "surrealdb"): "TPC-H Q1-Q22 (stand-in)",
+        ("table", "OLAP", "surrealdb_embedded"): "TPC-H Q1-Q22 (stand-in)",
         (
             "lifecycle",
             "steady state",
@@ -207,16 +210,17 @@ def test_matrix_matches_kit_deployments():
             assert r["restriction"] == "one writer at a time"
         if r["suite"] == "OLAP":
             pilots = {
-                "table": {"sqlite", "humemdb", "duckdb", "postgresql"},
+                "table": {"sqlite", "humemdb", "duckdb", "postgresql", "arangodb", "surrealdb", "surrealdb_embedded"},
                 "graph": {"humemdb", "ladybugdb"},
                 "document": {"humemdb", "sqlite"},
             }
             if r["backend"] in pilots[r["lane"]]:
                 assert not r["concurrent_writes"] and r["inapplicable"] == "writes"
                 assert r["adapter"] == "path present" and not r["missing_concurrent_path"]
-                assert r["client_model"] == (
-                    "threads, independent cursors" if r["backend"] == "duckdb" else "threads, independent sessions"
-                )
+                assert r["client_model"] == {
+                    "duckdb": "threads, independent cursors",
+                    "surrealdb_embedded": "threads, shared handle",
+                }.get(r["backend"], "threads, independent sessions")
             else:
                 assert r["adapter"] == "missing"
     for r in rows:

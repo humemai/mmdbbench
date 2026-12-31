@@ -181,3 +181,16 @@ def test_only_a_conflict_is_rerun_and_counted(message, retried):
         with pytest.raises(RuntimeError, match="no"):
             client.writing_rows("q", {})
     assert len(retries) == retried and len(calls) == retried + 1
+
+
+def test_a_conflict_that_outlasts_the_retries_stays_a_conflict():
+    def writing_rows(text, params):
+        raise ValueError("ConcurrentModificationException: Please retry")
+
+    client = SimpleNamespace(writing_rows=writing_rows)
+    retries = []
+    queries.retry_writes(client, retries)
+    with pytest.raises(ValueError) as failure:
+        client.writing_rows("q", {})
+    assert queries.conflict_of("arcadedb_embedded")(failure.value)
+    assert len(retries) == 99

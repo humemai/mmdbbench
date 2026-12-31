@@ -179,14 +179,22 @@ def retry_writes(client, retries):
     retry_conflict = driver.kv_modules()[1].retry_conflict
 
     def writing_rows(text, params):
-        attempts = itertools.count()
+        failed = []
 
         def attempt():
-            if next(attempts):
+            if failed:
                 retries.append(1)
-            return once(text, params)
+            try:
+                return once(text, params)
+            except Exception as exc:
+                failed.append(exc)
+                raise
 
-        return retry_conflict(attempt)
+        try:
+            return retry_conflict(attempt)
+        except RuntimeError:
+            # When the retries run out the helper raises its own error. Keep the conflict, so that the trial counts one.
+            raise failed[-1]
 
     client.writing_rows = writing_rows
 

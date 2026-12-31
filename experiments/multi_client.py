@@ -946,23 +946,31 @@ def snapshot(session):
     return rows
 
 
+def _items(value):
+    """The rows that one snapshot entry holds: a digest entry is (row count, hash), a grouped entry is a container."""
+    if isinstance(value, tuple) and len(value) == 2 and type(value[0]) is int:
+        return value[0]
+    return len(value) if isinstance(value, (dict, list, set)) else None
+
+
 def check_initial(session, initial):
-    """Raise when a new connection does not see the loaded data. Its snapshot is released on return."""
+    """Raise when a new connection does not see the loaded data. Its snapshot is released before that."""
     seen = snapshot(session)
     if seen == initial:
         return
     differ = [k for k, v in initial.items() if k in seen and seen[k] != v]
     # One entry can hold many rows, such as every edge of one type: name the sizes of the first that differ.
-    containers = (dict, list, set, tuple)
     sizes = "".join(
-        f"; {k!r} has {len(seen[k])} items for {len(initial[k])}"
+        f"; {k!r} has {_items(seen[k])} items for {_items(initial[k])}"
         for k in differ[:3]
-        if isinstance(initial[k], containers) and isinstance(seen[k], containers)
+        if _items(initial[k]) is not None
     )
-    raise ValueError(
+    message = (
         f"initial snapshot mismatch: {len(seen)} entries for {len(initial)}, "
         f"{len(initial.keys() - seen.keys())} missing, {len(differ)} different{sizes}"
     )
+    del seen
+    raise ValueError(message)
 
 
 def acknowledged(mode, initial, streams, trace, apply):

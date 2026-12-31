@@ -125,9 +125,7 @@ class ArangoEngine(nat.NativeMixin, tl.Engine):
         if r.returncode:
             raise RuntimeError("docker run failed: " + r.stderr.strip()[:300])
         self.port = int(tl._sh("docker", "port", cname, "8529/tcp").stdout.split()[0].split(":")[-1])
-        from arango import ArangoClient
-
-        self.client = ArangoClient(hosts=f"http://127.0.0.1:{self.port}", request_timeout=None)
+        self.client = arango_common.client(f"http://127.0.0.1:{self.port}")
         deadline = time.time() + 600
         while True:
             try:
@@ -357,9 +355,7 @@ class ArangoEngine(nat.NativeMixin, tl.Engine):
         )
 
     def client_connect(self, writes):
-        from arango import ArangoClient
-
-        self.client = ArangoClient(hosts=f"http://127.0.0.1:{self.port}", request_timeout=None)
+        self.client = arango_common.client(f"http://127.0.0.1:{self.port}")
         self._connect()
         self.txn = None
 

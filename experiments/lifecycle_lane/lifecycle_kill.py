@@ -27,12 +27,19 @@ if HERE not in sys.path:
 import lifecycle_data as data  # noqa: E402
 import lifecycle_engines as engines  # noqa: E402
 import lifecycle_oracle as oracle  # noqa: E402
+import time_limits  # noqa: E402  (lifecycle_engines puts experiments/ on the path)
 import lifecycle_served as served_mod  # noqa: E402
 import table_cells as tcells  # noqa: E402
 
 WORKER = os.path.join(HERE, "lifecycle_worker.py")
 OP_TIMEOUT_S = 600  # the harness's own wait for a worker's reply: far above the clients' wait (`lifecycle_engines.CLIENT_WAIT_S`, 330 s), so a client gives up first; either way an operation past the cap of 300 s is `over cap` (`timed_reply`)
 LATE_REPLY_S = 2.0  # after a container was killed, the seconds to look for the reply of the operation that was in flight: one that finished before the server died is already in the pipe
+
+
+def open_wait_s(create):
+    """How long the harness waits for the worker's `open`. The first one sets the schema up and waits for its indexes, so only the limit of the cell, from outside, ends it. A
+    reopen waits longer than the engine's own `CONNECT_WAIT_S`, so that the engine's error comes first."""
+    return time_limits.INDEX_WAIT_S if create else time_limits.CLIENT_WAIT_S
 
 
 class CellBudget(Exception):
@@ -278,7 +285,7 @@ def run_life(
             w.kill9()
             raise
         try:
-            rep = w.call({"cmd": "open", "create": create}, 300)
+            rep = w.call({"cmd": "open", "create": create}, open_wait_s(create))
         except Exception as e:
             w.kill9()
             return None, {"ok": False, "error": f"{type(e).__name__}: {e}"}

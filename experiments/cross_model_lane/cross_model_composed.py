@@ -96,7 +96,7 @@ class Records:
     def __init__(self, path, synchronous):
         import sqlean as sqlite3  # the pinned SQLite, sqlite_pin.py  # inside the method: the registry is read without the client packages
 
-        self.cx = sqlite3.connect(path, isolation_level=None)
+        self.cx = sqlite3.connect(path, isolation_level=None, timeout=time_limits.QUERY_LIMIT_S)
         self.cx.execute("PRAGMA journal_mode=WAL")
         self.cx.execute(f"PRAGMA synchronous={synchronous}")
 
@@ -371,7 +371,7 @@ class Neo4jGraph(CypherGraph):
         """Both arguments are iterables of lists, read as streams."""
         with self.driver.session() as s:
             s.run("CREATE CONSTRAINT IF NOT EXISTS FOR (p:Paper) REQUIRE p.id IS UNIQUE").consume()
-            s.run("CALL db.awaitIndexes()").consume()
+            s.run("CALL db.awaitIndexes($t)", t=time_limits.INDEX_WAIT_S).consume()
             for ids in id_batches:
                 s.run("UNWIND $rows AS r CREATE (:Paper {id: r})", rows=ids).consume()
             for edges in edge_batches:
@@ -711,6 +711,7 @@ class CmComposedServed(CmComposed):
                 ),
                 "-e",
                 f"NEO4J_AUTH=neo4j/{NEO4J_PASSWORD}",
+                *(a for k, v in time_limits.QDRANT_SERVER_ENV.items() for a in ("-e", f"{k}={v}")),
                 "-e",
                 f"NEO4J_server_memory_heap_max__size={heap}",
                 "-e",

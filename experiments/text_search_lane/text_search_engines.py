@@ -469,8 +469,14 @@ class TextSQLite(TextMixin, tl.SQLiteEngine):
 
         self.sqlite3 = sqlite3
         if ro:
-            return sqlite3.connect(f"file:{path}?mode=ro", uri=True, isolation_level=None, check_same_thread=False)
-        return sqlite3.connect(path, isolation_level=None, check_same_thread=False)
+            return sqlite3.connect(
+                f"file:{path}?mode=ro",
+                uri=True,
+                isolation_level=None,
+                check_same_thread=False,
+                timeout=time_limits.QUERY_LIMIT_S,
+            )
+        return sqlite3.connect(path, isolation_level=None, check_same_thread=False, timeout=time_limits.QUERY_LIMIT_S)
 
     def _schema(self, cx):
         cx.execute(f"CREATE VIRTUAL TABLE fts USING {self.ANALYZER[self.config]['index']}")
@@ -898,7 +904,7 @@ class TextPostgres(TextMixin, tl.PostgresEngine):
             return int(self.cx.execute(q).fetchone()[0])
 
         self.cx.execute(
-            "SET statement_timeout = '60s'"
+            f"SET statement_timeout = '{time_limits.QUERY_LIMIT_S}s'"
         )  # a stalled server ends the probe with an error instead of holding the phase (the traced path had its 900 s limit)
         before = read()
         for d in docs:
@@ -1165,7 +1171,13 @@ class TextElasticsearch(TextMixin, tl.Engine):
         r = tl.copy_volume(vol, self.run_vol, ES_IMAGE, self.mem_gb, user="root")
         self.clone_checked(r)
         es = self._start(self.run_vol)
-        es.cluster.health(index=ES_INDEX, wait_for_status="green", timeout="120s")
+        health = es.options(request_timeout=time_limits.INDEX_WAIT_S + 30).cluster.health(
+            index=ES_INDEX, wait_for_status="green", timeout=f"{time_limits.INDEX_WAIT_S}s"
+        )
+        if health["timed_out"]:
+            raise RuntimeError(
+                f"Elasticsearch did not become green in {time_limits.INDEX_WAIT_S} s: {health['status']}"
+            )
         es.indices.put_settings(
             index=ES_INDEX, settings=dict(self.CLASS_SETTINGS[self.durability])
         )  # the class, set explicitly and read back by `settings()`

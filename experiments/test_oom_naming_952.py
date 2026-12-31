@@ -41,7 +41,7 @@ def test_the_t02_timing_prints_a_query_that_ran_out_of_memory(tmp_path, monkeypa
     (tmp_path / "params.json").write_text("{}")
     monkeypatch.setattr(tsc, "ds_ctx", lambda *a: {"bindings": {"T02": [{"qid": "7", "k": 10}]}})
 
-    def supervised(work, name, fpath, body, label=""):
+    def supervised(work, name, fpath, body, **_):
         keys = [f"{part} 7 {turn}" for part in ("top", "count") for turn in ("first", "second")]
         core.write_json_atomic(fpath, {k: {"outcome": "out of memory", "tried": []} for k in keys})
         return 0
@@ -108,7 +108,7 @@ def test_the_table_check_files_a_query_that_killed_its_process_for_memory(tmp_pa
 def test_the_graph_check_files_a_form_that_killed_its_process_for_memory(tmp_path, monkeypatch, steps):  # noqa: F811
     import graph_cli
 
-    a = types.SimpleNamespace(work=str(tmp_path), backend="e", cap_s=60)
+    a = types.SimpleNamespace(work=str(tmp_path), data_root=str(tmp_path), profile="micro", backend="e", cap_s=60)
     seen = tmp_path / "seen"
 
     def child(a):
@@ -411,7 +411,7 @@ def test_docker_is_asked_once_per_server_when_the_count_can_be_read(tmp_path, mo
 def test_the_graph_log_gives_seconds_only_for_over_cap(tmp_path, monkeypatch, steps, capsys):  # noqa: F811
     import graph_cli
 
-    a = types.SimpleNamespace(work=str(tmp_path), backend="e", cap_s=300)
+    a = types.SimpleNamespace(work=str(tmp_path), data_root=str(tmp_path), profile="micro", backend="e", cap_s=300)
     seen = tmp_path / "seen"
 
     def child(a):

@@ -17,6 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent / "table_lanes"))
 import table_cells as tc  # noqa: E402
 import table_engine_humemdb as hdb  # noqa: E402
 import multi_client as driver  # noqa: E402
+import time_limits  # noqa: E402
 
 # The statements after table_tpch.load_queries, separated by a NUL. Do not silently
 # substitute different parameters or run a different script against these answers.
@@ -221,7 +222,7 @@ def store(filename, backend, cell, initial, number, bindings, *, suite=None):
             raise RuntimeError(f"expected HumemDB {hdb.PINNED}")
 
         def local():
-            return humemdb.connect(filename, durability="relaxed")
+            return time_limits.humemdb_lock_wait(humemdb.connect(filename, durability="relaxed"))
 
     if suite is None:
         with closing(local()) as db:
@@ -252,8 +253,8 @@ def store(filename, backend, cell, initial, number, bindings, *, suite=None):
 
         @contextmanager
         def connect():
-            deadline = suite.deadline_s if suite is not None else driver.DEADLINE
-            cx = humemdb.connect(url, token=token, timeout=deadline) if http else local()
+            wait = driver.CLIENT_WAIT if suite is None else suite.deadline_s + driver.CLIENT_WAIT - driver.DEADLINE
+            cx = humemdb.connect(url, token=token, timeout=wait) if http else local()
             with closing(cx):
                 engine = tc.engines.SQLiteEngine() if sqlite else hdb.HumemDBEngine()
                 engine.cx = cx

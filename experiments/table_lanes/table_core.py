@@ -231,12 +231,14 @@ LOAD_CAP_S_BY_SIZE = time_limits.LOAD_CAP_S_BY_SIZE  # one load with its index b
 RESOURCE_ATTRS = (
     "cname",
     "run_vol",
+    "run_vols",
     "golden_vol",
     "volume",
 )  # what an engine object calls its server container and its volumes
 RUN_ATTRS = (
     "cname",
     "run_vol",
+    "run_vols",
 )  # the per-run ones: a query over its cap may remove only these, never the loaded store (`golden_vol`, `volume`)
 
 
@@ -305,7 +307,14 @@ def arm_query(key, form, eng=None, tried=(), cap_s=None, deadline=True):
 
 
 def resources_of(eng, attrs=RESOURCE_ATTRS):
-    return {k: getattr(eng, k, None) for k in attrs} if eng is not None else {}
+    out = {k: getattr(eng, k, None) for k in attrs} if eng is not None else {}
+    if "run_vol" in out and not out["run_vol"] and getattr(eng, "own_volume", False):
+        out["run_vol"] = getattr(eng, "volume", None)  # a per-run copy that the adapter keeps under `volume`
+    if "run_vols" in out:  # a stack with a copy per server keeps them in a list or a dict
+        vols = out["run_vols"]
+        vols = vols.values() if isinstance(vols, dict) else vols
+        out["run_vols"] = list(vols) if isinstance(vols, (list, tuple, type({}.values()))) else None
+    return out
 
 
 def track_resources(eng, every_s=2.0, begin_load=True):
@@ -340,18 +349,25 @@ def track_resources(eng, every_s=2.0, begin_load=True):
 def remove_server_detached(eng):
     """Remove the engine's server container and its volumes in a process of its own: the caller goes on at once, and neither a slow docker nor the query that
     ends when its server stops can hold it or change the recorded outcome."""
+    names = {k: getattr(eng, k, None) for k in RESOURCE_ATTRS}
+    vols = []
+    for k, v in names.items():
+        if k != "cname" and v:
+            vols += [v] if isinstance(v, str) else list(v.values() if isinstance(v, dict) else v)
+    _remove_detached([names["cname"]] if names["cname"] else [], vols)
+
+
+def _remove_detached(containers, vols):
     import subprocess
 
-    names = {k: getattr(eng, k, None) for k in RESOURCE_ATTRS}
-    vols = [v for k, v in names.items() if k != "cname" and v]
-    if names["cname"] or vols:
+    if containers or vols:
         subprocess.Popen(
             [
                 "sh",
                 "-c",
                 'for c in $1; do docker rm -f -v "$c"; done; for v in $2; do docker volume rm -f "$v"; done',
                 "sh",
-                names["cname"] or "",
+                " ".join(containers),
                 " ".join(vols),
             ],
             stdin=subprocess.DEVNULL,
@@ -359,6 +375,33 @@ def remove_server_detached(eng):
             stderr=subprocess.DEVNULL,
             start_new_session=True,
         )
+
+
+def run_resources():
+    """(containers, volumes) that carry this run's label now, or None when they cannot be listed. A check opens engines that no slot file names (the bulk load check and
+    the durability record of a lane, a read and a write copy open at once), so what a check that was ended from outside left is what is here and was not there before."""
+    tl = sys.modules.get("table_engines")
+    if tl is None:
+        return None
+    out = []
+    for cmd in (["ps", "-aq"], ["volume", "ls", "-q"]):
+        try:
+            r = subprocess.run(
+                ["docker", *cmd, "--filter", "label=" + tl.RUN_LABEL], capture_output=True, text=True, timeout=60
+            )
+        except (OSError, subprocess.SubprocessError):
+            return None
+        if r.returncode:
+            return None
+        out.append(set(r.stdout.split()))
+    return tuple(out)
+
+
+def remove_started_since(before):
+    """Remove the containers and volumes of this run that appeared since `before` (`run_resources`): never a store that was loaded before the check began."""
+    now = run_resources() if before is not None else None
+    if now is not None:
+        _remove_detached(sorted(now[0] - before[0]), sorted(now[1] - before[1]))
 
 
 def mark_server_oom(names):
@@ -751,11 +794,12 @@ def run_in_child(target):
     return child.exitcode
 
 
-def run_supervised(target, slot_path, on_kill, grace_s=None, poll_s=0.5, on_fail=None):
+def run_supervised(target, slot_path, on_kill, grace_s=None, poll_s=0.5, on_fail=None, limit_s=None, on_limit=None):
     """Run `target()` in a forked child of its own process group and end it when a deadline in its slot is past by `grace_s`. Returns the child's exit code (a
     shell's 128 + signal after a signal), or what `on_kill(slot, slot_path)` returns after the child was ended. This process opens no engine, so the fork copies none:
     a Java VM that runs here is refused (`refuse_fork_with_jvm`). A child that failed by itself is given to `on_fail(slot, slot_path)`, while the slot files still
-    stand: what it returns, when it is not None, is the result."""
+    stand: what it returns, when it is not None, is the result. `limit_s` bounds the whole child, counted here from its start, whatever it arms or disarms itself:
+    a child that is past it is ended and `on_limit(slot, slot_path)` is returned."""
     import multiprocessing
 
     refuse_fork_with_jvm()
@@ -773,12 +817,16 @@ def run_supervised(target, slot_path, on_kill, grace_s=None, poll_s=0.5, on_fail
     try:
         child = multiprocessing.get_context("fork").Process(target=child_main)
         child.start()
+        started = time.monotonic()
         slot.child_pid = child.pid  # `on_kill` finds what the ended child left, by its owner label
         while child.exitcode is None:
             child.join(poll_s)
             if child.exitcode is None and slot.overdue(grace_s) is not None:
                 _kill_group(child)
                 return on_kill(slot, slot_path)
+            if child.exitcode is None and limit_s is not None and time.monotonic() - started > limit_s:
+                _kill_group(child)
+                return on_limit(slot, slot_path)
         # A child that failed, or came back late, can leave processes of its group running, and what follows may delete the store they write: end the group
         # first, and read the kill evidence after it (their last marks are written then; our SIGKILL raises no kill count and sets no `OOMKilled`).
         late = os.path.exists(slot_path + ".late")
@@ -815,6 +863,9 @@ def _clear_slot_files(slot_path):
 def _kill_group(child, wait_s=10.0):
     import signal
 
+    below = _descendants(
+        child.pid
+    )  # read first: a process in a session of its own (a lifecycle worker) is in no group of ours
     try:
         os.killpg(
             child.pid, signal.SIGKILL
@@ -822,6 +873,11 @@ def _kill_group(child, wait_s=10.0):
     except (ProcessLookupError, PermissionError):
         child.kill()
     child.kill()
+    for pid in below:
+        try:
+            os.kill(pid, signal.SIGKILL)
+        except (ProcessLookupError, PermissionError):
+            pass
     child.join()
     end = time.monotonic() + wait_s
     while time.monotonic() < end:  # the signal is delivered later: wait until no process of the group is left
@@ -882,16 +938,88 @@ def types_ns(d):
     return types.SimpleNamespace(**{k: d.get(k) for k in RESOURCE_ATTRS})
 
 
-def qualify_supervised(work, name, fpath, body, label=""):
+def queries_on_file(fpath):
+    """The queries a check has on file (a key with a leading `_` is a note about the file, not a query)."""
+    try:
+        with open(fpath) as f:
+            return {k: v for k, v in json.load(f).items() if not k.startswith("_")}
+    except (OSError, ValueError):
+        return {}
+
+
+def end_check_over_limit(slot, slot_path, fpath, had, limit_s, work, name, scale, into=None, key=None, remove=None):
+    """`on_limit` of a check's child (`run_supervised`): its per-run server goes, as for a query over its cap, then `check_over_limit` says how the check goes on."""
+    names = {}
+    for suffix in (".opening", ".extra"):  # a hang in the first open has only the mark
+        try:
+            with open(slot_path + suffix) as f:
+                note = json.load(f)
+        except (OSError, ValueError):
+            continue
+        names.update({k: note[k] for k in RUN_ATTRS if note.get(k)})
+    outcome = stopped_outcome(slot=slot, slot_path=slot_path, names=[names.get("cname")])  # before the server goes
+    (remove or remove_server_detached)(types_ns(names))
+    return check_over_limit(outcome, fpath, had, limit_s, work, name, scale, into=into, key=key)
+
+
+def check_over_limit(outcome, fpath, had, limit_s, work, name, scale, into=None, key=None):
+    """One start of a check's child passed the step limit and was ended. When a query was put on file since it started (`had` is what was on file then), the check
+    goes on in a new child (`OVER_CAP_EXIT`). Otherwise it stops here with the record of a store that could not be opened (`record_unopened`): a query with no
+    answer on file is shown as over the limit, and one that has an answer keeps it. Returns 0 then."""
+    if queries_on_file(fpath) != had:
+        print(name, f"qualify passed the limit of {limit_s} s, it goes on in a new process", flush=True)
+        return OVER_CAP_EXIT
+    how = "was killed for memory" if outcome == "out of memory" else f"passed the limit of {limit_s} s"
+    write_check_record(
+        into or load_over_cap_path(work, name),
+        key,
+        {
+            "name": name,
+            "step": "qualify",
+            "outcome": outcome,
+            "cap_s": limit_s,
+            "scale": scale,
+            "error": f"qualify {how} with no new query on file; the run was stopped",
+            "ts_utc": now_utc(),
+        },
+    )
+    print(name, "qualify", outcome, "(no new query on file)", flush=True)
+    return 0
+
+
+def write_check_record(into, key, rec):
+    """The record of a check that could not go on: the file `into`, or entry `key` of it."""
+    if key:
+        done = {}
+        if os.path.exists(into):
+            with open(into) as f:
+                done = json.load(f)
+        rec = {**done, key: rec}
+    write_json_atomic(into, rec)
+
+
+def qualify_supervised(work, name, fpath, body, label="", scale=None, into=None, key=None):
     """The untimed check of one engine of a lane, under the cap of one query: `body()` runs supervised, and a query that is over it is on file as `over cap` before
-    the next child goes on with the next query. Returns the code of the last child."""
+    the next child goes on with the next query. Every child also has the step limit of its size (`load_cap_s`), see `end_check_over_limit`; `into` and `key` say
+    where its record goes when it is not the engine's. There is no limit on the whole check. Returns the code of the last child."""
     slot_path = os.path.join(work, f"qualify_{name}.cap")
+    limit_s = load_cap_s(scale)
     for _ in range(10_000):
+        had = queries_on_file(fpath)
+        before = run_resources()
+
+        def over_limit(slot, path):
+            rc = end_check_over_limit(slot, path, fpath, had, limit_s, work, name, scale, into=into, key=key)
+            remove_started_since(before)
+            return rc
+
         rc = run_supervised(
             body,
             slot_path,
             lambda slot, path: record_killed(slot, path, fpath, label=label or name),
             on_fail=lambda slot, path: record_failed(slot, path, fpath, label=label or name),
+            limit_s=limit_s,
+            on_limit=over_limit,
         )
         if rc != OVER_CAP_EXIT:
             return rc
@@ -950,6 +1078,8 @@ def open_loaded(eng, open_it, work, name, mark=None, into=None, key=None, scale=
     if mark:
         opened.set()
         watch.join()
+        # the server stays named after the open: a child that is ended before its first query still has one to remove
+        publish_cap_row({"key": "open", **resources_of(eng, RUN_ATTRS)}, ".extra")
         os.remove(mark)
     return result
 
@@ -975,13 +1105,7 @@ def record_unopened(mark, remove=None, slot_path=None):
         "error": "the database ran out of memory while qualify opened its loaded store",
         "ts_utc": now_utc(),
     }
-    if note["key"]:
-        done = {}
-        if os.path.exists(note["into"]):
-            with open(note["into"]) as f:
-                done = json.load(f)
-        rec = {**done, note["key"]: rec}
-    write_json_atomic(note["into"], rec)
+    write_check_record(note["into"], note["key"], rec)
     print(note["name"], "out of memory while its store was opened", flush=True)
     return True
 
@@ -1106,7 +1230,7 @@ def over_cap_notes(work):
     ]
     stores = [f"- {r['name']}: {r['outcome']}, {r['error']}" for r in recs if r.get("step") == "qualify"]
     text = ("\n## Loads over their limit\n\n" + "\n".join(loads) + "\n") if loads else ""
-    text += ("\n## Stores that did not open\n\n" + "\n".join(stores) + "\n") if stores else ""
+    text += ("\n## Stores with no finished check\n\n" + "\n".join(stores) + "\n") if stores else ""
     return recs, text
 
 
@@ -1173,8 +1297,14 @@ def check_over_cap_path(work, step, name):
     return os.path.join(work, f"check_over_cap_{step}_{name}.json")
 
 
+def tracked(eng):
+    """`eng`, its server container and volumes named to the supervisor of the check that is about to open it."""
+    track_resources(eng, begin_load=False)
+    return eng
+
+
 def check_supervised(work, step, name, scale, body, size=None):
-    """An untimed whole-store step of a lane (`capabilities`, `durability`, `integrity`) under the load limit of its size (`load_cap_s`), enforced from outside like a
+    """An untimed step of a lane that starts a database (`capabilities`, `integrity`, `readback` and so on) under the load limit of its size (`load_cap_s`), enforced from outside like a
     load: `body()` runs in a forked child of its own process group. A step that passes the limit is ended with everything it started (its server container and
     volumes removed), one record written (`check_over_cap_<step>_<name>.json`) and a line printed, and the step returns 0 so that the data phase goes on, as an
     over-cap load does. No limit for the size: the body runs here. Callers that already run in a forked child (a smoke) call the body, not this: it forks once."""
@@ -1196,6 +1326,7 @@ def check_supervised(work, step, name, scale, body, size=None):
         outcome = stopped_outcome(killed)
         # the per-run resources only: a check works on a loaded store, and its end must never remove that store (`golden_vol`, `volume`), as for a query
         remove_server_detached(types_ns({k: v for k, v in names.items() if k in RUN_ATTRS}))
+        remove_started_since(before)
         write_json_atomic(
             rec_path,
             {
@@ -1219,6 +1350,7 @@ def check_supervised(work, step, name, scale, body, size=None):
         exit_if_late()
         return rc
 
+    before = run_resources()
     return run_supervised(
         child,
         os.path.join(work, f"check_{step}_{name}.cap"),

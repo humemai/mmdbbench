@@ -512,6 +512,20 @@ def read_json_files(study, prefix):
 READBACK_LANES = ("document", "graph", "key_value", "time_series", "cross_model")
 
 
+def steps_over_limit(study, backend):
+    """The untimed steps of one engine that did not finish: a step over its limit (`table_core.check_supervised` ends it with 0, and the file it writes is missing),
+    and a `qualify` that stopped with a record (`check_over_limit`, `record_unopened`), after which the cells that are not on file are in no forms file."""
+    out = []
+    for fn in sorted(os.listdir(study)) if os.path.isdir(study) else []:
+        if fn.startswith(("check_over_cap_", "load_over_cap_")) and fn.endswith(".json"):
+            with open(os.path.join(study, fn)) as f:
+                rec = json.load(f)
+            unfinished = fn.startswith("check_") or rec.get("step") == "qualify"
+            if unfinished and rec["name"].split(".")[0] == backend:
+                out.append(rec["error"])
+    return out
+
+
 def read_readback(study, backend):
     """The classes of an engine that were read back, {class: record}: `durability_readback_<engine>.json` (the `readback` step) and `durability_<engine>.json` (what the time series
     and cross-model `qualify` writes, where each record has the setting read back and the sync count of its class)."""
@@ -902,7 +916,7 @@ def graph_suite_check(suite, deps, script, backend, work, cpus, mem_gb):
     forms = read_forms(study, backend)
     print(f"{name} {backend}: " + ", ".join(f"{q} {f.get('outcome')}" for q, f in sorted(forms.items())), flush=True)
     more, _ = judge(forms, {}, (DECLARED,))
-    return [f"{name}: {x}" for x in more]
+    return [f"{name}: {x}" for x in steps_over_limit(study, backend) + more]
 
 
 def run_job(lane, backends, work, expected, cpus, mem_gb):
@@ -954,6 +968,7 @@ def run_job(lane, backends, work, expected, cpus, mem_gb):
                     problems.append(f"step {st} exited {rc}")
                     if st == "load":
                         break
+            problems += steps_over_limit(study, b)
             forms, caps = read_forms(study, b), read_caps(study, b)
             more, declared = judge(forms, caps, TABLE_DECLARED if lane == "table" else (DECLARED,))
             problems += more

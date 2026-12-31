@@ -145,9 +145,7 @@ class GraphArangoDB(graph_base.GraphBase, tl.Engine):
             *arango_common.pool_flags(tl.cores_of(self.cpus)),
         )
         port = int(_sh("docker", "port", cname, "8529/tcp").stdout.split(":")[-1].strip())
-        from arango import ArangoClient
-
-        client = ArangoClient(hosts=f"http://127.0.0.1:{port}", request_timeout=None)
+        client = arango_common.client(f"http://127.0.0.1:{port}")
         deadline = time.time() + 600
         while True:
             try:

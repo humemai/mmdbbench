@@ -265,7 +265,12 @@ def cmd_qualify(a):
         return 0
     require_loaded(a, a.backend)  # here, not in the child: the caller gets the error itself
     return core.qualify_supervised(
-        a.work, name, p(a.work, f"forms_{a.backend}.json"), lambda: _qualify_body(a), label=a.backend
+        a.work,
+        name,
+        p(a.work, f"forms_{a.backend}.json"),
+        lambda: _qualify_body(a),
+        label=a.backend,
+        scale=kc.SCALE,
     )
 
 
@@ -296,10 +301,15 @@ def cmd_readback(a):
     """Untimed: the class applied at open and read back from the running engine on the loaded store, at every class the engine has a cell for (`bounded`, and `strict` where it
     has a check cell; #334). Writes `durability_readback_<backend>.json`; exit 1 when a class read back differs from the class applied."""
     require_loaded(a, a.backend)
+    name = a.backend + (f".{a.only_class}" if a.only_class else "")  # an engine that reads one class per process
+    return core.check_supervised(a.work, "readback", name, kc.SCALE, lambda: _readback_body(a))
+
+
+def _readback_body(a):
     return bc.readback_classes(
         p(a.work, f"durability_readback_{a.backend}.json"),
         kd.classes_of(a.backend),
-        lambda cls: make_engine(a.backend, a, cls),
+        lambda cls: core.tracked(make_engine(a.backend, a, cls)),
         lambda eng, run_dir: eng.open(p(a.work, "store", a.backend), run_dir, True),
         lambda cls: p(a.work, "run", f"readback-{a.backend}-{cls}"),
         a.only_class,
@@ -503,6 +513,13 @@ def cmd_sync_child(a):
 def cmd_sync_check(a):
     """The count of `fsync` and `fdatasync` calls against commits, in a short untimed pass (the tracer is not under a timed pass): at `bounded` well under one per commit, at
     `strict` at least one or a group commit shown. The calls of opening the engine are taken off by tracing the same program with no commit. Written to `sync_check_<backend>_<class>.json`."""
+    os.makedirs(a.work, exist_ok=True)
+    return core.check_supervised(
+        a.work, "sync-check", f"{a.backend}.{a.durability}", kc.SCALE, lambda: _sync_check_body(a)
+    )
+
+
+def _sync_check_body(a):
     why = ENGINES[a.backend].unavailable_reason()
     out = {"backend": a.backend, "durability_class": a.durability, "commits": a.commits, "ts_utc": core.now_utc()}
     if why or getattr(ENGINES[a.backend], "klass", "") == "served" or ENGINES[a.backend] is ke.KVRedis:

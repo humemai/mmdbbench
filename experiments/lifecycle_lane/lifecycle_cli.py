@@ -33,6 +33,7 @@ import lifecycle_cells as lc  # noqa: E402
 import smoke_check  # noqa: E402
 import lifecycle_data as data  # noqa: E402
 import lifecycle_engines as le  # noqa: E402
+import lifecycle_served as served_mod  # noqa: E402
 import lifecycle_series as series  # noqa: E402
 import table_analyze as analyze  # noqa: E402
 import table_core as core  # noqa: E402
@@ -166,14 +167,36 @@ def not_run_row(cell, reason):
     )
 
 
-def cmd_cell(a, emit_to=None):
+def cmd_cell(a):
+    """One growth or kill life of one engine, run directly by the kit (no driver). The life arms the limit of a whole cell (`lc.execute`), and this process, as the
+    driver of a timed cell does, ends a life that is past it, with its worker and its server, and writes its row as `over cap` (`core.run_supervised`)."""
+    cell = json.loads(a.cell_json)
+    key, klass = cell["backend"], cell["durability_class"]
+    limit_s = core.cell_limit_s(cell.get("scale"))
+    run_dir = p(a.work, "run", f"{key}-{cell['workload']}-{klass}")
+    os.makedirs(a.work, exist_ok=True)
+
+    def over_limit(slot, slot_path):
+        row = dict(not_run_row(cell, ""), **core.over_limit_fields(limit_s), mode="direct", role="data")
+        core.append_row(p(a.work, "rows.jsonl"), row)
+        if getattr(le.ENGINES.get(key), "served", False):
+            driver.cleanup_run(served_mod.tl.RUN_LABEL.split("=", 1)[1])  # the ended child's container
+        shutil.rmtree(run_dir, ignore_errors=True)
+        print(key, cell["workload"], klass, row["error"], flush=True)
+        return 0
+
+    slot_path = p(a.work, f"cell_{key}-{cell['workload']}-{klass}.cap")
+    return core.run_supervised(lambda: _cell_body(a), slot_path, over_limit)
+
+
+def _cell_body(a):
     cell = json.loads(a.cell_json)
     key, klass = cell["backend"], cell["durability_class"]
     cls = le.ENGINES.get(key) or (le.DOUBLES.get(key) if a.allow_doubles else None)
     why = le.STUBS.get(key) if cls is None else cls.unavailable_reason()
     if cls is None or why:
         row = not_run_row(cell, why or f"{key} is not an engine of this harness")
-        core.append_row(emit_to or p(a.work, "rows.jsonl"), row)
+        core.append_row(p(a.work, "rows.jsonl"), row)
         return 0
     run_dir = p(a.work, "run", f"{key}-{cell['workload']}-{klass}")
     shutil.rmtree(run_dir, ignore_errors=True)
@@ -181,7 +204,7 @@ def cmd_cell(a, emit_to=None):
 
     def emit(row, hard):
         row.update({"mode": "direct", "role": "data"})
-        core.append_row(emit_to or p(a.work, "rows.jsonl"), row)
+        core.append_row(p(a.work, "rows.jsonl"), row)
 
     lc.execute(
         cell,
@@ -389,7 +412,9 @@ def cmd_smoke(a):
         for c in lc.cell_list([b], a.profile):
             sub.cell_json = json.dumps(c)
             try:
-                cmd_cell(sub)
+                rc = cmd_cell(sub)
+                if rc:  # the child printed its traceback
+                    smoke_check.note(errors, f"{b} {c['workload']} {c['durability_class']}: the cell exited {rc}")
             except Exception as e:
                 smoke_check.note(
                     errors, f"{b} {c['workload']} {c['durability_class']}: {type(e).__name__}: {str(e)[:300]}"

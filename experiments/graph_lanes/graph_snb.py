@@ -48,6 +48,7 @@ import client_runner  # noqa: E402
 import memory_peak  # noqa: E402
 import snb_data as sd  # noqa: E402
 import table_cells as tcells  # noqa: E402
+import time_limits  # noqa: E402
 
 SUITE = sd.SUITE
 IDS = sd.IDS
@@ -315,7 +316,7 @@ class SnbSQLite(Snb):
         for suffix in ("", "-wal", "-shm"):
             if os.path.exists(path + suffix):
                 os.remove(path + suffix)
-        cx = sqlite3.connect(path, isolation_level=None)
+        cx = sqlite3.connect(path, isolation_level=None, timeout=time_limits.QUERY_LIMIT_S)
         cx.execute("PRAGMA journal_mode=WAL")
         cx.execute("PRAGMA synchronous=OFF")
         t0 = time.time()
@@ -1161,7 +1162,7 @@ class SnbMongo(_Own):
         """{collection: NDJSON file}. The to-one relationships are joined to their documents through a scratch SQLite file, so no file is held in memory."""
         import sqlean as sqlite3  # the pinned SQLite, sqlite_pin.py
 
-        join = sqlite3.connect(os.path.join(out, "join.sqlite"))
+        join = sqlite3.connect(os.path.join(out, "join.sqlite"), timeout=time_limits.QUERY_LIMIT_S)
         for c, field, _ in dict.fromkeys(self.TO_ONE.values()):
             join.execute(f'CREATE TABLE "{c}.{field}" (id INTEGER PRIMARY KEY, other INTEGER)')
         for f, (c, field, second) in self.TO_ONE.items():

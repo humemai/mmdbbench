@@ -401,7 +401,7 @@ def arcade_http(root, backend, schema, queries, cell):
 
     class Client(lean_http.LeanSession):
         def request(self, method, url, *, timeout=None, **kwargs):
-            limit = driver.DEADLINE if timeout is None else min(timeout, driver.DEADLINE)
+            limit = driver.CLIENT_WAIT if timeout is None else min(timeout, driver.CLIENT_WAIT)
             return super().request(method, url, timeout=limit, **kwargs)
 
     url = "http://127.0.0.1:2480"
@@ -413,7 +413,7 @@ def arcade_http(root, backend, schema, queries, cell):
         worker = engine(durability="bounded", mem_gb=2)
         worker.url_ = url
         worker.schema = schema
-        worker.http = Client(retry_reused=False)
+        worker.http = Client()
         worker.http.auth = (owner.USER, owner.PASSWORD)
         try:
             yield Session(worker, queries), id(worker.http)

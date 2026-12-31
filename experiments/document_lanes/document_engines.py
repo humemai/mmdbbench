@@ -26,6 +26,7 @@ if TL not in sys.path:
 import document_data as data  # noqa: E402
 import document_indexes as idx  # noqa: E402
 import table_engines as tl  # noqa: E402
+import time_limits  # noqa: E402
 import memory_peak  # noqa: E402
 import arcadedb_embedded as arc  # noqa: E402  (after `table_engines`, which puts experiments/ on the path)
 
@@ -82,7 +83,7 @@ class DocSQLite(DocBase, tl.SQLiteEngine):
         for suffix in ("", "-wal", "-shm"):
             if os.path.exists(path + suffix):
                 os.remove(path + suffix)
-        cx = sqlite3.connect(path, isolation_level=None)
+        cx = sqlite3.connect(path, isolation_level=None, timeout=time_limits.QUERY_LIMIT_S)
         cx.execute("PRAGMA journal_mode=WAL")
         # The same `synchronous`, batch size and transaction size as the HumemDB load, so the SQLite row shows what HumemDB adds and not a setting (humemai/mmdbbench#880).
         cx.execute(f"PRAGMA synchronous={self.CLASS_SETTINGS[self.durability]['synchronous']}")

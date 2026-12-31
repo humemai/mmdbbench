@@ -24,13 +24,14 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 if os.path.dirname(HERE) not in sys.path:
     sys.path.insert(0, os.path.dirname(HERE))
 import bench_common  # noqa: E402
-from hostjob import JOB_LABEL, container_cpu_flags, cores_of, memory_flags  # noqa: E402  the label of a host job's containers (humem-ops#971)
+from hostjob import JOB_LABEL, container_cpu_flags, cores_of, memory_flags, pg_hnsw_build  # noqa: E402  the label of a host job's containers (humem-ops#971)
 import arcadedb_build  # noqa: E402
 import qdrant_index_facts  # noqa: E402  the algorithm and effort of the HNSW build, read back (v1.21.0)
 import bounded_class as bc  # noqa: E402
 import memory_peak  # noqa: E402
 import vendor_memory  # noqa: E402
 import pagecache  # noqa: E402  the drop of an engine's own files between the build and the queries (T6)
+import time_limits  # noqa: E402
 from . import containers, limits  # noqa: E402
 from .schedule import LARGE_RUN_CAP_S, RUN_CAP_S  # noqa: E402
 
@@ -435,6 +436,7 @@ class SqliteVec1(SqliteBase):
         self.path = self.cfg.path or os.path.join(self.cfg.workdir, f"sqlitevec1-{self.cfg.run_id}.db")
         os.makedirs(os.path.dirname(os.path.abspath(self.path)), exist_ok=True)
         self.cx = apsw.Connection(self.path)
+        self.cx.set_busy_timeout(time_limits.QUERY_LIMIT_S * 1000)
         self.cx.enable_load_extension(True)
         self.cx.load_extension(so)
         self.cx.enable_load_extension(False)
@@ -509,7 +511,9 @@ class HumemDB(SqliteBase):
         os.makedirs(self.cfg.workdir, exist_ok=True)
         self.path = self.cfg.path or os.path.join(self.cfg.workdir, f"humemdb-{self.cfg.run_id}.db")
         os.makedirs(os.path.dirname(os.path.abspath(self.path)), exist_ok=True)
-        self.cx = humemdb.connect(self.path, durability=self.ARG[self.durability])  # the class, set explicitly
+        self.cx = time_limits.humemdb_lock_wait(
+            humemdb.connect(self.path, durability=self.ARG[self.durability])
+        )  # the class, set explicitly
         self.verify_durability()
 
     def row_count(self):
@@ -815,9 +819,7 @@ class PgVector(ServedEngine):
             whole = gib * quarters // 4
             return f"{whole}GB" if whole else f"{gib * quarters * 256}MB"
 
-        # /dev/shm of a container is 64 MB by default, and the parallel HNSW build of pgvector asks the server for a shared memory segment of
-        # maintenance_work_mem (12 GiB at the 24 GiB cap): "DiskFull: could not resize shared memory segment". The segment lives in the container's
-        # memory cap, so /dev/shm gets maintenance_work_mem plus 1 GiB. Resource fitting of the documented memory setting, not a tuning knob.
+        shm_size, build_flags = pg_hnsw_build(gib, self.cfg.n_cpus)
         a = [
             "docker",
             "run",
@@ -826,7 +828,7 @@ class PgVector(ServedEngine):
             f"vector_lane-{self.cfg.run_id}",
             *memory_flags(self.cfg.container_memory()),
             "--shm-size",
-            f"{gib // 2 + 1}g",
+            shm_size,
             "-e",
             "POSTGRES_PASSWORD=vector_lane",
             "-p",
@@ -843,15 +845,8 @@ class PgVector(ServedEngine):
             "-c",
             f"shared_buffers={pg_memory(1)}",
             "-c",
-            f"maintenance_work_mem={pg_memory(2)}",
-            "-c",
             f"effective_cache_size={pg_memory(3)}",
-            "-c",
-            f"max_parallel_maintenance_workers={max(self.cfg.n_cpus - 1, 0)}",
-            "-c",
-            f"max_parallel_workers={self.cfg.n_cpus}",
-            "-c",
-            "max_wal_size=8GB",
+            *build_flags,
             "-c",
             f"synchronous_commit={self.SYNC_COMMIT[self.durability]}",
             "-c",
@@ -1201,7 +1196,15 @@ class Qdrant(ServedEngine):
     def open(self):
         from qdrant_client import QdrantClient
 
-        self.name, ports = start_container(self.cfg, QDRANT_IMAGE, [6333, 6334], args=self.volume_args())
+        self.name, ports = start_container(
+            self.cfg,
+            QDRANT_IMAGE,
+            [6333, 6334],
+            args=[
+                *self.volume_args(),
+                *(a for k, v in time_limits.QDRANT_SERVER_ENV.items() for a in ("-e", f"{k}={v}")),
+            ],
+        )
         self.rest_port = ports[6333]
         self.cl = QdrantClient(host="127.0.0.1", port=ports[6333], grpc_port=ports[6334], prefer_grpc=True, timeout=600)
         wait_until(self.cl.get_collections, "qdrant")
@@ -1543,8 +1546,6 @@ class ArangoDB(ServedEngine):
         return got
 
     def open(self):
-        from arango import ArangoClient
-
         import arango_common
 
         self.name, ports = start_container(
@@ -1569,7 +1570,7 @@ class ArangoDB(ServedEngine):
             ],
         )  # the second option only lets the root user read /_admin/options (the read-back)
         self.port = ports[8529]
-        self.cl = ArangoClient(hosts=f"http://127.0.0.1:{self.port}", request_timeout=None)
+        self.cl = arango_common.client(f"http://127.0.0.1:{self.port}")
         sysdb = wait_until(lambda: self._sysdb(), "arangodb")
         if not self.restarting:
             sysdb.create_database(self.DB)

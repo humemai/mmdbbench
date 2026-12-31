@@ -33,6 +33,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import threading
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -305,13 +306,20 @@ def cmd_readback(a):
         return 1
     try:
         classes = [bc.BOUNDED] + ([bc.STRICT] if bc.has_check_cell(ENGINES[a.backend].DESIGN_ROW) else [])
-        return bc.readback_classes(
-            p(a.work, f"durability_readback_{a.backend}.json"),
-            classes,
-            lambda cls: make_engine(a.backend, a, cls),
-            lambda eng, run_dir: eng.open(p(a.work, "store", a.backend), run_dir, False),
-            lambda cls: p(a.work, "run", f"readback-{a.backend}-{cls}"),
-            a.only_class,
+        name = a.backend + (f".{a.only_class}" if a.only_class else "")  # an engine that reads one class per process
+        return core.check_supervised(
+            a.work,
+            "readback",
+            name,
+            scale_of(a),
+            lambda: bc.readback_classes(
+                p(a.work, f"durability_readback_{a.backend}.json"),
+                classes,
+                lambda cls: core.tracked(make_engine(a.backend, a, cls)),
+                lambda eng, run_dir: eng.open(p(a.work, "store", a.backend), run_dir, False),
+                lambda cls: p(a.work, "run", f"readback-{a.backend}-{cls}"),
+                a.only_class,
+            ),
         )
     finally:
         lock.close()
@@ -350,22 +358,44 @@ def _qualify_loop(a):
     )  # a record found under the lock belongs to a stopped run: its resources go before the first child can overwrite the record
     cap_s = getattr(a, "cap_s", None) or core.CAP_S
     ppath = p(a.work, f"qualify_partial_{a.backend}.json")
+    fpath = p(a.work, f"forms_{a.backend}.json")
+    scale = scale_of(a)
+    limit_s = core.load_cap_s(scale)  # of each child; there is no limit on the whole check
     while True:
         _remove_running(a)  # a record left by a stopped run must never end a new child
         if os.path.exists(_opening_path(a)):
             os.remove(_opening_path(a))
+        had, before = core.queries_on_file(fpath), core.kill_baseline()
         child = ctx.Process(target=_qualify_child, args=(a,))
         child.start()
-        killed = False
+        started = time.monotonic()
+        killed = over_limit = False
         while True:
-            child.join(1)
+            child.join(min(1.0, limit_s))
             if child.exitcode is not None:
                 break
             if _over_cap_form(a, cap_s) and _kill_over_cap(a, cap_s, child, ppath):
                 killed = True
                 break
+            if time.monotonic() - started > limit_s:
+                core._kill_group(child)
+                over_limit = True
+                break
         running = _read_running(a)
         _remove_running(a)
+        if over_limit:
+            mark = _opening_path(a)
+            names = {}
+            if os.path.exists(mark):  # a hang in the first open: its server is named in the mark only
+                names = {k: v for k, v in read_json(mark).items() if k in core.RUN_ATTRS}
+                os.remove(mark)
+            outcome = core.stopped_outcome(names=[names.get("cname") or _server_name(a)], before=before)
+            core.remove_server_detached(core.types_ns(names))
+            _release_killed(a)
+            rc = core.check_over_limit(outcome, fpath, had, limit_s, a.work, a.backend, scale)
+            if rc == core.OVER_CAP_EXIT:
+                continue
+            return rc
         if child.exitcode and core.record_unopened(_opening_path(a)):
             _release_killed(a)
             return 0
@@ -599,6 +629,33 @@ def _release_killed(a):
     os.remove(rpath)
 
 
+def _open_held(a, eng, run_dir):
+    """A writable open of the loaded store, with the names of its server written as they appear: the parent removes them when it ends the child in the open."""
+    opened = threading.Event()
+
+    def note():
+        held = {
+            k: getattr(eng, k)
+            for k in ("cname", "volume", "run_vol", "own_volume")
+            if getattr(eng, k, None) is not None
+        }
+        if held:
+            _write_json(_resources_path(a), held)
+
+    def watch():
+        while not opened.wait(0.2):
+            note()
+
+    watcher = threading.Thread(target=watch, daemon=True)
+    watcher.start()
+    try:
+        eng.open(p(a.work, "store", a.backend), run_dir, True)
+    finally:
+        opened.set()
+        watcher.join()
+    note()
+
+
 def _qualify_once(a):
     cap_s = getattr(a, "cap_s", None) or core.CAP_S
     params = read_json(p(a.work, "params.json"))
@@ -715,14 +772,7 @@ def _qualify_snb(a, params, forms, fpath, ppath, partial):
         )
 
     try:
-        eng.open(p(a.work, "store", a.backend), p(a.work, "run", f"qualify-{a.backend}-replay"), True)
-        held = {
-            k: getattr(eng, k)
-            for k in ("cname", "volume", "run_vol", "own_volume")
-            if getattr(eng, k, None) is not None
-        }
-        if held:
-            _write_json(_resources_path(a), held)
+        _open_held(a, eng, p(a.work, "run", f"qualify-{a.backend}-replay"))
         forms.update(snb.replay(eng, params["ops_root"], eng.is_syntax_error, set(forms), track))
     finally:
         eng.close()
@@ -759,14 +809,7 @@ def _qualify_writes(a, params, golden, forms, fpath, ppath, partial, cap_s):
 
             try:  # the copy and the start of the engine are not the operations: outside the cap, as for the read cells
                 core.arm_kills()
-                eng.open(p(a.work, "store", a.backend), p(a.work, "run", f"qualify-{a.backend}-{q}"), True)
-                held = {
-                    k: getattr(eng, k)
-                    for k in ("cname", "volume", "run_vol", "own_volume")
-                    if getattr(eng, k, None) is not None
-                }
-                if held:
-                    _write_json(_resources_path(a), held)
+                _open_held(a, eng, p(a.work, "run", f"qualify-{a.backend}-{q}"))
                 before = core.arm_kills([getattr(eng, "cname", None)])
                 _write_json(
                     _running_path(a),

@@ -108,15 +108,22 @@ def sync_flag(cls=None):
     return bench_common.journal_ack(cls)
 
 
+def client(url, request_timeout=None):
+    """The ArangoDB client of every lane. python-arango's defaults send a failed request again: urllib3 retries reads, and the driver's host resolver retries any request on a connection error."""
+    from arango import ArangoClient
+    from arango.http import DefaultHTTPClient
+
+    http = DefaultHTTPClient(request_timeout=request_timeout, retry_attempts=0)
+    return ArangoClient(hosts=url, http_client=http, request_timeout=request_timeout, resolver_max_tries=1)
+
+
 def connect(fresh: bool = True, wait_s: int = 120):
     """(client, bench db, "arangodb:<server version>"), waiting for the server."""
-    from arango import ArangoClient
-
     host = os.environ.get("BENCH_SERVER_HOST", "localhost")
     port = os.environ.get("BENCH_SERVER_PORT", "8529")
     # request_timeout=None: a 10M vector-index build and an SF10 analytics
     # query are single HTTP calls that outlive the client's 60 s default.
-    cl = ArangoClient(hosts=f"http://{host}:{port}", request_timeout=None)
+    cl = client(f"http://{host}:{port}")
     last = None
     for _ in range(wait_s * 2):
         try:

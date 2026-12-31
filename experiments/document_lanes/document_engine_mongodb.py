@@ -230,7 +230,7 @@ class DocMongoDB(de.DocBase, tl.Engine):
 
         uri = f"mongodb://127.0.0.1:{self.port}/?directConnection=true"
         deadline = time.time() + wait_s
-        cl = pymongo.MongoClient(uri, serverSelectionTimeoutMS=3000)
+        cl = pymongo.MongoClient(uri, serverSelectionTimeoutMS=3000, retryReads=False, retryWrites=False)
         while True:
             try:
                 if initiate:
@@ -253,7 +253,7 @@ class DocMongoDB(de.DocBase, tl.Engine):
                 raise RuntimeError(f"mongod did not become primary: {log}")
             time.sleep(0.5)
         cl.close()
-        cl = pymongo.MongoClient(uri, serverSelectionTimeoutMS=60000)
+        cl = pymongo.MongoClient(uri, serverSelectionTimeoutMS=60000, retryReads=False, retryWrites=False)
         while time.time() < deadline:
             try:
                 cl.admin.command("ping")

@@ -22,6 +22,7 @@ import uuid
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import hostjob  # noqa: E402
 import small_pass  # noqa: E402
+import time_limits  # noqa: E402
 
 # The kit runs the graph lane four times. Only LSQB and the base graph use the no-GAV arm.
 LANES = {
@@ -65,7 +66,8 @@ WORKLOADS = {
 }
 COUNTS = (1, 2, 4)
 TPCC_PILOT = ("sqlite", "humemdb", "duckdb", "surrealdb_embedded")
-DEADLINE = 5
+DEADLINE = time_limits.QUERY_LIMIT_S  # one request: server time limits and lock waits
+CLIENT_WAIT = time_limits.CLIENT_WAIT_S  # a served client's wait for one reply, above the limit
 PILOT = ("sqlite", "humemdb", "humemdb_http", "redis", "postgresql", "surrealdb_embedded")
 CONTAINER_KV = ("surrealdb", "arangodb")
 ARCADE_KV = ("arcadedb", "arcadedb_jvm")
@@ -347,8 +349,8 @@ def _http_server(filename, check=None, *, time_limit=None, row_limit=None):
     token = secrets.token_hex(32)
     env = {k: v for k, v in os.environ.items() if not k.startswith("HUMEMDB_")}
     cmd = [sys.executable, "-I", "-m", "humemdb", "serve", str(filename), "--listen", "127.0.0.1:0"]
-    if time_limit is not None:
-        cmd.extend(["--time-limit", str(time_limit)])
+    # The server's own limits (30 s for a request, 5 s for a write to wait its turn) are below the query limit.
+    cmd.extend(["--time-limit", str(DEADLINE if time_limit is None else time_limit), "--write-wait", str(DEADLINE)])
     if row_limit is not None:
         cmd.extend(["--row-limit", str(row_limit)])
     # A killed driver cannot run cleanup. Check for an earlier exit after installing the parent-death signal.
@@ -382,7 +384,7 @@ def http_sessions(filename, check=None):
 
         @contextmanager
         def connect():
-            with closing(humemdb.connect(url, token=token, timeout=DEADLINE)) as cx:
+            with closing(humemdb.connect(url, token=token, timeout=CLIENT_WAIT)) as cx:
                 if (
                     cx.execute("PRAGMA journal_mode").fetchone()[0] != "wal"
                     or cx.execute("PRAGMA synchronous").fetchone()[0] != 1
@@ -476,7 +478,7 @@ def surreal_sockets(root, cleanup_errors, cell, database):
     @contextmanager
     def connect():
         # Use the SDK directly so a lost socket or write conflict cannot trigger a harness retry.
-        with Surreal("ws://127.0.0.1:8000/rpc", timeout=DEADLINE, reconnect=False) as cx:
+        with Surreal("ws://127.0.0.1:8000/rpc", timeout=CLIENT_WAIT, reconnect=False) as cx:
             cx.signin({"username": "root", "password": "root"})
             cx.use(engines.SURREAL_NS, database)
             yield cx
@@ -541,8 +543,8 @@ def _arango_client(url):
                     raise TimeoutError(str(exc)) from exc
                 raise
 
-    http = HTTP(request_timeout=DEADLINE, retry_attempts=0)
-    return ArangoClient(hosts=url, http_client=http, request_timeout=DEADLINE, resolver_max_tries=1)
+    http = HTTP(request_timeout=CLIENT_WAIT, retry_attempts=0)
+    return ArangoClient(hosts=url, http_client=http, request_timeout=CLIENT_WAIT, resolver_max_tries=1)
 
 
 @contextmanager
@@ -733,7 +735,7 @@ def redis_store(root, count, cleanup_errors, cell=None):
                 unix_socket_path=str(socket),
                 max_connections=1,
                 retry=Retry(NoBackoff(), 0),
-                socket_timeout=DEADLINE,
+                socket_timeout=CLIENT_WAIT,
                 socket_connect_timeout=DEADLINE,
             ) as client:
                 ident = client.client_id()
@@ -963,7 +965,7 @@ def run_trial(
         raise ValueError("one request per checkpoint required")
     deadline_s = DEADLINE if deadline_s is None else deadline_s
     clients = len(streams)
-    barrier = threading.Barrier(clients, timeout=5 * DEADLINE)
+    barrier = threading.Barrier(clients, timeout=5 * deadline_s)
     drain_timeout = deadline_s * (1 + max(map(len, streams)))
     planned = sum(map(len, streams))
     checked = []

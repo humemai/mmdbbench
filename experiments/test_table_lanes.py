@@ -999,7 +999,7 @@ def _qualify(tmp_path, monkeypatch, cap_s, script, want=0, cname=None, backend="
             return False
 
     Eng.cname = cname
-    monkeypatch.setattr(table_cli, "manifest_for", lambda a: (None, None))
+    monkeypatch.setattr(table_cli, "manifest_for", lambda a: ({}, None))
     monkeypatch.setattr(table_cli, "make_engine", lambda *a, **k: Eng())
     monkeypatch.setattr(table_cli.tpch, "load_queries", lambda d: {n: {"stmts": []} for n in range(1, 23)})
     monkeypatch.setattr(table_cli.tpch, "apply_form", lambda stmts, form: stmts)

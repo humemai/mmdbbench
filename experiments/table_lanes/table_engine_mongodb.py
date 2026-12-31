@@ -152,7 +152,10 @@ class MongoEngine(nat.NativeMixin, tl.Engine):
             while True:
                 try:
                     cl = pymongo.MongoClient(
-                        f"mongodb://127.0.0.1:{self.port}/?directConnection=true", serverSelectionTimeoutMS=3000
+                        f"mongodb://127.0.0.1:{self.port}/?directConnection=true",
+                        serverSelectionTimeoutMS=3000,
+                        retryReads=False,
+                        retryWrites=False,
                     )
                     cl.admin.command("ping")
                     break
@@ -192,7 +195,10 @@ class MongoEngine(nat.NativeMixin, tl.Engine):
         # the driver learns that the member supports sessions from its next heartbeat, which can be seconds away: a transaction opened before it fails with "Sessions are not supported by this MongoDB deployment" (humemai/mmdbbench#593). A fresh client reads it on its first connection.
         cl.close()
         cl = pymongo.MongoClient(
-            f"mongodb://127.0.0.1:{self.port}/?directConnection=true", serverSelectionTimeoutMS=60000
+            f"mongodb://127.0.0.1:{self.port}/?directConnection=true",
+            serverSelectionTimeoutMS=60000,
+            retryReads=False,
+            retryWrites=False,
         )
         while True:
             cl.admin.command("ping")
@@ -378,7 +384,9 @@ class MongoEngine(nat.NativeMixin, tl.Engine):
     def client_connect(self, writes):
         import pymongo
 
-        self.cl = pymongo.MongoClient(f"mongodb://127.0.0.1:{self.port}/?directConnection=true")
+        self.cl = pymongo.MongoClient(
+            f"mongodb://127.0.0.1:{self.port}/?directConnection=true", retryReads=False, retryWrites=False
+        )
         self.db = self.cl[DBNAME]
         self.sess = None
         self._handles()

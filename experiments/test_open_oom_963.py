@@ -58,7 +58,7 @@ def killed(tmp_path, monkeypatch):
 
 
 def args(tmp_path, **more):
-    return types.SimpleNamespace(work=str(tmp_path), data_root=str(tmp_path), backend="e", **more)
+    return types.SimpleNamespace(work=str(tmp_path), data_root=str(tmp_path), profile="micro", backend="e", **more)
 
 
 def assert_on_file(tmp_path, name="e"):
@@ -83,7 +83,7 @@ def test_a_lane_check_records_a_store_that_killed_its_process(tmp_path, monkeypa
 def test_the_table_check_records_a_store_that_killed_its_process(tmp_path, monkeypatch, killed):
     import table_cli
 
-    monkeypatch.setattr(table_cli, "manifest_for", lambda a: (None, None))
+    monkeypatch.setattr(table_cli, "manifest_for", lambda a: ({}, None))
     monkeypatch.setattr(table_cli, "make_engine", lambda *a, **k: Eng(killed))
     monkeypatch.setattr(table_cli.tpch, "load_queries", lambda d: {})
     assert table_cli.cmd_qualify(args(tmp_path)) == 0
@@ -171,7 +171,7 @@ def test_the_record_of_a_check_leaves_the_table_oltp_cells_and_the_solo_rows(tmp
     assert got == [None, "out of memory", "out of memory"]
     assert core.without_over_cap_loads(str(tmp_path), [{"backend": "e"}]) == [{"backend": "e"}]
     notes = core.over_cap_notes(str(tmp_path))[1]
-    assert "Stores that did not open" in notes and "Loads over" not in notes
+    assert "Stores with no finished check" in notes and "Loads over" not in notes
 
 
 def test_a_process_killed_in_the_open_leaves_the_name_of_its_server_to_be_removed(tmp_path, monkeypatch, killed):

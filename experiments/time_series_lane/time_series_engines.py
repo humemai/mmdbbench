@@ -324,7 +324,9 @@ class TsSQLite(TsKeyedLayout, TsBase, tl.SQLiteEngine):
 
             os.makedirs(run_dir, exist_ok=True)
             self.sqlite3 = sqlite3
-            self.cx = sqlite3.connect(os.path.join(run_dir, self.FILE), isolation_level=None)
+            self.cx = sqlite3.connect(
+                os.path.join(run_dir, self.FILE), isolation_level=None, timeout=time_limits.QUERY_LIMIT_S
+            )
             self.cx.execute("PRAGMA journal_mode=WAL")
         self.cx.execute(
             f"PRAGMA synchronous={self.PRAGMA_SYNC[self.durability]}"
@@ -358,7 +360,7 @@ class TsSQLite(TsKeyedLayout, TsBase, tl.SQLiteEngine):
                 os.remove(path + suffix)
         prep = data.prepare_batches(data.files_of(data_dir), 10_000)
         self.sqlite3 = sqlite3
-        self.cx = sqlite3.connect(path, isolation_level=None)
+        self.cx = sqlite3.connect(path, isolation_level=None, timeout=time_limits.QUERY_LIMIT_S)
         self.cx.execute("PRAGMA journal_mode=WAL")
         self.cx.execute(
             f"PRAGMA synchronous={self.PRAGMA_SYNC[self.durability]}"
@@ -1613,7 +1615,7 @@ class ArcadeTsSql:
     def mutable_samples(self):
         return _arcade_mutable(self.types_text())
 
-    def wait_compacted(self, bound_s=180.0):
+    def wait_compacted(self, bound_s=time_limits.INDEX_WAIT_S):
         """The engine compacts the mutable tail in the background (every 60 s): a read of the tail is slower than a read of sealed blocks. The golden store is closed after the engine reports no mutable sample (or the bound), outside the clock of the load."""
         t0 = time.perf_counter()
         left = self.mutable_samples()
@@ -1889,7 +1891,11 @@ class TsArcadeServer(ArcadeTsSql, TsBase, tl.Engine):
         r = self.http.post(self.url_ + path, json=body, timeout=timeout)
         if r.status_code >= 300:
             raise RuntimeError(f"HTTP {r.status_code}: {r.text[:300]}")
-        return r.json().get("result", [])
+        out = r.json()
+        if out.get("truncated"):
+            # the server cuts an answer at its `limit`; a cut answer is never taken for the answer (humemai/mmdbbench#880, as in arcadedb_server.py)
+            raise RuntimeError(f"the server cut the answer at {out.get('limit')} rows (`truncated`)")
+        return out.get("result", [])
 
     def server_command(self, command):
         self._post("/api/v1/server", {"command": command})

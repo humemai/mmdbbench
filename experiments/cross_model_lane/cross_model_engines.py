@@ -416,7 +416,7 @@ class CmSQLite(CmBase, tl.SQLiteEngine):
             if os.path.exists(path + suffix):
                 os.remove(path + suffix)
         self.sqlite3 = sqlite3
-        self.cx = sqlite3.connect(path, isolation_level=None)
+        self.cx = sqlite3.connect(path, isolation_level=None, timeout=time_limits.QUERY_LIMIT_S)
         self.cx.execute("PRAGMA journal_mode=WAL")
         self.cx.execute("PRAGMA synchronous=OFF")  # the bulk load only; every run sets its class explicitly
         t0 = time.time()
@@ -536,6 +536,7 @@ class CmPostgres(EffortMixin, CmBase, tl.PostgresEngine):
         import uuid
 
         cname = f"cm-pg-{uuid.uuid4().hex[:10]}"
+        shm_size, build_flags = hostjob.pg_hnsw_build(self.mem_gb, hostjob.cores_of(self.cpus))
         args = [
             "docker",
             "run",
@@ -550,7 +551,7 @@ class CmPostgres(EffortMixin, CmBase, tl.PostgresEngine):
             *hostjob.container_cpu_flags(self.cpus),
             *tl.memory_flags(tl.docker_memory(self.mem_gb)),
             "--shm-size",
-            "1g",
+            shm_size,
             "-e",
             "POSTGRES_PASSWORD=bench",
             "-v",
@@ -560,6 +561,7 @@ class CmPostgres(EffortMixin, CmBase, tl.PostgresEngine):
             self.IMAGE,
             "postgres",
             *self.memory_flags(),
+            *build_flags,
             *flags,
         ]
         self.cname = cname

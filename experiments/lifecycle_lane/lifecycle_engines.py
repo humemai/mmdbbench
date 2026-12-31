@@ -39,6 +39,7 @@ import arcadedb_build as ab  # noqa: E402
 import vendor_memory  # noqa: E402
 import humemdb_pin  # noqa: E402
 import surreal_common  # noqa: E402
+import time_limits  # noqa: E402
 
 CLIENT_WAIT_S = surreal_common.REPLY_TIMEOUT_S  # the one wait of every served engine's client for one reply (#879): longer than the 300 s query limit plus the grace of the cap handler, so that an operation past the limit is `over cap` (the harness decides it, `lifecycle_kill.timed_reply`), never a client error
 
@@ -580,7 +581,9 @@ class SQLiteLife(LifeEngine):
     def _connect(self):
         import sqlean as sqlite3  # the pinned SQLite, sqlite_pin.py
 
-        cx = sqlite3.connect(os.path.join(self.path, self.FILE), isolation_level=None, timeout=60)
+        cx = sqlite3.connect(
+            os.path.join(self.path, self.FILE), isolation_level=None, timeout=time_limits.QUERY_LIMIT_S
+        )
         cx.execute("PRAGMA journal_mode=WAL")
         cx.execute(
             f"PRAGMA synchronous={SYNCHRONOUS[self.durability]}"
@@ -720,7 +723,9 @@ class HumemDBLife(SQLiteLife):
         import humemdb
 
         self.humemdb = humemdb
-        return humemdb.connect(os.path.join(self.path, self.FILE), durability=self.DURABILITY_ARG[self.durability])
+        return time_limits.humemdb_lock_wait(
+            humemdb.connect(os.path.join(self.path, self.FILE), durability=self.DURABILITY_ARG[self.durability])
+        )
 
     def open(self, create=False):
         info = super().open(create)
@@ -766,7 +771,7 @@ class ServedLife(LifeEngine):
     klass = "served"
     served = True
     IMAGE = ""
-    CONNECT_WAIT_S = 240  # the server may replay its log after a kill: the first answer waits for it, and the wait is the recovery time of the row
+    CONNECT_WAIT_S = time_limits.QUERY_LIMIT_S  # the server may replay its log after a kill: the first answer waits for it, and the wait is the recovery time of the row. One value for every database.
 
     @classmethod
     def container(cls, durability, mem_gb):
@@ -1176,8 +1181,16 @@ class RedisLife(ServedLife):
         import redis
 
         host, port = self.endpoint()
+        from redis.backoff import NoBackoff
+        from redis.retry import Retry
+
         cx = redis.Redis(
-            host=host, port=port, decode_responses=True, socket_connect_timeout=3, socket_timeout=CLIENT_WAIT_S
+            host=host,
+            port=port,
+            decode_responses=True,
+            socket_connect_timeout=3,
+            socket_timeout=CLIENT_WAIT_S,
+            retry=Retry(NoBackoff(), 0),
         )
         cx.ping()  # a server that loads its append-only file answers with a LOADING error until it has replayed it
         return cx
@@ -1384,7 +1397,7 @@ class MongoLife(ServedLife):
 
         host, port = self.endpoint()
         uri = f"mongodb://{host}:{port}/?directConnection=true"
-        cl = pymongo.MongoClient(uri, serverSelectionTimeoutMS=3000)
+        cl = pymongo.MongoClient(uri, serverSelectionTimeoutMS=3000, retryReads=False, retryWrites=False)
         try:
             if initiate:
                 try:
@@ -1398,7 +1411,13 @@ class MongoLife(ServedLife):
                 raise RuntimeError("not primary yet")
         finally:
             cl.close()
-        cl = pymongo.MongoClient(uri, serverSelectionTimeoutMS=60000, socketTimeoutMS=CLIENT_WAIT_S * 1000)
+        cl = pymongo.MongoClient(
+            uri,
+            serverSelectionTimeoutMS=60000,
+            socketTimeoutMS=CLIENT_WAIT_S * 1000,
+            retryReads=False,
+            retryWrites=False,
+        )
         cl.admin.command("ping")
         if cl.topology_description.logical_session_timeout_minutes is None:
             cl.close()
@@ -2016,7 +2035,9 @@ class Neo4jLife(_BoltOps, ServedLife):
 
     def _settle(self, create):
         if create:
-            self._q("CALL db.awaitIndexes(300)")  # an index is built in the background: the setup waits for it
+            self._q(
+                f"CALL db.awaitIndexes({time_limits.INDEX_WAIT_S})"
+            )  # an index is built in the background: the setup waits for it
 
     def version(self):
         return (
@@ -2113,7 +2134,6 @@ class ArangoLife(ServedLife):
     ATTRS = ("court_full_name", "court_jurisdiction", "court_type", "date_filed")
     SYNC = {"bounded": False, "strict": True}
     INTERVAL_MS = 100
-    CONNECT_WAIT_S = 150
     CLASS_SETTINGS = {
         "bounded": {"waitForSync": False, "rocksdb.sync-interval": INTERVAL_MS},
         "strict": {"waitForSync": True, "rocksdb.sync-interval": INTERVAL_MS},
@@ -2189,10 +2209,10 @@ class ArangoLife(ServedLife):
         )
 
     def _connect(self):
-        from arango import ArangoClient
+        import arango_common
 
         host, port = self.endpoint()
-        cl = ArangoClient(hosts=f"http://{host}:{port}", request_timeout=CLIENT_WAIT_S)
+        cl = arango_common.client(f"http://{host}:{port}", CLIENT_WAIT_S)
         sysdb = cl.db("_system", username="root", password=ARANGO_PASSWORD, verify=True)
         sysdb.version()
         return cl, sysdb
@@ -2583,7 +2603,6 @@ class ArcadeLife(_ArcadeOps, ServedLife):
     IMAGE = ARCADE_IMAGE
     ARCADEDB_BUILD = "jvm"
     FORM = "server"
-    CONNECT_WAIT_S = 200
 
     @classmethod
     def container(cls, durability, mem_gb):
@@ -2805,7 +2824,6 @@ class QdrantLife(ServedLife):
     NO_TXN = True
     has_vector = True
     vector_note = ""
-    CONNECT_WAIT_S = 240
     CLASS_SETTINGS = {
         "wal_capacity_mb": 32,
         "wal_segments_ahead": 0,
@@ -2832,6 +2850,7 @@ class QdrantLife(ServedLife):
                 "QDRANT__STORAGE__SNAPSHOTS_PATH": "/qdrant/storage/snapshots",
                 "QDRANT__STORAGE__TEMP_PATH": "/qdrant/storage/tmp",
                 "QDRANT__TELEMETRY_DISABLED": "true",
+                **time_limits.QDRANT_SERVER_ENV,
             },
             "args": [],
         }
@@ -2866,7 +2885,7 @@ class QdrantLife(ServedLife):
             )
         print(f"[probe] {self.key} {key}: {self.FORMS[key]}", file=sys.stderr, flush=True)
 
-    def _wait_green(self, wait_s=180):
+    def _wait_green(self, wait_s=time_limits.INDEX_WAIT_S):
         end = time.monotonic() + wait_s
         while time.monotonic() < end:
             if all(str(self.cl.get_collection(c).status).lower().endswith("green") for c in ("cases", "ledger")):

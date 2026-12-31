@@ -98,7 +98,9 @@ class TextMongoText(te.TextMixin, tl.Engine):
         import pymongo
         from pymongo import WriteConcern
 
-        self.cl = self.cx = pymongo.MongoClient(f"mongodb://127.0.0.1:{self.port}/?directConnection=true")
+        self.cl = self.cx = pymongo.MongoClient(
+            f"mongodb://127.0.0.1:{self.port}/?directConnection=true", retryReads=False, retryWrites=False
+        )
         self.db = self.cl[DBNAME]
         self.coll = self.db.get_collection(COLL, write_concern=WriteConcern(w=1, j=(self.durability == bc.STRICT)))
 

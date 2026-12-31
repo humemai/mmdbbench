@@ -132,6 +132,8 @@ def cmd_cell(a):
     run's row as `over cap`. A run whose store build passed the load cap writes that row at once and opens nothing."""
     containers.install_term_handlers()  # the driver ends a `repeat` run with SIGTERM: the engine must still be closed (containers.py)
     core = limits.core
+    if getattr(a, "out", None):
+        os.environ.setdefault("VECLANE_SERVER_LOG", os.path.abspath(a.out) + ".server.log")
     if a.store_root:
         rec = limits.over_cap_record(a.workdir, limits.load_name(a.arm, a.dataset))
         if rec:

@@ -131,6 +131,8 @@ def start(eng, vols, prefix):
     eng.cl = pymongo.MongoClient(
         f"mongodb://{USER}:{PASSWORD}@127.0.0.1:{eng.port}/?directConnection=true&authSource=admin",
         serverSelectionTimeoutMS=60000,
+        retryReads=False,
+        retryWrites=False,
     )
     wait(lambda: bool(eng.cl.admin.command("hello").get("isWritablePrimary")), "a writable primary", 600)
 

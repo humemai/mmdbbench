@@ -173,11 +173,19 @@ class TsRedis(te.TsBase, tl.Engine):
             raise RuntimeError("docker run failed: " + r.stderr.strip()[:300])
         self.port = int(tl._sh("docker", "port", cname, "6379/tcp").stdout.split()[0].split(":")[-1])
         import redis
+        from redis.backoff import NoBackoff
+        from redis.retry import Retry
 
         deadline = time.time() + 600
         while True:
             try:
-                cx = redis.Redis(host="127.0.0.1", port=self.port, protocol=2, socket_timeout=time_limits.INDEX_WAIT_S)
+                cx = redis.Redis(
+                    host="127.0.0.1",
+                    port=self.port,
+                    protocol=2,
+                    socket_timeout=time_limits.INDEX_WAIT_S,
+                    retry=Retry(NoBackoff(), 0),
+                )
                 cx.ping()  # a server that loads its append-only file answers LOADING until it has replayed it
                 break
             except redis.exceptions.RedisError:

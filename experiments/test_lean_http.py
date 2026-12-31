@@ -8,7 +8,7 @@ connection answers a bound one-row read in 119 to 150 us where requests.Session 
 replaces requests must give every caller the same answers, so these tests run the two against a local server and compare what the lanes
 read: status, reason, headers, bytes, text, json(), the text of raise_for_status(), and the request each one SENDS (headers and body bytes, the
 chunked stream of an iterator body included). They also pin what keep-alive adds: one connection for many calls, a connection the server
-closed is replaced, a read that dies on a reused connection is retried once and a write never is, a timeout raises an OSError that is a
+closed is replaced, a request that dies on a reused connection is never sent again, a timeout raises an OSError that is a
 TimeoutError, and the choice of client (official driver or lean) is read from the session and recorded on the manifest.
 """
 
@@ -402,20 +402,13 @@ def test_a_connection_close_answer_is_followed_by_a_new_connection(server):
 
 
 @pytest.mark.parametrize("path, method", [("/drop-once-read", "GET"), ("/query/drop-once", "POST")])
-def test_a_read_that_dies_on_a_reused_connection_is_retried_once(server, path, method):
+def test_a_read_that_dies_on_a_reused_connection_fails_and_is_not_sent_again(server, path, method):
     lean, _ = both(server)
     assert lean.get(server.base + "/ok", timeout=5).status_code == 200  # makes the connection a reused one
-    r = lean.request(method, server.base + path, json={} if method == "POST" else None, timeout=5)
-    assert r.json() == {"result": ["answered"]}
-    assert server.counts[path] == 2
-
-
-def test_pilot_can_disable_replay_on_a_reused_connection(server):
-    lean = LH.LeanSession(retry_reused=False)
-    assert lean.get(server.base + "/ok", timeout=5).status_code == 200
     with pytest.raises(LH.ConnectionError):
-        lean.post(server.base + "/query/drop-once", json={}, timeout=5)
-    assert server.counts["/query/drop-once"] == 1
+        lean.request(method, server.base + path, json={} if method == "POST" else None, timeout=5)
+    assert server.counts[path] == 1
+    assert lean.get(server.base + "/ok", timeout=5).status_code == 200  # the next call opens a new connection
 
 
 @pytest.mark.parametrize("path", ["/drop-once-write", "/command/drop-once"])

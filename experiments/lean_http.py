@@ -25,9 +25,8 @@ that differs is `User-Agent`.
 WHAT DIFFERS ON PURPOSE: the exceptions are this module's (`HTTPError`, `ConnectionError`, `Timeout`, all `OSError` subclasses, as requests' are, and
 `Timeout` is a `TimeoutError` too); no lane catches a `requests` exception class by name (checked: every handler around these calls is `except
 Exception`, `BaseException`, or none). There are no redirects, cookies, proxies, or TLS verification options: the lanes need none of them, and a 3xx
-is returned as it is. A request that dies after it was sent on a reused connection (the server closed it at the same moment) is retried once ONLY
-when it is a read (a GET, or a POST to a `/query/` endpoint); a write raises `ConnectionError`, as requests' does, so a statement is
-never run twice. A request that dies while it is still being SENT (`BrokenPipeError`, `ConnectionResetError`: a server that refuses early answers and
+is returned as it is. A request that dies on a reused connection (the server closed it at the same moment) raises `ConnectionError`, as requests'
+does: it is never sent again, read or write, because no client resends a failed request (humemai/mmdbbench#174). A request that dies while it is still being SENT (`BrokenPipeError`, `ConnectionResetError`: a server that refuses early answers and
 closes) raises a `ConnectionError` that carries the status and the first 500 bytes of the answer the server had already sent, so a refusal
 says why (ArcadeDB 26.10.1's 100 MiB request-body limit looked like `[Errno 32] Broken pipe` until this).
 
@@ -226,17 +225,12 @@ def _early_answer(conn):
 
 
 # --------------------------------------------------------------------------------------------------------- session
-def _is_read(method, path):
-    return method == "GET" or "/query/" in path
-
-
 class LeanSession:
     """requests.Session's surface for the lanes, over one persistent http.client connection per (scheme, host, port)."""
 
     client_name = LEAN_NAME
 
-    def __init__(self, *, retry_reused=True):
-        self.retry_reused = retry_reused
+    def __init__(self):
         self.auth = None
         self._conns = {}
 
@@ -339,54 +333,43 @@ class LeanSession:
             body = data.encode("utf-8")
         else:
             body = data  # bytes, or an iterator of bytes (sent chunked)
-        replayable = body is None or isinstance(body, (bytes, bytearray))
         hdrs = self._headers(headers, json is not None, auth)
-        retried = False
-        while True:
-            conn, reused = self._conn_for(key, timeout)
-            conn.timeout = timeout
-            conn.sock.settimeout(timeout)
-            try:
-                conn.request(method, path, body=body, headers=hdrs)
-                resp = conn.getresponse()
-                raw = resp.read()
-            except socket.timeout as e:
-                self._drop(key)
-                raise Timeout(f"{method} {url} timed out after {timeout} s") from e
-            except (
-                http.client.RemoteDisconnected,
-                ConnectionResetError,
-                BrokenPipeError,
-                http.client.CannotSendRequest,
-                http.client.NotConnected,
-                http.client.BadStatusLine,
-            ) as e:
-                sent_but_unanswered = isinstance(
-                    e, (http.client.RemoteDisconnected, ConnectionResetError, http.client.BadStatusLine)
-                )
-                safe = replayable and (not sent_but_unanswered or _is_read(method, path))
-                if self.retry_reused and reused and not retried and safe:
-                    self._drop(key)
-                    retried = True
-                    continue
-                # Raising: first read the answer the server may already have given to a request that died while it was being SENT
-                # (see _early_answer). RemoteDisconnected and BadStatusLine come from the read itself, so there is nothing more to read.
-                early = None
-                if isinstance(e, (BrokenPipeError, ConnectionResetError)) and not isinstance(
-                    e, http.client.RemoteDisconnected
-                ):
-                    early = _early_answer(conn)
-                self._drop(key)
-                raise ConnectionError(
-                    f"{method} {url}: {e}" + (f" (the server had already answered {early})" if early else "")
-                ) from e
-            except OSError as e:
-                self._drop(key)
-                raise ConnectionError(f"{method} {url}: {e}") from e
-            if resp.will_close:
-                self._drop(key)
-            raw = _decode_body(raw, resp.getheader("Content-Encoding"))
-            return Response(resp.status, resp.reason, resp.msg, raw, url)
+        conn = self._conn_for(key, timeout)[0]
+        conn.timeout = timeout
+        conn.sock.settimeout(timeout)
+        try:
+            conn.request(method, path, body=body, headers=hdrs)
+            resp = conn.getresponse()
+            raw = resp.read()
+        except socket.timeout as e:
+            self._drop(key)
+            raise Timeout(f"{method} {url} timed out after {timeout} s") from e
+        except (
+            http.client.RemoteDisconnected,
+            ConnectionResetError,
+            BrokenPipeError,
+            http.client.CannotSendRequest,
+            http.client.NotConnected,
+            http.client.BadStatusLine,
+        ) as e:
+            # First read the answer the server may already have given to a request that died while it was being SENT
+            # (see _early_answer). RemoteDisconnected and BadStatusLine come from the read itself, so there is nothing more to read.
+            early = None
+            if isinstance(e, (BrokenPipeError, ConnectionResetError)) and not isinstance(
+                e, http.client.RemoteDisconnected
+            ):
+                early = _early_answer(conn)
+            self._drop(key)
+            raise ConnectionError(
+                f"{method} {url}: {e}" + (f" (the server had already answered {early})" if early else "")
+            ) from e
+        except OSError as e:
+            self._drop(key)
+            raise ConnectionError(f"{method} {url}: {e}") from e
+        if resp.will_close:
+            self._drop(key)
+        raw = _decode_body(raw, resp.getheader("Content-Encoding"))
+        return Response(resp.status, resp.reason, resp.msg, raw, url)
 
     def get(self, url, **kw):
         return self.request("GET", url, **kw)

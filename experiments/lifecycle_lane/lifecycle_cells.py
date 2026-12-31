@@ -170,7 +170,7 @@ class LifeHandle(tl.Engine):
         except BaseException:
             w.kill9()
             raise
-        rep = w.call({"cmd": "open", "create": create}, 300)
+        rep = w.call({"cmd": "open", "create": create}, kill.open_wait_s(create))
         if not rep.get("ok"):
             w.kill9()
             raise RuntimeError(rep.get("error"))

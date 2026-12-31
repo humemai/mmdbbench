@@ -221,12 +221,20 @@ def cmd_qualify(a):
         print(a.backend, "load over cap: no queries to check")
         return 0
     slot_path = p(a.work, f"qualify_{a.backend}.cap")
+    fpath = p(a.work, f"forms_{a.backend}.json")
+    scale = scale_tag(manifest_for(a)[0])
+    limit_s = core.load_cap_s(scale)
+    had = core.queries_on_file(fpath)
     return core.run_supervised(
         lambda: _qualify_once(a),
         slot_path,
         lambda slot, path: _record_killed(a, slot, path),
         on_fail=lambda slot, path: core.record_failed(
-            slot, path, p(a.work, f"forms_{a.backend}.json"), remove=_remove_server_detached, label=a.backend
+            slot, path, fpath, remove=_remove_server_detached, label=a.backend
+        ),
+        limit_s=limit_s,  # of this child: the kit starts the next one on exit 3
+        on_limit=lambda slot, path: core.end_check_over_limit(
+            slot, path, fpath, had, limit_s, a.work, a.backend, scale, remove=_remove_server_detached
         ),
     )
 
@@ -541,11 +549,16 @@ def cmd_readback(a):
     """For the engines that run in a container or a process of their own (`durability` traces the in-process ones): the class is applied at open and the settings are
     read back from the running engine, as the write rows carry them (#328, the `strict` read-back). Writes `capabilities_<backend>.json`, one entry per class."""
     os.makedirs(a.work, exist_ok=True)
+    scale = scale_tag(manifest_for(a)[0])
+    return core.check_supervised(a.work, "readback", a.backend, scale, lambda: _readback_body(a))
+
+
+def _readback_body(a):
     out, bad_any = {}, False
     classes = [engines.CLASS_BOUNDED] + ([engines.CLASS_STRICT] if engines.ENGINES[a.backend].has_check_cell() else [])
     fpath = p(a.work, f"capabilities_{a.backend}.json")
     for cls in classes:
-        eng = make_engine(a.backend, a, cls)
+        eng = core.tracked(make_engine(a.backend, a, cls))
         run_dir = p(a.work, "run", f"readback-{a.backend}-{cls}")
         try:
             eng.open(p(a.work, "store", a.backend), run_dir, True)
@@ -570,9 +583,14 @@ def cmd_txncheck(a):
     """Untimed, for the classes that have a transaction and say `TXN_CHECK` (#547): a read_modify_write whose second write fails must leave no partial write. Opens a copy of the loaded
     engine (as `readback` does), runs `cells.rollback_check` on the first key of the workset, and writes `capabilities_<backend>.txn.json` (status ok or error)."""
     os.makedirs(a.work, exist_ok=True)
+    scale = scale_tag(manifest_for(a)[0])
+    return core.check_supervised(a.work, "txncheck", a.backend, scale, lambda: _txncheck_body(a))
+
+
+def _txncheck_body(a):
     cls = engines.ENGINES[a.backend]
     out = {}
-    eng = make_engine(a.backend, a, engines.CLASS_BOUNDED)
+    eng = core.tracked(make_engine(a.backend, a, engines.CLASS_BOUNDED))
     try:
         if not cls.has_txn:
             out["transaction_rollback"] = {"status": "error", "error": "the class says it has no transaction"}
@@ -596,6 +614,10 @@ def cmd_txncheck(a):
 def cmd_durability(a):
     """Untimed: per class, the setting read back from the opened engine and the durability calls per commit under a tracer (design 3.0). In-process engines."""
     os.makedirs(a.work, exist_ok=True)
+    return core.check_supervised(a.work, "durability", a.backend, None, lambda: _durability_body(a))
+
+
+def _durability_body(a):
     out = cells.durability_check(a.backend, a.cpus, a.work, a.commits)
     json.dump(out, open(p(a.work, f"durability_{a.backend}.json"), "w"), indent=1, default=str)
     return (

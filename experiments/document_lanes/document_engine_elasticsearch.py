@@ -411,7 +411,13 @@ class DocElasticsearch(de.DocBase, tl.Engine):
         r = tl.copy_volume(vol, self.run_vol, ES_IMAGE, self.mem_gb, user="root")
         self.clone_checked(r)
         es = self._start(self.run_vol)
-        es.cluster.health(index=f"{INDEX},{LOOKUP}", wait_for_status="green", timeout="120s")
+        health = es.options(request_timeout=time_limits.INDEX_WAIT_S + 30).cluster.health(
+            index=f"{INDEX},{LOOKUP}", wait_for_status="green", timeout=f"{time_limits.INDEX_WAIT_S}s"
+        )
+        if health["timed_out"]:
+            raise RuntimeError(
+                f"Elasticsearch did not become green in {time_limits.INDEX_WAIT_S} s: {health['status']}"
+            )
         # the class of the cell, set explicitly on the open index and read back by `settings()` (design 3.0)
         es.indices.put_settings(index=INDEX, settings=dict(self.CLASS_SETTINGS[self.durability]))
 

@@ -17,7 +17,7 @@ import multiprocessing
 import os
 import pickle
 import queue
-import statistics
+import re
 import threading
 import time
 import types
@@ -25,17 +25,19 @@ from multiprocessing import connection
 
 import memory_peak
 
-# How many clients the extra cells of the table, document, vector and text lanes run, and the end of their workload ids (`point_read.8clients`).
-CLIENTS = 8
-SUFFIX = f".{CLIENTS}clients"
+# The throughput cells of the table, document and text lanes run at these counts through this module, one client included, so that they are like for like
+# (#1065); the count ends their workload id (`point_read.1clients`). The CPU and memory of a test do not grow with the count.
+CLIENT_COUNTS = (1, 2, 4)
+_SUFFIX = re.compile(r"\.(\d+)clients$")
 MODES = ("processes", "threads")
 # A write that keeps being refused is an error of the cell, not a longer wait. The back-off doubles from 1 ms up to 100 ms.
-MAX_DISTINCT = 8  # distinct answers of one operation that are kept for the check after the clock
+MAX_DISTINCT = 64  # distinct answers of one operation that are kept for the check after the clock; a read with more is not checked, so no figure
 MAX_RETRIES = 200
 BACKOFF_S, BACKOFF_MAX_S = 0.001, 0.1
 # A short operation takes microseconds, so one pass over a lane's operation list would be over before eight clients had all started. Each client instead goes
 # round its own part of the list until this much time has passed (and at least once), the same for every engine. `MMDB_CLIENTS_RUN_S` changes it for a smoke.
-RUN_S = 10.0
+RUN_S = 60.0  # docs/decisions.md, 2026-12-31
+WARMUP_S = 10.0  # at least this long, and at least one pass of the client's share; never longer than the window, so a smoke stays short
 RUN_ENV = "MMDB_CLIENTS_RUN_S"
 
 LATENCY_NOTE = (
@@ -46,11 +48,29 @@ EMBEDDED_CORES_NOTE = "the clients and the engine are in one application and sha
 SERVED_CORES_NOTE = "the clients run on the same cpus as the server; the client processes and each server container have a CPU quota of the cell's cores each"
 
 
+def with_clients(workload, clients):
+    """The workload id of the cell of `workload` with that many clients."""
+    return f"{workload}.{clients}clients"
+
+
+def counted(workload):
+    """Whether the workload id names a number of clients: such a cell runs through `run`, at 1 client as at 4."""
+    return bool(_SUFFIX.search(workload))
+
+
 def split(workload):
     """(workload without the client suffix, number of clients) of a cell's workload id."""
-    if workload.endswith(SUFFIX):
-        return workload[: -len(SUFFIX)], CLIENTS
-    return workload, 1
+    m = _SUFFIX.search(workload)
+    return (workload[: m.start()], int(m[1])) if m else (workload, 1)
+
+
+def announce(row, clients, mode):
+    """Put the client count and mode on the row and publish it again, before any client starts: the driver completes the published row when it ends a run that
+    hangs, and the row of such a run has to say how its clients ran."""
+    import table_core
+
+    row.update(clients=clients, client_mode=mode)
+    table_core.publish_cap_row(row)
 
 
 def percentile(xs, q):
@@ -235,7 +255,24 @@ def _one(session, x):
         delay = min(delay * 2, BACKOFF_MAX_S)
 
 
-def _client(t, opener, warm, timed, start, go, release, failed, out, cap, run_s, variants, interrupted=None):
+def _client(
+    t,
+    opener,
+    warm,
+    timed,
+    start,
+    go,
+    release,
+    failed,
+    out,
+    cap,
+    deadline,
+    run_s,
+    variants,
+    keep_all,
+    one_pass,
+    interrupted=None,
+):
     session = None
     try:
         if cap:
@@ -247,19 +284,33 @@ def _client(t, opener, warm, timed, start, go, release, failed, out, cap, run_s,
         session = factory(**kwargs)
         out.put(("open", t))
         wait_at(start, failed)  # every session is open
-        warmed = []
-        for x in warm:
+        # the warm-up: one pass of the client's share, then round again until `WARMUP_S` has passed (`run_s=0`, a fixed list of transactions: one pass)
+        warmed, warm_other, warm_ops = [], {}, 0
+        unchecked = 0  # answers that differ from every kept one once `MAX_DISTINCT` are kept
+        every, warm_every = [], []  # `keep_all`: [(position in the client's share, answer)] of every operation
+        warm_end = time.monotonic() + min(WARMUP_S, run_s)
+        while warm and (warm_ops < len(warm) or time.monotonic() < warm_end):
             if interrupted is not None and interrupted.is_set():
                 raise PeerFailed("warm-up interrupted")
+            k = warm_ops % len(warm)
             with guard(), _pilot_guard():
-                warmed.append(_one(session, x[0] if variants else x)[0])
+                answer = _one(session, warm[k][0] if variants else warm[k])[0]
+            if keep_all:
+                warm_every.append((k, answer))
+            elif warm_ops < len(warm):
+                warmed.append(answer)
+            else:
+                unchecked += _keep(
+                    warmed[k], warm_other, k, answer
+                )  # a later pass that answers differently is checked too
+            warm_ops += 1
         out.put(("ready", t))
         wait_at(go, failed)  # the warm-up is over for every client and the parent has marked the start, then the clock
         lat, first, other, retries = array.array("d"), {}, {}, 0
         t_first = time.monotonic()  # CLOCK_MONOTONIC is shared by the processes of one host
-        deadline = t_first + run_s
         i, n = 0, len(timed)
-        while n and (i < n or time.monotonic() < deadline):
+        # `deadline` is the one end of the window of all clients: a client that wakes late starts no operation after it (a first pass that is owed runs whole)
+        while n and ((one_pass and i < n) or time.monotonic() < deadline.value):
             if interrupted is not None and interrupted.is_set():
                 raise PeerFailed("driver interrupted")
             k = i % n
@@ -271,12 +322,12 @@ def _client(t, opener, warm, timed, start, go, release, failed, out, cap, run_s,
             lat.append(tm.seconds)
             retries += r
             # the distinct answers of an operation are kept, up to MAX_DISTINCT: enough to check them without holding millions of rows
-            if k not in first:
+            if keep_all:
+                every.append((k, answer))
+            elif k not in first:
                 first[k] = answer
-            elif not _same(first[k], answer):
-                seen = other.setdefault(k, [])
-                if len(seen) < MAX_DISTINCT - 1 and not any(_same(a, answer) for a in seen):
-                    seen.append(answer)
+            else:
+                unchecked += _keep(first[k], other, k, answer)
             i += 1
         t_last = time.monotonic()
         out.put(("done", len(lat)))
@@ -288,7 +339,22 @@ def _client(t, opener, warm, timed, start, go, release, failed, out, cap, run_s,
             first = {k: finish(v) for k, v in first.items()}
             other = {k: [finish(v) for v in vs] for k, vs in other.items()}
             warmed = [finish(v) for v in warmed]
-        result = {"t_first": t_first, "t_last": t_last, "lat": lat, "first": first, "other": other, "warmed": warmed}
+            warm_other = {k: [finish(v) for v in vs] for k, vs in warm_other.items()}
+            every = [(k, finish(v)) for k, v in every]
+            warm_every = [(k, finish(v)) for k, v in warm_every]
+        result = {
+            "t_first": t_first,
+            "t_last": t_last,
+            "lat": lat,
+            "first": first,
+            "other": other,
+            "warmed": warmed,
+            "warm_other": warm_other,
+            "unchecked": unchecked,
+            "warm_ops": warm_ops,
+            "every": every,
+            "warm_every": warm_every,
+        }
         out.put((t, {**result, "retries": retries}))
     except BaseException as e:
         out.put(
@@ -314,17 +380,29 @@ def _same(a, b):
         return repr(a) == repr(b)
 
 
+def _keep(first, other, k, answer):
+    """Keep `answer` of operation `k` in `other[k]` when it differs from `first` and from those kept. Returns 1 when it differs but there is no room left."""
+    if _same(first, answer) or any(_same(a, answer) for a in other.get(k, ())):
+        return 0
+    seen = other.setdefault(k, [])
+    if len(seen) >= MAX_DISTINCT - 1:
+        return 1
+    seen.append(answer)
+    return 0
+
+
 def _process_entry(parent_pid, *args):
     threading.Thread(target=watch_parent, args=(parent_pid,), daemon=True).start()
     _client(*args)
 
 
 class _Window:
-    """The gates of the 8 clients and their timed window, seen from the parent: it releases them when every session is open and again when every one has warmed up,
+    """The gates of the clients and their timed window, seen from the parent: it releases them when every session is open and again when every one has warmed up,
     and marks the cell's meter (#901) from that second release to the last client's end, with the operations of all clients together. The meter reads the client scope's `cpu.stat`, which holds the client processes; without a scope its
     fallback (`getrusage` of this process) does not see them while they live, so clients that are processes then get no CPU figure."""
 
-    def __init__(self, clients, mode, start, go, release, failed):
+    def __init__(self, clients, mode, start, go, release, failed, deadline=None, run_s=0.0):
+        self.deadline, self.run_s = deadline, run_s  # None: a lane whose clients run a fixed list under its own limits
         self.clients, self.start, self.go, self.release, self.abort = clients, start, go, release, failed
         meter = memory_peak.METER
         self.marked = meter is not None and (mode == "threads" or bool(meter.client_dir))
@@ -342,6 +420,8 @@ class _Window:
             if self.ready == self.clients and not self.failed:
                 if self.marked:
                     memory_peak.window_mark("start")
+                if self.deadline is not None:  # CLOCK_MONOTONIC is shared by the processes of one host
+                    self.deadline.value = time.monotonic() + self.run_s
                 self._open(self.go)
         elif kind == "done":
             self.done, self.ops = self.done + 1, self.ops + value
@@ -375,7 +455,7 @@ def run_seconds():
     return float(v) if v else RUN_S
 
 
-def deal(items, clients=CLIENTS):
+def deal(items, clients):
     """Item i goes to client i % clients, in order."""
     return [list(items[t::clients]) for t in range(clients)]
 
@@ -407,14 +487,16 @@ def picklable_state(eng):
 
 
 class FormSession:
-    """One client of a lane that calls a form of the engine by name on prepared arguments (document, text)."""
+    """One client of a lane that calls a form of the engine by name on prepared arguments (document, text). `call(eng, form, *args)`, a module-level function,
+    replaces the lookup by name for a lane with forms that are not methods of the engine."""
 
-    def __init__(self, eng, form, workload=None):
-        self.eng, self.form, self.workload = eng, form, workload
-        self.call = getattr(eng, form)
+    def __init__(self, eng, form, workload=None, call=None):
+        self.eng, self.form, self.workload, self.call = eng, form, workload, call
 
     def op(self, args):
-        return self.call(*args)
+        if self.call:
+            return self.call(self.eng, self.form, *args)
+        return getattr(self.eng, self.form)(*args)
 
     def finish(self, answer):
         normalize = getattr(self.eng, "normalize", None)
@@ -428,35 +510,54 @@ class FormSession:
         self.eng.client_close()
 
 
-def process_form_client(module, backend, ctor, state, writes, form, workload):
+def process_form_client(module, backend, ctor, state, writes, form, workload, call=None):
     import importlib
 
     eng = importlib.import_module(module).ENGINES[backend](**ctor)
     eng.__dict__.update(state)
     eng.client_connect(writes)
-    return FormSession(eng, form, workload)
+    return FormSession(eng, form, workload, call)
 
 
-def thread_form_client(engine, form, workload):
-    return FormSession(engine.client_thread_copy(), form, workload)
+def thread_form_client(engine, form, workload, call=None):
+    return FormSession(engine.client_thread_copy(), form, workload, call)
 
 
-def form_opener(eng, module, form, workload, writes):
+def form_opener(eng, module, form, workload, writes, call=None):
     """(client mode, opener) for `run` on an engine object of a lane."""
     mode = eng.client_mode(writes)
     if mode == "threads":
-        return mode, (thread_form_client, {"engine": eng, "form": form, "workload": workload})
+        return mode, (thread_form_client, {"engine": eng, "form": form, "workload": workload, "call": call})
     ctor = {"cpus": eng.cpus, "mem_gb": eng.mem_gb, "durability": eng.durability}
     kwargs = {"module": module, "backend": eng.name, "ctor": ctor, "state": eng.client_state()}
-    return mode, (process_form_client, {**kwargs, "writes": writes, "form": form, "workload": workload})
+    return mode, (process_form_client, {**kwargs, "writes": writes, "form": form, "workload": workload, "call": call})
 
 
-def run(opener, warm, timed, mode="processes", cap=False, clients=CLIENTS, run_s=None, variants=False):
+def run(
+    opener,
+    warm,
+    timed,
+    mode="processes",
+    cap=False,
+    *,
+    clients,
+    run_s=None,
+    variants=False,
+    keep_all=False,
+    one_pass=True,
+    reads=False,
+):
     """`warm` and `timed` are the lane's own operation lists; they are dealt to the clients in turn. Returns a dict: `ops`, `wall_s`, `ops_per_s`, `median_ms`,
     `p99_ms` (None under 1,000 operations), `retries`, `per_client`, `answers` ([(position in `timed`, answer)]: every operation that ran, once, and once more
     where a later run of it answered differently), `warm_answers` ([(position in `warm`, answer)]) and `runs` (how often each timed operation ran). With
     `variants`, an operation is a sequence of argument lists and each round of a client takes the next one, so that a repeated write changes the record again
-    (an identical update is a no-op in several engines); warm-up takes the first."""
+    (an identical update is a no-op in several engines); warm-up takes the first. With `keep_all`, `answers` and `warm_answers` hold the answer of every run of
+    every operation (a lane that counts what the database did). Without `one_pass`, the window ends at its time even where a client has not been through its
+    share (a share that is a long stream and not a list of cases that must all be answered).
+
+    With `reads`, the lane checks the answers themselves: no measured operation starts after the window (the warm-up still goes through the whole share, so
+    every operation has an answer), and an operation with more than `MAX_DISTINCT` different answers is a `ClientError`, since not all of them can be checked."""
+    one_pass = one_pass and not reads
     run_s = run_seconds() if run_s is None else run_s
     if mode not in MODES:
         raise ValueError(f"client mode {mode!r}: one of {', '.join(MODES)}")
@@ -465,11 +566,28 @@ def run(opener, warm, timed, mode="processes", cap=False, clients=CLIENTS, run_s
         out = queue.Queue()
         start, go, release = (threading.Semaphore(0) for _ in range(3))
         failed = types.SimpleNamespace(value=0)
+        deadline = types.SimpleNamespace(value=0.0)
         interrupted = threading.Event()
         workers = [
             threading.Thread(
                 target=_client,
-                args=(t, opener, warm_parts[t], parts[t], start, go, release, failed, out, cap, run_s, variants),
+                args=(
+                    t,
+                    opener,
+                    warm_parts[t],
+                    parts[t],
+                    start,
+                    go,
+                    release,
+                    failed,
+                    out,
+                    cap,
+                    deadline,
+                    run_s,
+                    variants,
+                    keep_all,
+                    one_pass,
+                ),
                 kwargs={"interrupted": interrupted},
             )
             for t in range(clients)
@@ -479,6 +597,7 @@ def run(opener, warm, timed, mode="processes", cap=False, clients=CLIENTS, run_s
         out = pipes(ctx, clients)
         start, go, release = (ctx.Semaphore(0) for _ in range(3))
         failed = ctx.RawValue("b", 0)
+        deadline = ctx.RawValue("d", 0.0)
         workers = [
             ctx.Process(
                 target=_process_entry,
@@ -494,14 +613,17 @@ def run(opener, warm, timed, mode="processes", cap=False, clients=CLIENTS, run_s
                     failed,
                     out[t][1],
                     cap,
+                    deadline,
                     run_s,
                     variants,
+                    keep_all,
+                    one_pass,
                 ),
                 daemon=True,
             )
             for t in range(clients)
         ]
-    window = _Window(clients, mode, start, go, release, failed)
+    window = _Window(clients, mode, start, go, release, failed, deadline, run_s)
     try:
         results = collect(workers, out, window.fail, window.note)
     except BaseException:
@@ -525,24 +647,39 @@ def run(opener, warm, timed, mode="processes", cap=False, clients=CLIENTS, run_s
         if wrong is not None:
             raise WrongAnswer(wrong["error"])
         raise ClientError(next((r for r in errors if not r["secondary"]), errors[0])["error"])
+    unchecked = sum(r["unchecked"] for r in results.values())
+    if reads and unchecked:
+        raise ClientError(
+            f"{unchecked} answers could not be checked: more than {MAX_DISTINCT} different answers to one operation"
+        )
     answers = [(t + k * clients, a) for t in range(clients) for k, a in results[t]["first"].items()]
     answers += [(t + k * clients, a) for t in range(clients) for k, vs in results[t]["other"].items() for a in vs]
     warm_answers = [(t + k * clients, a) for t in range(clients) for k, a in enumerate(results[t]["warmed"])]
+    warm_answers += [
+        (t + k * clients, a) for t in range(clients) for k, vs in results[t]["warm_other"].items() for a in vs
+    ]
+    if keep_all:
+        answers = [(t + k * clients, a) for t in range(clients) for k, a in results[t]["every"]]
+        warm_answers = [(t + k * clients, a) for t in range(clients) for k, a in results[t]["warm_every"]]
     runs = [0] * len(timed)
     for t in range(clients):
         done, size = len(results[t]["lat"]), len(parts[t])
         for k in range(size):
             runs[t + k * clients] = (done - k + size - 1) // size
-    lat = sorted(x * 1000 for r in results.values() for x in r["lat"])
+    lat = _merged([r["lat"] for r in results.values()])  # in seconds, sorted
     wall = max(r["t_last"] for r in results.values()) - min(r["t_first"] for r in results.values())
     ops = len(lat)
     return {
+        "clients": clients,
+        "warm_ops": sum(
+            r["warm_ops"] for r in results.values()
+        ),  # every warm-up operation: a write lane counts them in the final state
         "ops": ops,
         "wall_s": wall,
         "ops_per_s": ops / wall if wall > 0 else None,
-        "median_ms": statistics.median(lat) if lat else None,
-        "p95_ms": percentile(lat, 0.95),
-        "p99_ms": percentile(lat, 0.99) if ops >= P99_MIN_OPS else None,
+        "median_ms": (lat[(ops - 1) // 2] + lat[ops // 2]) * 500 if ops else None,
+        "p95_ms": percentile(lat, 0.95) * 1000 if ops else None,
+        "p99_ms": percentile(lat, 0.99) * 1000 if ops >= P99_MIN_OPS else None,
         "retries": sum(r["retries"] for r in results.values()),
         "per_client": [len(results[t]["lat"]) for t in range(clients)],
         # A common driver interval includes waiting and scheduling. It does not show simultaneous execution.
@@ -557,11 +694,37 @@ def run(opener, warm, timed, mode="processes", cap=False, clients=CLIENTS, run_s
     }
 
 
+def run_reads(opener, args, mode, clients):
+    """Read-only operations with several clients, under the limit of one operation: each client warms on its share and then goes round it. With fewer operations
+    than clients (an analytical query has one, or a few), the list is repeated so that every client has one. The answers come back as
+    [(position in `args`, answer)] in `answers` and `warm_answers`."""
+    n = len(args)
+    dealt = args if n >= clients else args * clients
+    got = run(opener, dealt, dealt, mode, cap=True, clients=clients, reads=True)
+    for k in ("answers", "warm_answers"):
+        got[k] = [(i % n, a) for i, a in got[k]]
+    return got
+
+
+def _merged(parts):
+    """The latencies of all clients as one sorted array of 8 bytes each. A long window has tens of millions of them on a fast engine, and a list of Python
+    floats of that size would be several GB inside the cell's memory limit."""
+    out = array.array("d")
+    for p in parts:
+        out.extend(p)
+    try:
+        import numpy
+    except ImportError:
+        return array.array("d", sorted(out))
+    numpy.frombuffer(out, dtype=numpy.float64).sort()  # in place
+    return out
+
+
 def row_fields(result, mode, embedded, answer_ok, note=""):
-    """The fields of an 8-client row."""
+    """The fields of a several-client row."""
     r = result
     return {
-        "clients": CLIENTS,
+        "clients": r["clients"],
         "client_mode": mode,
         "ops": r["ops"],
         "median_ms": r["median_ms"],
@@ -578,7 +741,3 @@ def row_fields(result, mode, embedded, answer_ok, note=""):
         "answer_note": note,
         "metrics": {"median_ms": r["median_ms"], "ops_per_s": r["ops_per_s"]},
     }
-
-
-def cannot_express(reason):
-    return {"outcome": "cannot express", "error": reason, "clients": CLIENTS, "metrics": {}}

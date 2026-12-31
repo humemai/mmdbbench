@@ -237,6 +237,9 @@ def verdicts(rows, classes=None, rule=None):
                 "index_mean": None,
                 "index_sd": None,
             }  # a censored, wrong or unrun cell: its outcome, no figure
+        mode = next((r["client_mode"] for r in rs if r.get("client_mode")), None)
+        if mode:
+            fig["client_mode"] = mode  # how the several clients of the cell ran (docs/multi-client.md)
         fig.update(
             {
                 "outcome": outcome,

@@ -56,10 +56,14 @@ For vectors, first reproduce the [single-client stream](streaming-vector.md). Re
 
 ## What counts as one client
 
+**One rule for every suite.** Each client is its own process with its own connection wherever the database allows it: every server, and every embedded engine that lets several processes open the same files. Clients are threads of one process only where the engine forces it (one process may open the store), each with its own connection or cursor where the library has one. Every row of a several-client test records which of the two it used (`client_mode`), and the results page shows it, since Python threads share one interpreter lock and that can hold a threaded engine back. Every database gets the same client counts and rules. A database that still cannot run a count after this setup keeps that count's outcome and reason on its row.
+
+The timed tests choose per engine class (`client_mode`): embedded ArcadeDB and embedded SurrealDB run threads, DuckDB runs processes for reads and threads for writes, and the other engines of the table, document, and text lanes run processes.
+
 A client issues one logical request, waits for its outcome, and then sends the next. Use a start barrier and independent connections to **one shared store**. Prepare the connections before the measurement window. Instrument the driver to confirm overlapping requests and flag a saturated driver.
 
 - **Server.** Each client owns a session with the same server instance. Keep the connection open. Record connection pool limits.
-- **Embedded.** Use a thread with its own supported connection or session. If the engine requires a shared database handle, share that handle and keep transaction state private. Use separate processes only where the engine supports that access to the same store. Record the execution model and check whether the language runtime serializes calls.
+- **Embedded.** Use separate processes where the engine supports several of them on the same store. Else use a thread with its own supported connection or session. If the engine requires a shared database handle, share that handle and keep transaction state private. Check whether the language runtime serializes calls.
 - **Single writer.** For example, two SQLite writers open independent connections to the same file. Include waiting for the writer lock in latency. Do not put an extra lock in the harness to hide contention. Record busy responses and failed commits. Where the engine cannot accept the requested clients, report the limitation.
 
 ## Single-container key-value pilot

@@ -1,6 +1,11 @@
 """Test setup shared by every test in this directory."""
 
+import os
+
 import pytest
+
+# A several-client cell goes round its operations for `client_runner.RUN_S`; a test needs one pass, not the registered window.
+os.environ.setdefault("MMDB_CLIENTS_RUN_S", "0.2")
 
 
 def pytest_configure(config):

@@ -487,7 +487,7 @@ def test_duckdb_and_ladybug_are_told_the_share_and_no_pass_lane_sets_redis_threa
             assert 'io-threads",' not in fh.read().replace("server.io-threads", ""), f
 
 
-def test_the_rows_of_the_lanes_are_split_into_one_client_and_8_client_parts():
+def test_the_rows_of_the_lanes_are_split_by_whether_the_cell_names_a_client_count():
     mixed = _mp()
 
     class Lane:
@@ -498,11 +498,11 @@ def test_the_rows_of_the_lanes_are_split_into_one_client_and_8_client_parts():
 
         def resume_rows(self, pass_id):
             base = {"backend": "sqlite", "lane": "key_value", "scale": "s", "durability_class": "-"}
-            return [{**base, "workload": "C.1clients"}, {**base, "workload": "C.8clients"}]
+            return [{**base, "workload": "D08"}, {**base, "workload": "C.1clients"}]
 
     got = mixed.rows_by_part([Lane()], "p")
-    assert [len(got["one-client rows"]), len(got["several-client rows"])] == [1, 1]
-    assert "8clients" in got["several-client rows"][0][0]
+    assert [len(got["one-after-another rows"]), len(got["client-count rows"])] == [1, 1]
+    assert "1clients" in got["client-count rows"][0][0]
 
 
 def test_a_queued_run_without_a_scope_records_no_quota(monkeypatch):

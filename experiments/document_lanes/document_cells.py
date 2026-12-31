@@ -316,8 +316,9 @@ def has_check_cell(backend, scale):
     )
 
 
-# The two cells that also run with eight clients (mmdbbench#898): read by key, and change by key (the partial update of top-level and nested fields).
-CLIENT_WORKLOADS = ("D01", "D04a")
+# The cells that also run with several clients (`client_runner.CLIENT_COUNTS`, mmdbbench#898, #1065): every read, analytical ones included, and change by key
+# (the partial update of top-level and nested fields).
+CLIENT_WORKLOADS = ("D01", *OLAP, "D04a")
 
 
 def cell_list(backends, scale):
@@ -326,21 +327,25 @@ def cell_list(backends, scale):
     out = []
     for b in backends:
         for w in OLTP_READ + OLAP:
-            out.append({"backend": b, "lane": BY_ID[w]["lane"], "scale": scale, "workload": w, "durability_class": "-"})
+            one = {"backend": b, "lane": BY_ID[w]["lane"], "scale": scale, "workload": w, "durability_class": "-"}
+            if (
+                w in OLAP
+            ):  # the cold time and the latency of one query after another; the counts below give the throughput
+                out.append(one)
             if w in CLIENT_WORKLOADS:
-                out.append({**out[-1], "workload": w + client_runner.SUFFIX})
+                out += [{**one, "workload": client_runner.with_clients(w, n)} for n in client_runner.CLIENT_COUNTS]
         for w in OLTP_WRITE:
-            out.append(
-                {
-                    "backend": b,
-                    "lane": LANE_OLTP,
-                    "scale": scale,
-                    "workload": w,
-                    "durability_class": tengines.CLASS_BOUNDED,
-                }
-            )
+            one = {
+                "backend": b,
+                "lane": LANE_OLTP,
+                "scale": scale,
+                "workload": w,
+                "durability_class": tengines.CLASS_BOUNDED,
+            }
             if w in CLIENT_WORKLOADS:
-                out.append({**out[-1], "workload": w + client_runner.SUFFIX})
+                out += [{**one, "workload": client_runner.with_clients(w, n)} for n in client_runner.CLIENT_COUNTS]
+            else:
+                out.append(one)
             if w == CHECK_WORKLOAD and has_check_cell(b, scale):
                 out.append(
                     {
@@ -488,8 +493,8 @@ def run_oltp(eng, cell, form, params, golden, insert_files, profile, row, loaded
     # The inputs of every operation are converted before the clock; the timed part is the form's call, and the answers are normalised after it.
     warm_args = [prepared(eng, wl, x) for x in warm]
     timed_args = [prepared(eng, wl, x) for x in timed]
-    if clients > 1:
-        return run_oltp_clients(eng, wl, form, params, golden, warm, timed, warm_args, timed_args, row)
+    if client_runner.counted(cell["workload"]):
+        return run_oltp_clients(eng, wl, form, params, golden, warm, timed, warm_args, timed_args, row, clients)
     lat, got_all = [], []
     for a in warm_args:
         with tcells.capped_op():
@@ -528,30 +533,54 @@ def run_oltp(eng, cell, form, params, golden, insert_files, profile, row, loaded
     return row
 
 
-def run_oltp_clients(eng, wl, form, params, golden, warm, timed, warm_args, timed_args, row):
-    """D01 or D04a with eight clients at the same time: the same operations, dealt to the clients, each going round its own part for the run time."""
+def run_oltp_clients(eng, wl, form, params, golden, warm, timed, warm_args, timed_args, row, clients):
+    """D01 or D04a with its number of clients at the same time: the same operations, dealt to the clients, each going round its own part for the run time."""
     writes = wl in WRITES
     mode, opener = client_runner.form_opener(eng, "document_engines", form, wl, writes)
+    client_runner.announce(row, clients, mode)
     if writes:
         # a client goes round its keys many times, and an update that sets the values a work already has is a no-op in several engines (MongoDB and
         # Elasticsearch say so): each round takes the other of two versions, the second with the count one higher
         others = [dict(op, cited_by_count=op["cited_by_count"] + 1) for op in timed]
         entries = [(a, prepared(eng, wl, b)) for a, b in zip(timed_args, others)]
-        many = client_runner.run(opener, [(a,) for a in warm_args], entries, mode, cap=True, variants=True)
+        many = client_runner.run(
+            opener, [(a,) for a in warm_args], entries, mode, cap=True, clients=clients, variants=True
+        )
         # the keys are disjoint, so each key's last write is known: the state is that one, or an update was lost
         last = [b if n % 2 == 0 else a for a, b, n in zip(timed, others, many["runs"])]
         ok, note = check_state(eng, wl, params, golden, warm + last, None, [])
     else:
-        many = client_runner.run(opener, warm_args, timed_args, mode, cap=True)
+        many = client_runner.run(opener, warm_args, timed_args, mode, cap=True, clients=clients, reads=True)
         got = [(warm[i], r) for i, r in many["warm_answers"]] + [(timed[i], r) for i, r in many["answers"]]
         bad = [k for k, r in got if not data.equal(r, golden[k])]
         ok, note = not bad, (f"{len(bad)} answers differ from the loaded record" if bad else "")
-    row.update({"warm_ops": len(warm), **client_runner.row_fields(many, mode, eng.klass == "in-process", ok, note)})
+    row.update(
+        {"warm_ops": many["warm_ops"], **client_runner.row_fields(many, mode, eng.klass == "in-process", ok, note)}
+    )
+    return row
+
+
+def run_olap_clients(eng, wl, clients, form, params, row, on_cap):
+    """An analytical query with several clients at the same time, every distinct answer checked after the clock."""
+    exp = params["expected"][wl]
+    args = [prepared(eng, wl, b) for b in params[wl]]
+    mode, opener = client_runner.form_opener(eng, "document_engines", form, wl, False)
+    client_runner.announce(row, clients, mode)
+    try:
+        many = client_runner.run_reads(opener, args, mode, clients)
+    except tcells.OpOverCap:
+        on_cap(time.perf_counter())  # the lane's own over-cap row
+        raise
+    bad = [i for i, r in many["warm_answers"] + many["answers"] if not data.equal(answer_of(eng, wl, r), exp[i])]
+    note = f"{len(bad)} answers differ from the expected result" if bad else ""
+    row.update({"bindings": len(exp), **client_runner.row_fields(many, mode, eng.klass == "in-process", not bad, note)})
     return row
 
 
 def run_olap(eng, cell, form, params, row, on_cap, cap_s=core.CAP_S, w=core.W_TIMED):
-    wl = cell["workload"]
+    wl, clients = client_runner.split(cell["workload"])
+    if client_runner.counted(cell["workload"]):
+        return run_olap_clients(eng, wl, clients, form, params, row, on_cap)
     binds, exp = params[wl], params["expected"][wl]
     args = [prepared(eng, wl, b) for b in binds]  # converted before the clock
 

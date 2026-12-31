@@ -227,6 +227,7 @@ def test_key_value_replay_failure_after_the_cap_is_over_cap(monkeypatch, seconds
 
 class _TableEng:
     ph = "?"
+    klass = "in-process"
 
     def __init__(self, op):
         self.op = op
@@ -236,16 +237,38 @@ class _TableEng:
             return self.op()
         return [(1, 1, 1)]
 
+    # the point reads run through `client_runner`, here as one client that is a thread
+    def client_mode(self, writes):
+        return "threads"
+
+    def client_thread_copy(self):
+        return self
+
+    def client_close(self):
+        pass
+
+    def is_conflict(self, exc):
+        return False
+
+
+def _point_read(eng, monkeypatch):
+    """The one-client point-read cell over a short window (`_Clock` moves perf_counter only, so each read takes the seconds it adds)."""
+    import client_runner
+    import table_cells
+
+    monkeypatch.setenv(client_runner.RUN_ENV, "0.2")
+    cell = {"workload": "point_read.1clients"}
+    return table_cells.run_oltp(eng, cell, {"point_read": ([1], [2])}, {})
+
 
 @pytest.mark.parametrize("seconds,expected", [(310, "OpOverCap"), (10, "RuntimeError")])
 def test_table_oltp_failure_after_the_cap_is_over_cap(monkeypatch, seconds, expected):
-    import table_cells
-
     clock = _Clock(monkeypatch)
     eng = _TableEng(_op(clock, seconds, fail=True))
     with pytest.raises(Exception) as e:
-        table_cells.run_oltp(eng, {"workload": "point_read"}, {"point_read": ([1], [2])}, {})
-    assert type(e.value).__name__ == expected
+        _point_read(eng, monkeypatch)
+    # a client's failure that is not over the cap reaches the lane as a ClientError that names it
+    assert (type(e.value).__name__ if expected == "OpOverCap" else str(e.value).split(":")[0]) == expected
 
 
 def test_table_oltp_late_success_is_over_cap(monkeypatch):
@@ -254,7 +277,7 @@ def test_table_oltp_late_success_is_over_cap(monkeypatch):
     clock = _Clock(monkeypatch)
     eng = _TableEng(_op(clock, 310))
     with pytest.raises(table_cells.OpOverCap):
-        table_cells.run_oltp(eng, {"workload": "point_read"}, {"point_read": ([1], [2])}, {})
+        _point_read(eng, monkeypatch)
 
 
 @pytest.mark.parametrize("seconds,expected", [(310, "OpOverCap"), (10, "RuntimeError")])
@@ -404,7 +427,7 @@ def test_table_and_document_record_the_checked_duration(monkeypatch):
 
     clock = _Clock(monkeypatch)
     eng = _TableEng(_op(clock, 299.9))
-    row = table_cells.run_oltp(eng, {"workload": "point_read"}, {"point_read": ([1], [2])}, {})
+    row = _point_read(eng, monkeypatch)
     assert row["metrics"]["median_ms"] == pytest.approx(299900.0)
     monkeypatch.setattr(dc, "ops_of", lambda *a: ([1], [2]))
     monkeypatch.setattr(dc, "invoke", lambda eng, form, a: _op(clock, 300.1)())

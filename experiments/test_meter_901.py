@@ -260,6 +260,19 @@ class _FakeEngine:
     """Point reads cost nothing; the aggregates of `state()` (before and after the timed loop) burn 1 s of CPU each, like a scan of a big table."""
 
     ph = "?"
+    klass = "in-process"
+
+    def client_mode(self, writes):
+        return "threads"
+
+    def client_thread_copy(self):
+        return self
+
+    def client_close(self):
+        pass
+
+    def is_conflict(self, exc):
+        return False
 
     def fetch(self, sql, params=()):
         if "WHERE o_orderkey" in sql:
@@ -268,18 +281,21 @@ class _FakeEngine:
         return [(1.0, 1.0, 1.0)]
 
 
-def test_run_oltp_counts_only_the_timed_loop_not_the_state_scans_around_it():
+def test_run_oltp_counts_only_the_timed_loop_not_the_state_scans_around_it(monkeypatch):
+    # a short window after the warm-up pass: read from the process times, not from a cgroup that the other test workers share
+    monkeypatch.setenv("MMDB_CLIENTS_RUN_S", "0.1")
     sys.path.insert(0, os.path.join(os.path.dirname(__file__), "table_lanes"))
     import table_cells as tc
 
     m = mp.start_meter()
     try:
-        row = tc.run_oltp(_FakeEngine(), {"workload": "point_read"}, {"point_read": ([1, 2], list(range(3, 203)))}, {})
+        ws = {"point_read": ([1, 2], list(range(3, 203)))}
+        row = tc.run_oltp(_FakeEngine(), {"workload": "point_read.1clients"}, ws, {})
         f = m.cpu_fields()
-        assert row["ops"] == 200
+        assert row["ops"] >= 1 and row["warm_ops"] >= 2
         # each scan is 1 s, before and after the marks: one of them inside would pass the limit, a slow machine (0.09 s seen in CI) does not
         assert f["cpu_window_s"] < 0.5
-        assert f["cpu_ms_per_op"] == pytest.approx(f["cpu_window_s"] * 1000 / 200, rel=0.01)
+        assert f["cpu_ms_per_op"] == pytest.approx(f["cpu_window_s"] * 1000 / row["ops"], rel=0.01)
         assert f["cpu_window_wall_s"] < 0.9
     finally:
         m.stop()

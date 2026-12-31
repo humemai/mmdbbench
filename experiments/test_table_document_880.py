@@ -112,6 +112,21 @@ class _Orders:
     def rollback(self):
         pass
 
+    # one client in a thread, on this object
+    klass = "in-process"
+
+    def client_mode(self, writes):
+        return "threads"
+
+    def client_thread_copy(self):
+        return self
+
+    def client_close(self):
+        pass
+
+    def is_conflict(self, exc):
+        return False
+
 
 ORDER_1 = ("1", "7", "O", "100.50", "1995-01-01", "p", "c", "0", "x")
 ORDER_2 = ("2", "8", "F", "200.25", "1995-02-02", "p", "c", "0", "y")
@@ -122,15 +137,15 @@ def test_point_read_compares_the_row_with_the_file():
     good = _Orders(
         {1: (1, 7, "O", 100.5, "1995-01-01", "p", "c", 0, "x"), 2: (2, 8, "F", 200.25, "1995-02-02", "p", "c", 0, "y")}
     )
-    assert cells.run_oltp(good, {"workload": "point_read"}, ws, {})["answer_ok"] is True
+    assert cells.run_oltp(good, {"workload": "point_read.1clients"}, ws, {})["answer_ok"] is True
     wrong_row = _Orders(
         {1: (1, 7, "O", 100.5, "1995-01-01", "p", "c", 0, "x"), 2: (2, 9, "F", 200.25, "1995-02-02", "p", "c", 0, "y")}
     )
-    assert cells.run_oltp(wrong_row, {"workload": "point_read"}, ws, {})["answer_ok"] is False
+    assert cells.run_oltp(wrong_row, {"workload": "point_read.1clients"}, ws, {})["answer_ok"] is False
     short_row = _Orders({1: (1, 7, "O"), 2: (2, 8, "F", 200.25, "1995-02-02", "p", "c", 0, "y")})
-    assert cells.run_oltp(short_row, {"workload": "point_read"}, ws, {})["answer_ok"] is False
+    assert cells.run_oltp(short_row, {"workload": "point_read.1clients"}, ws, {})["answer_ok"] is False
     old = {"point_read": ([], [1, 2])}  # a work set from before the reference rows: counts only, and the note says so
-    row = cells.run_oltp(good, {"workload": "point_read"}, old, {})
+    row = cells.run_oltp(good, {"workload": "point_read.1clients"}, old, {})
     assert row["answer_ok"] is True and "not compared" in row["answer_note"]
 
 
@@ -609,7 +624,7 @@ def test_no_comparison_runs_while_the_point_read_clock_runs(monkeypatch):
     real_rows_equal = core.rows_equal
     monkeypatch.setattr(cells, "capped_op", watched)
     monkeypatch.setattr(core, "rows_equal", guarded)
-    assert cells.run_oltp(eng, {"workload": "point_read"}, ws, {})["answer_ok"] is True
+    assert cells.run_oltp(eng, {"workload": "point_read.1clients"}, ws, {})["answer_ok"] is True
 
 
 def test_a_row_with_extra_trailing_columns_passes_the_point_read():
@@ -617,9 +632,9 @@ def test_a_row_with_extra_trailing_columns_passes_the_point_read():
     eng = _Orders(
         {1: (1, 7, "O", 100.5, "1995-01-01", "p", "c", 0, "x", "<link>", "orders")}
     )  # a database whose `*` adds columns after the table's
-    assert cells.run_oltp(eng, {"workload": "point_read"}, ws, {})["answer_ok"] is True
+    assert cells.run_oltp(eng, {"workload": "point_read.1clients"}, ws, {})["answer_ok"] is True
     short = _Orders({1: (1, 7, "O")})
-    assert cells.run_oltp(short, {"workload": "point_read"}, ws, {})["answer_ok"] is False
+    assert cells.run_oltp(short, {"workload": "point_read.1clients"}, ws, {})["answer_ok"] is False
 
 
 class _Record:

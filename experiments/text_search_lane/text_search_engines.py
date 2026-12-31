@@ -649,6 +649,13 @@ class TextSQLite(TextMixin, tl.SQLiteEngine):
         self.cx.execute(f"INSERT INTO {v}(cmd, arg) VALUES('rebuild', '{{index:\"flat\", distance:\"cos\"}}')")
         self._vec_dim = dim
 
+    def client_connect(self, writes):
+        super().client_connect(writes)
+        if getattr(
+            self, "_vec_dim", None
+        ):  # the store of the hybrid class: every client's connection loads the extension too
+            self.reopen_vectors()
+
     def reopen_vectors(self):
         """A cell's fresh connection to the store: the `vec1` extension is loaded into it (the tables the load built are searched through it)."""
         from vector_lane import vec1_ext

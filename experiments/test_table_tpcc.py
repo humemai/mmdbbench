@@ -54,11 +54,15 @@ def test_the_tpcc_cells_are_off_by_default():
     assert [(c["backend"], c["workload"]) for c in on] == [
         (backend, workload)
         for backend in ("sqlite", "mongodb")
-        for workload in ("tpcc", "tpcc.4clients", "tpcc.16clients")
+        for workload in ("tpcc.1clients", "tpcc.2clients", "tpcc.4clients")
     ]
     assert all(cells.is_write(c) and core.store_name(c) == f"{c['backend']}.tpcc_small" for c in on)
     assert {c["scale"] for c in on} == {"tpcc_small"} and core.size_of_scale(tpcc.scale_of(100)) == "large"
-    assert [core.is_client_cell(core.cell_id(c)) for c in on] == [False, True, True] * 2
+    import mixed_pass
+
+    for c in on:  # every count, 1 included, runs in the same part of a mixed pass, so on the same CPU quota
+        cid = core.cell_id(c)
+        assert mixed_pass.in_part(cid, "clients") and not mixed_pass.in_part(cid, "one"), cid
 
 
 @pytest.mark.parametrize("over", ["sqlite", "sqlite.tpcc_large"])
@@ -106,7 +110,8 @@ def _open(loaded, tag):
 def test_a_cell_runs_the_mix_and_the_conditions_hold(loaded, clients):
     eng = _open(loaded, f"cell-{clients}")
     try:
-        row = tpcc.run_cell(eng, {"workload": tpcc.workload_of(clients)}, {}, transactions=200, warm=20)
+        cell = {"workload": tpcc.workload_of(clients)}
+        row = tpcc.run_cell(eng, cell, {}, transactions=200, warm=20, pilot=True)  # the fixed stream, each run once
         row.update(tpcc.verdict(eng, row.pop("pending_check")))
     finally:
         eng.close()
@@ -115,6 +120,27 @@ def test_a_cell_runs_the_mix_and_the_conditions_hold(loaded, clients):
     assert all(row["transactions"][t]["count"] == n * 2 for t, n in tpcc.MIX.items())
     tails = [row, *row["transactions"].values()]  # 200 transactions: a p95, and no p99 of so few
     assert all(x["p95_ms"] > 0 and x["p99_ms"] is None for x in tails)
+
+
+@pytest.mark.parametrize("clients", [1, 4])
+def test_the_lane_cell_goes_round_the_stream_for_the_window_and_the_conditions_hold(loaded, clients, monkeypatch):
+    monkeypatch.setenv(tpcc.client_runner.RUN_ENV, "5")
+    # few deliveries: the small store of the test must not run out of new orders in a district while the short stream goes round
+    monkeypatch.setattr(
+        tpcc, "MIX", {"new_order": 86, "payment": 4, "order_status": 4, "delivery": 2, "stock_level": 4}
+    )
+    eng = _open(loaded, f"window-{clients}")
+    try:
+        # one deck of 100 has the exact mix, so every round of it repeats the same orders and deliveries
+        row = tpcc.run_cell(eng, {"workload": tpcc.workload_of(clients)}, {}, transactions=100, warm=4)
+        row.update(tpcc.verdict(eng, row.pop("pending_check")))
+    finally:
+        eng.close()
+    assert row["answer_ok"], row["answer_note"]  # the check counts every run of a repeated transaction
+    assert (
+        row["ops"] > 100 and row["run_limit_s"] == 5 and row["total_s"] > 4.9
+    )  # the window starts at the release, the wall figure at the first client
+    assert sum(t["count"] for t in row["transactions"].values()) == row["ops"]
 
 
 def test_the_customer_of_a_last_name_is_the_middle_one_in_byte_order(loaded):
@@ -384,9 +410,7 @@ def test_a_damaged_data_folder_is_refused(tmp_path):
 
 def test_only_the_two_study_sizes_take_their_scale_names():
     assert [tpcc.scale_of(n) for n in (1, 10, 100, 1000)] == ["tpcc_1w", "tpcc_small", "tpcc_large", "tpcc_1000w"]
-    assert core.is_client_cell("a/table/s/tpcc.4clients@bounded") and not core.is_client_cell(
-        "a/key_value/s/C.1clients@-"
-    )
+    assert core.is_client_cell("a/table/s/tpcc.4clients@bounded") and core.is_client_cell("a/key_value/s/C.1clients@-")
 
 
 def test_a_database_with_exact_types_stores_money_and_dates_in_them(loaded):

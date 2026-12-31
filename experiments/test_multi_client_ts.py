@@ -3,6 +3,7 @@
 from contextlib import contextmanager
 import json
 from pathlib import Path
+import subprocess
 import sys
 from types import SimpleNamespace
 
@@ -253,7 +254,18 @@ def test_arcade_rejects_atomic_checks(backend, flag):
         next(ts.pilot(2, backend, **{flag: True}))
 
 
-@pytest.mark.parametrize("args,flush", [("-Xmx1g -Xms1g", 0), ("-Xmx2g", 0), ("", 0), ("-Xmx1g", 1)])
+@pytest.mark.parametrize(
+    "args,flush",
+    [
+        ("-Xmx1g -Xms1g", 0),
+        ("-Xmx2g", 0),
+        ("", 0),
+        ("-Xmx1g", 1),
+        ("-Xmx1g -XX:MaxHeapSize=768m", 0),
+        ("-Xmx1g -XX:InitialHeapSize=1g", 0),
+        ("-Xmx1g -XX:MinHeapSize=1g", 0),
+    ],
+)
 def test_arcade_rejects_unexpected_settings(args, flush):
     owner = SimpleNamespace(
         ARCADEDB_BUILD="native",
@@ -262,6 +274,22 @@ def test_arcade_rejects_unexpected_settings(args, flush):
     )
     with pytest.raises(ValueError, match="unexpected ArcadeDB"):
         ts.arcade_settings(owner)
+
+
+def test_cli_separates_late_native_logs():
+    code = """
+import atexit, os, sys
+sys.path.insert(0, sys.argv[1])
+import multi_client_ts as ts
+def emit(args, output):
+    print("{}", file=output)
+    atexit.register(os.write, 1, b"cache log")
+ts.run = emit
+ts.jvm_cli(None)
+"""
+    run = subprocess.run([sys.executable, "-c", code, str(Path(ts.__file__).parent)], capture_output=True, check=True)
+    assert run.stdout == b"{}\n"
+    assert b"cache log" in run.stderr
 
 
 def test_arcade_shared_handle_and_reopen(tmp_path, monkeypatch):

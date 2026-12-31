@@ -5,9 +5,12 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from importlib.metadata import version
 import json
+import os
 from pathlib import Path
+import signal
 import sys
 import tempfile
+import threading
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import humemdb_pin  # noqa: E402
@@ -237,7 +240,11 @@ def arcade_settings(owner):
 
         factory = jpype.JClass("java.lang.management.ManagementFactory")
         args = list(map(str, factory.getRuntimeMXBean().getInputArguments()))
-    heap = [a for a in args if a.startswith(("-Xmx", "-Xms"))]
+    heap = [
+        a
+        for a in args
+        if a.startswith(("-Xmx", "-Xms", "-XX:MaxHeapSize=", "-XX:InitialHeapSize=", "-XX:MinHeapSize="))
+    ]
     if observed["txWalFlush"] != 0 or heap != [f"-Xmx{observed['heap']}"]:
         raise ValueError(f"unexpected ArcadeDB settings: {observed}, heap arguments {heap}")
     return dict(observed, heap_args=heap, version=observed["arcadedb_package"], append_atomic=owner.APPEND_ATOMIC)
@@ -261,6 +268,11 @@ def arcade_sessions(root, backend, schema, queries):
         opener = lib.create_database if create else lib.open_database
         try:
             owner.db = owner.cx = opener(str(root / "db"), **owner._kw())
+            # The JVM wheel restores Python's SIGINT and SIGTERM handlers but leaves SIGHUP with HotSpot.
+            if owner.ARCADEDB_BUILD == "jvm" and threading.current_thread() is threading.main_thread():
+                handler = signal.getsignal(signal.SIGHUP)
+                if callable(handler):
+                    signal.signal(signal.SIGHUP, handler)
             settings = arcade_settings(owner)
             if create:
                 owner.create_schema(schema, with_indexes=False)
@@ -682,13 +694,26 @@ def main():
     checks.add_argument("--ordered", action="store_true", help="Run only the ordered append and count check.")
     checks.add_argument("--windows", action="store_true", help="Check moving query windows during ordered appends.")
     args = parser.parse_args()
+    if args.backend == "arcadedb_embedded":
+        return jvm_cli(args)
+    return run(args, sys.stdout)
+
+
+def run(args, output):
     table_engines.install_term_handlers()
     ok = True
     for count in args.clients:
         for result in pilot(count, args.backend, ordered=args.ordered, windows=args.windows):
-            print(json.dumps(result), flush=True)
+            print(json.dumps(result), file=output, flush=True)
             ok &= result["ok"]
     return 0 if ok else 1
+
+
+def jvm_cli(args):
+    # Keep fd 1 redirected through JVM shutdown. AOT cache creation can write after Python exits.
+    with os.fdopen(os.dup(1), "w", encoding="utf-8") as results:
+        os.dup2(2, 1)
+        return run(args, results)
 
 
 if __name__ == "__main__":

@@ -169,13 +169,26 @@ def trial(root, clients):
 
 
 def linked_rows(root, params, clients):
-    # The smoke generator emits three inserts. Draw a fourth independent vector when needed.
-    rows = list(params["CM08"][:clients])
-    if len(rows) < clients:
-        extra, _ = data.draw_params(root, PROFILE, seed=params["seed"] + 1)
-        rows.append(dict(extra["CM08"][0], id=rows[-1]["id"] + 1))
-    if len({r["id"] for r in rows}) != clients or len({tuple(r["vector"]) for r in rows}) != clients:
-        raise ValueError("linked inserts need distinct IDs and vectors")
+    # Put the original and the citing paper of each pair in separate rounds.
+    pool = list(params["CM08"])
+    seed = params["seed"]
+    while len(pool) < 2 * clients:
+        seed += 1
+        extra, _ = data.draw_params(root, PROFILE, seed=seed)
+        pool.extend(extra["CM08"])
+    first = pool[0]["id"]
+    rows = []
+    for pos, original in enumerate(pool[: 2 * clients]):
+        i = first + pos
+        record = [f"case {i}", *original["record"][1:]]
+        refs = list(original["refs"])
+        if pos < clients:
+            record[-1] = 0  # CM06 must change both views and validity.
+        else:
+            refs[-1] = i - clients  # CM09 must also clear this incoming edge.
+        rows.append(dict(original, id=i, record=record, refs=refs))
+    if len({tuple(r["vector"]) for r in rows}) != len(rows):
+        raise ValueError("linked inserts need distinct vectors")
     return rows
 
 
@@ -191,22 +204,23 @@ def linked_snapshot(corpus):
 
 def change_plan(root, rows, rotating):
     corpus = data.open_corpus(root)
-    if any(row["id"] in corpus.rec or not set(row["refs"]).issubset(corpus.rec) for row in rows):
-        raise ValueError("inserts need new IDs and links to the original records")
-    streams = [[] for _ in rows]
+    clients = len(rows) // 2
+    streams = [[] for _ in range(clients)]
     checkpoints = []
-    for op in ("CM08", "CM06", "CM09"):
-        for turn in range(len(rows) if rotating else 1):
-            for c, row in enumerate(rows):
+    steps = [("CM08", 0), ("CM08", clients), ("CM06", 0), ("CM09", 0), ("CM09", clients)]
+    for op, offset in steps:
+        for turn in range(clients if rotating else 1):
+            for c in range(clients):
+                row = rows[c + offset]
                 i = row["id"]
                 if rotating and c != turn:
-                    # Only the writer's own ID changes. No new record links to another new ID.
+                    # Only the writer's pair changes. No citation links two clients' pairs.
                     action = ("read", corpus.state_of([i]))
                 else:
                     before = corpus.state_of([i])[str(i)]
                     action = ("write", before)
                     getattr(corpus, "apply_" + op.lower())(row)
-                streams[c].append(((c, op, turn), action))
+                streams[c].append(((c, op, turn, c + offset), action))
             checkpoints.append(linked_snapshot(corpus))
     return streams, checkpoints
 
@@ -217,8 +231,8 @@ class ChangeSession(StoreSession):
         self.rows = rows
 
     def update(self, key, action):
-        client, op, _ = key
-        binding = self.rows[client]
+        _, op, _, index = key
+        binding = self.rows[index]
         i = binding["id"]
         kind, expected = action
         if kind == "read":

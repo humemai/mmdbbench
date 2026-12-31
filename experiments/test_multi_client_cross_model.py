@@ -110,16 +110,20 @@ def test_linked_changes(clients):
     for row in rows:
         assert row["ok"] and row["reopened_verified"], row["errors"]
         assert row["connections"] == row["final_snapshots_verified"] == clients
-        assert len(set(row["insert_ids"])) == clients
+        assert len(set(row["insert_ids"])) == 2 * clients
         turns = clients if row["mode"] == "rotate" else 1
-        assert row["successful"] == row["planned"] == 3 * turns * clients
+        assert row["successful"] == row["planned"] == 5 * turns * clients
         streams = [[r for r in row["trace"] if r["client"] == c] for c in range(clients)]
         for c, stream in enumerate(streams):
-            assert [r["key"] for r in stream] == [(c, op, t) for op in ("CM08", "CM06", "CM09") for t in range(turns)]
+            assert [r["key"] for r in stream] == [
+                (c, op, t, i)
+                for op, i in [("CM08", c), ("CM08", c + clients), ("CM06", c), ("CM09", c), ("CM09", c + clients)]
+                for t in range(turns)
+            ]
             actions = ["write" if turns == 1 or t == c else "read" for t in range(turns)]
-            assert [r["action"] for r in stream] == actions * 3
+            assert [r["action"] for r in stream] == actions * 5
             assert all(r["checkpoint_verified"] for r in stream)
-        for pos in range(1, turns * 3):
+        for pos in range(1, turns * 5):
             assert max(s[pos - 1]["end"] for s in streams) < min(s[pos]["start"] for s in streams)
         json.dumps(row)
 
@@ -132,7 +136,39 @@ def test_lost_linked_increment_fails_before_deletion(monkeypatch):
 
     monkeypatch.setattr(linked.ENGINE, "cm06", no_increment)
     (row,) = linked.pilot(1, changes=True)
-    assert not row["ok"] and row["successful"] == 2 and row["unfinished"] == 1
+    assert not row["ok"] and row["successful"] == 3 and row["unfinished"] == 2
+    assert any("snapshot mismatch" in e for e in row["errors"])
+
+
+def test_missing_validity_update_fails(monkeypatch):
+    pytest.importorskip("humemdb")
+    update = linked.ENGINE.cm06
+
+    def forget_validity(self, row):
+        value = update(self, row)
+        self.exec("UPDATE records SET valid = 0 WHERE id = ?", [row["id"]])
+        return value
+
+    monkeypatch.setattr(linked.ENGINE, "cm06", forget_validity)
+    (row,) = linked.pilot(1, changes=True)
+    assert not row["ok"] and row["unfinished"] == 2
+    assert any("snapshot mismatch" in e for e in row["errors"])
+
+
+def test_dangling_incoming_edge_fails(monkeypatch):
+    pytest.importorskip("humemdb")
+    delete = linked.ENGINE.cm09
+
+    def forget_incoming(self, row):
+        links = self.query(f"SELECT src, dst FROM edges WHERE dst = {int(row['id'])}")
+        value = delete(self, row)
+        for link in links:
+            self.exec("INSERT INTO edges VALUES (?, ?)", link)
+        return value
+
+    monkeypatch.setattr(linked.ENGINE, "cm09", forget_incoming)
+    (row,) = linked.pilot(1, changes=True)
+    assert not row["ok"] and row["unfinished"] == 1
     assert any("snapshot mismatch" in e for e in row["errors"])
 
 

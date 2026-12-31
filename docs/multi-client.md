@@ -402,7 +402,7 @@ The [lane grader](../experiments/cross_model_lane/cross_model_cells.py) checks t
 
 ### Linked inserts, updates, and deletes
 
-Add `--changes` to the cross-model command to check the write path separately. Each client inserts a paper with its vector and citations (CM08), reads the paper and its references before updating its view count (CM06), and deletes the paper and its links (CM09). The pilot uses one distinct insert per client. The fourth comes from the next generator seed with a new ID because the smoke fixture supplies three inserts.
+Add `--changes` to the cross-model command to check the write path separately. Each client inserts two papers with vectors and citations (CM08). The second cites the first. The client reads the first paper and its references, increments its view count, and changes its validity flag from zero to one (CM06). It then deletes the first paper before the second to expose dangling incoming citations (CM09). The pilot draws from successive generator seeds when it needs more than the three inserts in the smoke fixture.
 
 In the first trial all clients write to their own IDs. With two or four clients, another trial rotates the writer while the other connections check their own unchanged IDs. After each round every connection compares all three tables with the expected state before anyone continues. After reopening, CM01 and CM03 look for stale IDs using the deleted vectors as queries. These checks cover committed states and reads of other IDs during writes. CM07 and the CM10 rollback test remain separate.
 

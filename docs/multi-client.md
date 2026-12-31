@@ -127,10 +127,10 @@ Each row counts deployments in one suite of the [small study](../research/studie
 | `graph` | OLAP | 11 | 2 | 2 |
 | `graph_lsqb` | LSQB | 11 | 2 | 2 |
 | `graph_snb` | SNB interactive | 10 | 2 | 2 |
-| `graph_snb_bi` | SNB BI | 10 | 0 | 0 |
+| `graph_snb_bi` | SNB BI | 10 | 2 | 2 |
 | `cross_model` | linked | 10 | 0 | 0 |
 | `vector` | vector | 11 | 2 | 2 |
-| Total | | 151 | 56 | 28 |
+| Total | | 151 | 58 | 30 |
 
 The table analytics row counts the [stand-in and SF1 checks](#concurrent-table-analytics) for SQLite, PostgreSQL, HumemDB embedded, and DuckDB. The separate HumemDB HTTP checks and the PostgreSQL key-value pilot fall outside this roster.
 
@@ -199,11 +199,26 @@ The vec1 command downloads and verifies the pinned SQLite source and needs a C c
 Each client runs the complex reads `IC1` through `IC14` and the short reads `IS1` through `IS7` on a shared generated micro graph. The SQLite reference supplies answers for the loaded state. HumemDB uses the lane’s SQL traversal for `IC14`. LadybugDB uses a separate connection per thread to one read-only database.
 
 ```sh
-uv run --no-project --with sqlean.py==3.55.0 --with humemdb==0.10.0 python -I experiments/multi_client_snb_reads.py --backend humemdb --clients 1 2 4
-uv run --no-project --with sqlean.py==3.55.0 --with ladybug==0.24.1 python -I experiments/multi_client_snb_reads.py --backend ladybugdb --clients 1 2 4
+MMDB_CELL_CORES=2 uv run --no-project --with sqlean.py==3.55.0 --with humemdb==0.10.0 python -I experiments/multi_client_snb_reads.py --backend humemdb --clients 1 2 4
+MMDB_CELL_CORES=2 uv run --no-project --with sqlean.py==3.55.0 --with ladybug==0.24.1 python -I experiments/multi_client_snb_reads.py --backend ladybugdb --clients 1 2 4
 ```
 
-The snapshot check compares node IDs and directed edge endpoints by type, including repeated edges, before and after the reads and after reopening. It does not check every property. Updates and the BI suite are separate workloads. This fixture provides no LDBC benchmark result.
+Both SNB pilots check node IDs and directed edge endpoints by type, including repeated edges, before and after the reads and after reopening. They do not check every property, run updates, or produce LDBC benchmark results.
+
+The examples assume a separate two-CPU quota. `MMDB_CELL_CORES` sets LadybugDB’s worker pool size, recorded in `worker_pool_threads`. Without this hint, LadybugDB uses every CPU in the affinity mask to size its pool. The HumemDB adapter leaves thread management to the engine and records `null`.
+
+### SNB BI reads
+
+Each connection checks all three micro bindings per included query against SQLite. The pinned adapters cannot execute the graph procedure calls in `BI15` on either engine or in `BI19` and `BI20` on HumemDB. The pilot lists these requests in `excluded_queries` before counting attempts. A pass covers only the listed `forms`. Any failure within that set fails the check.
+
+```sh
+MMDB_CELL_CORES=2 uv run --no-project --with sqlean.py==3.55.0 --with humemdb==0.10.0 python -I experiments/multi_client_snb_reads.py --suite bi --backend humemdb --clients 1 2 4
+MMDB_CELL_CORES=2 uv run --no-project --with sqlean.py==3.55.0 --with ladybug==0.24.1 python -I experiments/multi_client_snb_reads.py --suite bi --backend ladybugdb --clients 1 2 4
+```
+
+HumemDB runs `BI1`, `BI4`, `BI13`, and `BI16` in SQL. LadybugDB prepares weight relationships for `BI19` and `BI20` during load. Those extra relationships are outside the source snapshot check.
+
+The `reference_rows` field gives the expected row count for each binding. On this fixture all answers are empty for `BI16`, `BI17`, and LadybugDB’s `BI20`. Those checks can catch unexpected rows but cannot detect missing rows.
 
 ### Time-series queries and appends
 

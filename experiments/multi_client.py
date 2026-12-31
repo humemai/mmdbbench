@@ -67,6 +67,8 @@ DEADLINE = 5
 PILOT = ("sqlite", "humemdb", "humemdb_http", "redis", "postgresql", "surrealdb_embedded")
 CONTAINER_KV = ("surrealdb", "arangodb")
 READ_ONLY = {"OLAP", "LSQB", "SNB BI"}
+# These pinned BI adapters cannot execute the GDS calls in the listed requests.
+BI_EXCLUDED = {"humemdb": ("BI15", "BI19", "BI20"), "ladybugdb": ("BI15",)}
 
 
 def deployment(roster, cls):
@@ -136,7 +138,11 @@ def matrix():
                 interactive = lane == "graph_snb" and backend in ("humemdb", "ladybugdb")
                 if interactive:
                     reads, missing = "IC1-IC14 and IS1-IS7 (micro)", "INS1-INS8 updates"
-                read_pilot = analytics or graph or lsqb or vector or document or interactive
+                bi = lane == "graph_snb_bi" and backend in BI_EXCLUDED
+                if bi:
+                    missing = ", ".join(BI_EXCLUDED[backend])
+                    reads = f"BI1-BI20 except {missing} (micro)"
+                read_pilot = analytics or graph or lsqb or vector or document or interactive or bi
                 time_series = lane == "ts" and backend in ("humemdb", "sqlite")
                 if time_series:
                     reads = "time windows (stand-in)"

@@ -159,6 +159,7 @@ def matrix():
                     "duckdb",
                     "timescaledb",
                     "surrealdb_embedded",
+                    "surrealdb_server",
                 )
                 if time_series:
                     reads = "time windows on fixed and changing data (stand-in)"
@@ -423,13 +424,12 @@ def surreal_store(root, count):
 
 
 @contextmanager
-def surreal_server(root, count, cleanup_errors, cell):
-    """Only inside the isolated server image. A restart opens the same store without loading it."""
+def surreal_sockets(root, cleanup_errors, cell, database):
+    """Start a private server, verify its sync policy and open independent sockets."""
     from surrealdb import Surreal
     import surreal_common
 
-    data, engines = kv_modules()
-    Client = _surreal_client(engines)
+    _, engines = kv_modules()
     surreal_common._apply_ws_options()
 
     @contextmanager
@@ -437,8 +437,8 @@ def surreal_server(root, count, cleanup_errors, cell):
         # Use the SDK directly so a lost socket or write conflict cannot trigger a harness retry.
         with Surreal("ws://127.0.0.1:8000/rpc", timeout=DEADLINE, reconnect=False) as cx:
             cx.signin({"username": "root", "password": "root"})
-            cx.use(engines.SURREAL_NS, engines.SURREAL_DB)
-            yield Client(cx), id(cx)
+            cx.use(engines.SURREAL_NS, database)
+            yield cx
 
     path = f"rocksdb:{root / 'db'}?sync={engines.SURREAL_SYNC['bounded']}"
     command = ["/surreal", "start", "--user", "root", "--pass", "root", "--log", "info", "--no-banner", path]
@@ -458,6 +458,20 @@ def surreal_server(root, count, cleanup_errors, cell):
         if surreal_common.sync_readback(startup) != ("background syncing on interval", 1000):
             raise RuntimeError("SurrealDB did not confirm the requested RocksDB sync interval")
         cell.check(server.pid)
+        yield connect
+
+
+@contextmanager
+def surreal_server(root, count, cleanup_errors, cell):
+    data, engines = kv_modules()
+    Client = _surreal_client(engines)
+    with surreal_sockets(root, cleanup_errors, cell, engines.SURREAL_DB) as socket:
+
+        @contextmanager
+        def connect():
+            with socket() as cx:
+                yield Client(cx), id(cx)
+
         if count:
             with connect() as (loader, _):
                 loader._q("DEFINE TABLE usertable SCHEMALESS")

@@ -41,6 +41,7 @@ def test_matrix_matches_kit_deployments():
         "arangodb",
         "ladybugdb",
         "timescaledb",
+        "surrealdb_server",
         "sqlite_vec1",
     }
     assert "postgresql" in pilot.PILOT and "postgresql" not in config["KV_BACKENDS"].split(",")
@@ -104,6 +105,11 @@ def test_matrix_matches_kit_deployments():
         (
             "ts",
             "time series",
+            "surrealdb_server",
+        ): "time windows on fixed and changing data (stand-in), disjoint and ordered append steps",
+        (
+            "ts",
+            "time series",
             "timescaledb",
         ): "time windows on fixed and changing data (stand-in), disjoint and ordered append steps",
         (
@@ -157,6 +163,9 @@ def test_matrix_matches_kit_deployments():
             assert r["deployment"] == "embedded"
             assert "shared SDK handle" in r["restriction"]
             assert r["client_model"] == "threads, shared handle"
+        if r["lane"] == "ts" and r["backend"] == "surrealdb_server":
+            assert r["deployment"] == "server"
+            assert r["client_model"] == "threads, independent sessions"
         if r["lane"] == "ts" and r["backend"] == "timescaledb":
             assert r["deployment"] == "server"
             assert "one postmaster" in r["restriction"]

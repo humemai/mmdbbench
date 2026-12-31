@@ -228,6 +228,53 @@ def test_surreal_uses_one_handle_and_checks_generated_ids(tmp_path):
     assert all(t["checkpoint_verified"] for t in row["trace"])
 
 
+def test_reopen_failure_includes_server_exit(monkeypatch, tmp_path):
+    pytest.importorskip("sqlean")
+    original = ts.store
+
+    def fail():
+        exc = ConnectionError("lost connection")
+        exc.add_note("server exit -9")
+        raise exc
+
+    @contextmanager
+    def store(*args):
+        with original(*args) as (connect, _, settings):
+            yield connect, fail, settings
+
+    monkeypatch.setattr(ts, "store", store)
+    row = ts.trial(tmp_path / "changing", "sqlite", "append", 1)
+    assert not row["ok"] and row["reopened_verified"] is False
+    assert row["errors"] == ["reopen check: ConnectionError: lost connection", "server exit -9"]
+
+
+def test_served_surreal_retains_cleanup_and_does_not_retry(monkeypatch, tmp_path):
+    calls = []
+
+    def conflict(sql, params):
+        calls.append(sql)
+        raise RuntimeError("transaction conflict")
+
+    @contextmanager
+    def connect():
+        yield SimpleNamespace(version=lambda: "surrealdb-4.1.4", query=conflict)
+
+    @contextmanager
+    def server(root, errors, cell, database):
+        try:
+            yield connect
+        finally:
+            errors.append("server exit -9")
+
+    monkeypatch.setattr(ts.driver, "surreal_sockets", server)
+    monkeypatch.setattr(ts, "version", lambda package: "3.0.0")
+    cell = SimpleNamespace(memory_mib=2048, store_dir=tmp_path)
+    with pytest.raises(RuntimeError, match="transaction conflict") as exc:
+        next(ts.surreal_pilot("surrealdb_server", 1, cell=cell, mode="append"))
+    assert exc.value.__notes__ == ["server exit -9"]
+    assert len(calls) == 1
+
+
 def test_timescale_retains_server_exit_on_load_error(monkeypatch):
     @contextmanager
     def server(root, errors, cell, **options):

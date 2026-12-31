@@ -18,7 +18,7 @@ import table_engines  # noqa: E402
 import time_series_cells as cells  # noqa: E402
 import time_series_data as data  # noqa: E402
 
-VERSIONS = {"sqlite": sqlite_pin.VERSION, "humemdb": humemdb_pin.VERSION}
+VERSIONS = {"sqlite": sqlite_pin.VERSION, "humemdb": humemdb_pin.VERSION, "duckdb": "2.0.1"}
 PROFILES = {"read": "smoke", "append": "micro"}
 
 
@@ -179,17 +179,23 @@ def window_plan(root, schema, profile, streams, checkpoints):
     return rounds, [state for state in checkpoints for _ in range(2)], data.answers_sha256(frames)
 
 
+@contextmanager
 def store(root, backend, mode, schema, initial, queries):
     engine = ENGINES[backend]
     directory = root / "store"
     directory.mkdir()
-    loader = engine(durability="bounded")
+    loader = engine(durability="bounded", mem_gb=2) if backend == "duckdb" else engine(durability="bounded")
     try:
         loaded = loader.load(root, directory)
     finally:
         loader.close()
     if loaded["rows"] != {name: table["rows"] for name, table in initial.items()}:
         raise ValueError("wrong load counts")
+
+    if backend == "duckdb":
+        with duck_sessions(loader, directory, mode, schema, queries) as sessions:
+            yield sessions
+        return
 
     @contextmanager
     def connect():
@@ -212,7 +218,46 @@ def store(root, backend, mode, schema, initial, queries):
         finally:
             client.close()
 
-    return connect
+    yield connect, connect, {}
+
+
+@contextmanager
+def duck_sessions(owner, directory, mode, schema, queries):
+    # The table adapter's client_connect is for read-only processes. Use its
+    # per-thread cursors here so all writers share one database and worker pool.
+    owner.schema = schema
+    if owner.version() != f"duckdb {VERSIONS['duckdb']}":
+        raise ValueError(f"unexpected {owner.version()}")
+
+    def start():
+        owner.cx = owner.duckdb.connect(
+            str(directory / owner.FILE), read_only=mode == "read", config=owner.duckdb_config()
+        )
+
+    @contextmanager
+    def connect():
+        client = owner.client_thread_copy()
+        try:
+            yield Session(client, queries), client.cx
+        finally:
+            client.close()
+
+    @contextmanager
+    def reopen():
+        start()
+        try:
+            yield Session(owner, queries), owner.cx
+        finally:
+            owner.close()
+
+    start()
+    try:
+        settings = owner.settings()
+        if settings["threads"] != table_engines.cell_cores():
+            raise ValueError(f"unexpected DuckDB settings: {settings}")
+        yield connect, reopen, settings
+    finally:
+        owner.close()
 
 
 def trial(root, backend, mode, clients):
@@ -237,15 +282,23 @@ def trial(root, backend, mode, clients):
         if mode == "windows":
             streams, checkpoints, answer_hash = window_plan(root, schema, profile, streams, checkpoints)
 
-    connect = store(root, backend, mode, schema, initial, queries)
     trace = []
-    result = driver.run_trial(connect, mode, initial, streams, expected, trace=trace, checkpoints=checkpoints)
+    result = None
+    try:
+        with store(root, backend, mode, schema, initial, queries) as (connect, reopen, settings):
+            result = driver.run_trial(connect, mode, initial, streams, expected, trace=trace, checkpoints=checkpoints)
+    except Exception as exc:
+        if result is None:
+            raise
+        result["errors"].append(f"store close: {type(exc).__name__}: {exc}")
+        result["ok"] = False
+        reopen = None
     observed = reopened = None
     # A stopped client may have committed only part of its stream. The full plan no longer predicts the state.
-    if result["successful"] == result["planned"]:
+    if result["successful"] == result["planned"] and reopen is not None:
         reopened = False
         try:
-            with connect() as (session, _):
+            with reopen() as (session, _):
                 observed = driver.snapshot(session)
                 if mode == "windows":
                     streams[0][-1][1].run(session.engine)
@@ -259,11 +312,12 @@ def trial(root, backend, mode, clients):
     return {
         "backend": backend,
         "version": VERSIONS[backend],
+        **({"settings": settings} if settings else {}),
         "lane": "time_series",
         "cell": mode,
         "profile": profile,
         "generator_kind": manifest["generator"]["kind"],
-        "client_model": "one thread per connection",
+        "client_model": "one cursor per thread" if backend == "duckdb" else "one thread per connection",
         "deadline_s": driver.DEADLINE,
         "answers_sha256": answer_hash,
         "initial": initial,

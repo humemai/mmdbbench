@@ -13,7 +13,7 @@ import multi_client_ts as ts  # noqa: E402
 @pytest.mark.parametrize("backend", ts.VERSIONS)
 @pytest.mark.parametrize("clients", ts.driver.COUNTS)
 def test_clients(backend, clients):
-    pytest.importorskip("sqlean" if backend == "sqlite" else "humemdb")
+    pytest.importorskip("sqlean" if backend == "sqlite" else backend)
     read, append = ts.pilot(clients, backend)
     for row in (read, append):
         assert row["ok"], row
@@ -41,7 +41,7 @@ def test_clients(backend, clients):
 @pytest.mark.parametrize("backend", ts.VERSIONS)
 @pytest.mark.parametrize("clients", ts.driver.COUNTS)
 def test_ordered_visibility(backend, clients):
-    pytest.importorskip("sqlean" if backend == "sqlite" else "humemdb")
+    pytest.importorskip("sqlean" if backend == "sqlite" else backend)
     (row,) = ts.pilot(clients, backend, ordered=True)
     assert row["ok"] and row["mode"] == "ordered", row
     assert row["connections"] == row["final_snapshots_verified"] == clients
@@ -64,7 +64,7 @@ def test_ordered_visibility(backend, clients):
 @pytest.mark.parametrize("backend", ts.VERSIONS)
 @pytest.mark.parametrize("clients", ts.driver.COUNTS)
 def test_moving_windows(backend, clients):
-    pytest.importorskip("sqlean" if backend == "sqlite" else "humemdb")
+    pytest.importorskip("sqlean" if backend == "sqlite" else backend)
     (row,) = ts.pilot(clients, backend, windows=True)
     assert row["ok"] and row["mode"] == "windows" and row["reopened_verified"], row
     assert row["connections"] == row["final_snapshots_verified"] == clients
@@ -84,6 +84,28 @@ def test_moving_windows(backend, clients):
                 assert action["answers"]["lastpoint"] != "same"
                 if committed:
                     assert "before" not in action["answers"].values()
+
+
+def test_duckdb_closes_shared_database_before_reopening(monkeypatch, tmp_path):
+    duckdb = pytest.importorskip("duckdb")
+    monkeypatch.setenv("MMDB_CELL_CORES", "1")
+    original = duckdb.connect
+    handles = []
+
+    def checked(*args, **kwargs):
+        if handles:
+            with pytest.raises(duckdb.ConnectionException):
+                handles[-1].execute("SELECT 1")
+        handles.append(original(*args, **kwargs))
+        return handles[-1]
+
+    monkeypatch.setattr(duckdb, "connect", checked)
+    row = ts.trial(tmp_path / "appends", "duckdb", "append", 2)
+    assert row["ok"] and row["reopened_verified"] and row["connections"] == 2
+    assert row["settings"]["threads"] == 1
+    assert len(handles) == 3  # loader, shared database, fresh verification
+    with pytest.raises(duckdb.ConnectionException):
+        handles[-1].execute("SELECT 1")
 
 
 def test_window_reader_cannot_go_back_or_return_a_partial_answer(monkeypatch):

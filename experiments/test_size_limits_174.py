@@ -26,9 +26,8 @@ def test_a_small_step_has_1_hour_a_large_one_4_hours_and_a_query_keeps_its_cap(m
         ("table_lanes", "table_engine_surrealdb", "INDEX_WAIT_S"),
         ("document_lanes", "document_engine_surrealdb", "INDEX_BUILD_WAIT_S"),
         ("document_lanes", "document_engine_elasticsearch", "INDEX_WAIT_S"),
-        ("graph_lanes", "graph_engine_arcadedb", "REQUEST_TIMEOUT_S"),
         ("graph_lanes", "graph_engine_bolt", "GraphNeo4j.INDEX_WAIT_S"),
-        ("graph_lanes", "graph_engine_arcadedb", "ArcadeGraphBase.view_wait_s"),
+        ("graph_lanes", "graph_engine_arcadedb", "ArcadeGraphBase.wait_s"),
         ("text_search_lane", "text_search_engines", "TextNeo4j.INDEX_WAIT_S"),
         ("cross_model_lane", "cross_model_engines", "cm_composed.QdrantVectors.INDEX_WAIT_S"),
     ],
@@ -73,12 +72,64 @@ def test_the_waits_of_the_shared_clients_come_from_the_same_file(monkeypatch):
 
 
 @pytest.mark.parametrize("profile, limit", [("small", 3600), ("large", 14400)])
-def test_the_wait_for_a_graph_view_is_the_limit_of_its_size(monkeypatch, tmp_path, profile, limit):
-    """An untimed check opens a graph store with no supervisor around it, so its wait is the limit of the size, not of the largest one."""
+def test_the_wait_for_a_graph_view_follows_its_size(monkeypatch, tmp_path, profile, limit):
+    """An untimed check opens a graph store with no supervisor around it, so its wait follows its own size, not the largest one."""
     from types import SimpleNamespace
 
     for folder in ("table_lanes", "graph_lanes"):
         monkeypatch.syspath_prepend(str(HERE / folder))
     cli = importlib.import_module("graph_cli")
     a = SimpleNamespace(cpus="0", mem_gb=2, data_root=str(tmp_path), profile=profile)
-    assert cli.make_engine("arcadedb_embedded", a).view_wait_s == limit
+    for name in ("arcadedb_embedded", "arcadedb_server"):
+        assert cli.make_engine(name, a).wait_s == limit + 600
+
+
+def test_a_failed_search_index_ends_the_load_at_once_with_the_reason(monkeypatch):
+    monkeypatch.syspath_prepend(str(HERE / "table_lanes"))
+    importlib.import_module("table_engines")
+    mongo = importlib.import_module("mongo_search_common")
+
+    class Coll:
+        def list_search_indexes(self):
+            return [{"name": "s", "status": "FAILED", "statusDetail": "no space"}]
+
+    with pytest.raises(mongo.IndexFailed, match="no space"):
+        mongo.wait_queryable(Coll(), "s")
+
+
+@pytest.mark.parametrize("index_s, ok", [(14_000, True), (14_401, False)])
+def test_a_large_vector_store_built_over_the_limit_is_not_measured(tmp_path, index_s, ok):
+    """A store from the time of a longer limit would give rows for a database that is over the limit now."""
+    from vector_lane import store
+
+    store.write_meta(str(tmp_path), {"arm": "qdrant", "dataset": "sift10m", "ingest_s": 0.0, "index_s": index_s})
+    if ok:
+        assert store.read_meta(str(tmp_path))["index_s"] == index_s
+    else:
+        with pytest.raises(store.StoreError, match="over the limit of 14400 s"):
+            store.read_meta(str(tmp_path))
+
+
+def test_the_bulk_write_of_the_arcadedb_time_series_server_waits_as_long_as_every_load_call(monkeypatch):
+    from types import SimpleNamespace
+
+    import time_limits
+
+    for folder in ("table_lanes", "time_series_lane"):
+        monkeypatch.syspath_prepend(str(HERE / folder))
+    engines = importlib.import_module("time_series_engines")
+    seen = []
+
+    class Http:
+        def post(self, url, timeout, **k):
+            seen.append(timeout)
+            return SimpleNamespace(status_code=200, text="")
+
+    server = engines.TsArcadeServer.__new__(engines.TsArcadeServer)
+    server.http, server.url_ = Http(), "http://x"
+    schema = SimpleNamespace(m={"cpu": (["host"], [("a", "i")])})
+    try:
+        server.ingest_bulk(schema, [{"cpu": [("h1", 1, 2)]}], None)
+    except AttributeError:
+        pass  # the steps after the write need a real server
+    assert seen and set(seen) == {time_limits.INDEX_WAIT_S}

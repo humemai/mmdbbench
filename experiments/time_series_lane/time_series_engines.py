@@ -1915,7 +1915,12 @@ class TsArcadeServer(ArcadeTsSql, TsBase, tl.Engine):
         buf = []
 
         def flush():
-            r = self.http.post(url, data="\n".join(buf).encode(), headers={"Content-Type": "text/plain"}, timeout=900)
+            r = self.http.post(
+                url,
+                data="\n".join(buf).encode(),
+                headers={"Content-Type": "text/plain"},
+                timeout=time_limits.INDEX_WAIT_S,
+            )
             if r.status_code >= 300:
                 raise RuntimeError(f"HTTP {r.status_code}: {r.text[:300]}")
             buf.clear()

@@ -124,7 +124,6 @@ def wal_flush(settings):
 
 
 GAV_NAME = "glgav"
-REQUEST_TIMEOUT_S = time_limits.INDEX_WAIT_S  # one request, an index build included
 GAV_VIEWS = "SELECT FROM schema:graphAnalyticalViews"
 # The Graph Analytical View of the `on` arm: every vertex and edge type of the lane (ArcadeDB 26.11.1 and later hands a view to a walk only when it covers every vertex type),
 # the properties the cells read, `UPDATE MODE OFF` (the lane does not write). Created after the store is open, waited for until the engine says READY.
@@ -219,9 +218,7 @@ class ArcadeGraphBase(writes.CypherWrites, graph_base.GraphBase, tl.Engine):
     def views(self):
         return self.run("sql", GAV_VIEWS)
 
-    view_wait_s = (
-        time_limits.INDEX_WAIT_S
-    )  # `graph_cli.make_engine` sets the limit of the size: an untimed check opens a store with no supervisor around it
+    wait_s = time_limits.INDEX_WAIT_S  # for one request and for the view; `graph_cli.make_engine` sets the figure of the size, because an untimed check opens a store with no supervisor around it
 
     def build_view(self):
         """The `on` arm: create the view on the open store, wait until the engine says READY, and keep what the engine reports about it (build time, memory, size). Nothing times
@@ -233,7 +230,7 @@ class ArcadeGraphBase(writes.CypherWrites, graph_base.GraphBase, tl.Engine):
             status = rows[0].get("status") if rows else None
             if status == "READY":
                 break
-            if status in ("FAILED", "ERROR") or time.perf_counter() - t0 > self.view_wait_s:
+            if status in ("FAILED", "ERROR") or time.perf_counter() - t0 > self.wait_s:
                 raise RuntimeError(f"the Graph Analytical View is {status}: {rows[:1]}")
             time.sleep(0.5)
         v = rows[0]
@@ -533,7 +530,7 @@ class GraphArcadeServer(ArcadeGraphBase):
         return self._http
 
     def _post(self, path, body, **kw):
-        r = self._session().post(self.url + path, json=body, timeout=REQUEST_TIMEOUT_S, **kw)
+        r = self._session().post(self.url + path, json=body, timeout=self.wait_s, **kw)
         if r.status_code >= 300:
             raise RuntimeError(f"HTTP {r.status_code} {path}: {r.text[:300]}")
         return r.json()
@@ -583,7 +580,7 @@ class GraphArcadeServer(ArcadeGraphBase):
                 f"{self.url}/api/v1/batch/{DB}?wal=true&expectedEdgeCount={n_edges}",
                 data=body,
                 headers={"Content-Type": "application/x-ndjson"},
-                timeout=REQUEST_TIMEOUT_S,
+                timeout=self.wait_s,
             )
             if r.status_code >= 300:
                 raise RuntimeError(f"HTTP {r.status_code} /batch: {r.text[:300]}")

@@ -42,6 +42,8 @@ def test_matrix_matches_kit_deployments():
         "ladybugdb",
         "timescaledb",
         "surrealdb_server",
+        "arcadedb_embedded",
+        "arcadedb_embedded_native",
         "sqlite_vec1",
     }
     assert "postgresql" in pilot.PILOT and "postgresql" not in config["KV_BACKENDS"].split(",")
@@ -50,6 +52,8 @@ def test_matrix_matches_kit_deployments():
         for r in rows
         if r["lane"] != "kv" and r["pilot"] != "unverified"
     } == {
+        ("ts", "time series", "arcadedb_embedded"): "fixed time windows (stand-in), disjoint append steps",
+        ("ts", "time series", "arcadedb_embedded_native"): "fixed time windows (stand-in), disjoint append steps",
         ("table", "OLTP", "sqlite"): "point_read, disjoint and hot read_modify_write, TPC-C mix (fixture)",
         ("table", "OLTP", "humemdb"): "TPC-C mix (fixture)",
         ("table", "OLTP", "duckdb"): "TPC-C mix (fixture)",
@@ -164,6 +168,10 @@ def test_matrix_matches_kit_deployments():
             assert r["client_model"] == "processes for T02, threads for synthetic pilots, independent sessions"
             assert r["concurrent_writes"] == "disjoint T09-T11"
             assert r["missing_concurrent_path"] == "visibility during writes"
+        if r["lane"] == "ts" and r["backend"] in pilot.ARCADE_TS:
+            assert r["deployment"] == "embedded"
+            assert r["client_model"] == "threads, shared handle"
+            assert "non-atomic" in r["missing_concurrent_path"]
         if r["lane"] == "ts" and r["backend"] == "surrealdb_embedded":
             assert r["deployment"] == "embedded"
             assert "shared SDK handle" in r["restriction"]

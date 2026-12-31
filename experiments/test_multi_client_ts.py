@@ -3,6 +3,7 @@
 from contextlib import contextmanager
 import json
 from pathlib import Path
+import subprocess
 import sys
 from types import SimpleNamespace
 
@@ -244,6 +245,79 @@ def test_preexisting_path_is_preserved(tmp_path):
     with pytest.raises(FileExistsError):
         ts.trial(tmp_path, "sqlite", "append", 1)
     assert marker.read_text() == "keep"
+
+
+@pytest.mark.parametrize("backend", ts.driver.ARCADE_TS)
+@pytest.mark.parametrize("flag", ["ordered", "windows"])
+def test_arcade_rejects_atomic_checks(backend, flag):
+    with pytest.raises(ValueError, match="not atomic"):
+        next(ts.pilot(2, backend, **{flag: True}))
+
+
+@pytest.mark.parametrize(
+    "args,flush",
+    [
+        ("-Xmx1g -Xms1g", 0),
+        ("-Xmx2g", 0),
+        ("", 0),
+        ("-Xmx1g", 1),
+        ("-Xmx1g -XX:MaxHeapSize=768m", 0),
+        ("-Xmx1g -XX:InitialHeapSize=1g", 0),
+        ("-Xmx1g -XX:MinHeapSize=1g", 0),
+    ],
+)
+def test_arcade_rejects_unexpected_settings(args, flush):
+    owner = SimpleNamespace(
+        ARCADEDB_BUILD="native",
+        ai=SimpleNamespace(effective_native_args=lambda: args),
+        settings=lambda: {"heap": "1g", "txWalFlush": flush},
+    )
+    with pytest.raises(ValueError, match="unexpected ArcadeDB"):
+        ts.arcade_settings(owner)
+
+
+def test_cli_separates_late_native_logs():
+    code = """
+import atexit, os, sys
+sys.path.insert(0, sys.argv[1])
+import multi_client_ts as ts
+def emit(args, output):
+    print("{}", file=output)
+    atexit.register(os.write, 1, b"cache log")
+ts.run = emit
+ts.jvm_cli(None)
+"""
+    run = subprocess.run([sys.executable, "-c", code, str(Path(ts.__file__).parent)], capture_output=True, check=True)
+    assert run.stdout == b"{}\n"
+    assert b"cache log" in run.stderr
+
+
+def test_arcade_shared_handle_and_reopen(tmp_path, monkeypatch):
+    backend = "arcadedb_embedded_native"
+    engine = ts.ENGINES[backend]
+    handles = []
+
+    def open_db(directory, **kwargs):
+        db = SimpleNamespace(close=lambda: setattr(db, "closed", True), closed=False)
+        handles.append(db)
+        return db
+
+    monkeypatch.setattr(
+        ts, "version", {dep.split("==")[0]: dep.split("==")[1] for dep in engine.EXTRA_DEPS}.__getitem__
+    )
+    monkeypatch.setattr(engine, "_lib", lambda self: SimpleNamespace(create_database=open_db, open_database=open_db))
+    monkeypatch.setattr(engine, "create_schema", lambda *a, **kw: None)
+    monkeypatch.setattr(engine, "ingest", lambda *a: None)
+    monkeypatch.setattr(ts.data, "files_of", lambda root: [])
+    monkeypatch.setattr(ts.data, "prepare_batches", lambda *a: [])
+    monkeypatch.setattr(ts, "arcade_settings", lambda owner: {"open": len(handles)})
+    with ts.arcade_sessions(tmp_path, backend, None, {}) as (connect, reopen, _):
+        with connect() as (a, i), connect() as (b, j):
+            assert a.engine.db is b.engine.db is handles[0] and i == j
+    assert handles[0].closed
+    with pytest.raises(ValueError, match="settings changed"), reopen():
+        pytest.fail("accepted a different configuration")
+    assert len(handles) == 2 and handles[1].closed
 
 
 def test_surreal_lastpoint_uses_one_statement(tmp_path, monkeypatch):

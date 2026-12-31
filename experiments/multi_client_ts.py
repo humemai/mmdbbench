@@ -313,8 +313,10 @@ def timescale_pilot(backend, clients, *, cell, mode):
             ) as open_pg,
         ):
             result = trial(Path(work) / "fixture", backend, mode, clients, cell=cell, open_pg=open_pg)
-    except Exception as exc:
-        if result is None:
+    except BaseException as exc:
+        if result is None or not isinstance(exc, Exception):
+            for error in errors:
+                exc.add_note(error)
             raise
         errors.append(f"cleanup: {type(exc).__name__}: {exc}")
     if errors:

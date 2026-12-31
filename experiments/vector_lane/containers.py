@@ -193,11 +193,22 @@ def note_oom(name, run=subprocess.run):
         )  # a supervised build removes its container itself (#952)
 
 
+def keep_evidence(name, run, *command):
+    """With VECLANE_SERVER_LOG set, append what docker says about this container to that file, because the removal takes the server's log and exit state with it."""
+    path = os.environ.get("VECLANE_SERVER_LOG")
+    if path:
+        got = run(["docker", *command, name], capture_output=True, text=True)
+        with open(path, "a") as f:
+            f.write(f"--- docker {command[0]} {name}\n{got.stdout or ''}{got.stderr or ''}")
+
+
 def remove(name, run=subprocess.run):
     """Stop and remove one container by name, the way the cell that made it ends it. Errors are ignored: it may be gone already."""
     PEAKS_MIB[name] = memory_peak.container_peak_by_name_mib(name, run)
+    keep_evidence(name, run, "inspect", "--format", "{{json .State}}")  # before the stop: did it end by itself?
     _docker(run, "stop", "-t", "5", name)
     note_oom(name, run)
+    keep_evidence(name, run, "logs", "--tail", "4000")
     _docker(run, "rm", "-f", "-v", name)
 
 

@@ -103,7 +103,8 @@ def test_close_removes_the_container_even_when_the_connection_close_fails_or_ope
     assert calls == ["vector_lane-abc"]
 
 
-def test_remove_stops_then_removes():
+def test_remove_stops_then_removes(monkeypatch):
+    monkeypatch.delenv("VECLANE_SERVER_LOG", raising=False)  # a cell run in this process by an earlier test sets it
     fake = FakeDocker([])
     containers.remove("vector_lane-abc", run=fake)
     assert [c[1] for c in fake.calls] == ["inspect", "stop", "inspect", "rm"] and fake.calls[3][-3:] == [
@@ -248,3 +249,19 @@ def test_a_real_container_of_a_dead_owner_is_swept_and_a_live_one_is_not():
         )
     finally:
         subprocess.run(["docker", "rm", "-f", *ids], capture_output=True)
+
+
+def test_a_removed_server_leaves_its_state_and_log(tmp_path, monkeypatch):
+    log = tmp_path / "server.log"
+    monkeypatch.setenv("VECLANE_SERVER_LOG", str(log))
+    done = []
+
+    def run(command, **kwargs):
+        done.append(command[1])
+        return subprocess.CompletedProcess(command, 0, stdout=f"said by {command[1]}\n", stderr="")
+
+    monkeypatch.setattr(containers.memory_peak, "container_peak_by_name_mib", lambda name, run: None)
+    monkeypatch.setattr(containers, "note_oom", lambda name, run: None)
+    containers.remove("server", run)
+    assert done == ["inspect", "stop", "logs", "rm"]
+    assert "said by inspect" in log.read_text() and "said by logs" in log.read_text()

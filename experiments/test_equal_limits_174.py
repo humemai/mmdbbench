@@ -34,10 +34,22 @@ def test_the_numbers():
     assert (time_limits.QUERY_LIMIT_S, time_limits.CLIENT_WAIT_S) == (300, 330)
 
 
+def shared_mongo_settings():
+    tree = ast.parse((HERE / "multi_client_server_document.py").read_text())
+    value = next(
+        n.value for n in tree.body if isinstance(n, ast.Assign) and ast.unparse(n.targets[0]) == "MONGO_NO_RETRY"
+    )
+    return ast.literal_eval(value)
+
+
 def test_every_mongodb_client_has_both_retries_off():
     found = list(calls("pymongo.MongoClient"))
     assert found
+    shared = shared_mongo_settings()
+    assert shared["retryReads"] is False and shared["retryWrites"] is False
     for where, line, kw in found:
+        if kw.get(None) == "MONGO_NO_RETRY":
+            continue
         assert kw.get("retryReads") == kw.get("retryWrites") == "False", (where, line)
 
 

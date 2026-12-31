@@ -225,6 +225,32 @@ def test_a_failure_is_the_second_rows_outcome(tmp_path, monkeypatch):
 
     _, second = run(tmp_path, monkeypatch, writer=Broken)
     assert second["outcome"] == "error" and second["error"] == "RuntimeError: no"
+    assert second["failed_kind"] == "add" and second["failed_id"] == 2000
+    assert "failed_query" not in second and "recall10" not in second
+
+
+@pytest.mark.parametrize("kind", ["add", "replace", "delete", "search"])
+def test_failed_operation_reports_only_the_completed_prefix(tmp_path, monkeypatch, kind):
+    attempts = []
+
+    class Broken(FakeWriter):
+        def prepare(self):
+            def fail(*args):
+                attempts.append(kind)
+                raise RuntimeError("transaction conflict")
+
+            setattr(self.e if kind == "search" else self, kind, fail)
+
+    first, second = run(tmp_path, monkeypatch, writer=Broken, dataset="cohere1m")
+    ops, _ = changes.make_ops(2000, 40, {k: c // changes.SMOKE_DIVISOR for k, c in changes.COUNTS.items()})
+    index = next(i for i, op in enumerate(ops) if op[0] == kind)
+    assert attempts == [kind] and "failed_op" not in first
+    summary = json.loads(changes.line(second))
+    assert summary["outcome"] == "error" and summary["error"] == "RuntimeError: transaction conflict"
+    assert summary["ops_run"] == index and summary["failed_op"] == index + 1
+    assert summary["failed_kind"] == kind and summary["failed_id"] == ops[index][1]
+    assert summary["failed_query"] == (ops[index][2] if kind == "search" else None)
+    assert summary["recall10"] is None
 
 
 def test_every_arm_of_the_lane_has_a_documented_write_form():
@@ -242,9 +268,9 @@ def test_the_time_cap_ends_the_list_and_the_row_says_how_many_ran(tmp_path, monk
 def test_capped_prefix_uses_held_out_queries_and_live_answers(tmp_path, monkeypatch):
     execute = changes.execute
 
-    def prefix(engine, writer, ops, vectors, queries, cap_s):
+    def prefix(engine, writer, ops, vectors, queries, cap_s, *, failure_row):
         assert len(queries) == 40
-        return execute(engine, writer, ops[:150], vectors, queries, cap_s)
+        return execute(engine, writer, ops[:150], vectors, queries, cap_s, failure_row=failure_row)
 
     monkeypatch.setattr(changes, "execute", prefix)
     _, second = run(tmp_path, monkeypatch, dataset="cohere1m")

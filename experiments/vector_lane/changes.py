@@ -35,7 +35,7 @@ COPIED = (  # the columns of the cell's row that say what ran
     "engine_version engine_backend container_image durability_class_engine operating_breadth breadth_kind"
 ).split()
 LINE = (  # what a run prints of its second row
-    "backend workload outcome ops_run stopped_by recall10 deleted_rows_returned rows_expected rows_after "
+    "backend workload outcome ops_run stopped_by failed_op failed_kind failed_id failed_query recall10 deleted_rows_returned rows_expected rows_after "
     "add_p50_ms replace_p50_ms delete_p50_ms search_p50_ms error reason"
 ).split()
 
@@ -273,7 +273,7 @@ FORMS = {
 }
 
 
-def execute(engine, writer, ops, vectors, queries, cap_s, k=scoring.K):
+def execute(engine, writer, ops, vectors, queries, cap_s, k=scoring.K, *, failure_row=None):
     """Run the list, one operation at a time, until it ends or `cap_s` has passed. Returns ({kind: seconds of each}, the answers of the searches, operations run).
     Each operation is under the cap of one query, seen from outside (`core.CAP_S`)."""
     core = limits.core
@@ -296,6 +296,15 @@ def execute(engine, writer, ops, vectors, queries, cap_s, k=scoring.K):
                     getattr(writer, kind)(ident, vectors[ref])
                 dt = time.perf_counter() - t0
                 core.exit_if_late()
+            except Exception:
+                # The call did not return successfully. A failed reply cannot tell us whether a write committed.
+                if failure_row is not None:
+                    failure_row.update(ops_run=done, failed_op=done + 1, failed_kind=kind)
+                    if kind == "search":
+                        failure_row["failed_query"] = ref
+                    else:
+                        failure_row["failed_id"] = ident
+                raise
             finally:
                 core.disarm_cap()
             if dt > core.CAP_S:
@@ -401,7 +410,7 @@ def _fill(out, engine, ds, spec, data_root, smoke, cap_s, left_s):
         meter.add_container_name(name)
     meter.reset()
     try:
-        secs, answers, done = execute(engine, writer, ops, vectors, ds.queries, cap_s)
+        secs, answers, done = execute(engine, writer, ops, vectors, ds.queries, cap_s, failure_row=out)
         out.update(meter.cpu_fields())
     finally:
         stopped = meter.stop()

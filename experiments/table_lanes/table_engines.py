@@ -467,7 +467,9 @@ class SQLiteEngine(Engine):
 
         os.makedirs(run_dir, exist_ok=True)
         self.sqlite3 = sqlite3
-        self.cx = sqlite3.connect(os.path.join(run_dir, "probe.sqlite"), isolation_level=None)
+        self.cx = sqlite3.connect(
+            os.path.join(run_dir, "probe.sqlite"), isolation_level=None, timeout=time_limits.QUERY_LIMIT_S
+        )
         self.cx.execute("PRAGMA journal_mode=WAL")
         self.cx.execute(f"PRAGMA synchronous={self.CLASS_SETTINGS[self.durability]['synchronous']}")
         self.cx.execute("CREATE TABLE probe (id INTEGER PRIMARY KEY, v TEXT)")

@@ -84,6 +84,9 @@ def streams(graph, cell, clients):
 def snapshot(tables):
     for table, rows in tables.items():
         for row in rows:
+            # Python compares True and 1.0 as equal to 1. A stored value of another type is another state.
+            if any(type(value) is not (str if table == "person" and i == 1 else int) for i, value in enumerate(row)):
+                raise ValueError(f"unexpected value types in {table}: {tuple(row)}")
             yield (table, row[:2] if table in ("knows", "has_tag") else row[0]), row
 
 
@@ -593,13 +596,16 @@ def container_trial(root, backend, name, clients, cell):
                     conflict=None if backend == "neo4j" else surreal_conflict,
                 )
             result["shared_cpu"] = cpu
-            with connect() as (observer, _):
-                result["observer_matches_acknowledged"] = driver.matches(observer, initial)
-        with container_store(root, backend, name, cell, create=False) as (reopen, _), reopen() as (observer, _):
-            result["reopened_matches_acknowledged"] = driver.matches(observer, initial)
+
+            def unchanged(observer):
+                return driver.matches(observer, initial)
+
+            result["observer_matches_acknowledged"] = driver.observe(connect, unchanged, result["errors"])
+        with container_store(root, backend, name, cell, create=False) as (reopen, _):
+            result["reopened_matches_acknowledged"] = driver.observe(reopen, unchanged, result["errors"])
         if False in (result["observer_matches_acknowledged"], result["reopened_matches_acknowledged"]):
             result["errors"].append("state differs from the fixture")
-            result["ok"] = False
+        result["ok"] = result["ok"] and not result["errors"]
     except Exception as exc:
         if result is None:
             raise

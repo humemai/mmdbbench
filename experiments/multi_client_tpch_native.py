@@ -157,6 +157,7 @@ def trial(root, backend, suite, clients, cell):
     trace = []
     row = None
     before = None
+    restarted = False
     try:
         with store(root, backend, suite, cell, create=True) as (connect, settings):
             with connect() as (observer, _):
@@ -183,6 +184,7 @@ def trial(root, backend, suite, clients, cell):
             row["observer_verified"] = driver.observe(connect, unchanged, row["errors"])
         with store(root, backend, suite, cell, create=False) as (reopen, _):
             row["reopened_verified"] = driver.observe(reopen, unchanged, row["errors"])
+        restarted = True  # the second server also stopped cleanly
         if False in (row["observer_verified"], row["reopened_verified"]):
             row["errors"].append("stored rows changed")
         row["ok"] = row["ok"] and not row["errors"]
@@ -194,7 +196,7 @@ def trial(root, backend, suite, clients, cell):
         row["errors"].extend([f"{type(exc).__name__}: {exc}", *getattr(exc, "__notes__", ())])
         row["ok"] = False
     if backend != EMBEDDED:
-        row["restart_verified"] = row["reopened_verified"] is True
+        row["restart_verified"] = restarted and row["reopened_verified"] is True
     return dict(
         row,
         backend=backend,

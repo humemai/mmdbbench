@@ -195,11 +195,14 @@ def test_surrealdb_changed_edge_fails(surrealdb, tmp_path, monkeypatch):
     assert "state differs from the fixture" in row["errors"]
 
 
-@pytest.mark.parametrize("fault", [None, "wrong answer", "lost reply", "lost on restart", "server exit"])
+@pytest.mark.parametrize(
+    "fault", [None, "wrong answer", "lost reply", "lost on restart", "server exit", "observer error"]
+)
 def test_neo4j_trial_with_a_substitute_store(tmp_path, monkeypatch, fault):
     """Neo4j needs its container. This covers the trial's verdicts, not the server."""
     monkeypatch.setattr(graph, "version", lambda package: graph.PINS[package])
     _, oracle = graph.fixture(tmp_path / "expected")
+    connections = []
 
     @contextmanager
     def store(root, backend, name, cell, *, create):
@@ -216,6 +219,10 @@ def test_neo4j_trial_with_a_substitute_store(tmp_path, monkeypatch, fault):
 
         @contextmanager
         def connect():
+            connections.append(create)
+            # Two clients connect first. The third connection is the live observer.
+            if fault == "observer error" and create and len(connections) == 3:
+                raise ConnectionError("no route")
             yield SimpleNamespace(all_rows=lambda: rows.items(), read=read), object()
 
         yield connect, {}
@@ -230,6 +237,15 @@ def test_neo4j_trial_with_a_substitute_store(tmp_path, monkeypatch, fault):
         assert row["observer_matches_acknowledged"] and row["reopened_matches_acknowledged"] is False
     if fault == "server exit":
         assert row["errors"] == ["RuntimeError: server exit 1"] and row["reopened_matches_acknowledged"] is None
+    if fault == "observer error":
+        assert row["errors"] == ["observer: ConnectionError: no route"]
+        assert row["observer_matches_acknowledged"] is None and row["reopened_matches_acknowledged"] is True
+
+
+@pytest.mark.parametrize("table, row", [("person", (1, "a", True)), ("knows", (1, 2, 3.0)), ("tag", ("1",))])
+def test_a_value_of_another_type_is_another_state(table, row):
+    with pytest.raises(ValueError, match="unexpected value types"):
+        list(graph.snapshot({table: [row]}))
 
 
 def test_neo4j_keeps_the_lane_memory_in_the_shared_budget():

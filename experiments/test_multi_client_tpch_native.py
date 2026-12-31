@@ -1,6 +1,6 @@
 """The native TPC-H streams: real embedded SurrealDB on tiny tables, and failures that must stay failures."""
 
-from contextlib import nullcontext
+from contextlib import contextmanager, nullcontext
 from itertools import count
 from pathlib import Path
 import sys
@@ -127,3 +127,24 @@ def test_a_failed_observer_scan_still_checks_the_reopened_store(embedded, tmp_pa
     row = native.trial(tmp_path / "store", native.EMBEDDED, fake_suite(tmp_path / "data"), 1, fake_cell())
     assert len(scans) == 3 and row["observer_verified"] is None and row["reopened_verified"] is True
     assert not row["ok"] and row["errors"] == ["observer: TimeoutError: no response"]
+
+
+@pytest.mark.parametrize("fault", [None, "second server exit"])
+def test_a_failed_shutdown_after_the_restart_is_not_a_verified_restart(tmp_path, monkeypatch, fault):
+    """The servers need containers. This covers the verdict, not the server."""
+    suite = SimpleNamespace(counts={"region": 1}, deadline_s=5, bundle="fake")
+    ran = {"ok": True, "errors": [], "successful": 1, "planned": 1}
+    monkeypatch.setattr(native.driver, "run_trial", lambda *_, **__: dict(ran, errors=[]))
+    monkeypatch.setattr(native, "digests", lambda engine: {"region": (1, "x")})
+    monkeypatch.setattr(tpch_streams, "report", lambda *_: [])
+
+    @contextmanager
+    def store(root, backend, suite, cell, *, create):
+        yield lambda: nullcontext((SimpleNamespace(engine=None), None)), {}
+        if fault and not create:
+            raise RuntimeError("server exit 1")
+
+    monkeypatch.setattr(native, "store", store)
+    row = native.trial(tmp_path, native.ARANGO, suite, 1, fake_cell())
+    assert row["reopened_verified"] is True
+    assert row["ok"] is row["restart_verified"] is (fault is None), row["errors"]

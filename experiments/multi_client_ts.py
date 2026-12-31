@@ -2,6 +2,7 @@
 
 import argparse
 from contextlib import contextmanager
+from dataclasses import dataclass
 import json
 from pathlib import Path
 import sys
@@ -19,6 +20,21 @@ import time_series_data as data  # noqa: E402
 
 VERSIONS = {"sqlite": sqlite_pin.VERSION, "humemdb": humemdb_pin.VERSION}
 PROFILES = {"read": "smoke", "append": "micro"}
+
+
+@dataclass(frozen=True)
+class CountCheck:
+    sql: str
+    before: tuple
+    after: tuple
+
+    def run(self, engine):
+        (row,) = engine.fetch(self.sql)
+        if tuple(row) == self.before:
+            return "before"
+        if tuple(row) == self.after:
+            return "after"
+        raise ValueError(f"unexpected counts during append: {tuple(row)}")
 
 
 class Session:
@@ -39,7 +55,10 @@ class Session:
         return True
 
     def update(self, key, step):
+        if isinstance(step, CountCheck):
+            return step.run(self.engine)
         self.engine.append_step(step)
+        return "append"
 
 
 def read_plan(files, profile, clients):
@@ -82,6 +101,29 @@ def append_plan(root, manifest, schema, profile, clients):
     return streams, data.table_digests(data.files_of(root) + files)
 
 
+def ordered_plan(files, streams, expected):
+    # One SQL statement gives a single snapshot even when the writer commits between table scans.
+    names = sorted(expected)
+    sql = "SELECT " + ", ".join(f'(SELECT COUNT(*) FROM "{m}")' for m in names)
+    digests = {name: data.TableDigest() for name in names}
+    for name, row in data.read_points(files):
+        digests[name].add(row)
+    ordered = [[] for _ in streams]
+    checkpoints = []
+    for key, step in sorted(item for stream in streams for item in stream):
+        before = tuple(digests[name].n for name in names)
+        for name, rows in step.items():
+            for row in rows:
+                digests[name].add(row)
+        counts = CountCheck(sql, before, tuple(digests[name].n for name in names))
+        for client, stream in enumerate(ordered):
+            stream.append((key, step if client == key % len(ordered) else counts))
+        checkpoints.append({name: digest.to_json() for name, digest in digests.items()})
+    if checkpoints[-1] != expected:
+        raise ValueError("ordered append plan does not match the input files")
+    return ordered, checkpoints
+
+
 def store(root, backend, mode, schema, initial, queries):
     engine = ENGINES[backend]
     directory = root / "store"
@@ -101,7 +143,7 @@ def store(root, backend, mode, schema, initial, queries):
         client.path = str(directory / client.FILE)
         client.BUSY_TIMEOUT_S = driver.DEADLINE
         try:
-            client.client_connect(mode == "append")
+            client.client_connect(mode in ("append", "ordered"))
             settings = client.settings()
             timeout = client.query("PRAGMA busy_timeout")[0][0]
             if (
@@ -120,7 +162,7 @@ def store(root, backend, mode, schema, initial, queries):
 
 def trial(root, backend, mode, clients):
     root.mkdir()
-    profile = PROFILES[mode]
+    profile = PROFILES["append" if mode == "ordered" else mode]
     settings = data.PROFILES[profile]
     manifest = data.generate(root, settings["scale"], interval=settings["interval"], standin=True)
     files = data.files_of(root)
@@ -128,16 +170,19 @@ def trial(root, backend, mode, clients):
     initial = manifest["tables"]
     if initial != data.table_digests(files):
         raise ValueError("load digest mismatch")
+    checkpoints = None
     if mode == "read":
         queries, streams, answer_hash = read_plan(files, profile, clients)
         expected = initial
     else:
         streams, expected = append_plan(root, manifest, schema, profile, clients)
+        if mode == "ordered":
+            streams, checkpoints = ordered_plan(files, streams, expected)
         queries = answer_hash = None
 
     connect = store(root, backend, mode, schema, initial, queries)
     trace = []
-    result = driver.run_trial(connect, mode, initial, streams, expected, trace=trace)
+    result = driver.run_trial(connect, mode, initial, streams, expected, trace=trace, checkpoints=checkpoints)
     observed = reopened = None
     # A stopped client may have committed only part of its stream. The full plan no longer predicts the state.
     if result["successful"] == result["planned"]:
@@ -171,12 +216,12 @@ def trial(root, backend, mode, clients):
     }
 
 
-def pilot(clients, backend="sqlite"):
+def pilot(clients, backend="sqlite", *, ordered=False):
     if clients not in driver.COUNTS:
         raise ValueError(f"client count must be one of {driver.COUNTS}")
     if backend not in VERSIONS:
         raise ValueError(f"unknown time-series pilot backend {backend}")
-    for mode in PROFILES:
+    for mode in ("ordered",) if ordered else PROFILES:
         with tempfile.TemporaryDirectory(dir="/tmp") as temp:
             result = trial(Path(temp) / "data", backend, mode, clients)
         yield result
@@ -186,11 +231,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--backend", choices=VERSIONS, default="sqlite")
     parser.add_argument("--clients", type=int, choices=driver.COUNTS, nargs="+", default=driver.COUNTS)
+    parser.add_argument("--ordered", action="store_true", help="Run only the ordered append and visibility check.")
     args = parser.parse_args()
     table_engines.install_term_handlers()
     ok = True
     for count in args.clients:
-        for result in pilot(count, args.backend):
+        for result in pilot(count, args.backend, ordered=args.ordered):
             print(json.dumps(result), flush=True)
             ok &= result["ok"]
     return 0 if ok else 1

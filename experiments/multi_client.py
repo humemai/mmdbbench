@@ -148,8 +148,8 @@ def matrix():
                 time_series = lane == "ts" and backend in ("humemdb", "sqlite")
                 if time_series:
                     reads = "time windows (stand-in)"
-                    writes = "disjoint append steps"
-                    missing = "visibility during ordered appends"
+                    writes = "disjoint and ordered append steps"
+                    missing = "window queries during appends"
                 candidate = bool(reads or writes)
                 view_repeat = lane == "graph" and backend.endswith("_nogav") and suite == "OLTP"
                 if view_repeat:
@@ -797,7 +797,12 @@ def plans(clients):
         yield mode, initial, streams, expected
 
 
-def run_trial(connect, mode, initial, streams, expected, *, shared_handle=False, trace=None, deadline_s=None):
+def run_trial(
+    connect, mode, initial, streams, expected, *, shared_handle=False, trace=None, deadline_s=None, checkpoints=None
+):
+    """Optional checkpoints require one request per client per round and a common state after it."""
+    if checkpoints is not None and any(len(stream) != len(checkpoints) for stream in streams):
+        raise ValueError("one request per checkpoint required")
     deadline_s = DEADLINE if deadline_s is None else deadline_s
     clients = len(streams)
     barrier = threading.Barrier(clients, timeout=5 * DEADLINE)
@@ -823,7 +828,7 @@ def run_trial(connect, mode, initial, streams, expected, *, shared_handle=False,
                 if snapshot(session) != initial:
                     raise ValueError("initial snapshot mismatch")
                 barrier.wait()
-                for key, fields in streams[index]:
+                for position, (key, fields) in enumerate(streams[index]):
                     # The gate is never held across a database call.
                     with gate:
                         started = time.monotonic()
@@ -836,7 +841,9 @@ def run_trial(connect, mode, initial, streams, expected, *, shared_handle=False,
                             if session.read(key) != fields:
                                 raise ValueError(f"wrong read of {key}")
                         else:
-                            session.update(key, fields)
+                            action = session.update(key, fields)
+                            if checkpoints is not None and trace is not None:
+                                request["action"] = action
                         result = "success"
                     except Exception as exc:
                         result = "error"
@@ -887,7 +894,18 @@ def run_trial(connect, mode, initial, streams, expected, *, shared_handle=False,
                             if trace is not None:
                                 request.update(end=len(events), outcome=result, late=elapsed > deadline_s)
                     if result != "success":
+                        if checkpoints is not None:
+                            # Do not let a failed client meet the others at a different barrier.
+                            barrier.abort()
+                            return
                         break
+                    if checkpoints is not None:
+                        barrier.wait()
+                        if snapshot(session) != checkpoints[position]:
+                            raise ValueError(f"snapshot mismatch after round {position}")
+                        if trace is not None:
+                            request["checkpoint_verified"] = True
+                        barrier.wait()
                 barrier.wait(timeout=drain_timeout)
                 drained = True
                 # A failed write may have committed. Only compare with the full plan on success.

@@ -242,7 +242,9 @@ uv run --no-project --with sqlean.py==3.55.0 python -I experiments/multi_client_
 uv run --no-project --with humemdb==0.10.0 python -I experiments/multi_client_ts.py --backend humemdb --clients 1 2 4
 ```
 
-These fixtures allow out-of-order commits. They do not test what readers see during an ordered stream of appends.
+The default append check allows out-of-order commits. Add `--ordered` to either command to run the ordered check alone. At each timestamp one client appends a batch and the writer rotates. The other clients each read all table counts in one SQL statement. The counts must match either the previous or the new state (`before` or `after` in the trace). Once the requests finish, every client checks all table digests against the committed data up to that timestamp before the next batch can start. The trace marks each successful check with `checkpoint_verified`.
+
+The clients start each round together. This does not guarantee overlap inside the engine. A single client checks its own writes. The pilot does not run window queries during appends or measure visibility delay.
 
 ### Concurrent table analytics
 

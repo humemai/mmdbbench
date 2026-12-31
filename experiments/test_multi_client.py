@@ -70,8 +70,8 @@ def test_matrix_matches_kit_deployments():
         ("graph_snb_bi", "SNB BI", "ladybugdb"): "BI1-BI20 except BI15 (micro)",
         ("text", "search", "sqlite"): "aligned T01-T07 (synthetic), disjoint T09-T11",
         ("text", "search", "humemdb"): "aligned T01-T07 (synthetic), disjoint T09-T11",
-        ("ts", "time series", "sqlite"): "time windows (stand-in), disjoint append steps",
-        ("ts", "time series", "humemdb"): "time windows (stand-in), disjoint append steps",
+        ("ts", "time series", "sqlite"): "time windows (stand-in), disjoint and ordered append steps",
+        ("ts", "time series", "humemdb"): "time windows (stand-in), disjoint and ordered append steps",
     }
     for r in rows:
         if (r["lane"], r["suite"], r["backend"]) in {
@@ -98,7 +98,7 @@ def test_matrix_matches_kit_deployments():
         if r["lane"] == "ts" and r["backend"] in {"sqlite", "humemdb"}:
             assert r["adapter"] == "path present" and r["concurrent_reads"] and r["concurrent_writes"]
             assert r["client_model"] == "threads, independent sessions"
-            assert r["missing_concurrent_path"] == "visibility during ordered appends"
+            assert r["missing_concurrent_path"] == "window queries during appends"
             assert r["restriction"] == "one writer at a time"
         if r["suite"] == "OLAP":
             pilots = {

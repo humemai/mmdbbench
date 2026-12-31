@@ -38,6 +38,68 @@ def test_clients(backend, clients):
         assert [r["key"] for r in append["trace"] if r["client"] == client] == list(range(client, 12, clients))
 
 
+@pytest.mark.parametrize("backend", ts.VERSIONS)
+@pytest.mark.parametrize("clients", ts.driver.COUNTS)
+def test_ordered_visibility(backend, clients):
+    pytest.importorskip("sqlean" if backend == "sqlite" else "humemdb")
+    (row,) = ts.pilot(clients, backend, ordered=True)
+    assert row["ok"] and row["mode"] == "ordered", row
+    assert row["connections"] == row["final_snapshots_verified"] == clients
+    assert row["reopened_verified"] and row["observed"] == row["expected"]
+    assert row["planned"] == row["successful"] == 12 * clients
+    trace = row["trace"]
+    for step in range(12):
+        requests = [r for r in trace if r["key"] == step]
+        assert sorted(r["client"] for r in requests) == list(range(clients))
+        for r in requests:
+            assert r["checkpoint_verified"]
+            if r["client"] == step % clients:
+                assert r["action"] == "append"
+            else:
+                assert r["action"] in ("before", "after")
+        if step:
+            assert min(r["start"] for r in requests) > max(r["end"] for r in trace if r["key"] == step - 1)
+
+
+def test_count_check_requires_one_consistent_snapshot():
+    check = ts.CountCheck("one statement", (1, 2), (3, 4))
+
+    class Reader:
+        def fetch(self, sql):
+            assert sql == check.sql
+            return [self.values]
+
+    engine = Reader()
+    engine.values = (1, 2)
+    assert check.run(engine) == "before"
+    engine.values = (3, 4)
+    assert check.run(engine) == "after"
+    for engine.values in ((1, 4), (0, 0), (5, 6)):
+        with pytest.raises(ValueError, match="unexpected counts"):
+            check.run(engine)
+
+
+@pytest.mark.parametrize("fault", ["skip", "fail"])
+def test_ordered_failure_stops_before_next_round(monkeypatch, fault):
+    pytest.importorskip("sqlean")
+    update = ts.Session.update
+
+    def broken(self, key, step):
+        if key == 1 and not isinstance(step, ts.CountCheck):
+            if fault == "fail":
+                raise TimeoutError("writer stopped")
+            return "append"
+        return update(self, key, step)
+
+    monkeypatch.setattr(ts.Session, "update", broken)
+    (row,) = ts.pilot(2, ordered=True)
+    assert not row["ok"] and row["unfinished"] > 0
+    assert row["reopened_verified"] is None and not row["final_snapshots_verified"]
+    assert {r["key"] for r in row["trace"]} == {0, 1}
+    error = "writer stopped" if fault == "fail" else "snapshot mismatch after round 1"
+    assert any(error in e for e in row["errors"])
+
+
 def test_incomplete_answer_fails(monkeypatch):
     pytest.importorskip("sqlean")
     call = ts.cells.call

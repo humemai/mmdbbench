@@ -1,6 +1,6 @@
 """SurrealDB document checks with no replay, including the state after a conflict."""
 
-from contextlib import contextmanager
+from contextlib import contextmanager, redirect_stdout
 from importlib.metadata import version
 from pathlib import Path
 import sys
@@ -14,9 +14,6 @@ SERVED = "surrealdb"
 SDK = "3.0.0"
 SERVER = {EMBEDDED: "surrealdb-4.0.0", SERVED: "surrealdb-4.1.4"}
 DATABASE = "docs"
-
-# The fixture has a few hundred works. The lane's five-second poll would dominate every fresh store.
-sys.modules[document.ENGINES[SERVED].__module__].INDEX_POLL_S = 0.05
 
 
 class Session:
@@ -43,12 +40,26 @@ class Session:
         document.cells.call(self.engine, self.workload.lower(), self.workload, op)
 
 
+@contextmanager
+def setup():
+    """The lane's loader reports retries on stdout, which carries this pilot's JSON, and polls an index every five seconds."""
+    lane = sys.modules[document.ENGINES[SERVED].__module__]
+    poll = lane.INDEX_POLL_S
+    lane.INDEX_POLL_S = 0.05
+    try:
+        with redirect_stdout(sys.stderr):
+            yield
+    finally:
+        lane.INDEX_POLL_S = poll
+
+
 def load(engine, works):
-    engine._load_statement(list(works.values()))
-    if engine.count() != len(works):
-        raise RuntimeError("the load lost documents")
-    for name, fields in engine.INDEXES:
-        engine._define_index(name, fields)
+    with setup():
+        engine._load_statement(list(works.values()))
+        if engine.count() != len(works):
+            raise RuntimeError("the load lost documents")
+        for name, fields in engine.INDEXES:
+            engine._define_index(name, fields)
 
 
 @contextmanager
@@ -125,6 +136,16 @@ def acknowledged(workload, mode, works, streams, trace, prefixes):
     return {key: document.canonical(doc, prefixes.get(key)) for key, doc in rows.items()}
 
 
+def observe(connect, target, errors):
+    """Compare on a new connection. Keep a failed scan as an error so the check after reopening still runs."""
+    try:
+        with connect() as (observer, _):
+            return driver.matches(observer, target)
+    except Exception as exc:
+        errors.append(f"observer: {type(exc).__name__}: {exc}")
+        return None
+
+
 def trial(root, backend, plan, works, cell):
     workload, mode, initial, streams, expected, prefixes = plan
     trace = []
@@ -149,13 +170,12 @@ def trial(root, backend, plan, works, cell):
                 )
             result.update(shared_cpu=cpu, settings=settings)
             target = acknowledged(workload, mode, works, streams, trace, prefixes)
-            with connect() as (observer, _):
-                result["observer_matches_acknowledged"] = driver.matches(observer, target)
-        with store(root, backend, session, works, cell, create=False) as (reopen, _), reopen() as (observer, _):
-            result["reopened_matches_acknowledged"] = driver.matches(observer, target)
+            result["observer_matches_acknowledged"] = observe(connect, target, result["errors"])
+        with store(root, backend, session, works, cell, create=False) as (reopen, _):
+            result["reopened_matches_acknowledged"] = observe(reopen, target, result["errors"])
         if False in (result["observer_matches_acknowledged"], result["reopened_matches_acknowledged"]):
             result["errors"].append("state differs from acknowledged operations")
-            result["ok"] = False
+        result["ok"] = result["ok"] and not result["errors"]
     except Exception as exc:
         if result is None:
             raise

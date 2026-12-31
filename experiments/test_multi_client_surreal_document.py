@@ -142,6 +142,50 @@ def test_served_failure_after_the_trial_keeps_the_row(tmp_path, monkeypatch):
     assert row["errors"] == ["RuntimeError: server exit 1"]
 
 
+def test_failed_observer_scan_still_checks_the_reopened_store(embedded, tmp_path, monkeypatch):
+    works, plan = plan_of(tmp_path, "D04a", "disjoint", 1)
+    scan = surreal.Session.all_rows
+    scans = []
+
+    def all_rows(session):
+        scans.append(1)
+        # The client scans before and after its writes. The third scan is the live observer.
+        if len(scans) == 3:
+            raise TimeoutError("no response")
+        return scan(session)
+
+    monkeypatch.setattr(surreal.Session, "all_rows", all_rows)
+    row = surreal.trial(tmp_path, surreal.EMBEDDED, plan, works, fake_cell())
+    assert len(scans) == 4 and row["successful"] == 16
+    assert row["observer_matches_acknowledged"] is None and row["reopened_matches_acknowledged"] is True
+    assert not row["ok"] and row["errors"] == ["observer: TimeoutError: no response"]
+
+
+@pytest.mark.parametrize("fails", [True, False])
+def test_setup_keeps_stdout_for_json_and_restores_the_poll(capsys, fails):
+    lane = sys.modules[document.ENGINES[surreal.SERVED].__module__]
+    poll = lane.INDEX_POLL_S
+    assert poll == 5.0
+
+    class Engine:
+        INDEXES = [("ix", "type")]
+
+        def _load_statement(self, batch):
+            print("transient conflict, retrying")
+
+        def count(self):
+            return 0 if fails else 1
+
+        def _define_index(self, name, fields):
+            assert lane.INDEX_POLL_S < 1
+
+    with pytest.raises(RuntimeError, match="lost documents") if fails else nullcontext():
+        surreal.load(Engine(), {"k": {}})
+    assert lane.INDEX_POLL_S == poll
+    out, err = capsys.readouterr()
+    assert out == "" and "transient conflict" in err
+
+
 def test_wrong_release_fails_before_requests(embedded, monkeypatch):
     monkeypatch.setitem(surreal.SERVER, surreal.EMBEDDED, "wrong")
     with pytest.raises(ValueError, match="unexpected surrealdb_embedded version"):

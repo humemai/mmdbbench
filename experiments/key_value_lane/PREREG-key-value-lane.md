@@ -283,3 +283,7 @@ For new runs, [#1104](https://github.com/humemai/mmdbbench/issues/1104) supersed
 ## Amendment of 2026-12-28 for new runs
 
 For new measurements, the [JVM heap policy](../../docs/methodology.md#jvm-heap-policy-for-new-runs) sets `-Xmx` to half the nominal per-cell budget rounded down to whole MiB, capped at 26 GiB. ArcadeDB uses this ceiling in embedded and served deployments, including the native builds for parity. The harness leaves `-Xms` unset. Earlier measurements retain their original settings. All other protocol settings stay in force.
+
+## Amendment of 2026-12-31: 1, 2, and 4 clients (Refs #1065; added before any timed run of the next pass)
+
+The default counts of the timed design are 1, 2, and 4 (before: 1 and 8). The workloads, the time limit of a phase, and the other rules do not change. In a mixed pass every cell whose name has a client count, 1 included, runs in `--part clients`, so that all counts have the same CPU quota (three physical cores for the clients and three for a server).

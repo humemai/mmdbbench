@@ -205,9 +205,9 @@ def test_the_payload_names_the_files_it_was_built_from(built):
 def test_figures_are_copied_from_the_verdict(built):
     root, payload = built
     verdict = json.loads((root / "kv/work/verdicts.json").read_text())
-    cell = verdict["cells"][next(c for c in verdict["cells"] if c.startswith("redis/") and "/A.8clients@bounded" in c)]
-    table, rows = cells_of(payload, "key-value-a-8clients")
-    assert table["title"] == "Key-value: workload A, 8 clients"
+    cell = verdict["cells"][next(c for c in verdict["cells"] if c.startswith("redis/") and "/A.4clients@bounded" in c)]
+    table, rows = cells_of(payload, "key-value-a-4clients")
+    assert table["title"] == "Key-value: workload A, 4 clients"
     assert table["columns"] == [
         "stored as",
         "durability flag",
@@ -348,7 +348,7 @@ def test_every_write_lane_has_the_settings_and_the_cost_of_strict(built):
 
 def test_every_write_row_carries_the_mark_of_its_engine(built):
     _, payload = built
-    _, rows = cells_of(payload, "table-oltp-read_modify_write")
+    _, rows = cells_of(payload, "table-oltp-read_modify_write-1clients")
     assert rows["DuckDB"]["durability flag"] == {"text": "stricter than the class"}
     assert rows["SQLite"]["durability flag"] == {"text": "none"}
     _, rows = cells_of(payload, "table-oltp-overview-embedded")
@@ -759,7 +759,7 @@ def single_client_pass(tmp_path):
         path = root / folder / "work" / "verdicts.json"
         verdict = json.loads(path.read_text())
         for cid in list(verdict["cells"]):
-            if rp.table_core.is_client_cell(cid):
+            if rp.client_runner.split(cid.split("@")[0])[1] > 1:
                 excluded.add(cid)
                 verdict["cells"][cid] = {"outcome": "not run", "n_valid": 0, "short": True}
         path.write_text(json.dumps(verdict))
@@ -776,7 +776,7 @@ def test_single_client_pass_omits_unscheduled_concurrency_without_hiding_results
     assert any(t["id"] == "vector-caselaw1536" for t in payload["tables"])
     assert not any("vector-changes" in t["id"] for t in payload["tables"])
     assert any(".1clients@" in cid for cid in shown if cid)
-    assert not any("8 clients" in t["title"] for t in payload["tables"])
+    assert not any("4 clients" in t["title"] for t in payload["tables"])
     folder = tmp_path / "runs" / run["run"]
     folder.mkdir(parents=True)
     (folder / "run.json").write_text(json.dumps(run))
@@ -936,10 +936,10 @@ def test_relevance_scores_and_the_sample_check_are_on_the_text_tables(built):
     assert not any("on all of them" in c for c in hybrid["conditions"])
     four, four_rows = cells_of(payload, "text-search-arcadedb")
     assert {m["nDCG@10"].get("text") for r, m in four_rows.items() if ", T01" in r} == {"not scored"}
-    together = [m for r, m in four_rows.items() if r.endswith(", 8 clients")]
+    together = [m for r, m in four_rows.items() if r.endswith(", 4 clients, timed window")]
     assert together and {m["max recall@100"].get("text") for m in together} == {"not scored"}
     titles = [t["title"] for t in payload["tables"]]
-    assert "Text search: T02, aligned configuration, 8 clients" in titles
+    assert "Text search: T02, aligned configuration, 4 clients, timed window" in titles
     assert len(titles) == len(set(titles))
 
     assert [c for c in four["conditions"]] == [sample, check, hybrid["conditions"][1]]
@@ -1190,3 +1190,33 @@ def test_the_cold_figure_stands_beside_the_warm_one_and_is_never_bold():
     assert table["columns"][:2] == columns and rp.COLD_COLUMN not in table["directions"]
     shown = [e["metrics"][rp.COLD_COLUMN] for e in table["entries"]]
     assert [s["median"] for s in shown] == [100.0, 5.0] and not any(s.get("best") for s in shown)
+
+
+def test_labels_say_how_each_one_client_figure_was_measured():
+    for lane, sequential, counted in (
+        ("document", "D08", "D08.1clients"),
+        ("text_search", "T01.aligned", "T01.aligned.1clients"),
+    ):
+        assert rp.workload_label(lane, sequential).endswith(", one query after another")
+        assert rp.workload_label(lane, counted).endswith(", 1 client, timed window")
+    assert rp.workload_label("document", "D02") == "D02"  # a write with no second way of measuring
+
+
+@pytest.mark.parametrize("outcome", ["wrong", "over cap"])
+def test_a_censored_row_and_the_all_versions_table_keep_the_client_model(outcome):
+    registered = rp.registered_cells("table")
+    cells = {
+        cid: {"outcome": outcome, "client_mode": "threads", "runs_used": [], "n_valid": 0}
+        for cid, c in registered.items()
+        if c["workload"] == "point_read.2clients"
+    }
+    cells = {cid: cells.get(cid, {"outcome": "not run", "runs_used": [], "n_valid": 0}) for cid in registered}
+    tables, lost = rp.kit_tables("table", {"cells": cells}, "verdicts.json")
+    assert not lost
+    seen = {
+        t["id"]: [e for e in t["entries"] if e["metrics"].get(rp.CLIENT_COLUMN, {}).get("text") == "threads"]
+        for of_slug, _ in tables.values()
+        for t in of_slug
+        if t["id"].endswith(("-point_read-2clients", "-arcadedb"))
+    }
+    assert seen and all(seen.values()), {k: len(v) for k, v in seen.items()}

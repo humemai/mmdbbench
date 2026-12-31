@@ -240,6 +240,23 @@ def flat_text(title, text):
     return f"{title}\n{text}" if title else text
 
 
+def lexical_matches(corpus_path, term_lists, aligned):
+    """For each list of terms, whether any passage of the corpus holds one of them: a BM25 search may return nothing only where none does. The aligned
+    configuration indexes the lane's tokens. A vendor analyzer may drop stop words and keep a longer word whole, so there only the other terms that stand alone
+    as words count (the rule of `alone` in `expected_sets`)."""
+    wanted = [set(t) if aligned else set(t) - STOP_WORDS for t in term_lists]
+    found = [False] * len(wanted)
+    for _, _, title, text in iter_corpus(corpus_path):
+        if all(f or not w for f, w in zip(found, wanted)):
+            break
+        if aligned:
+            words = set(tokenize(flat_text(title, text)))
+        else:
+            words = set(standalone_words(title)) | set(standalone_words(text))
+        found = [f or not w.isdisjoint(words) for f, w in zip(found, wanted)]
+    return found
+
+
 def share_key(doc_id, seed=SEED):
     """The synthetic attribute of query class T06 (labelled synthetic): 0 to 99 from SHA-256(seed + id). Decided 2026-12-07 (PREREG section 2): this lane's own integer form of the
     design's `share_key` (a seeded share of every id), not the vector lane's column."""

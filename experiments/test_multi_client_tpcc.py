@@ -84,6 +84,7 @@ def test_pilot_policy_reaches_both_client_factories(monkeypatch, lane_retries, m
             "wall_s": 1,
             "answers": [(0, client.op(timed[0]))],
             "warm_answers": [(0, client.op(warm[0]))],
+            "warm_ops": 1,
         }
 
     t = pilot.tpcc

@@ -1975,18 +1975,19 @@ def row_key(row):
 
 
 CLIENT_CELL_SUFFIX = re.compile(
-    r"\.(?!1clients)\d+clients$"
-)  # the end of the workload name of a cell with several clients at once: `.8clients` (#898), and `.4clients` and `.16clients` of TPC-C
+    r"\.\d+clients$"
+)  # the end of the workload name of a cell that names its number of clients, 1 included: all counts of a test need the same CPU quota (#1065)
 
 
 def is_client_cell(cid):
-    """True for the id of a cell with several clients (`backend/lane/scale/<workload>.<n>clients@durability`) and for its A/A copy: a mixed pass runs these apart, on bigger workers."""
+    """True for the id of a cell that names its number of clients (`backend/lane/scale/<workload>.<n>clients@durability`, `.1clients` included) and for its
+    A/A copy: a mixed pass runs these apart, on bigger workers."""
     return bool(CLIENT_CELL_SUFFIX.search(cid.removesuffix(AA_SUFFIX).split("@")[0]))
 
 
 def aa_cell(cells, queued):
-    """The cell whose copy is the A/A control: the queued cell with the shortest wall time, ties by id (a cheap cell, so five more runs cost little). A one-client cell
-    when there is one: the A/A copy belongs to the part of a mixed pass that holds the one-client cells (#898). A cell whose calibration runs did not answer has no
+    """The cell whose copy is the A/A control: the queued cell with the shortest wall time, ties by id (a cheap cell, so five more runs cost little). A cell without a client
+    count when there is one: the A/A copy belongs to the part of a mixed pass that holds those cells (#898). A cell whose calibration runs did not answer has no
     figure to compare, so it is the control only when no other cell is left (#794)."""
     queued = [c for c in queued if cells[c].get("answered", True)] or queued
     pool = [c for c in queued if not is_client_cell(c)] or queued

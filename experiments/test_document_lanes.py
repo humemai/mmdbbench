@@ -22,6 +22,7 @@ for p_ in (HERE, DL, TL):
 
 import arcadedb_embedded as arc  # noqa: E402
 import bounded_class as bc  # noqa: E402
+import client_runner  # noqa: E402
 import document_cells as dc  # noqa: E402
 import document_cli  # noqa: E402
 import document_data as data  # noqa: E402
@@ -92,10 +93,9 @@ def test_open_definitions_are_marked():
 
 def test_cell_list_classes():
     cells = dc.cell_list(["sqlite"], "s")
-    assert (
-        len({core.cell_id(c) for c in cells}) == len(cells) == 26
-    )  # 23 cells, the check cell D02@strict, and two cells with 8 clients
-    assert sum(1 for c in cells if c["durability_class"] == "-") == 14
+    # 23 workloads, the check cell D02@strict, and the 14 that run at 1, 2, and 4 clients (D01 and D04a only so)
+    assert len({core.cell_id(c) for c in cells}) == len(cells) == 23 + 1 + 14 * 3 - 2
+    assert sum(1 for c in cells if c["durability_class"] == "-") == 3 + 12 * 4
     assert all(
         c["durability_class"] == "bounded" for c in cells if c["workload"] in dc.WRITES and c["workload"] != "D02"
     )
@@ -428,11 +428,11 @@ def test_sqlite_qualifies_and_runs_every_cell(root, tmp_path, lanes):
             "0",
             lambda row, hard: rows.append(row),
         )
-    assert len(rows) == 26 and all(r["outcome"] == "answered" for r in rows), [
+    assert len(rows) == 64 and all(r["outcome"] == "answered" for r in rows), [
         (r["workload"], r["outcome"], r.get("error"), r.get("answer_note")) for r in rows if r["outcome"] != "answered"
     ]
     assert all(r["harness"] == "document_lanes/1" and r["metrics"] for r in rows)
-    assert {r["workload"] for r in rows if r["scan"]} == {"D11", "D15"}
+    assert {client_runner.split(r["workload"])[0] for r in rows if r["scan"]} == {"D11", "D15"}
     d02 = {r["durability_class"]: r for r in rows if r["workload"] == "D02"}
     assert d02["bounded"]["durability_setting"] == bc.setting_of("sqlite", "bounded") and d02["strict"][
         "durability_setting"
@@ -459,7 +459,11 @@ def test_a_wrong_answer_is_wrong_not_answered(root, tmp_path, lanes, monkeypatch
         monkeypatch.setattr(de.DocSQLite, wl.lower(), broken)
         forms[wl] = {"form": wl.lower(), "outcome": "answered"}
         rows = []
-        cell = [c for c in dc.cell_list(["sqlite"], "s") if c["workload"] == wl][0]
+        cell = [c for c in dc.cell_list(["sqlite"], "s") if client_runner.split(c["workload"])[0] == wl][0]
+        # a client that is a thread of this process sees the broken form; a spawned one would not
+        monkeypatch.setattr(de.DocSQLite, "client_mode", lambda self, writes: "threads")
+        monkeypatch.setattr(de.DocSQLite, "client_thread_copy", lambda self: self, raising=False)
+        monkeypatch.setattr(de.DocSQLite, "client_close", lambda self: None, raising=False)
         dc.execute(
             cell,
             de.DocSQLite(cpus="0", mem_gb=1),
@@ -531,12 +535,12 @@ def test_stub_cells_are_not_run_rows(tmp_path, lanes):
     a = type("measured", (), {"backends": f"{name},sqlite", "only": "", "work": str(tmp_path)})()
     cs = document_cli.study_cells(a)
     stub = [(c, f) for c, f in cs if c["backend"] == name]
-    assert len(stub) == 25 and all(f["outcome"] == "not run" and "stub" in f["error"] for _, f in stub)
+    assert len(stub) == 63 and all(f["outcome"] == "not run" and "stub" in f["error"] for _, f in stub)
     ctx = {"work": str(tmp_path), "run_name": "t"}
     driver.static_rows(ctx, stub)
     rows = core.read_rows(os.path.join(str(tmp_path), "rows.jsonl"))
     assert (
-        len(rows) == 25
+        len(rows) == 63
         and {r["outcome"] for r in rows} == {"not run"}
         and all(r["harness"] == "document_lanes/1" for r in rows)
     )

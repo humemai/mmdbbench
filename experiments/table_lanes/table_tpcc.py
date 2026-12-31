@@ -328,10 +328,12 @@ def dialect(name):
 # ---------------------------------------------------------------- the transactions
 
 
-def session(eng):
+def session(eng, max_tries=MAX_TRIES):
     """One client of a TPC-C cell on the open engine."""
     documents = document_engines()
-    return (documents[eng.name][1] if eng.name in documents else TpccSession)(eng)
+    client = (documents[eng.name][1] if eng.name in documents else TpccSession)(eng)
+    client.max_tries = max_tries
+    return client
 
 
 class Unused(Exception):
@@ -340,6 +342,8 @@ class Unused(Exception):
 
 class TpccSession:
     """One client of a TPC-C cell. `op([type, params])` runs one transaction and returns `(type, status, retries, seconds, district ids delivered)`."""
+
+    max_tries = MAX_TRIES
 
     def __init__(self, eng):
         self.eng, self.dialect = eng, dialect(eng.name)
@@ -380,7 +384,7 @@ class TpccSession:
                     pass
                 if not self.dialect.is_conflict(self.eng, e):
                     raise
-            if retries + 1 >= MAX_TRIES:
+            if retries + 1 >= self.max_tries:
                 return kind, "failed", retries, time.perf_counter() - t0, []
             retries += 1
             time.sleep(delay)
@@ -537,24 +541,24 @@ class TpccSession:
         self.dialect.stock_level(self.q, w, d, nxt - 20, nxt, p["threshold"])
 
 
-def process_client(backend, ctor, state):
+def process_client(backend, ctor, state, max_tries):
     import table_engines
 
     eng = table_engines.ENGINES[backend](**ctor)
     eng.__dict__.update(state)
     eng.client_connect(True)
-    return session(eng)
+    return session(eng, max_tries)
 
 
-def thread_client(engine):
-    return session(engine.client_thread_copy())
+def thread_client(engine, max_tries):
+    return session(engine.client_thread_copy(), max_tries)
 
 
-def opener(eng, mode):
+def opener(eng, mode, max_tries=MAX_TRIES):
     if mode == "threads":
-        return thread_client, {"engine": eng}
+        return thread_client, {"engine": eng, "max_tries": max_tries}
     ctor = {"cpus": eng.cpus, "mem_gb": eng.mem_gb, "durability": eng.durability}
-    return process_client, {"backend": eng.name, "ctor": ctor, "state": eng.client_state()}
+    return process_client, {"backend": eng.name, "ctor": ctor, "state": eng.client_state(), "max_tries": max_tries}
 
 
 # ---------------------------------------------------------------- the check and the cell
@@ -656,7 +660,7 @@ def _verified_stream(got, warm, timed, clients):
     return True
 
 
-def run_cell(eng, cell, row, transactions=TRANSACTIONS, warm=WARM, *, pilot=False):
+def run_cell(eng, cell, row, transactions=TRANSACTIONS, warm=WARM, *, pilot=False, lane_retries=False):
     """Run the mix once with the cell's number of clients. Fills `row`, and leaves in `row["pending_check"]` what the check of the database needs. The check is not
     part of the cell: the driver runs it in a process of its own after the cell has ended (`check_store`), so it is in none of the cell's figures or limits."""
     clients = clients_of(cell["workload"])
@@ -668,8 +672,13 @@ def run_cell(eng, cell, row, transactions=TRANSACTIONS, warm=WARM, *, pilot=Fals
     warm_list, timed = stream(warehouses, warm, "warm"), stream(warehouses, transactions)
     mode = eng.client_mode(True)
     # run_s=0: every transaction of the stream runs exactly once
-    got = client_runner.run(opener(eng, mode), warm_list, timed, mode, cap=True, clients=clients, run_s=0)
+    # Keep the original table lane's policy. Fresh pilots expose the first conflict by default.
+    max_tries = 1 if pilot and not lane_retries else MAX_TRIES
+    got = client_runner.run(opener(eng, mode, max_tries), warm_list, timed, mode, cap=True, clients=clients, run_s=0)
     if pilot:
+        row["max_tries"] = max_tries
+        row["warm_failed"] = sum(a[1] == "failed" for _, a in got["warm_answers"])
+        row["warm_retries"] = sum(a[2] for _, a in got["warm_answers"])
         row["per_client"] = got["per_client"]
         row["client_windows_overlap"] = got["client_windows_overlap"]
         row["stream_verified"] = _verified_stream(got, warm_list, timed, clients)
@@ -682,6 +691,9 @@ def run_cell(eng, cell, row, transactions=TRANSACTIONS, warm=WARM, *, pilot=Fals
     want = sum(bool(p.get("rollback")) for _, p in warm_list + timed)
     rolled, failed = (sum(a[1] == s for a in everything) for s in ("rolled back", "failed"))
     lost = sum(a[1] == "failed" and bool(p.get("rollback")) for (i, a), p in _paired(got, warm_list, timed))
+    if pilot:
+        row["planned_rollbacks"] = want
+        row["failed_before_rollback"] = lost
 
     pending = {
         "warehouses": warehouses,

@@ -27,7 +27,7 @@ def connection(cx, cell):
     return engine
 
 
-def pilot(backend, clients, *, cell, warehouses, full):
+def pilot(backend, clients, *, cell, warehouses, full, lane_retries=False):
     if backend != "postgresql" or clients not in mix.driver.COUNTS or warehouses not in (1, 2):
         raise ValueError("invalid PostgreSQL transaction pilot")
     data = Path("/data")
@@ -50,7 +50,7 @@ def pilot(backend, clients, *, cell, warehouses, full):
                         if not ok:
                             raise ValueError(f"unexpected PostgreSQL settings: {bad}")
                         loader.sessions.put(client)
-                    row = mix.run_mix(loader, warehouses, clients, full)
+                    row = mix.run_mix(loader, warehouses, clients, full, lane_retries)
                     if not loader.sessions.empty():
                         raise RuntimeError("unused PostgreSQL client")
             # A fresh connection must see the committed state on the same live server.

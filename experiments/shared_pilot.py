@@ -125,20 +125,24 @@ def inside(args):
             import tpcc_postgres
 
             pilot = tpcc_postgres.pilot
-            kwargs.update(warehouses=args.tpcc_warehouses, full=args.tpcc_full)
+            kwargs.update(warehouses=args.tpcc_warehouses, full=args.tpcc_full, lane_retries=args.lane_retries)
     elif args.tpch_dir:
         import multi_client_tpch
 
         pilot = multi_client_tpch.pilot
         kwargs["directory"] = args.tpch_dir
+    failed = False
     for count in args.clients:
         for row in pilot(args.backend, count, cell=cell, **kwargs):
             if shm_bytes is not None:
                 row["shm_bytes"] = shm_bytes
             print(json.dumps(row), flush=True)
             if not row["ok"]:
-                return 1
-    return 0
+                if not getattr(args, "tpcc_warehouses", None):
+                    return 1
+                # Each TPC-C count has a fresh store. Keep the failure and try the other counts.
+                failed = True
+    return int(failed)
 
 
 def create_command(args, engines, mask, store=None, *, libraries=None):
@@ -183,6 +187,8 @@ def create_command(args, engines, mask, store=None, *, libraries=None):
         flags = ["--tpcc-warehouses", str(args.tpcc_warehouses)]
         if args.tpcc_full:
             flags.append("--tpcc-full")
+        if args.lane_retries:
+            flags.append("--lane-retries")
     elif getattr(args, "tpch_streams", None):
         data, bundle = args.tpch_streams
         target = "/data" if args.backend == "postgresql" else "/tables"
@@ -315,6 +321,7 @@ def relay(child, cid, args, mask):
 
     expected = iter((count, mode) for count in args.clients for mode in modes(count))
     current = next(expected, None)
+    failed = False
     for line in child.stdout:
         if current is None:
             raise ValueError("unexpected trial")
@@ -347,17 +354,21 @@ def relay(child, cid, args, mask):
             raise ValueError("unexpected cold query")
         if row["backend"] != args.backend or (row["clients"], row["mode"]) != current:
             raise ValueError("unexpected trial")
-        if row["ok"] and len(evidence) != checks:
+        if (row["ok"] or transactions) and len(evidence) != checks:
             raise ValueError("missing or extra budget checks")
         if row["ok"] and args.backend in multi_client.CONTAINER_KV and row.get("restart_verified") is not True:
             raise ValueError(f"missing {args.backend} restart snapshot")
         print(json.dumps({**row, "budget_checks": evidence}), flush=True)
         if not row["ok"]:
-            raise RuntimeError("shared check failed")
+            if not transactions:
+                raise RuntimeError("shared check failed")
+            failed = True
         evidence = []
         current = next(expected, None)
-    if child.wait() or evidence or current is not None:
+    if child.wait() != int(failed) or evidence or current is not None:
         raise RuntimeError("incomplete shared pilot")
+    if failed:
+        raise SystemExit(1)
 
 
 def launch(args, engines, mask):
@@ -462,6 +473,9 @@ def main():
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--tpcc-warehouses", type=int, choices=(1, 2), help="check the PostgreSQL transaction mix")
     parser.add_argument("--tpcc-full", action="store_true", help="use the full transaction count on this fixture")
+    parser.add_argument(
+        "--lane-retries", action="store_true", help="separate diagnostic with the table lane's conflict retries"
+    )
     group.add_argument("--tpch-dir", help="run table analytics using the directory of TPC-H validation queries")
     group.add_argument(
         "--tpch-streams",
@@ -470,8 +484,8 @@ def main():
         help="use checked TPC-H inputs (stand-in or SF1)",
     )
     args = parser.parse_args()
-    if args.tpcc_full and not args.tpcc_warehouses:
-        parser.error("--tpcc-full requires --tpcc-warehouses")
+    if (args.tpcc_full or args.lane_retries) and not args.tpcc_warehouses:
+        parser.error("--tpcc-full and --lane-retries require --tpcc-warehouses")
     if args.tpcc_warehouses and args.backend != "postgresql":
         parser.error("--tpcc-warehouses requires postgresql")
     if args.cold_query and (

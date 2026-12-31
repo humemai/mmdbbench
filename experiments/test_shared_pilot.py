@@ -81,6 +81,9 @@ def test_small_postgres_shared_memory_stops_before_load(monkeypatch, transaction
     "arguments",
     [
         ["sqlite", "--tpcc-warehouses", "1"],
+        ["sqlite", "--lifecycle", "steady"],
+        ["postgresql", "--lifecycle", "writers", "--lane-retries"],
+        ["postgresql", "--lifecycle", "steady", "--tpcc-warehouses", "1"],
         ["postgresql", "--tpcc-full"],
         ["postgresql", "--lane-retries"],
         ["postgresql", "--tpcc-warehouses", "2", "--cold-query", "1"],
@@ -92,6 +95,13 @@ def test_reject_incompatible_transaction_options(monkeypatch, arguments):
     with pytest.raises(SystemExit) as exc:
         pilot.main()
     assert exc.value.code == 2
+
+
+@pytest.mark.parametrize("name", ["TABLELANES_PG_IMAGE", "LIFELANE_PG_IMAGE"])
+def test_lifecycle_pilot_refuses_image_override(monkeypatch, name):
+    monkeypatch.setenv(name, "other")
+    with pytest.raises(ValueError, match="pinned PostgreSQL"):
+        pilot.launch(Namespace(backend="postgresql", lifecycle="writers"), None, "0,1")
 
 
 def test_transaction_pilot_refuses_image_override(monkeypatch):
@@ -332,9 +342,11 @@ def test_http_stream_needs_budget_checks_for_load_and_reopen(monkeypatch, capsys
     assert [c["servers"][0]["pid"] for c in row["budget_checks"]] == [3, 4]
 
 
-@pytest.mark.parametrize("mode", ["tpch", "tpcc"])
+@pytest.mark.parametrize("mode", ["tpch", "tpcc", "steady", "writers"])
 def test_postgres_stream_checks_each_process_on_one_postmaster(monkeypatch, capsys, mode):
     kwargs = {"tpch_streams": ["tables", "refs"]} if mode == "tpch" else {"tpcc_warehouses": 1}
+    if mode in ("steady", "writers"):
+        kwargs = {"lifecycle": mode}
     args = Namespace(backend="postgresql", clients=[1, 4], **kwargs)
     messages = []
     for count in args.clients:

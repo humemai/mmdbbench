@@ -97,10 +97,6 @@ def pilot(backend, clients, *, writers=False):
     if clients not in driver.COUNTS or backend not in VERSIONS:
         raise ValueError("unsupported deployment or client count")
     p = data.params_of("smoke")
-    schedule = data.generate(p)
-    make_plan = writer_plan if writers else plan
-    initial, streams, checkpoints = make_plan(schedule, clients)
-    trace = []
     with tempfile.TemporaryDirectory(dir="/tmp") as root:
 
         @contextmanager
@@ -120,38 +116,86 @@ def pilot(backend, clients, *, writers=False):
             finally:
                 engine.close()
 
-        with connect(create=True) as (session, _):
-            for op in schedule.step_ops(1):
-                session.update(op["n"], op)
-        result = driver.run_trial(
-            connect,
-            "writers" if writers else "steady",
-            initial,
-            streams,
-            checkpoints[-1],
-            trace=trace,
-            checkpoints=checkpoints,
-        )
-        reopened = False
-        if result["ok"]:
-            try:
-                with connect() as (session, _):
-                    if driver.snapshot(session) != checkpoints[-1]:
-                        raise ValueError("reopened snapshot mismatch")
-                reopened = True
-            except Exception as exc:
-                result["errors"].append(f"reopen check: {type(exc).__name__}: {exc}")
-                result["ok"] = False
+        result = trial(connect, p, clients, writers=writers)
+    return dict(result, backend=backend, version=VERSIONS[backend])
+
+
+def trial(connect, p, clients, *, writers):
+    schedule = data.generate(p)
+    make_plan = writer_plan if writers else plan
+    initial, streams, checkpoints = make_plan(schedule, clients)
+    trace = []
+    with connect(create=True) as (session, _):
+        for op in schedule.step_ops(1):
+            session.update(op["n"], op)
+    result = driver.run_trial(
+        connect,
+        "writers" if writers else "steady",
+        initial,
+        streams,
+        checkpoints[-1],
+        trace=trace,
+        checkpoints=checkpoints,
+    )
+    reopened = False
+    if result["ok"]:
+        try:
+            with connect() as (session, _):
+                if driver.snapshot(session) != checkpoints[-1]:
+                    raise ValueError("reopened snapshot mismatch")
+            reopened = True
+        except Exception as exc:
+            result["errors"].append(f"reopen check: {type(exc).__name__}: {exc}")
+            result["ok"] = False
     return dict(
         result,
-        backend=backend,
-        version=VERSIONS[backend],
         durability=DURABILITY,
         profile="smoke",
         seed=p.seed,
         rounds=len(checkpoints),
         trace=trace,
         reopened_verified=reopened,
+    )
+
+
+def postgres_pilot(backend, clients, *, cell, mode):
+    """One local postmaster and one independently checked backend for each session."""
+    from tpch_streams import checked_postgres
+
+    if backend != "postgresql" or clients not in driver.COUNTS or mode not in ("steady", "writers"):
+        raise ValueError("unsupported PostgreSQL lifecycle trial")
+    cls = ENGINES[backend]
+    if cls.IMAGE != table_engines.PG_IMAGE:
+        raise ValueError("the lifecycle and table PostgreSQL images must match")
+    p = data.params_of("smoke")
+    loader = table_engines.PostgresEngine(mem_gb=cell.memory_mib / 1024, durability=DURABILITY)
+    with tempfile.TemporaryDirectory(dir="/tmp") as work:
+        with checked_postgres(Path(work), cell, loader) as open_pg:
+            setup = {}
+
+            @contextmanager
+            def connect(create=False):
+                with open_pg() as (cx, pid):
+                    # The shared pilot has already approved this backend on the private socket.
+                    engine = cls(work, DURABILITY, p.seed, p.dim)
+                    engine._connect = lambda: cx
+                    info = engine.open(create=create)
+                    settings = info["settings"]
+                    if any(settings.get(k) != v for k, v in cls.expected_settings(DURABILITY).items()):
+                        raise ValueError("unexpected PostgreSQL lifecycle durability")
+                    if create:
+                        setup.update(info)
+                    elif info != setup:
+                        raise ValueError("PostgreSQL lifecycle settings changed")
+                    yield Session(engine), pid
+
+            result = trial(connect, p, clients, writers=mode == "writers")
+    yield dict(
+        result,
+        backend=backend,
+        **setup,
+        statement_timeout_s=driver.DEADLINE,
+        snapshot="new connection on the same postmaster",
     )
 
 

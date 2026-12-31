@@ -287,3 +287,7 @@ For new measurements, the [JVM heap policy](../../docs/methodology.md#jvm-heap-p
 ## Amendment of 2026-12-31: 1, 2, and 4 clients (Refs #1065; added before any timed run of the next pass)
 
 The default counts of the timed design are 1, 2, and 4 (before: 1 and 8). The workloads, the time limit of a phase, and the other rules do not change. In a mixed pass every cell whose name has a client count, 1 included, runs in `--part clients`, so that all counts have the same CPU quota (three physical cores for the clients and three for a server).
+
+## Amendment of 2027-01-01: two cores for a test with a client count (Refs #1065; added before any timed run for publication)
+
+A test with 1, 2, or 4 clients has two physical cores of CPU time, and the database server and all of the test's clients share them. Four tests run at once on the eight performance cores of the benchmark host. This replaces every earlier statement of this registration about the cores of a test with a client count, or about how many run at once. A database whose server still has a container of its own is not planned or timed with a client count until it has moved into one container (#1112). The workloads, the client counts, and the windows do not change.

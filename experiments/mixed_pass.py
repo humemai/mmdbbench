@@ -58,7 +58,7 @@ PARTS = (
     "one",
     "clients",
 )  # the two parts of a pass (#898): the cells without a client count in their name (one operation after another), and the cells that name one, 1 included,
-# which run on bigger workers: the same CPU quota at every client count (#1065)
+# which run as their own queue: the same CPU quota at every client count, for the server and all clients together (#1065)
 
 
 def in_part(cid, part):
@@ -136,6 +136,11 @@ class Lane:
         """The lane's calibration block (its own, as `driver.parallel_pass` runs it): returns the learned peaks {cell: MiB}. An excluded cell is retried when its cap fits the budget."""
         self.setup()
         return driver.calibrate(self.ctx, cfg, self.schedule, self.cbid, log, exclude=exclude)
+
+    def refuse_client_cells(self, cells):
+        """The driver's refusal of a test with a client count that cannot have one budget (`refuse_clients_beside_server`), before anything runs."""
+        self.setup()
+        driver.refuse_clients_beside_server(self.ctx, [self.cbid[c] for c in cells])
 
     def calibration_plan(self, cfg, exclude=()):
         """{cell: {"full": cap in MiB, "first": first limit or None, "weight": charges}} of the cells that still need a calibration run (the driver's own list), for the one calibration queue of all lanes (#878)."""
@@ -576,11 +581,11 @@ def check_env(lanes):
 
 
 def refuse_mixed_parts(cells, cfg, part):
-    """A cell with a client count and its server may each use a full share, so beside other runs on the smaller workers they would take their neighbours' CPUs."""
+    """A cell with a client count needs the two-core workers of `--part clients`: a pass without `--part` has one-core workers."""
     clients = [k for k in cells if core.is_client_cell(split_key(k)[1])]
     if part is None and cfg.n > 1 and clients:
         raise sq.QueueError(
-            f"{len(clients)} cells with a client count (first: {clients[0]}) need their own workers: run `--part one` and `--part clients`"
+            f"{len(clients)} cells with a client count (first: {clients[0]}) need their own queue: run `--part one` and `--part clients`"
         )
 
 
@@ -603,6 +608,9 @@ def merge(lanes, cfg, learned=None, seed=None, tries=sq.TRIES, exclude=(), part=
     for ln in lanes:
         mine = {split_key(k)[1] for k in excluded if split_key(k)[0] == ln.name}
         items, solo = ln.items((learned or {}).get(ln.name, {}), cfg, exclude=mine)
+        clients = [c for c in items if in_part(c, part) and core.is_client_cell(c)]
+        if clients:
+            ln.refuse_client_cells(clients)
         for c, why in solo.items():
             if in_part(c, part):
                 solo_only[key(ln.name, c)] = why
@@ -937,6 +945,10 @@ def calibrate_together(lanes, cfg, log=print, exclude=None, part=None):
             throttle_voids=False,  # a calibration run measures a memory peak: heat is recorded, never a reason
         )
 
+    for lane, plan in plans.items():  # before the first run of any lane
+        clients = [c for c in plan if core.is_client_cell(c)]
+        if clients:
+            by_name[lane].refuse_client_cells(clients)
     step1 = {lane: {c: (p["first"] or p["full"]) for c, p in plan.items()} for lane, plan in plans.items() if plan}
     for lane, plan in plans.items():
         for c, p in plan.items():
@@ -1106,7 +1118,7 @@ def main(argv=None):
     ap.add_argument(
         "--part",
         choices=PARTS,
-        help="calibrate, plan, balance and parallel: only the cells without a client count (two physical cores of quota each), or only the cells that name one, 1 included (on bigger workers, the same for every count, worker_sets.py); default: every cell, on one-core workers, which refuses cells with a client count",
+        help="calibrate, plan, balance and parallel: only the cells without a client count or only the cells that name one, 1 included (two physical cores of quota each in both parts, shared by the server and all clients, worker_sets.py); default: every cell, on one-core workers, which refuses cells with a client count",
     )
     a = ap.parse_args(argv)
     if a.fresh and a.cmd != "calibrate":

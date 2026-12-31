@@ -1211,3 +1211,39 @@ def test_excluded_table_cells_must_fit_the_startup_floor_in_both_calibration_pat
     assert lane.calibration_plan(small, exclude=excluded) == {}
     assert lane.calibrate(small, print, exclude=excluded) == {}
     assert lane.calibration_plan(cfg(), exclude=excluded)
+
+
+@pytest.mark.parametrize("step", ["calibrate", "plan", "time"])
+def test_a_client_count_is_refused_while_the_server_has_a_container_of_its_own(tmp_path, monkeypatch, step):
+    lane, cs = make_cap_lane(tmp_path, "graph", "neo4j", "a", 4)
+    lane.ctx["served_backends"] = ["neo4j"]
+    monkeypatch.setattr(core, "is_client_cell", lambda cid: True)
+    monkeypatch.setattr(driver.subprocess, "Popen", lambda *a, **k: pytest.fail("a test was started"))
+    with pytest.raises(sq.QueueError, match=r"container of its own.*#1112"):
+        if step == "calibrate":
+            mp.calibrate_all([lane], cfg(), log=lambda *_: None, part="clients")
+        elif step == "plan":
+            peaks = {c: 100.0 for c in lane.schedule["needed"]}
+            mp.merge([lane], cfg(), {"graph": peaks}, part="clients")
+        else:
+            driver.Run(cs[0], "0-1", "0-1", lane.ctx, "data", "solo")
+
+
+@pytest.mark.parametrize(
+    "cli,backend,served",
+    [
+        ("table_cli.py", "postgresql", ["postgresql"]),  # moved into one container
+        ("table_cli.py", "sqlite", []),  # embedded
+    ],
+)
+def test_a_client_count_is_accepted_when_the_server_and_the_clients_share_one_budget(monkeypatch, cli, backend, served):
+    monkeypatch.setattr(driver, "CLI", cli)
+    cell = {
+        "backend": backend,
+        "lane": "table",
+        "scale": "s",
+        "workload": "point_read.4clients",
+        "durability_class": "bounded",
+    }
+    assert core.is_client_cell(core.cell_id(cell))
+    driver.refuse_clients_beside_server({"served_backends": served}, [cell])

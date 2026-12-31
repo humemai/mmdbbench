@@ -1981,7 +1981,7 @@ CLIENT_CELL_SUFFIX = re.compile(
 
 def is_client_cell(cid):
     """True for the id of a cell that names its number of clients (`backend/lane/scale/<workload>.<n>clients@durability`, `.1clients` included) and for its
-    A/A copy: a mixed pass runs these apart, on bigger workers."""
+    A/A copy: a mixed pass runs these apart, as `--part clients`."""
     return bool(CLIENT_CELL_SUFFIX.search(cid.removesuffix(AA_SUFFIX).split("@")[0]))
 
 

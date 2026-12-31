@@ -143,6 +143,7 @@ class Run:
         self.extra = extra or {}
         self.run_id = uuid.uuid4().hex[:12]
         self.cli, self.ctx = CLI, ctx  # a mixed pass sets `CLI` per lane: the check of this run goes to the same one
+        refuse_clients_beside_server(ctx, [cell])
         self.run_dir = os.path.join(ctx["work"], "run", self.run_id)
         os.makedirs(os.path.join(ctx["work"], "logs"), exist_ok=True)
         self.out = os.path.join(ctx["work"], "logs", self.run_id + ".out")
@@ -802,6 +803,24 @@ def served_of(registry):
     return sorted(
         b for b, c in registry.items() if getattr(c, "klass", None) == "served" or getattr(c, "SEPARATE_SERVER", False)
     )
+
+
+def refuse_clients_beside_server(ctx, cells):
+    """A QueueError for a test with a client count whose database server still has a container of its own: the server and the clients would each get the
+    test's cores, twice the budget of every other test (#1065). Such a database is planned and timed once it has moved into one container (#1112)."""
+    served = set(ctx.get("served_backends") or ())
+    bad = sorted(
+        core.cell_id(c)
+        for c in cells
+        if c["backend"] in served
+        and not one_container.image_for(CLI, c["backend"])
+        and core.is_client_cell(core.cell_id(c))
+    )
+    if bad:
+        raise sq.QueueError(
+            f"{len(bad)} tests with a client count (first: {bad[0]}) have a database server in a container of its own, so the server and the clients "
+            "would not share one CPU budget: move the database into one container first (humemai/mmdbbench#1112)"
+        )
 
 
 def queue_weights(ctx, cells_by_id):

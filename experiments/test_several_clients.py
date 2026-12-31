@@ -417,6 +417,9 @@ def test_a_mixed_pass_splits_into_the_one_client_cells_and_the_8_client_cells():
             it = dict(needed=3, wall=1.0, cls="x", peak=100, aa=False)
             return {one: it, many: it, other: it, others: it}, {}
 
+        def refuse_client_cells(self, cells):
+            assert sorted(cells) == sorted([many, others])
+
     cfg = sq.QueueConfig(2, 6, "0-11", 8 * 1024, 0)
     cells = {part: set(mp.merge([FakeLane()], cfg, part=part)[0]["needed"]) for part in ("one", "clients")}
     assert cells["one"] == {"table|" + one, "table|" + other} and cells["clients"] == {

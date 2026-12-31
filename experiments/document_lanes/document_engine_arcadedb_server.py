@@ -135,6 +135,7 @@ class DocArcadeServer(tas.ArcadeServerEngine, de.DocArcade):
         try:
             self._start(vol)
             n = self.load_documents(d for _, d, _ in data.iter_docs(self.load_files(data_dir)))
+            memory_peak.stage("check")
             version = str(self._http("/api/v1/server?mode=basic", None, "GET").get("version", ""))
             self._stop_container()
             ok = True

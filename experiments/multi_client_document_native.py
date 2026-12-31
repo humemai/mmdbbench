@@ -48,18 +48,17 @@ def copies(works):
 
 def write_forms(engine, works):
     """The D04b form the single-client lane would qualify: the first one the database parses. A later one is the lane's rewrite
-    in the client. The probe writes the value that is already there, so it changes nothing. D05 and D06 use the first form,
-    and a refusal there stays in the trial record."""
+    in the client. The probe writes the value that is already there, so it changes nothing. Any other refusal is left to the
+    trial, which records it. D05 and D06 use the first form, and a refusal there stays in the trial record."""
     key, doc = next((key, doc) for key, doc in works.items() if doc["authorships"])
     op = {"key": key, "i": 0, "value": doc["authorships"][0]["is_corresponding"]}
     for name in cells.forms_of(engine, "D04b"):
         try:
             cells.call(engine, name, "D04b", op)
         except Exception as exc:
-            if not engine.is_syntax_error(exc):
-                raise
-        else:
-            return {"D04b": name}
+            if engine.is_syntax_error(exc):
+                continue
+        return {"D04b": name}
     raise RuntimeError("the database refuses every D04b form")
 
 
@@ -76,7 +75,7 @@ class ArcadeClient(arcade_kv_server.Client):
 
 
 @contextmanager
-def arango_store(root, session, works, cell, *, create):
+def arango_store(root, session, works, cell, *, create, qualify=False):
     """Start the private server on `root`, loading it first with `create`."""
     settings = {"packages": client_package(ARANGO)}
     errors = []
@@ -115,7 +114,7 @@ def arango_store(root, session, works, cell, *, create):
                 if not ok:
                     raise RuntimeError(f"unexpected arangodb settings: {wrong}")
                 settings.update(first.settings(), version=db.version())
-                if create:
+                if qualify:
                     settings["write_forms"] = write_forms(first, works)
             yield connect, settings
     except BaseException as exc:
@@ -127,7 +126,7 @@ def arango_store(root, session, works, cell, *, create):
 
 
 @contextmanager
-def arcade_embedded_store(root, backend, session, works, cell, *, create):
+def arcade_embedded_store(root, backend, session, works, cell, *, create, qualify=False):
     """Open one database that every client shares, loading it first with `create`."""
     settings = {"packages": client_package(backend)}
     owner = server_document.lane_engine(backend, cell)
@@ -144,7 +143,7 @@ def arcade_embedded_store(root, backend, session, works, cell, *, create):
         owner.db = owner.cx = lib.open_database(path, **owner._kw())
         arcade_pilot.restore_hup(owner)
         settings.update(arcade_pilot.arcade_settings(owner))
-        if create:
+        if qualify:
             settings["write_forms"] = write_forms(owner.client_thread_copy(), works)
 
         @contextmanager
@@ -159,7 +158,7 @@ def arcade_embedded_store(root, backend, session, works, cell, *, create):
 
 
 @contextmanager
-def arcade_server_store(root, backend, session, works, cell, *, create):
+def arcade_server_store(root, backend, session, works, cell, *, create, qualify=False):
     """Start the private server on `root`, loading it first with `create`."""
     settings = {"packages": client_package(backend)}
     owner = server_document.lane_engine(backend, cell)
@@ -208,7 +207,7 @@ def arcade_server_store(root, backend, session, works, cell, *, create):
             settings.update(arcade_pilot.verify_arcade_server(owner, db_dir, argv))
             if not re.match(rf"arcadedb server {re.escape(arcadedb_build.RELEASE)}(?:\s|$)", settings["version"]):
                 raise ValueError(f"unexpected ArcadeDB release: {settings['version']}")
-            if create:
+            if qualify:
                 settings["write_forms"] = write_forms(owner, works)
         yield connect, settings
 
@@ -255,7 +254,9 @@ def trial(root, backend, plan, works, cell):
     opener, scan, engine_version, shared = lane_store(backend)
 
     def open_store(session, *, create):
-        return opener(root=root, session=session, works=works, cell=cell, create=create)
+        # Only a D04b trial on one of these databases looks for the form, before its first request.
+        extra = {"qualify": True} if create and backend in BACKENDS and plan[0] == "D04b" else {}
+        return opener(root=root, session=session, works=works, cell=cell, create=create, **extra)
 
     result = document.engine_trial(
         plan,

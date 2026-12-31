@@ -49,6 +49,7 @@ def run(monkeypatch, tmp_path, clients, fault=lambda write: write(), forms=None)
     rows = json.loads(json.dumps(works))
     lock = threading.Lock()
     used = []
+    qualified = []
 
     def call(engine, form, workload, op):
         used.append(form)
@@ -60,13 +61,13 @@ def run(monkeypatch, tmp_path, clients, fault=lambda write: write(), forms=None)
         engine.fault(write)
 
     @contextmanager
-    def opener(*, root, session, works, cell, create):
-        opened = []
+    def opener(*, root, session, works, cell, create, qualify=False):
+        qualified.append(qualify)
 
         @contextmanager
         def connect():
-            opened.append(1)
-            yield session(Store(rows, lock, fault)), len(opened)
+            client = session(Store(rows, lock, fault))
+            yield client, id(client)
 
         yield connect, {"write_forms": forms} if forms and create else {}
 
@@ -76,7 +77,9 @@ def run(monkeypatch, tmp_path, clients, fault=lambda write: write(), forms=None)
     monkeypatch.setattr(document.cells, "call", call)
     monkeypatch.setattr(native, "lane_store", lambda backend: (opener, scan, "v", False))
     monkeypatch.setattr(native.server_document, "lane_engine", lambda backend, cell: SimpleNamespace(is_conflict=bool))
-    return native.trial(tmp_path, "arangodb", plan, works, fake_cell()), used
+    row = native.trial(tmp_path, "arangodb", plan, works, fake_cell())
+    assert qualified == [True, False]  # a D04b store is probed once, before its requests
+    return row, used
 
 
 def test_clean_writes_pass_and_use_the_qualified_form(monkeypatch, tmp_path):
@@ -120,8 +123,8 @@ def test_write_form_is_the_first_the_database_parses():
     engine = Refusing("parse error")
     assert native.write_forms(engine, works) == {"D04b": "d04b_rewrite"}
     assert engine.written == ("b", 0, True)
-    with pytest.raises(RuntimeError, match="disk"):
-        native.write_forms(Refusing("disk full"), works)
+    # Any other refusal is the trial's to record.
+    assert native.write_forms(Refusing("disk full"), works) == {"D04b": "d04b"}
 
 
 @pytest.mark.parametrize("wrong", [False, True])
@@ -149,5 +152,5 @@ def test_analytics_reads_check_answers_and_the_reopened_documents(monkeypatch, t
     )
     row = reads.engine_trial(tmp_path, "arangodb", 2, works, params, fake_cell())
     assert row["ok"] is not wrong and row["restart_verified"] is not wrong, row["errors"]
-    assert row["initial"] == row["observed"]
+    assert row["initial"] == row["observed"] and row["observer_matches_initial"]
     assert row["deadline_s"] == driver.DEADLINE

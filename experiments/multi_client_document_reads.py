@@ -173,7 +173,7 @@ def engine_trial(root, backend, clients, works, params, cell):
     initial = {key: document.lane_canonical(doc) for key, doc in works.items()}
     queries, streams = read_plan(params, clients)
     trace = []
-    result = observed = None
+    result = observed = live = None
 
     def session(engine):
         return EngineSession(engine, queries, scan)
@@ -186,6 +186,9 @@ def engine_trial(root, backend, clients, works, params, cell):
             with cell.cpu_window() as cpu:
                 result = driver.run_trial(connect, "read", initial, streams, initial, shared_handle=shared, trace=trace)
             result.update(shared_cpu=cpu, settings=settings)
+            live = driver.observe(connect, driver.snapshot, result["errors"])
+            if live is not None and live != initial:
+                result["errors"].append("live snapshot mismatch")
         with open_store(create=False) as (reopen, _), reopen() as (observer, _):
             observed = driver.snapshot(observer)
         if observed != initial:
@@ -211,6 +214,7 @@ def engine_trial(root, backend, clients, works, params, cell):
         "initial": snapshot,
         "expected": snapshot,
         "observed": {"works": len(observed), "sha256": digest(observed)} if observed is not None else None,
+        "observer_matches_initial": None if live is None else live == initial,
         "reopened_verified": reopened and result["ok"],
         "trace": trace,
         **({} if shared else {"restart_verified": result["ok"]}),

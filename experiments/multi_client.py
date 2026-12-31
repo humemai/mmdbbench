@@ -141,7 +141,7 @@ def matrix():
                     "surrealdb_server",
                 )
                 lsqb = lane == "graph_lsqb" and backend in ("humemdb", "ladybugdb")
-                vector = lane == "vector" and backend in ("humemdb", "sqlite_vec1")
+                vector = lane == "vector" and backend in ("humemdb", "sqlite_vec1", "pgvector", "qdrant")
                 if graph and suite == "OLTP":
                     reads, missing = "G01-G05 (micro)", "G10-G14 writes"
                 if graph and suite == "OLAP":
@@ -149,7 +149,8 @@ def matrix():
                 if lsqb:
                     reads, missing = "LSQB Q1-Q9 (smoke)", ""
                 if vector:
-                    reads = "indexed L2 search (synthetic)"
+                    # Qdrant builds no graph for a collection this small.
+                    reads = "exact L2 search (synthetic)" if backend == "qdrant" else "indexed L2 search (synthetic)"
                     writes = "disjoint add, replace, delete"
                     missing = "visibility during writes"
                 document = lane == "document" and suite == "OLAP" and backend in ("humemdb", "sqlite")
@@ -758,7 +759,7 @@ def postgres_server(
     # The official image uses a temporary cluster on 5432 during initdb.
     # Only the final server listens on this socket. The outer directory remains private.
     sockets = root / "pg"
-    sockets.mkdir(mode=0o700)
+    sockets.mkdir(mode=0o700, exist_ok=True)  # a restart reuses the data directory
     port = 5433
     engine = engines.KVPostgres
     settings = engine.CLASS_SETTINGS["bounded"]
@@ -1013,8 +1014,14 @@ def run_trial(
                         ws_timeout = (
                             type(exc).__module__ == "surrealdb.errors" and type(exc).__name__ == "TransportTimeoutError"
                         )
+                        grpc_timeout = (
+                            type(exc).__module__.startswith("grpc")
+                            and getattr(exc, "code", None) is not None
+                            and exc.code().name == "DEADLINE_EXCEEDED"
+                        )
                         if (
                             pg_timeout
+                            or grpc_timeout
                             or http_timeout
                             or ws_timeout
                             or isinstance(exc, TimeoutError)

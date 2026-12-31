@@ -234,12 +234,12 @@ class _Qdrant(_Writer):
     def add(self, ident, vec):
         from qdrant_client import models as qm
 
-        self.e.cl.upsert(self.e.COLLECTION, points=[qm.PointStruct(id=ident, vector=vec.tolist())], wait=True)
+        return self.e.cl.upsert(self.e.COLLECTION, points=[qm.PointStruct(id=ident, vector=vec.tolist())], wait=True)
 
     replace = add  # the upsert of an existing id replaces its vector
 
     def delete(self, ident):
-        self.e.cl.delete(self.e.COLLECTION, points_selector=[ident], wait=True)
+        return self.e.cl.delete(self.e.COLLECTION, points_selector=[ident], wait=True)
 
 
 class _Arango(_Writer):

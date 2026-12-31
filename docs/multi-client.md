@@ -190,7 +190,7 @@ This pilot produces correctness and overlap records only. The driver uses thread
 
 ### Concurrent graph and vector reads
 
-These untimed checks use one, two, and four independent connections to one embedded store per trial. Each connection checks the complete fixture before and after the reads. Writes, HTTP, and full-size runs need separate verification.
+These untimed checks use one, two, and four independent connections to one store per trial. Each connection checks the complete fixture before and after the reads. Writes, HTTP, and full-size runs need separate verification.
 
 ```sh
 uv run --no-project --with humemdb==0.10.0 python -I experiments/multi_client_graph.py
@@ -215,11 +215,24 @@ The base graph check uses the graph lane’s micro dataset. For G01 through G05,
 
 Add `--suite lsqb` to either graph command to run LSQB Q1 through Q9 in rotating order on the generated smoke graph. The driver checks every count against the fixture reference and compares sorted node and edge rows, including duplicate edges. LadybugDB uses the lane’s Cypher queries with a combined Message table. HumemDB uses `cypher_per_pair`, which translates the patterns to its separate relationship tables and sums the counts. The report names the form. This checks the translation on a fixture. It does not qualify the full LSQB dataset or SNB.
 
-The vector check builds an L2 index over 128 synthetic vectors. Each client issues 16 distinct queries. The pilot checks IDs against exhaustive distances and rejects any result with more hits for another query than for the intended one. HumemDB uses the static lane’s mean recall@10 target of 0.95. SQLite vec1 uses its flat index and must return every exact neighbor. The [streaming study](streaming-vector.md) has its own protocol.
+The vector check builds an L2 index over 128 synthetic vectors. Each client issues 16 distinct queries. The pilot checks IDs against exhaustive distances and rejects any result with more hits for another query than for the intended one. HumemDB, pgvector, and Qdrant use the static lane’s mean recall@10 target of 0.95. SQLite vec1 uses its flat index and must return every exact neighbor. The [streaming study](streaming-vector.md) has its own protocol.
+
+#### pgvector and Qdrant
+
+The server checks run in the [single-container setup](#single-container-key-value-pilot), with the pinned pgvector and Qdrant images present locally. Each client count runs the reads and then add, replace, and delete, each on a fresh server.
+
+```sh
+MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with 'psycopg[binary]==3.3.11' --with pgvector==0.5.1 --with numpy==2.5.5 python -I experiments/shared_pilot.py pgvector
+MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with qdrant-client==1.21.0 --with numpy==2.5.5 python -I experiments/shared_pilot.py qdrant
+```
+
+pgvector uses the lane’s server settings, loader, and HNSW index with the default `ef_search`. The planner would scan a table of 128 rows, so each client turns `enable_seqscan` off and checks that the plan uses the index. Qdrant uses the lane’s collection with its default settings. A collection this small stays under the indexing threshold, so Qdrant searches it exactly (`indexed_vectors_count` is zero). This check does not exercise its HNSW graph. Each Qdrant client uses one gRPC channel over its own TCP connection.
+
+After a trial whose requests all succeed, the server is stopped cleanly and started again on the same files. The pilot then compares every ID and vector and repeats the index probes. A read trial also repeats every planned query under the same rules. A failed trial does not stop the remaining ones, and the command exits nonzero.
 
 ### Vector visibility after writes
 
-Append `--changes` to either vector command above. Each operation starts with a fresh index. Each client adds, replaces, or deletes one distinct ID. Every connection searches all affected locations before writes and again after all clients finish. A fresh connection repeats the final check after the others close.
+Append `--changes` to either embedded vector command above. The server commands already include the writes. Each operation starts with a fresh index. Each client adds, replaces, or deletes one distinct ID. Every connection searches all affected locations before writes and again after all clients finish. A fresh connection repeats the final check after the others close.
 
 The check compares IDs and vector bytes with the planned snapshot and recomputes exact neighbors at each checkpoint. It rejects short, duplicate, or non-live results, missing first-place self matches, and a replaced ID ranked first at its old location when outside the exact top ten. Each connection uses the same recall targets on 16 probes per snapshot, filling the remaining slots with independent queries. An incomplete write plan skips the reopen check (`null`). These probes test visibility after acknowledgment. They do not measure visibility while writes are in flight.
 

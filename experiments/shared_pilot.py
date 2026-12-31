@@ -24,8 +24,10 @@ import pagecache  # noqa: E402
 BASE = "python@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016"
 ARCADE_TS = multi_client.ARCADE_TS_SERVER
 TIME_SERIES = ("timescaledb", "surrealdb_server", *ARCADE_TS)
-RESTART = (*multi_client.CONTAINER_KV, "surrealdb_server", "neo4j", *ARCADE_TS)
-SERVED = {"redis", "postgresql", "humemdb_http", "neo4j", *TIME_SERIES, *multi_client.CONTAINER_KV}
+VECTOR = ("pgvector", "qdrant")
+VECTOR_MODES = ("read", "add", "replace", "delete")
+RESTART = (*multi_client.CONTAINER_KV, "surrealdb_server", "neo4j", *ARCADE_TS, *VECTOR)
+SERVED = {"redis", "postgresql", "humemdb_http", "neo4j", *TIME_SERIES, *multi_client.CONTAINER_KV, *VECTOR}
 MEMORY_MIB = 2048
 
 
@@ -94,6 +96,18 @@ def store_mounted(mountinfo="/proc/self/mountinfo"):
         return any(line.split()[4] == "/store" for line in mounts)
 
 
+def fresh_store(args):
+    """Whether every trial has its own store. A failed one still needs its budget checks, and the others still run."""
+    arcade_kv = not getattr(args, "time_series", None) and args.backend in (*multi_client.ARCADE_KV, *ARCADE_TS)
+    return bool(
+        arcade_kv
+        or args.backend in VECTOR
+        or getattr(args, "document", False)
+        or getattr(args, "graph", False)
+        or getattr(args, "native_draws", None)
+    )
+
+
 def inside(args):
     os.nice(15)
     cell = Cell()
@@ -116,6 +130,10 @@ def inside(args):
         import multi_client_graph
 
         pilot = multi_client_graph.container_pilot
+    elif args.backend in VECTOR:
+        import multi_client_vector
+
+        pilot = multi_client_vector.served_pilot
     elif document:
         import multi_client_surreal_document
 
@@ -173,8 +191,7 @@ def inside(args):
                 row["shm_bytes"] = shm_bytes
             print(json.dumps(row), flush=True)
             if not row["ok"]:
-                native = getattr(args, "native_draws", None)
-                if not (arcade_kv or document or graph or native or getattr(args, "tpcc_warehouses", None)):
+                if not (fresh_store(args) or getattr(args, "tpcc_warehouses", None)):
                     return 1
                 # These trials each have a fresh store. Keep the failure and try the other cases.
                 failed = True
@@ -183,7 +200,11 @@ def inside(args):
 
 def create_command(args, engines, mask, store=None, *, libraries=None):
     image = {"redis": engines.KVRedis.IMAGE, "postgresql": engines.KVPostgres.IMAGE}.get(args.backend, BASE)
-    if args.backend in ARCADE_TS and not getattr(args, "time_series", None):
+    if args.backend in VECTOR:
+        from vector_lane import engines as vector_engines
+
+        image = {"pgvector": vector_engines.PG_IMAGE, "qdrant": vector_engines.QDRANT_IMAGE}[args.backend]
+    elif args.backend in ARCADE_TS and not getattr(args, "time_series", None):
         import arcadedb_build
 
         engine = engines.ENGINES[args.backend]
@@ -218,6 +239,8 @@ def create_command(args, engines, mask, store=None, *, libraries=None):
         "arcadedb_jvm": "arcadedb-jvm",
         "arcadedb_server": "requests",
         "arcadedb_server_native": "requests",
+        "pgvector": "psycopg",
+        "qdrant": "qdrant-client",
     }.get(args.backend, "humemdb")
     packages = Path(distribution(wheel).locate_file("")).resolve()
     if (
@@ -235,7 +258,12 @@ def create_command(args, engines, mask, store=None, *, libraries=None):
 
     mounts = []
     flags = []
-    if getattr(args, "document", False):
+    if args.backend == "pgvector":
+        # The lane's server asks for this shared memory at a 1 GiB setting. It counts against the cell's limit.
+        mounts = ["--shm-size", "1g"]
+    elif args.backend == "qdrant":
+        mounts = ["--env", "NO_PROXY=127.0.0.1", "--env", "no_proxy=127.0.0.1"]
+    elif getattr(args, "document", False):
         flags = ["--document"]
     elif getattr(args, "graph", False):
         flags = ["--graph"]
@@ -386,6 +414,8 @@ def relay(child, cid, args, mask):
             import multi_client_graph
 
             return tuple((name, "read") for name in (*multi_client_graph.CELLS, multi_client_graph.ANALYTICS))
+        if args.backend in VECTOR:
+            return VECTOR_MODES
         if document:
             return multi_client.DOCUMENT_CASES
         if lifecycle or ts:
@@ -446,16 +476,15 @@ def relay(child, cid, args, mask):
         # A failed shutdown can prevent the second check. Keep its failure and the original budget receipt.
         if (row["ok"] or transactions) and len(evidence) != checks:
             raise ValueError("missing or extra budget checks")
-        native = getattr(args, "native_draws", None) is not None
-        if (arcade_kv or document or graph or native) and not evidence:
+        if fresh_store(args) and not evidence:
             raise ValueError("missing or extra budget checks")
-        if native and row.get("restart_verified") and len(evidence) != checks:
+        if getattr(args, "native_draws", None) and row.get("restart_verified") and len(evidence) != checks:
             raise ValueError("missing or extra budget checks")
         if row["ok"] and args.backend in RESTART and row.get("restart_verified") is not True:
             raise ValueError(f"missing {args.backend} restart snapshot")
         print(json.dumps({**row, "budget_checks": evidence}), flush=True)
         if not row["ok"]:
-            if not (transactions or arcade_kv or document or graph or native):
+            if not (transactions or fresh_store(args)):
                 raise RuntimeError("shared check failed")
             failed = True
         evidence = []
@@ -599,6 +628,7 @@ def main():
             "duckdb",
             "neo4j",
             *TIME_SERIES,
+            *VECTOR,
         ),
     )
     parser.add_argument("--clients", type=int, choices=multi_client.COUNTS, nargs="+", default=multi_client.COUNTS)

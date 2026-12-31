@@ -50,6 +50,8 @@ def test_matrix_matches_kit_deployments():
         "arcadedb_server",
         "arcadedb_server_native",
         "sqlite_vec1",
+        "pgvector",
+        "qdrant",
     }
     assert "postgresql" in pilot.PILOT and "postgresql" not in config["KV_BACKENDS"].split(",")
     assert {
@@ -106,6 +108,8 @@ def test_matrix_matches_kit_deployments():
         ("graph_lsqb", "LSQB", "ladybugdb"): "LSQB Q1-Q9 (smoke)",
         ("vector", "vector", "sqlite_vec1"): "indexed L2 search (synthetic), disjoint add, replace, delete",
         ("vector", "vector", "humemdb"): "indexed L2 search (synthetic), disjoint add, replace, delete",
+        ("vector", "vector", "pgvector"): "indexed L2 search (synthetic), disjoint add, replace, delete",
+        ("vector", "vector", "qdrant"): "exact L2 search (synthetic), disjoint add, replace, delete",
         ("document", "OLAP", "sqlite"): "D08-D19 (synthetic)",
         ("document", "OLAP", "humemdb"): "D08-D19 (synthetic)",
         ("graph_snb", "SNB interactive", "humemdb"): "IC1-IC14 and IS1-IS7 (micro)",
@@ -187,7 +191,7 @@ def test_matrix_matches_kit_deployments():
             assert r["concurrent_writes"] == "linked CM06-CM10 (smoke)"
             assert r["missing_concurrent_path"] == ""
             assert r["client_model"] == "threads, independent sessions"
-        if r["lane"] == "vector" and r["backend"] in {"sqlite_vec1", "humemdb"}:
+        if r["lane"] == "vector" and r["backend"] in {"sqlite_vec1", "humemdb", "pgvector", "qdrant"}:
             assert r["concurrent_writes"] == "disjoint add, replace, delete"
             assert r["missing_concurrent_path"] == "visibility during writes"
             assert r["client_model"] == "threads, independent sessions"

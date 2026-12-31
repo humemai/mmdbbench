@@ -131,7 +131,9 @@ def matrix():
                 if lsqb:
                     reads, missing = "LSQB Q1-Q9 (smoke)", ""
                 if vector:
-                    reads, missing = "indexed L2 search (synthetic)", "add, replace and visibility"
+                    reads = "indexed L2 search (synthetic)"
+                    writes = "disjoint add, replace, delete"
+                    missing = "visibility during writes"
                 document = lane == "document" and suite == "OLAP" and backend in ("humemdb", "sqlite")
                 if document:
                     reads, missing = "D08-D19 (synthetic)", ""
@@ -152,7 +154,7 @@ def matrix():
                 view_repeat = lane == "graph" and backend.endswith("_nogav") and suite == "OLTP"
                 if view_repeat:
                     missing = "G01-G05 point reads"
-                checked = f"{reads}, {writes}" if time_series else "unverified"
+                checked = f"{reads}, {writes}" if time_series or vector else "unverified"
                 if lane == "kv" and backend in (*PILOT, *CONTAINER_KV):
                     checked = "read, disjoint update, hot row update"
                 elif (lane, suite, backend) == ("table", "OLTP", "sqlite"):
@@ -180,7 +182,7 @@ def matrix():
                     if candidate
                     else "unverified",
                     "restriction": restriction(lane, backend, candidate),
-                    "pilot": reads if read_pilot else checked,
+                    "pilot": reads if read_pilot and not vector else checked,
                 }
 
 

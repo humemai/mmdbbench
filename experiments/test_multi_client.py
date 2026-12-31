@@ -60,8 +60,8 @@ def test_matrix_matches_kit_deployments():
         ("graph", "OLAP", "ladybugdb"): "G06-G09 (micro)",
         ("graph_lsqb", "LSQB", "humemdb"): "LSQB Q1-Q9 (smoke)",
         ("graph_lsqb", "LSQB", "ladybugdb"): "LSQB Q1-Q9 (smoke)",
-        ("vector", "vector", "sqlite_vec1"): "indexed L2 search (synthetic)",
-        ("vector", "vector", "humemdb"): "indexed L2 search (synthetic)",
+        ("vector", "vector", "sqlite_vec1"): "indexed L2 search (synthetic), disjoint add, replace, delete",
+        ("vector", "vector", "humemdb"): "indexed L2 search (synthetic), disjoint add, replace, delete",
         ("document", "OLAP", "sqlite"): "D08-D19 (synthetic)",
         ("document", "OLAP", "humemdb"): "D08-D19 (synthetic)",
         ("graph_snb", "SNB interactive", "humemdb"): "IC1-IC14 and IS1-IS7 (micro)",
@@ -77,8 +77,6 @@ def test_matrix_matches_kit_deployments():
         if (r["lane"], r["suite"], r["backend"]) in {
             ("graph", "OLTP", "humemdb"),
             ("graph", "OLTP", "ladybugdb"),
-            ("vector", "vector", "humemdb"),
-            ("vector", "vector", "sqlite_vec1"),
             ("graph_snb", "SNB interactive", "humemdb"),
             ("graph_snb", "SNB interactive", "ladybugdb"),
             ("graph_snb_bi", "SNB BI", "humemdb"),
@@ -88,6 +86,10 @@ def test_matrix_matches_kit_deployments():
             assert r["client_model"] == "threads, independent sessions"
             assert r["restriction"]
             assert not r["concurrent_writes"]
+        if r["lane"] == "vector" and r["backend"] in {"sqlite_vec1", "humemdb"}:
+            assert r["concurrent_writes"] == "disjoint add, replace, delete"
+            assert r["missing_concurrent_path"] == "visibility during writes"
+            assert r["client_model"] == "threads, independent sessions"
         if r["lane"] == "text" and r["backend"] in {"sqlite", "humemdb"}:
             assert r["concurrent_reads"] == "aligned T02"
             assert r["client_model"] == "processes, independent sessions"
@@ -114,7 +116,7 @@ def test_matrix_matches_kit_deployments():
     assert all("threads" in r["client_model"] for r in rows if r["lane"] == "kv" and r["backend"] == "arcadedb")
     assert all("processes" in r["client_model"] for r in rows if r["lane"] == "kv" and r["backend"] == "redis")
     writers = [r for r in rows if r["backend"] == "humemdb" and r["concurrent_writes"]]
-    assert {r["lane"] for r in writers} == {"table", "document", "kv", "ts"}
+    assert {r["lane"] for r in writers} == {"table", "document", "kv", "ts", "vector"}
     assert all(r["restriction"] == "one writer at a time" for r in writers)
     repeat = [r for r in rows if r["backend"].endswith("_nogav") and r["suite"] == "OLTP"]
     assert repeat and all(r["inapplicable"] == "writes" and "G10" not in r["missing_concurrent_path"] for r in repeat)

@@ -124,3 +124,53 @@ def test_wrong_neighbors_lower_recall(monkeypatch, database):
     assert not row["ok"]
     assert row["successful"] == row["planned"]
     assert row["recall10"] == 0.9
+
+
+@pytest.mark.parametrize("count", vector.driver.COUNTS)
+@pytest.mark.parametrize("op", vector.OPERATIONS)
+def test_every_connection_checks_all_changes(count, op, database):
+    row = vector.visibility(count, "humemdb", op)
+    assert row["ok"], row
+    assert row["final_snapshots_verified"] == row["successful"] == row["connections"] == count
+    assert row["probes_per_snapshot"] == vector.REQUESTS
+    assert len(row["final_recall10"]) == count
+    assert row["reopened_verified"] and row["reopened_recall10"] >= row["recall_target"]
+
+
+@pytest.mark.parametrize("op", vector.OPERATIONS)
+def test_missing_index_write_fails_even_with_correct_table(monkeypatch, op, database):
+    base, _, _, _ = vector.plans(1)
+
+    def stale(self, query, k):
+        return np.argsort(vector.scoring.exact_scores_matrix("l2", base, query))[:k].tolist()
+
+    monkeypatch.setattr(vector.engines.HumemDB, "search", stale)
+    row = vector.visibility(1, "humemdb", op)
+    assert row["successful"] == 1
+    assert not row["ok"] and row["reopened_verified"] is False
+    assert row["final_snapshots_verified"] == 0
+
+
+def test_incomplete_plan_skips_reopen(monkeypatch, database):
+    def fail(self, key, value):
+        raise TimeoutError("no acknowledgment")
+
+    monkeypatch.setattr(vector.Writer, "update", fail)
+    row = vector.visibility(1, "humemdb", "add")
+    assert not row["ok"] and row["timeouts"] == 1
+    assert row["reopened_verified"] is None
+
+
+def test_reopen_checks_the_index_again(monkeypatch, database):
+    search = vector.engines.HumemDB.search
+    readers = set()
+
+    def lost(self, query, k):
+        readers.add(self)
+        return search(self, query, k) if len(readers) == 1 else []
+
+    monkeypatch.setattr(vector.engines.HumemDB, "search", lost)
+    row = vector.visibility(1, "humemdb", "add")
+    assert row["final_snapshots_verified"] == 1
+    assert not row["ok"] and not row["reopened_verified"]
+    assert "reopen:" in row["errors"][0]

@@ -1,6 +1,10 @@
 """The LSQB and SNB read trials on embedded SurrealDB, and that a failing or wrong query cannot pass."""
 
+from argparse import Namespace
 from contextlib import nullcontext
+from datetime import date
+import io
+import json
 from pathlib import Path
 import sys
 from types import SimpleNamespace
@@ -9,6 +13,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import multi_client_graph_queries as queries  # noqa: E402
+import shared_pilot  # noqa: E402
 
 BACKEND = "surrealdb_embedded"
 COUNTS = {"lsqb": 9, "snb": 114, "snb-bi": 60}
@@ -31,6 +36,22 @@ def test_views_off_arm_has_only_lsqb():
     for suite in ("snb", "snb-bi"):
         assert set(queries.backends(suite)) == set(queries.BACKENDS) - {"arcadedb_embedded_nogav"}
     assert set(queries.BACKENDS) == set(queries.driver.GRAPH_QUERIES)
+
+
+def test_a_stored_date_differs_from_its_spelling():
+    assert queries.digest([{"birthday": date(2000, 1, 2)}]) != queries.digest([{"birthday": "2000-01-02"}])
+
+
+@pytest.mark.parametrize("ok, planned", [(False, 0), (True, 0), (False, 60)])
+def test_only_a_trial_that_sent_nothing_may_lack_a_budget_receipt(capsys, ok, planned):
+    row = {"backend": "neo4j", "clients": 1, "cell": "BI1-BI20", "mode": "read", "ok": ok, "planned": planned}
+    child = Namespace(stdout=[json.dumps(row)], stdin=io.StringIO(), wait=lambda: 1)
+    args = Namespace(backend="neo4j", clients=[1], graph=True, graph_suite="snb-bi")
+    expected = (SystemExit, None) if not ok and not planned else (ValueError, "budget checks")
+    with pytest.raises(expected[0], match=expected[1]):
+        shared_pilot.relay(child, "0" * 64, args, "0-1")
+    if expected[0] is SystemExit:
+        assert json.loads(capsys.readouterr().out)["budget_checks"] == []
 
 
 @pytest.mark.parametrize("suite", queries.SUITES)

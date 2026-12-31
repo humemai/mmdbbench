@@ -83,7 +83,11 @@ def engine(backend, suite, cell):
 
 
 def digest(rows):
-    lines = sorted(json.dumps(row, sort_keys=True, separators=(",", ":"), default=str) for row in rows)
+    def typed(value):
+        # A stored date and a string with the same spelling are different records.
+        return {"$type": type(value).__name__, "value": str(value)}
+
+    lines = sorted(json.dumps(row, sort_keys=True, separators=(",", ":"), default=typed) for row in rows)
     return len(lines), hashlib.sha256("\n".join(lines).encode()).hexdigest()
 
 
@@ -160,11 +164,11 @@ def arcade_embedded(root, source, backend, suite, queries, cell, *, create):
         client.ai = owner.ai
         yield Session(client, queries, arcade_records), id(owner.db)
 
-    if create:
-        cell.check(None)
-        owner.load(str(source), str(root / "store"))
-        arcade_pilot.restore_hup(owner)
     try:
+        if create:
+            cell.check(None)
+            owner.load(str(source), str(root / "store"))
+            arcade_pilot.restore_hup(owner)
         owner.db = owner.cx = owner._lib().open_database(str(root / "store" / "db"), **owner._kw())
         # The view is part of the database once built. The reopening only reads the stored state.
         if create and owner.ARM == "on":
@@ -386,6 +390,8 @@ def neo4j(root, source, backend, suite, queries, cell, *, create):
         adapter=lambda: engine(backend, suite, cell),
         load=load,
         plugins=suite == "snb-bi",
+        # The Bolt driver waits for a reply without limit, so the server has to end a request.
+        server_settings={"db.transaction.timeout": f"{driver.DEADLINE}s"},
         prepare=prepare,
         opened=opened,
         wrap=wrap,

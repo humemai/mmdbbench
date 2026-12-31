@@ -524,7 +524,9 @@ def relay(child, cid, args, mask):
         # A failed shutdown can prevent the second check. Keep its failure and the original budget receipt.
         if (row["ok"] or transactions or row.get("restart_verified")) and len(evidence) != checks:
             raise ValueError("missing or extra budget checks")
-        if fresh_store(args) and not evidence:
+        # A graph query trial whose database failed to load or start sent nothing, so it may have no receipt.
+        unstarted = bool(getattr(args, "graph_suite", None)) and not row["ok"] and row.get("planned") == 0
+        if fresh_store(args) and not evidence and not unstarted:
             raise ValueError("missing or extra budget checks")
         restarts = args.backend in RESTART or (document and args.backend in DOCUMENT_SERVERS)
         if row["ok"] and restarts and row.get("restart_verified") is not True:

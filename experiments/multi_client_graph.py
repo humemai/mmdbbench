@@ -402,7 +402,7 @@ def neo4j_applied(client, heap, cache):
     return applied
 
 
-def neo4j_env(root, heap, cache, plugins=False):
+def neo4j_env(root, heap, cache, plugins=False, server_settings=()):
     """Write a private copy of the image's configuration with the lane's memory settings and the store's paths.
 
     `plugins` installs APOC Core and GDS from the image, which is what the image's `NEO4J_PLUGINS` does in the lane's container."""
@@ -420,6 +420,7 @@ def neo4j_env(root, heap, cache, plugins=False):
         settings.update(
             {"server.directories.plugins": root / "plugins", "dbms.security.procedures.unrestricted": "apoc.*,gds.*"}
         )
+    settings.update(server_settings)
     path.write_text("\n".join([*kept, *(f"{name}={value}" for name, value in settings.items()), ""]))
 
 
@@ -445,7 +446,17 @@ def neo4j_import(owner, root, env, import_args):
 
 @contextmanager
 def neo4j_store(
-    root, cell, *, create, adapter=None, load=neo4j_load, plugins=False, prepare=None, opened=None, wrap=None
+    root,
+    cell,
+    *,
+    create,
+    adapter=None,
+    load=neo4j_load,
+    plugins=False,
+    server_settings=(),
+    prepare=None,
+    opened=None,
+    wrap=None,
 ):
     """The pinned server on a private store. The hooks are for `multi_client_graph_queries`: its adapter class, load, indexes and sessions."""
     import neo4j
@@ -455,7 +466,7 @@ def neo4j_store(
     heap, cache, _ = owner.memory()
     env = {"NEO4J_HOME": str(NEO4J_HOME), "NEO4J_CONF": str(root / "conf")}
     if create:
-        neo4j_env(root, heap, cache, plugins)
+        neo4j_env(root, heap, cache, plugins, server_settings)
         load(owner, root, env)
 
     @contextmanager

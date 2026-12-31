@@ -125,7 +125,9 @@ def base_row(arm, ds_id, rep, mode, extra):
         ):  # a mixed pass (mixed_pass.py) names its modality and its id; a per-lane pass has neither
             row[col] = os.environ[var]
     row.update({k: v for k, v in extra.items() if k != "smoke"})
-    row.pop("driver_budget_rechecked", None)  # only this run's own check may certify its budget, never a field passed in
+    row.pop(
+        "driver_budget_rechecked", None
+    )  # only this run's own check may certify its budget, never a field passed in
     row["budget_shared"] = False  # until the live check proves it, so a run that ends early claims nothing
     return row
 

@@ -313,7 +313,9 @@ class Run:
         try:
             row = json.load(open(self.slot_path + ".partial"))
         except (OSError, ValueError):
-            row = dict(self.cell, harness=core.HARNESS, durability_class=self.cell.get("durability_class"), budget_shared=False)
+            row = dict(
+                self.cell, harness=core.HARNESS, durability_class=self.cell.get("durability_class"), budget_shared=False
+            )
         if row.get("invalid_reason") == sq.DRIVER_BUDGET:
             return row  # a known allocation failure takes precedence over a later timeout
         cap = int(self.capped) if float(self.capped).is_integer() else self.capped

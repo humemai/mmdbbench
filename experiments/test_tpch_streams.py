@@ -246,7 +246,9 @@ def test_http_upload_survives_restart_without_an_embedded_load(tmp_path, monkeyp
     limit = streams.tc.core.CAP_S if sf1 else streams.table.driver.DEADLINE
     load_limit = streams.tc.core.load_cap_s(size="small") if sf1 else None
     assert row.get("load_cap_s") == load_limit
-    assert timeouts[0] == load_limit and set(timeouts[1:]) == {limit}
+    assert timeouts[0] == load_limit and set(timeouts[1:]) == {
+        limit + streams.table.driver.CLIENT_WAIT - streams.table.driver.DEADLINE
+    }
     assert [call.kwargs for call in server.call_args_list] == [
         {"time_limit": load_limit} if sf1 else {},
         {"time_limit": limit, "row_limit": 2} if sf1 else {},

@@ -14,7 +14,7 @@ import multi_client as driver
 
 class Client(lean_http.LeanSession):
     def request(self, method, url, *, timeout=None, **kwargs):
-        limit = driver.DEADLINE if timeout is None else min(timeout, driver.DEADLINE)
+        limit = driver.CLIENT_WAIT if timeout is None else min(timeout, driver.CLIENT_WAIT)
         return super().request(method, url, timeout=limit, **kwargs)
 
 
@@ -60,7 +60,7 @@ def server(root, backend, initial, cell, *, create):
             engines.ARCADE_DB,
             (owner.USER, owner.PASSWORD),
             retry=False,
-            http=Client(retry_reused=False),
+            http=Client(),
         )
 
     @contextmanager

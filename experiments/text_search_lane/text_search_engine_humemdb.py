@@ -38,6 +38,7 @@ import memory_peak  # noqa: E402
 import text_search_data as data  # noqa: E402
 import table_engines as tl  # noqa: E402
 import humemdb_pin  # noqa: E402  (table_engines puts experiments/ on sys.path)
+import time_limits  # noqa: E402
 
 bc = te.bc
 BULK_BATCH = te.BULK_BATCH
@@ -110,7 +111,7 @@ class TextHumemDB(te.TextMixin, tl.Engine):
             tl.pagecache.copyfile(
                 os.path.join(store, FILE), self.path
             )  # the library has no read-only open: every run has its own copy
-        self.cx = humemdb.connect(self.path, durability=DURABILITY[self.durability])
+        self.cx = time_limits.humemdb_lock_wait(humemdb.connect(self.path, durability=DURABILITY[self.durability]))
         if self.fresh:
             if self.config == "aligned":
                 self.cx.execute(f"CREATE VIRTUAL TABLE {TABLE} USING {self.ANALYZER['aligned']['index']}")
@@ -130,7 +131,7 @@ class TextHumemDB(te.TextMixin, tl.Engine):
         import humemdb
 
         self.humemdb = humemdb
-        self.cx = humemdb.connect(self.path, durability=DURABILITY[self.durability])
+        self.cx = time_limits.humemdb_lock_wait(humemdb.connect(self.path, durability=DURABILITY[self.durability]))
 
     def client_close(self):
         self.cx.close()

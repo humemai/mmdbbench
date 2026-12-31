@@ -14,6 +14,7 @@ import table_engines as tl
 import table_tpch as tpch
 import memory_peak  # noqa: E402
 import humemdb_pin  # noqa: E402  (table_engines puts experiments/ on sys.path)
+import time_limits  # noqa: E402
 
 PINNED = humemdb_pin.VERSION  # one version for every lane, humemdb_pin.py
 DURABILITY = {tl.CLASS_BOUNDED: "relaxed", tl.CLASS_STRICT: "strict"}  # the `durability` argument of `humemdb.connect`
@@ -62,7 +63,7 @@ class HumemDBEngine(tl.SQLiteEngine):
         import humemdb
 
         self.humemdb = humemdb
-        self.cx = humemdb.connect(path, durability=DURABILITY[self.durability])
+        self.cx = time_limits.humemdb_lock_wait(humemdb.connect(path, durability=DURABILITY[self.durability]))
 
     def load(self, data_dir, store):
         os.makedirs(store, exist_ok=True)
@@ -125,9 +126,7 @@ class HumemDBEngine(tl.SQLiteEngine):
         self._connect(self.path)
 
     def client_connect(self, writes):
-        self._connect(
-            self.path
-        )  # the library has no read-only open; its busy_timeout is 5 s and `transaction()` takes BEGIN IMMEDIATE
+        self._connect(self.path)  # the library has no read-only open; `transaction()` takes BEGIN IMMEDIATE
 
     def is_conflict(self, exc):
         return type(exc).__name__ in ("BusyError", "Busy") or "locked" in str(exc) or "busy" in str(exc).lower()

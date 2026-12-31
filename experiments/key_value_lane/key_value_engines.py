@@ -55,6 +55,7 @@ import arango_common  # noqa: E402
 import hostjob  # noqa: E402
 import humemdb_pin  # noqa: E402
 import surreal_common  # noqa: E402
+import time_limits  # noqa: E402
 
 BULK_BATCH = 5000
 KINDS = ["read", "update", "insert", "scan", "rmw"]
@@ -75,9 +76,15 @@ def sqlite_session(path, ro, durability=kd.DEFAULT_CLASS):
     import sqlean as sqlite3  # the pinned SQLite, sqlite_pin.py
 
     cx = (
-        sqlite3.connect(f"file:{path}?mode=ro", uri=True, isolation_level=None, check_same_thread=False, timeout=120)
+        sqlite3.connect(
+            f"file:{path}?mode=ro",
+            uri=True,
+            isolation_level=None,
+            check_same_thread=False,
+            timeout=time_limits.QUERY_LIMIT_S,
+        )
         if ro
-        else sqlite3.connect(path, isolation_level=None, check_same_thread=False, timeout=120)
+        else sqlite3.connect(path, isolation_level=None, check_same_thread=False, timeout=time_limits.QUERY_LIMIT_S)
     )
     if not ro:
         cx.execute(f"PRAGMA synchronous={SYNCHRONOUS[kd.require_class(durability)]}")
@@ -89,10 +96,17 @@ def sqlite_session(path, ro, durability=kd.DEFAULT_CLASS):
     return SQLSession(cx)
 
 
-def redis_session(url):
+def _redis_client(url):
+    """A measured client: it waits for a reply past the query limit (redis-py's own default is 5 s) and never sends a failed command again."""
     import redis
+    from redis.backoff import NoBackoff
+    from redis.retry import Retry
 
-    return RedisSession(redis.Redis.from_url(url))
+    return redis.Redis.from_url(url, socket_timeout=time_limits.CLIENT_WAIT_S, retry=Retry(NoBackoff(), 0))
+
+
+def redis_session(url):
+    return RedisSession(_redis_client(url))
 
 
 class SQLSession:
@@ -243,10 +257,14 @@ class KVSQLite(KVMixin, tl.SQLiteEngine):
 
         cx = (
             sqlite3.connect(
-                f"file:{path}?mode=ro", uri=True, isolation_level=None, check_same_thread=False, timeout=120
+                f"file:{path}?mode=ro",
+                uri=True,
+                isolation_level=None,
+                check_same_thread=False,
+                timeout=time_limits.QUERY_LIMIT_S,
             )
             if ro
-            else sqlite3.connect(path, isolation_level=None, check_same_thread=False, timeout=120)
+            else sqlite3.connect(path, isolation_level=None, check_same_thread=False, timeout=time_limits.QUERY_LIMIT_S)
         )
         return cx
 
@@ -261,7 +279,7 @@ class KVSQLite(KVMixin, tl.SQLiteEngine):
         for suffix in ("", "-wal", "-shm"):
             if os.path.exists(path + suffix):
                 os.remove(path + suffix)
-        cx = sqlite3.connect(path, isolation_level=None)
+        cx = sqlite3.connect(path, isolation_level=None, timeout=time_limits.QUERY_LIMIT_S)
         cx.execute("PRAGMA journal_mode=WAL")
         cx.execute(
             f"PRAGMA synchronous={SYNCHRONOUS[self.durability]}"
@@ -582,9 +600,7 @@ class KVRedis(tl.Engine):
         return ["hash per record", "sorted set of the keys, all scores 0 (ZRANGEBYLEX is the ordered range read)"]
 
     def _connect(self):
-        import redis
-
-        return redis.Redis.from_url(self.url_)
+        return _redis_client(self.url_)
 
     def load(self, data_dir, store):
         spec = read_spec(data_dir)
@@ -712,7 +728,9 @@ def humemdb_session(path, durability=kd.DEFAULT_CLASS):
     back from the connection that commits, and a client that did not get its class raises."""
     import humemdb
 
-    cx = humemdb.connect(path, durability=kd.HUMEMDB_DURABILITY[kd.require_class(durability)])
+    cx = time_limits.humemdb_lock_wait(
+        humemdb.connect(path, durability=kd.HUMEMDB_DURABILITY[kd.require_class(durability)])
+    )
     got = SYNC_NAMES[cx.execute("PRAGMA synchronous").fetchall()[0][0]]
     if got != SYNCHRONOUS[durability]:
         raise RuntimeError(f"a HumemDB client asked for the class {durability} and read back synchronous={got}")
@@ -755,7 +773,7 @@ class KVHumemDB(KVMixin, tl.Engine):
                 os.remove(path + suffix)
         t0, n, batch = time.time(), 0, []
         memory_peak.stage("data")
-        cx = humemdb.connect(path, durability=kd.HUMEMDB_DURABILITY[self.durability])
+        cx = time_limits.humemdb_lock_wait(humemdb.connect(path, durability=kd.HUMEMDB_DURABILITY[self.durability]))
         cx.execute(self.TABLE_DDL)
         sql = f"INSERT INTO {data.TABLE} VALUES ({', '.join('?' * (1 + data.FIELD_COUNT))})"
 
@@ -1531,7 +1549,12 @@ def mongo_session(port, durability=kd.DEFAULT_CLASS):
     import pymongo
     from pymongo import WriteConcern
 
-    cl = pymongo.MongoClient(f"mongodb://127.0.0.1:{int(port)}/?directConnection=true", serverSelectionTimeoutMS=60000)
+    cl = pymongo.MongoClient(
+        f"mongodb://127.0.0.1:{int(port)}/?directConnection=true",
+        serverSelectionTimeoutMS=60000,
+        retryReads=False,
+        retryWrites=False,
+    )
     want = MONGO_WRITE_CONCERN[kd.require_class(durability)]
     coll = cl[MONGO_DB].get_collection(data.TABLE, write_concern=WriteConcern(**want))
     if coll.write_concern.document != want:
@@ -1659,7 +1682,10 @@ class KVMongoDB(KVMixin, tl.Engine):
         import pymongo
 
         cl = pymongo.MongoClient(
-            f"mongodb://127.0.0.1:{self.port}/?directConnection=true", serverSelectionTimeoutMS=3000
+            f"mongodb://127.0.0.1:{self.port}/?directConnection=true",
+            serverSelectionTimeoutMS=3000,
+            retryReads=False,
+            retryWrites=False,
         )
         deadline = time.time() + 600
         while True:
@@ -2194,9 +2220,7 @@ def arango_cpu_count(spec):
 def arango_session(port, durability=kd.DEFAULT_CLASS):
     """One client of ArangoDB (python-arango, an HTTP client), in the process that calls it. The class is the `waitForSync` property of the collection; the client reads it back from the
     server, so a client whose collection does not have the class of its cell raises."""
-    from arango import ArangoClient
-
-    client = ArangoClient(hosts=f"http://127.0.0.1:{int(port)}", request_timeout=None)
+    client = arango_common.client(f"http://127.0.0.1:{int(port)}")
     db = client.db(ARANGO_DB, username="root", password=ARANGO_PASSWORD, verify=True)
     col = db.collection(data.TABLE)
     want = ARANGO_SYNC[kd.require_class(durability)]
@@ -2453,7 +2477,6 @@ class KVArangoDB(KVMixin, tl.Engine):
 
     def _start(self, volume):
         import uuid
-        from arango import ArangoClient
 
         cname = f"kv-arango-{uuid.uuid4().hex[:10]}"
         args = [
@@ -2487,7 +2510,7 @@ class KVArangoDB(KVMixin, tl.Engine):
             raise RuntimeError("docker run failed: " + r.stderr.strip()[:300])
         self.cname = cname
         self.port = int(tl._sh("docker", "port", cname, "8529/tcp").stdout.split("\n")[0].split(":")[-1].strip())
-        self.client = ArangoClient(hosts=f"http://127.0.0.1:{self.port}", request_timeout=None)
+        self.client = arango_common.client(f"http://127.0.0.1:{self.port}")
         deadline = time.time() + 600
         while True:
             try:

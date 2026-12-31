@@ -32,6 +32,7 @@ import graph_data as data  # noqa: E402
 import graph_options as options  # noqa: E402
 from graph_base import GraphBase  # noqa: E402
 import table_engines as tl  # noqa: E402
+import time_limits  # noqa: E402
 
 DEPTH = data.MAX_DEPTH
 
@@ -219,7 +220,7 @@ class GraphSQLite(SqlWrites, SqlGraph, tl.SQLiteEngine):
             if os.path.exists(path + suffix):
                 os.remove(path + suffix)
         tables = data.read_tables(data_dir)
-        cx = sqlite3.connect(path, isolation_level=None)
+        cx = sqlite3.connect(path, isolation_level=None, timeout=time_limits.QUERY_LIMIT_S)
         cx.execute("PRAGMA journal_mode=WAL")
         cx.execute("PRAGMA synchronous=OFF")
         t0 = time.time()

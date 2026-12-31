@@ -47,6 +47,24 @@ def cores_of(cpus):
     return placed if share is None else share
 
 
+def pg_hnsw_build(mem_gib, n_cpus):
+    """How a pgvector server builds its HNSW index, one rule for the vector and the cross-model lane: `(--shm-size, ("-c", ...) flags)` for a cell of `mem_gib` GiB and `n_cpus` cores.
+
+    Half of the memory as `maintenance_work_mem`, a build pool of the cores minus one, and `max_wal_size` 8 GB. /dev/shm of a container is 64 MB by default, and the parallel
+    build asks for a shared memory segment of `maintenance_work_mem` ("DiskFull: could not resize shared memory segment"). The segment lives in the container's memory cap, so
+    /dev/shm gets `maintenance_work_mem` plus 1 GiB. Resource fitting of the documented memory setting, not a tuning knob."""
+    mem_gib = int(mem_gib)
+    whole = mem_gib // 2
+    mwm = f"{whole}GB" if whole else f"{mem_gib * 512}MB"  # PostgreSQL rejects zero
+    flags = (
+        f"maintenance_work_mem={mwm}",
+        f"max_parallel_maintenance_workers={max(n_cpus - 1, 0)}",
+        f"max_parallel_workers={n_cpus}",
+        "max_wal_size=8GB",
+    )
+    return f"{whole + 1}g", tuple(x for flag in flags for x in ("-c", flag))
+
+
 def container_cpu_flags(cpus):
     """The `docker run` arguments of a cell's CPUs: the placement (`--cpuset-cpus`) and the quota of `cores_of(cpus)` cores over `CPU_PERIOD_US`
     (Docker refuses `--cpus` together with `--cpu-period`). Every container of a cell takes them from here."""

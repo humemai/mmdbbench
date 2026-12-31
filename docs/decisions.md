@@ -319,7 +319,7 @@ There are three limits, the same for every database:
 
 | Limit | What it bounds |
 |---|---|
-| 300 s | one query, timed or in the untimed check |
+| 300 s | one query or request, timed or in the untimed check |
 | 1 hour (3,600 s) | a small step: a load with its index build, a whole cell, and every other step that starts a database |
 | 4 hours (14,400 s) | a large step: the same kinds at the large size |
 
@@ -346,6 +346,14 @@ One hour is also a published limit. The [LDBC Graphalytics paper](https://www.vl
 - **What others do.** The [DuckDB Labs benchmark](https://github.com/duckdblabs/db-benchmark/blob/main/_control/timeout.csv) gives ten times the rows two to three times the time. [LSQB](https://github.com/ldbc/lsqb/blob/main/duckdb/client.py) stops a query at 300 s. Vector benchmarks are more generous, because they publish one build per index: 2 hours per run by default in [ann-benchmarks](https://github.com/erikbern/ann-benchmarks/blob/main/ann_benchmarks/main.py), 12 hours per build in [Big ANN 2023](https://github.com/harsha-simhadri/big-ann-benchmarks/blob/main/neurips23/README.md), and 24 hours or more in [VectorDBBench](https://github.com/zilliztech/VectorDBBench/blob/main/vectordb_bench/__init__.py).
 - **What was known when it was set.** No large load had finished and no large row existed. Untimed loads of SIFT 10M had been running for about an hour under the old limit, and their progress suggested that the slowest ones (ArcadeDB and embedded SurrealDB) would need more than 4 hours. The limit follows from the reasons above and is the same for every database. A load that passes it is shown as `over cap`. Where an untimed load was left to finish, its time is reported next to that.
 - The figures are in one file, `experiments/time_limits.py`. An adapter waits longer than any of them for its own calls, so a slow load ends as `over cap` and never as an error of the adapter.
+
+**The same rules inside a step, for every database (2026-12-31, [#174](https://github.com/humemai/mmdbbench/issues/174)).**
+
+- One query or request has 300 s. Server-side time limits and lock waits are set to 300 s where a lower default would end a request first. A served client waits 330 s for one reply, so that the limit fires first.
+- A wait inside a step is never shorter than the step limit. This covers index builds, a green cluster or collection, and time series compaction. A wait that ends without the state it waits for is an error.
+- The first answer after a kill in the lifecycle lane has 300 s.
+- No client sends a failed request again. Automatic retries of the Redis, MongoDB, ArangoDB, SurrealDB, and ArcadeDB clients are off. A SurrealDB call that finds its connection dropped fails, the next call opens a new connection, and the row counts the reconnects. Retrying a write conflict is a different thing: it is part of a workload and stays.
+- MongoDB drivers still send a failed `commitTransaction` or `abortTransaction` once more. Their specification does not let a client turn that off.
 
 ## The efficiency cores stay idle while a pass is timed (2026-12-20)
 

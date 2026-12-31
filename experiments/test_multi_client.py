@@ -397,7 +397,8 @@ def test_postgres_rejects_incompatible_connection_settings(tmp_path, monkeypatch
 
 
 @pytest.mark.skipif(os.environ.get("MMDB_TEST_PRIVATE_PG") != "1", reason="requires the local PostgreSQL image")
-def test_postgres_independent_sessions_and_blocked_write():
+def test_postgres_independent_sessions_and_blocked_write(monkeypatch):
+    monkeypatch.setattr(pilot, "DEADLINE", 5)  # the held row lock ends at the statement timeout
     mode, initial, streams, expected = list(pilot.plans(4))[-1]
     errors = []
     with tempfile.TemporaryDirectory(dir="/tmp") as root:
@@ -456,7 +457,7 @@ def test_arango_client_sends_once_and_preserves_timeouts(monkeypatch, failure):
 
     def send(self, request, **kwargs):
         sent.append(request)
-        assert kwargs["timeout"] == pilot.DEADLINE
+        assert kwargs["timeout"] == pilot.CLIENT_WAIT
         assert self.max_retries.total == 0
         if failure == "connect":
             raise requests.ConnectionError("lost socket")
@@ -492,7 +493,7 @@ def test_surreal_server_verifies_sync_and_uses_independent_connections(tmp_path,
     @contextmanager
     def open_ws(url, timeout, reconnect):
         assert reconnect is False
-        assert url == "ws://127.0.0.1:8000/rpc" and timeout == pilot.DEADLINE
+        assert url == "ws://127.0.0.1:8000/rpc" and timeout == pilot.CLIENT_WAIT
         yield Socket()
 
     @contextmanager
@@ -750,7 +751,7 @@ def test_http_cpu_failure_is_not_a_restart_failure(monkeypatch, outcome):
         assert recorded["trial"] == outcome
 
 
-@pytest.mark.parametrize("limit, late", [(None, True), (6, False), (7, False)])
+@pytest.mark.parametrize("limit, late", [(None, False), (5, True), (6, False), (7, False)])
 def test_request_deadline_and_trace_use_the_trial_limit(monkeypatch, limit, late):
     initial = {"a": {"v": 0}}
     trace = []

@@ -106,22 +106,21 @@ def main():
         not surreal_common.is_dropped_connection(ValueError("bad query")),
     )
 
-    print("\n=== retry once, on a rebuilt connection ===")
+    print("\n=== the failed call is not sent again; the next one gets a rebuilt connection ===")
     first, second = FakeClient(fail_first=1, tag=1), FakeClient(tag=2)
     c = surreal_common.ReconnectingClient(_client_factory([first, second]))
-    bad += check("the call returns the retry's answer", c.query("SELECT 1").execute()[-1] == "rows-from-2")
+    try:
+        c.query("SELECT 1").execute()
+        bad += check("the call that met the dead socket fails", False)
+    except ConnectionResetError:
+        bad += check("the call that met the dead socket fails", True)
+    bad += check(
+        "it was sent once and nothing was reopened", first.calls == 1 and second.calls == 0 and c.reconnects == 0
+    )
+    bad += check("the next call runs on a new connection", c.query("SELECT 1").execute()[-1] == "rows-from-2")
     bad += check("one reconnect counted", c.reconnects == 1)
     bad += check("the epoch moved", c.reconnect_epoch == 1)
     bad += check("the dead connection was closed", first.closed)
-
-    print("\n=== a second drop on a fresh connection is not retried again ===")
-    always = FakeClient(fail_first=99, tag=3)
-    c2 = surreal_common.ReconnectingClient(_client_factory([always, always]))
-    try:
-        c2.query("SELECT 1").execute()
-        bad += check("raises rather than retrying forever", False)
-    except ConnectionResetError:
-        bad += check("raises rather than retrying forever", True)
 
     print("\n=== everything that is not a dropped connection ===")
     plain = FakeClient(tag=4)
@@ -151,7 +150,11 @@ def main():
     ad.db = surreal_common.ReconnectingClient(_client_factory([a, b]))
     samples = []
     surreal_common.keep(ad, samples, 1.0)  # clean
-    ad.db.query("SELECT 1").execute()  # drops, reconnects
+    try:
+        ad.db.query("SELECT 1").execute()  # drops and fails: no sample
+    except ConnectionResetError:
+        pass
+    ad.db.query("SELECT 1").execute()  # reconnects first
     surreal_common.keep(ad, samples, 999.0)  # the reconnect's cost
     surreal_common.keep(ad, samples, 2.0)  # clean again
     bad += check("the sample across the reconnect is dropped", samples == [1.0, 2.0])

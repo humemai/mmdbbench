@@ -54,7 +54,9 @@ This common ceiling leaves room outside the heap, following [Elastic's sizing gu
 
 ## Time limits
 
-There are three limits, the same for every database: 300 s for one query, 1 hour for a small step, and 4 hours for a large step. A step is a load with its index build, a whole cell, or anything else that starts a database, the untimed preparation included. [How the limits are chosen](decisions.md#how-the-limits-are-chosen-and-the-larger-sizes-get-theirs-before-they-run-2026-12-20) gives the reasons and says how the answer check goes on after a limit. Vector and lifecycle loads also count toward the whole cell.
+There are three limits, the same for every database: 300 s for one query or request, 1 hour for a small step, and 4 hours for a large step. A step is a load with its index build, a whole cell, or anything else that starts a database, the untimed preparation included. [How the limits are chosen](decisions.md#how-the-limits-are-chosen-and-the-larger-sizes-get-theirs-before-they-run-2026-12-20) gives the reasons and says how the answer check goes on after a limit. Vector and lifecycle loads also count toward the whole cell.
+
+No client sends a failed request again. A lock wait or server time limit inside a request is 300 s, a served client waits 330 s for one reply, and a wait inside a step is never shorter than the step limit.
 
 The table gives the **small size**, with the shorter limits inside a step. At [large size](https://github.com/humemai/mmdbbench/issues/174), the 3,600 s limits rise to 14,400 s. A query keeps 300 s.
 
@@ -63,7 +65,7 @@ The table gives the **small size**, with the shorter limits inside a step. At [l
 | one load with its index build | 3,600 s |
 | one whole cell | 3,600 s |
 | any other step that starts a database, such as one start of the answer check | 3,600 s |
-| one query, timed or in the untimed check | 300 s |
+| one query or request, timed or in the untimed check | 300 s |
 | one lifecycle life, inside the whole-cell limit | 3,300 s |
 | one key-value timed run, and its warm-up | 120 s, 20 s |
 | one graph point or write cell: its warm-up, its timed part | 600 s, 1,800 s |

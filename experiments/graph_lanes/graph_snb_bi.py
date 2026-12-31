@@ -41,6 +41,7 @@ import graph_engine_humemdb as humem  # noqa: E402
 import graph_engine_mongodb as mongo  # noqa: E402
 import graph_snb as snb  # noqa: E402
 import snb_data as sd  # noqa: E402
+import time_limits  # noqa: E402
 
 SUITE = "snb_bi"
 IDS = [f"BI{i}" for i in range(1, 21)]
@@ -456,7 +457,7 @@ class BiSQLite(Bi):
         for suffix in ("", "-wal", "-shm"):
             if os.path.exists(path + suffix):
                 os.remove(path + suffix)
-        cx = sqlite3.connect(path, isolation_level=None)
+        cx = sqlite3.connect(path, isolation_level=None, timeout=time_limits.QUERY_LIMIT_S)
         cx.execute("PRAGMA journal_mode=WAL")
         cx.execute("PRAGMA synchronous=OFF")
         t0 = time.time()

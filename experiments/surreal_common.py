@@ -14,9 +14,12 @@ and is never typed.
 
 from __future__ import annotations
 
+import contextlib
 import re
 from functools import lru_cache
 from pathlib import Path
+
+import time_limits
 
 _CORE = re.compile(rb"surrealdb-core-(\d+\.\d+\.\d+)")
 
@@ -166,10 +169,12 @@ def sync_of(url: str) -> str | None:
 #
 # The treatment is MongoDB's after a primary election, one file over in
 # l1_tpc.py: when the connection is gone, build a new one, re-authenticate,
-# re-select the namespace and database, and let the call through again once.
-# The difference is that a reconnect must not be free: the retried call ran on
-# a new socket after an unknown pause, so its LATENCY IS DISCARDED (see
-# sample_kept below) and the row records how many reconnects happened.
+# re-select the namespace and database. The call that met the dead socket FAILS,
+# as on every other database: no client sends a failed request again
+# (humemai/mmdbbench#174). The NEXT call reconnects first. A reconnect must not
+# be free: that next call ran on a new socket after an unknown pause, so its
+# LATENCY IS DISCARDED (see sample_kept below) and the row records how many
+# reconnects happened.
 WS_OPTIONS = {"ping_interval": None, "open_timeout": 60}
 WS_OPTIONS_NOTE = (
     "websockets client keepalive disabled (ping_interval=None, "
@@ -228,27 +233,21 @@ def is_dropped_connection(exc) -> bool:
     return any(m in text for m in _DROPPED_MARKS)
 
 
-class _RetryingBuilder:
-    """A query builder of the 3.x client whose `.execute()` rebuilds the call
-    on a fresh connection once when the socket is dropped (the drop surfaces at
-    `.execute()`, because the builder sends nothing before it)."""
+class _Builder:
+    """A query builder of the 3.x client, sent once. A dropped socket surfaces at `.execute()`, because the builder sends nothing before it."""
 
     def __init__(self, owner, name, args, kwargs):
         self._owner, self._name, self._args, self._kwargs = owner, name, args, kwargs
 
     def execute(self):
         o = self._owner
-        try:
-            return getattr(o._c, self._name)(*self._args, **self._kwargs).execute()
-        except Exception as e:  # noqa: BLE001
-            if not is_dropped_connection(e):
-                raise
-            o.reconnect()
+        o._reconnect_if_dropped()
+        with o._noting_a_drop():
             return getattr(o._c, self._name)(*self._args, **self._kwargs).execute()
 
 
 class ReconnectingClient:
-    """A SurrealDB server connection that rebuilds itself when the socket dies.
+    """A SurrealDB server connection that is rebuilt for the call after the one that found its socket dead.
 
     Wraps the SDK client rather than subclassing it: the SDK returns one of
     three connection classes from Surreal(url) depending on the scheme, so
@@ -259,6 +258,7 @@ class ReconnectingClient:
         self._open_fn = open_fn
         self.reconnects = 0
         self.last_reconnect_error = None
+        self._dropped = False  # a call met a dead socket and failed: the next one opens a new connection first
         # Bumped on every reconnect. sample_kept() reads it to decide whether
         # the sample just timed ran on an unbroken connection.
         self.reconnect_epoch = 0
@@ -316,9 +316,23 @@ class ReconnectingClient:
     # Reconnecting to close is a reconnect that exists only to be thrown away,
     # and it would count itself on the row. A close that fails because the
     # socket is already gone has done its job.
-    NO_RETRY = {"close"}
+    NO_RETRY = {"close"}  # these never open a new connection
     # the SDK methods that return a builder; the others run when called
     BUILDERS = {"query", "select", "delete"}
+
+    @contextlib.contextmanager
+    def _noting_a_drop(self):
+        try:
+            yield
+        except Exception as e:  # noqa: BLE001
+            if is_dropped_connection(e):
+                self._dropped = True
+            raise
+
+    def _reconnect_if_dropped(self):
+        if self._dropped:
+            self.reconnect()
+            self._dropped = False
 
     def __getattr__(self, name):
         attr = getattr(self._c, name)
@@ -328,20 +342,11 @@ class ReconnectingClient:
             return attr
 
         if name in self.BUILDERS:
-            # the 3.x client sends nothing until `.execute()`, so the socket
-            # can only be found dead there: the retry wraps the execute
-            return lambda *a, **kw: _RetryingBuilder(self, name, a, kw)
+            return lambda *a, **kw: _Builder(self, name, a, kw)
 
         def call(*a, **kw):
-            try:
-                return attr(*a, **kw)
-            except Exception as e:  # noqa: BLE001
-                if not is_dropped_connection(e):
-                    raise
-                self.reconnect()
-                # ONCE. A second drop on a fresh connection is not a dropped
-                # socket any more, it is a server that cannot answer, and the
-                # cell should fail with that rather than retry forever.
+            self._reconnect_if_dropped()
+            with self._noting_a_drop():
                 return getattr(self._c, name)(*a, **kw)
 
         return call
@@ -433,8 +438,6 @@ SETUP_TIMEOUT_S = (
 
 def _setup_wait(c):
     """The 30 s scope of session setup on a connection built with the long reply wait; a client without `timeout()` gets a no-op."""
-    import contextlib
-
     if callable(getattr(c, "timeout", None)):
         return c.timeout(SETUP_TIMEOUT_S)
     return contextlib.nullcontext()
@@ -483,7 +486,7 @@ VERIFY_TIMEOUT_S = 900
 # is longer than the grace the qualify parent gives the cap's own handler (`graph_cells.CAP_GRACE_S`, 5 s): the cap
 # fires first, the row is `over cap`, and the qualify child is ended and its server container removed, so the next form
 # runs on a fresh server. It is still a bound, so a stalled query fails loudly. The lanes pass it to `served_client`.
-REPLY_TIMEOUT_S = 330
+REPLY_TIMEOUT_S = time_limits.CLIENT_WAIT_S
 
 
 def verify_timeout(client, seconds=VERIFY_TIMEOUT_S):
@@ -494,7 +497,6 @@ def verify_timeout(client, seconds=VERIFY_TIMEOUT_S):
     connection, so a ReconnectingClient also remembers the wait and `reconnect()` applies it to the
     replacement connection before the retried call runs; the scope's exit ends it on both.
     """
-    import contextlib
 
     @contextlib.contextmanager
     def scope():

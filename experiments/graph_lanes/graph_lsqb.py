@@ -39,6 +39,7 @@ import graph_engine_bolt as bolt  # noqa: E402
 import graph_engine_embedded as embedded  # noqa: E402
 import graph_engine_humemdb as humemdb  # noqa: E402
 import graph_engine_surrealdb as surreal  # noqa: E402
+import time_limits  # noqa: E402
 
 # LSQB's nine published Cypher texts
 LSQB_QUERIES = {
@@ -554,7 +555,7 @@ class LsqbSQLite(Lsqb):
                 os.remove(path + suffix)
         nodes, edges = self.read_input(data_dir)
         self.harness_s = 0.0
-        cx = sqlite3.connect(path, isolation_level=None)
+        cx = sqlite3.connect(path, isolation_level=None, timeout=time_limits.QUERY_LIMIT_S)
         cx.execute("PRAGMA journal_mode=WAL")
         cx.execute("PRAGMA synchronous=OFF")
         t0 = time.time()

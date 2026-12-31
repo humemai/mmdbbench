@@ -1420,7 +1420,7 @@ def test_postgres_counts_the_server_fsyncs_from_its_own_counter(monkeypatch):
     got = e.server_sync_count([{"id": "w%d" % i} for i in range(300)])
     assert got["calls"] == 300 and got["commits"] == 300 and "pg_stat_io" in got["tracer"]
     assert (
-        calls[0] == "SET statement_timeout = '60s'"
+        calls[0] == "SET statement_timeout = '300s'"
         and calls[1] == "SELECT pg_stat_force_next_flush()"
         and "object = 'wal'" in calls[2]
         and calls.count("commit") == 300

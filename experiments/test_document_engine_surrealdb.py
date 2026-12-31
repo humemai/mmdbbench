@@ -389,6 +389,8 @@ def test_a_reconnect_inside_the_verification_wait_keeps_the_wait_on_the_new_conn
     conns = iter([Conn(0, True), Conn(1, False)])
     cx = surreal_common.ReconnectingClient(lambda: next(conns))
     with surreal_common.verify_timeout(cx, 900):
+        with pytest.raises(ConnectionResetError):  # the call that met the dead socket is not sent again
+            cx.query("SELECT count() AS n FROM works GROUP ALL").execute()
         cx.query("SELECT count() AS n FROM works GROUP ALL").execute()
     assert log == [(0, "enter", 900), (1, "enter", 900), (1, "query"), (1, "exit", 900), (0, "exit", 900)]
     assert cx._verify_s is None and cx._verify_cms == []

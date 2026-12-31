@@ -32,6 +32,7 @@ import client_runner  # noqa: E402
 import memory_peak  # noqa: E402
 import pagecache  # noqa: E402  the page-cache drop of the store a run starts from (T6)
 import hostjob  # noqa: E402
+import time_limits  # noqa: E402
 from hostjob import JOB_LABEL, cell_cores, memory_flags  # noqa: E402
 
 cores_of = hostjob.cores_of  # Re-exported for the ArangoDB adapters.
@@ -364,7 +365,7 @@ class SQLiteEngine(Engine):
         for suffix in ("", "-wal", "-shm"):
             if os.path.exists(path + suffix):
                 os.remove(path + suffix)
-        cx = sqlite3.connect(path, isolation_level=None)
+        cx = sqlite3.connect(path, isolation_level=None, timeout=time_limits.QUERY_LIMIT_S)
         cx.execute("PRAGMA journal_mode=WAL")
         # The same `synchronous`, batch size and transaction size as the HumemDB load (table_engine_humemdb.py), so the SQLite row shows what HumemDB adds and not a setting
         # (humemai/mmdbbench#880): the class's own `synchronous` (NORMAL at `bounded`), a batch of `LOAD_BATCH` rows, one transaction per batch.
@@ -416,13 +417,18 @@ class SQLiteEngine(Engine):
             os.makedirs(run_dir, exist_ok=True)
             dst = os.path.join(run_dir, self.FILE)
             pagecache.copyfile(src, dst)
-            self.cx = sqlite3.connect(dst, isolation_level=None)
+            self.cx = sqlite3.connect(dst, isolation_level=None, timeout=time_limits.QUERY_LIMIT_S)
             self.cx.execute("PRAGMA journal_mode=WAL")
         else:
             os.makedirs(run_dir, exist_ok=True)  # every cell has its own copy, read-only ones too (T6)
             dst = os.path.join(run_dir, self.FILE)
             pagecache.copyfile(src, dst)
-            self.cx = sqlite3.connect(Path(dst).absolute().as_uri() + "?mode=ro", uri=True, isolation_level=None)
+            self.cx = sqlite3.connect(
+                Path(dst).absolute().as_uri() + "?mode=ro",
+                uri=True,
+                isolation_level=None,
+                timeout=time_limits.QUERY_LIMIT_S,
+            )
         self.cx.execute(f"PRAGMA synchronous={self.CLASS_SETTINGS[self.durability]['synchronous']}")
         self.sqlite3 = sqlite3
         self.path = dst
@@ -431,10 +437,12 @@ class SQLiteEngine(Engine):
         import sqlean as sqlite3  # the pinned SQLite, sqlite_pin.py
 
         self.sqlite3, self.path = sqlite3, os.path.join(run_dir, self.FILE)
-        self.cx = sqlite3.connect(self.path, isolation_level=None)
+        self.cx = sqlite3.connect(self.path, isolation_level=None, timeout=time_limits.QUERY_LIMIT_S)
 
     CLIENT_STATE = ("path",)
-    BUSY_TIMEOUT_S = 30.0  # how long a client waits for another writer's lock before SQLite says `database is locked`
+    BUSY_TIMEOUT_S = (
+        time_limits.QUERY_LIMIT_S
+    )  # how long a client waits for another writer's lock before SQLite says `database is locked`
     _begin = "BEGIN"
 
     def client_connect(self, writes):

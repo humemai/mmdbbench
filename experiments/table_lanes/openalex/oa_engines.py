@@ -27,6 +27,7 @@ for p in (HERE, TL, EXPERIMENTS):
 
 import memory_peak  # noqa: E402
 import vendor_memory  # noqa: E402
+import time_limits  # noqa: E402
 import oa_spec as spec  # noqa: E402
 
 DB = "oa"
@@ -169,7 +170,7 @@ class SQLiteOA(OAEngine):
             if os.path.exists(path + s):
                 os.remove(path + s)
         self.sqlite3 = sqlite3
-        cx = sqlite3.connect(path, isolation_level=None)
+        cx = sqlite3.connect(path, isolation_level=None, timeout=time_limits.QUERY_LIMIT_S)
         cx.execute("PRAGMA journal_mode=WAL")
         cx.execute("PRAGMA synchronous=OFF")
         t0, counts = time.time(), {}
@@ -190,7 +191,7 @@ class SQLiteOA(OAEngine):
         memory_peak.stage("finish")
         cx.execute("ANALYZE")
         cx.close()
-        self.cx = sqlite3.connect(path, isolation_level=None)
+        self.cx = sqlite3.connect(path, isolation_level=None, timeout=time_limits.QUERY_LIMIT_S)
         self.cx.execute("PRAGMA synchronous=FULL")
         return {"build_s": time.time() - t0, "rows": counts}
 

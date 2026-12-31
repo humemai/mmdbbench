@@ -1,7 +1,8 @@
 """Untimed indexed L2 reads and write visibility on synthetic snapshots."""
 
 import argparse
-from contextlib import ExitStack, contextmanager
+from contextlib import ExitStack, contextmanager, nullcontext
+from functools import partial
 from importlib.metadata import version as package_version
 import json
 from pathlib import Path
@@ -194,7 +195,7 @@ def pilot(clients, backend="humemdb", cache=None):
 OPERATIONS = ("add", "replace", "delete")
 
 
-def verify_index(engine, rows, probes, target):
+def verify_index(engine, rows, probes, target, limit=nullcontext):
     """Probe every changed ID from the same committed snapshot, including its old location."""
     keys = np.array(list(rows))
     base = np.stack([np.frombuffer(blob, dtype=np.float32) for blob in rows.values()])
@@ -203,7 +204,8 @@ def verify_index(engine, rows, probes, target):
         scores = scoring.exact_scores_matrix("l2", base, query)
         cutoff = np.partition(scores, scoring.K - 1)[scoring.K - 1]
         truth = set(keys[scores <= cutoff])
-        ids = engine.search(query, scoring.K)
+        with limit():
+            ids = engine.search(query, scoring.K)
         if len(ids) != scoring.K or len(set(ids)) != scoring.K or not set(ids) <= rows.keys():
             raise ValueError(f"invalid live top-{scoring.K} for {key}: {ids}")
         if rows.get(key) == query.tobytes() and ids[0] != key:
@@ -218,6 +220,8 @@ def verify_index(engine, rows, probes, target):
 
 
 class Writer:
+    limits_its_checks = True  # its state check is a scan and one search per probe, each with its own query limit
+
     def __init__(self, engine, backend, operation, initial, expected, probes, target, recalls, forms=None):
         self.engine = engine
         self.writer = (forms or changes.FORMS)[backend](engine)
@@ -230,10 +234,12 @@ class Writer:
         self.recalls = recalls
 
     def all_rows(self):
-        recall = verify_index(self.engine, self.rows, self.probes, self.target)
+        limit = partial(pilot_limit.limit, query="state check")
+        recall = verify_index(self.engine, self.rows, self.probes, self.target, limit)
         if self.rows is self.expected:
             self.recalls.append(recall)
-        return stored_rows(self.engine)
+        with limit():
+            return stored_rows(self.engine)
 
     def update(self, key, value):
         if self.operation == "delete":
@@ -269,15 +275,16 @@ def changed_plan(clients, operation):
     return base, initial, expected, probes, streams
 
 
-def verify_rows(engine, expected):
-    rows = stored_rows(engine)
+def verify_rows(engine, expected, limit=nullcontext):
+    with limit():
+        rows = stored_rows(engine)
     if len(rows) != len(expected) or dict(rows) != expected:
         raise ValueError("reopened snapshot mismatch")
 
 
-def verify_reopened(engine, expected, probes, target):
-    recall = verify_index(engine, expected, probes, target)
-    verify_rows(engine, expected)
+def verify_reopened(engine, expected, probes, target, limit=nullcontext):
+    recall = verify_index(engine, expected, probes, target, limit)
+    verify_rows(engine, expected, limit)
     return recall
 
 
@@ -303,8 +310,8 @@ def visibility(clients, backend, operation, cache=None):
                 engine = (engines.SqliteVec1 if backend == "sqlite_vec1" else engines.HumemDB)(cfg)
                 engine.open(existing=True)
                 try:
-                    with pilot_limit.limit(query="reopen check", mode=operation, clients=clients):
-                        reopened = verify_reopened(engine, expected, probes, target)
+                    limit = partial(pilot_limit.limit, query="reopen check", mode=operation, clients=clients)
+                    reopened = verify_reopened(engine, expected, probes, target, limit)
                 finally:
                     engine.cx.close()
                 verified = True
@@ -521,23 +528,21 @@ def served_trial(clients, backend, mode, cell):
         if result["successful"] == result["planned"]:
             verified = False
             try:
-                with (
-                    store(root, cell, errors, None) as (factory, _),
-                    factory() as (engine, _),
-                    pilot_limit.limit(query="restart check", mode=mode, clients=clients),
-                ):
+                limit = partial(pilot_limit.limit, query="restart check", mode=mode, clients=clients)
+                with store(root, cell, errors, None) as (factory, _), factory() as (engine, _):
                     if mode == "read":
-                        verify_rows(engine, expected)
+                        verify_rows(engine, expected, limit)
                         # Every planned query again, under the same rules as before the restart.
                         again = [0] * len(truth)
                         session = Session(engine, len(base), queries, truth, again)
                         for key in range(len(truth)):
-                            session.read(key)
+                            with limit():
+                                session.read(key)
                         reopened = sum(again) / (len(truth) * scoring.K)
                         if reopened < target:
                             raise ValueError(f"reopened read recall {reopened} below {target}")
                     else:
-                        reopened = verify_reopened(engine, expected, probes, target)
+                        reopened = verify_reopened(engine, expected, probes, target, limit)
                 verified = True
             except Exception as exc:
                 reopened = None

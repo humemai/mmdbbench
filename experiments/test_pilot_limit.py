@@ -96,3 +96,22 @@ def test_a_closed_output_does_not_keep_the_pilot_alive_and_cleanup_runs(tmp_path
     while not mark.exists() and time.monotonic() < deadline:
         time.sleep(0.05)
     assert mark.exists()
+
+
+def test_other_queries_do_not_postpone_a_deadline():
+    code = f"""
+import sys, time
+sys.path.insert(0, {str(HERE)!r})
+import pilot_limit
+
+pilot_limit.GRACE_S = 0.5
+with pilot_limit.limit(0.5, query="stalled"):
+    end = time.monotonic() + 20
+    while time.monotonic() < end:
+        with pilot_limit.limit(0.5):
+            pass
+print("returned")
+"""
+    done = subprocess.run([sys.executable, "-I", "-c", code], capture_output=True, text=True, timeout=60)
+    assert done.returncode == -signal.SIGKILL, done.stdout + done.stderr
+    assert json.loads(done.stdout)["query"] == "stalled"

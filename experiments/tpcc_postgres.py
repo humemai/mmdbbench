@@ -54,7 +54,7 @@ def pilot(backend, clients, *, cell, warehouses, full, lane_retries=False):
                     if not loader.sessions.empty():
                         raise RuntimeError("unused PostgreSQL client")
             # A fresh connection must see the committed state on the same live server.
-            with open_pg() as (snapshot, _):
+            with open_pg() as (snapshot, _), mix.pilot_limit.limit(query="store check", clients=clients):
                 verdict = mix.tpcc.verdict(connection(snapshot, cell), row["pending_check"])
     yield {
         **mix.summarize(backend, row, verdict),

@@ -34,19 +34,21 @@ def run_mix(eng, warehouses, clients, full, lane_retries):
         raise ValueError(f"unexpected settings: {bad}")
     info = {"version": eng.version(), "settings": eng.settings(), "durability": eng.durability_fields()}
     cell = {"workload": tpcc.workload_of(clients), "tpcc_warehouses": warehouses}
-    return tpcc.run_cell(eng, cell, info, transactions=transactions, warm=warm, pilot=True, lane_retries=lane_retries)
+    # The clients are threads or processes of this one: the limit of their operations ends all of them.
+    os.environ[pilot_limit.ROOT_ENV] = str(os.getpid())
+    try:
+        return tpcc.run_cell(
+            eng, cell, info, transactions=transactions, warm=warm, pilot=True, lane_retries=lane_retries
+        )
+    finally:
+        del os.environ[pilot_limit.ROOT_ENV]
 
 
 def trial(backend, store, work, warehouses, clients, full, lane_retries):
     eng = engine(backend)
     try:
         eng.open(str(store), str(work), True)
-        # The clients are threads or processes of this one: the limit of their operations ends all of them.
-        os.environ[pilot_limit.ROOT_ENV] = str(os.getpid())
-        try:
-            row = run_mix(eng, warehouses, clients, full, lane_retries)
-        finally:
-            del os.environ[pilot_limit.ROOT_ENV]
+        row = run_mix(eng, warehouses, clients, full, lane_retries)
     finally:
         eng.close()
 

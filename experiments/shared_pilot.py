@@ -527,7 +527,9 @@ def relay(child, cid, args, mask):
         row = json.loads(line)
         if row.get("over_limit"):
             # The watcher of `pilot_limit` ended the driver: keep the record, the other trials of this container are not run.
-            print(json.dumps({**row, "backend": args.backend, "budget_checks": evidence}), flush=True)
+            # The record's own facts name the stalled request; `trial` names the scheduled trial that it was part of.
+            trial = {"clients": current[0], "mode": current[1]}
+            print(json.dumps({**row, "backend": args.backend, "trial": trial, "budget_checks": evidence}), flush=True)
             raise SystemExit(1)
         if "driver" in row:
             if len(evidence) >= checks:

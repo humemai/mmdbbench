@@ -102,7 +102,10 @@ def watch(root, out):
     armed, cleanup, pending = {}, [], b""
     while True:
         wait = None if not armed else max(0.0, min(d for d, _ in armed.values()) - time.monotonic())
-        if select.select([0], [], [], wait)[0]:
+        ready = select.select([0], [], [], wait)[0]
+        # Taken before the read: one read takes all that the pipe holds, so a call that had returned by now is withdrawn before it is judged.
+        now = time.monotonic()
+        if ready:
             chunk = os.read(0, 65536)
             if not chunk:
                 return
@@ -115,9 +118,6 @@ def watch(root, out):
                     cleanup.append(message["on_kill"])
                 else:
                     armed.pop(message["disarm"], None)
-            # Everything that has arrived is read before a deadline counts.
-            continue
-        now = time.monotonic()
         for deadline, record in armed.values():
             if deadline <= now:
                 # The record first: in a container, the end of the driver ends the watcher too. A reader that is gone or stuck does

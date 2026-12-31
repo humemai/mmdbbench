@@ -936,7 +936,9 @@ DOCUMENT_CASES = (
 
 
 def snapshot(session):
-    with pilot_limit.limit(query="state check"):
+    # A session whose check sends many queries arms the limit for each of them itself.
+    own = getattr(session, "limits_its_checks", False)
+    with nullcontext() if own else pilot_limit.limit(query="state check"):
         records = list(session.all_rows())
     rows = dict(records)
     if len(records) != len(rows):

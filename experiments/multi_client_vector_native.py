@@ -172,6 +172,7 @@ def arcade_server(root, cell, errors, base, backend):
         @contextmanager
         def connect():
             engine = client()
+            engine.reply_wait_s = driver.CLIENT_WAIT
             breadth(engine)
             with pilot_limit.limit(query="session setup"):
                 engine.row_count()  # opens this client's own HTTP session

@@ -82,6 +82,9 @@ def test_small_postgres_shared_memory_stops_before_load(monkeypatch, transaction
     [
         ["sqlite", "--tpcc-warehouses", "1"],
         ["sqlite", "--lifecycle", "steady"],
+        ["postgresql", "--time-series", "read"],
+        ["timescaledb"],
+        ["timescaledb", "--time-series", "read", "--lifecycle", "steady"],
         ["postgresql", "--lifecycle", "writers", "--lane-retries"],
         ["postgresql", "--lifecycle", "steady", "--tpcc-warehouses", "1"],
         ["postgresql", "--tpcc-full"],
@@ -102,6 +105,12 @@ def test_lifecycle_pilot_refuses_image_override(monkeypatch, name):
     monkeypatch.setenv(name, "other")
     with pytest.raises(ValueError, match="pinned PostgreSQL"):
         pilot.launch(Namespace(backend="postgresql", lifecycle="writers"), None, "0,1")
+
+
+def test_time_series_pilot_refuses_image_override(monkeypatch):
+    monkeypatch.setenv("TSLANE_TIMESCALE_IMAGE", "other")
+    with pytest.raises(ValueError, match="pinned TimescaleDB"):
+        pilot.launch(Namespace(backend="timescaledb", time_series="windows"), None, "0,1")
 
 
 def test_transaction_pilot_refuses_image_override(monkeypatch):
@@ -342,12 +351,15 @@ def test_http_stream_needs_budget_checks_for_load_and_reopen(monkeypatch, capsys
     assert [c["servers"][0]["pid"] for c in row["budget_checks"]] == [3, 4]
 
 
-@pytest.mark.parametrize("mode", ["tpch", "tpcc", "steady", "writers"])
+@pytest.mark.parametrize("mode", ["tpch", "tpcc", "steady", "writers", "read", "append", "ordered", "windows"])
 def test_postgres_stream_checks_each_process_on_one_postmaster(monkeypatch, capsys, mode):
     kwargs = {"tpch_streams": ["tables", "refs"]} if mode == "tpch" else {"tpcc_warehouses": 1}
     if mode in ("steady", "writers"):
         kwargs = {"lifecycle": mode}
-    args = Namespace(backend="postgresql", clients=[1, 4], **kwargs)
+    ts = mode in ("read", "append", "ordered", "windows")
+    if ts:
+        kwargs = {"time_series": mode}
+    args = Namespace(backend="timescaledb" if ts else "postgresql", clients=[1, 4], **kwargs)
     messages = []
     for count in args.clients:
         messages.extend({"driver": 2, "server": 3, "connection": 10 + i} for i in range(count + 2))

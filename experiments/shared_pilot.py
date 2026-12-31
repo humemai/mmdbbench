@@ -22,7 +22,7 @@ import multi_client  # noqa: E402
 import pagecache  # noqa: E402
 
 BASE = "python@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016"
-SERVED = {"redis", "postgresql", "humemdb_http", *multi_client.CONTAINER_KV}
+SERVED = {"redis", "postgresql", "timescaledb", "humemdb_http", *multi_client.CONTAINER_KV}
 MEMORY_MIB = 2048
 
 
@@ -105,15 +105,21 @@ def inside(args):
     kwargs = {}
     shm_bytes = None
     lifecycle = getattr(args, "lifecycle", None)
-    if args.tpch_streams or getattr(args, "tpcc_warehouses", None) or lifecycle:
+    ts = getattr(args, "time_series", None)
+    if args.tpch_streams or getattr(args, "tpcc_warehouses", None) or lifecycle or ts:
         import tpch_streams
 
-        if args.backend == "postgresql":
+        if args.backend in ("postgresql", "timescaledb"):
             shm = os.statvfs("/dev/shm")
             shm_bytes = shm.f_frsize * shm.f_blocks
             if shm_bytes != tpch_streams.tc.engines.PG_TABLE_SHM_BYTES:
                 raise RuntimeError(f"unexpected PostgreSQL /dev/shm capacity: {shm_bytes}")
-        if lifecycle:
+        if ts:
+            import multi_client_ts
+
+            pilot = multi_client_ts.timescale_pilot
+            kwargs["mode"] = ts
+        elif lifecycle:
             import multi_client_lifecycle
 
             pilot = multi_client_lifecycle.postgres_pilot
@@ -153,7 +159,9 @@ def inside(args):
 
 def create_command(args, engines, mask, store=None, *, libraries=None):
     image = {"redis": engines.KVRedis.IMAGE, "postgresql": engines.KVPostgres.IMAGE}.get(args.backend, BASE)
-    if args.backend == "surrealdb":
+    if args.backend == "timescaledb":
+        image = multi_client.small_pass.registry("time_series")["timescaledb"].IMAGE
+    elif args.backend == "surrealdb":
         image = engines.SURREAL_IMAGE
     elif args.backend == "arangodb":
         image = engines.ARANGO_IMAGE
@@ -166,6 +174,7 @@ def create_command(args, engines, mask, store=None, *, libraries=None):
         "duckdb": "duckdb",
         "redis": "redis",
         "postgresql": "psycopg",
+        "timescaledb": "psycopg",
         "sqlite": "sqlean.py",
         "surrealdb_embedded": "surrealdb",
         "surrealdb": "surrealdb",
@@ -187,9 +196,11 @@ def create_command(args, engines, mask, store=None, *, libraries=None):
 
     mounts = []
     flags = []
-    if getattr(args, "lifecycle", None):
+    if getattr(args, "lifecycle", None) or getattr(args, "time_series", None):
         mounts = ["--shm-size", str(engines.tl.PG_TABLE_SHM_BYTES)]
-        flags = ["--lifecycle", args.lifecycle]
+        flags = (
+            ["--time-series", args.time_series] if args.backend == "timescaledb" else ["--lifecycle", args.lifecycle]
+        )
     elif getattr(args, "tpcc_warehouses", None):
         mounts = bind(Path(args.tpcc_data).resolve(strict=True), "/data")
         mounts += ["--shm-size", str(engines.tl.PG_TABLE_SHM_BYTES)]
@@ -218,10 +229,10 @@ def create_command(args, engines, mask, store=None, *, libraries=None):
     python = f"/runtime/bin/{version}"
     entry = python
     prefix = []
-    if args.backend == "arangodb":
+    if args.backend in ("arangodb", "timescaledb"):
         # The server image uses musl. Give only the Python driver the pinned glibc loader.
         if libraries is None:
-            raise ValueError("ArangoDB needs the Python base libraries")
+            raise ValueError(f"{args.backend} needs the Python base libraries")
         # Docker can inject the host's HTTP proxy even with networking disabled.
         mounts += bind(libraries, "/glibc") + ["--env", "NO_PROXY=127.0.0.1", "--env", "no_proxy=127.0.0.1"]
         entry = "/glibc/ld-linux-x86-64.so.2"
@@ -311,12 +322,13 @@ def relay(child, cid, args, mask):
     streams = getattr(args, "tpch_streams", None)
     transactions = getattr(args, "tpcc_warehouses", None)
     lifecycle = getattr(args, "lifecycle", None)
+    ts = getattr(args, "time_series", None)
     table = bool(getattr(args, "tpch_dir", None) or streams)
     cold = getattr(args, "cold_query", None)
 
     def modes(count):
-        if lifecycle:
-            return (lifecycle,)
+        if lifecycle or ts:
+            return (lifecycle or ts,)
         if transactions:
             return ("tpcc",)
         if streams:
@@ -325,7 +337,7 @@ def relay(child, cid, args, mask):
 
     restart = args.backend in ("humemdb_http", *multi_client.CONTAINER_KV) and (not table or bool(streams))
     cold_pg = bool(cold and args.backend == "postgresql")
-    stream_pg = bool((streams or transactions or lifecycle) and not cold and args.backend == "postgresql")
+    stream_pg = bool(ts or ((streams or transactions or lifecycle) and not cold and args.backend == "postgresql"))
 
     def identity(check, role, index=0):
         member = check[role][index]
@@ -394,7 +406,9 @@ def launch(args, engines, mask):
         with tempfile.TemporaryDirectory(dir=args.store_parent) as tmp:
             data = mix.tpcc.data_dir(tmp, args.tpcc_warehouses)
             return _launch(argparse.Namespace(**vars(args), tpcc_data=data), engines, mask)
-    if args.backend != "arangodb":
+    if args.backend == "timescaledb" and "TSLANE_TIMESCALE_IMAGE" in os.environ:
+        raise ValueError("the time-series pilot requires the pinned TimescaleDB image")
+    if args.backend not in ("arangodb", "timescaledb"):
         return _launch(args, engines, mask)
     with tempfile.TemporaryDirectory(prefix="mmdb-python-") as temp:
         libraries = Path(temp).resolve() / "libs"
@@ -474,7 +488,7 @@ def _launch(args, engines, mask, *, libraries=None):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("backend", choices=(*multi_client.PILOT, *multi_client.CONTAINER_KV, "duckdb"))
+    parser.add_argument("backend", choices=(*multi_client.PILOT, *multi_client.CONTAINER_KV, "duckdb", "timescaledb"))
     parser.add_argument("--clients", type=int, choices=multi_client.COUNTS, nargs="+", default=multi_client.COUNTS)
     parser.add_argument("--inside", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--bind-store", action="store_true", help=argparse.SUPPRESS)
@@ -485,6 +499,7 @@ def main():
         "--cold-query", type=int, choices=range(1, 23), metavar="N", help="check one cold query from the first stream"
     )
     group = parser.add_mutually_exclusive_group()
+    group.add_argument("--time-series", choices=("read", "append", "ordered", "windows"), help="check TimescaleDB")
     group.add_argument("--lifecycle", choices=("steady", "writers"), help="check PostgreSQL lifecycle changes")
     group.add_argument("--tpcc-warehouses", type=int, choices=(1, 2), help="check the PostgreSQL transaction mix")
     parser.add_argument("--tpcc-full", action="store_true", help="use the full transaction count on this fixture")
@@ -501,6 +516,8 @@ def main():
     args = parser.parse_args()
     if (args.tpcc_full or args.lane_retries) and not args.tpcc_warehouses:
         parser.error("--tpcc-full and --lane-retries require --tpcc-warehouses")
+    if bool(args.time_series) != (args.backend == "timescaledb"):
+        parser.error("--time-series requires timescaledb and vice versa")
     if args.lifecycle and args.backend != "postgresql":
         parser.error("--lifecycle requires postgresql")
     if args.tpcc_warehouses and args.backend != "postgresql":

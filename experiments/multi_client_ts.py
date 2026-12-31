@@ -1,4 +1,4 @@
-"""Untimed time-series stand-in checks on a shared embedded store."""
+"""Untimed time-series stand-in checks on a shared store."""
 
 import argparse
 from contextlib import contextmanager
@@ -260,7 +260,70 @@ def duck_sessions(owner, directory, mode, schema, queries):
         owner.close()
 
 
-def trial(root, backend, mode, clients):
+@contextmanager
+def timescale_store(root, schema, initial, queries, cell, open_pg):
+    engine = ENGINES["timescaledb"]
+    setup = {}
+
+    @contextmanager
+    def connect(create=False):
+        with open_pg() as (cx, pid):
+            client = engine(durability="bounded", mem_gb=cell.memory_mib / 1024)
+            client.cx = cx
+            client.schema = schema
+            if create:
+                cx.execute("SET statement_timeout = 0")
+                client.create_schema(schema, with_indexes=False)
+                client.ingest(data.prepare_batches(data.files_of(root), 10_000))
+                client.exec("ANALYZE")
+                client.exec("CHECKPOINT")
+                if client.counts() != {name: table["rows"] for name, table in initial.items()}:
+                    raise ValueError("wrong hypertable counts")
+            settings = client.settings()
+            if any(settings.get(k) != v for k, v in client.expected_settings().items()):
+                raise ValueError(f"unexpected TimescaleDB settings: {settings}")
+            info = dict(settings, version=client.version(), hypertables=client.hypertables())
+            if create:
+                setup.update(info)
+            elif info != setup:
+                raise ValueError("TimescaleDB settings or hypertables changed")
+            yield Session(client, queries), pid
+
+    with connect(create=True):
+        pass
+    yield connect, connect, setup
+
+
+def timescale_pilot(backend, clients, *, cell, mode):
+    """Use a fresh private postmaster per trial. The final snapshot uses a new backend on that server."""
+    if backend != "timescaledb" or clients not in driver.COUNTS or mode not in (*PROFILES, "ordered", "windows"):
+        raise ValueError("unsupported TimescaleDB trial")
+    loader = ENGINES[backend](durability="bounded", mem_gb=cell.memory_mib / 1024)
+    errors = []
+    result = None
+    try:
+        with (
+            tempfile.TemporaryDirectory(dir="/tmp") as work,
+            driver.postgres_server(
+                Path(work),
+                errors,
+                cell,
+                memory_flags=(*loader.memory_flags(), "-c", "timescaledb.telemetry_level=off"),
+                check_connections=True,
+            ) as open_pg,
+        ):
+            result = trial(Path(work) / "fixture", backend, mode, clients, cell=cell, open_pg=open_pg)
+    except Exception as exc:
+        if result is None:
+            raise
+        errors.append(f"cleanup: {type(exc).__name__}: {exc}")
+    if errors:
+        result["errors"].extend(errors)
+        result["ok"] = False
+    yield dict(result, snapshot="new connection on the same postmaster", statement_timeout_s=driver.DEADLINE)
+
+
+def trial(root, backend, mode, clients, *, cell=None, open_pg=None):
     root.mkdir()
     profile = PROFILES["append" if mode in ("ordered", "windows") else mode]
     settings = data.PROFILES[profile]
@@ -285,7 +348,12 @@ def trial(root, backend, mode, clients):
     trace = []
     result = None
     try:
-        with store(root, backend, mode, schema, initial, queries) as (connect, reopen, settings):
+        sessions = (
+            timescale_store(root, schema, initial, queries, cell, open_pg)
+            if backend == "timescaledb"
+            else store(root, backend, mode, schema, initial, queries)
+        )
+        with sessions as (connect, reopen, settings):
             result = driver.run_trial(connect, mode, initial, streams, expected, trace=trace, checkpoints=checkpoints)
     except Exception as exc:
         if result is None:
@@ -311,7 +379,7 @@ def trial(root, backend, mode, clients):
     result["ok"] = result["ok"] and reopened is True and result["final_snapshots_verified"] == clients
     return {
         "backend": backend,
-        "version": VERSIONS[backend],
+        "version": settings["version"] if backend == "timescaledb" else VERSIONS[backend],
         **({"settings": settings} if settings else {}),
         "lane": "time_series",
         "cell": mode,

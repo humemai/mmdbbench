@@ -121,7 +121,7 @@ Each row counts deployments in one suite of the [small study](../research/studie
 | `document` | OLAP | 11 | 2 | 2 |
 | `kv` | YCSB | 10 | 10 | 6 |
 | `lifecycle` | steady state | 10 | 3 | 3 |
-| `ts` | time series | 11 | 3 | 3 |
+| `ts` | time series | 11 | 4 | 4 |
 | `text` | search | 10 | 10 | 2 |
 | `graph` | OLTP | 11 | 2 | 2 |
 | `graph` | OLAP | 11 | 2 | 2 |
@@ -130,7 +130,7 @@ Each row counts deployments in one suite of the [small study](../research/studie
 | `graph_snb_bi` | SNB BI | 10 | 2 | 2 |
 | `cross_model` | linked | 10 | 1 | 1 |
 | `vector` | vector | 11 | 2 | 2 |
-| Total | | 151 | 63 | 39 |
+| Total | | 151 | 64 | 40 |
 
 The table analytics row counts the [stand-in and SF1 checks](#concurrent-table-analytics) for SQLite, PostgreSQL, HumemDB embedded, and DuckDB. The separate HumemDB HTTP checks and the PostgreSQL key-value pilot fall outside this roster.
 
@@ -268,6 +268,14 @@ The default append check allows out-of-order commits. Add `--ordered` to any com
 Use `--windows` instead of `--ordered` to run the query suite as each batch arrives. The queries keep the seeded hosts and metrics and move each window to include the new timestamp. Each reader runs all query types in order. A statement may see the previous state or the new one. Once an answer uniquely identifies the new state, later statements must also match it. The trace labels an answer that matches both states as `same`.
 
 After each commit, every connection checks the queries against the new state. A fresh connection repeats the final check. The trace counts one suite as one request and reports each query's result inside it. The clients start each round together. This does not guarantee overlap inside the engine. A single client checks its own writes. Neither check measures visibility delay under continuous ingestion.
+
+For TimescaleDB, use the [single-container setup](#single-container-key-value-pilot) with the pinned TimescaleDB and Python images. Run each of `read`, `append`, `ordered`, and `windows` separately.
+
+```sh
+MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with 'psycopg[binary]==3.3.11' python -I experiments/shared_pilot.py timescaledb --time-series windows --clients 1 2 4
+```
+
+Each client count starts a private server and loads the same generated input into hypertables. Each thread uses its own Unix socket connection. The host checks the shared budget for the driver, server, and each connection, including the loader and final verifier. Queries use the lane’s first form. Here `reopened_verified` checks a new connection to the same running server. It does not test recovery after a restart.
 
 ### Concurrent table analytics
 

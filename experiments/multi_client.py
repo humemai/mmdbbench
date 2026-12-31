@@ -104,7 +104,7 @@ def restriction(lane, backend, candidate):
         return "one writer process"
     if backend == "ladybugdb":
         return "one shared read-only database, one connection per thread"
-    if lane == "lifecycle" and backend == "postgresql":
+    if (lane, backend) in {("lifecycle", "postgresql"), ("ts", "timescaledb")}:
         return "one postmaster, separate sessions on a private socket"
     if backend in ("sqlite", "sqlite_vec1", "humemdb"):
         return "one writer at a time"
@@ -153,7 +153,7 @@ def matrix():
                     writes = "linked CM06-CM10 (smoke)"
                     missing = ""
                 read_pilot = analytics or graph or lsqb or vector or document or interactive or bi or linked
-                time_series = lane == "ts" and backend in ("humemdb", "sqlite", "duckdb")
+                time_series = lane == "ts" and backend in ("humemdb", "sqlite", "duckdb", "timescaledb")
                 if time_series:
                     reads = "time windows on fixed and changing data (stand-in)"
                     writes = "disjoint and ordered append steps"

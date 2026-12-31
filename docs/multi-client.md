@@ -128,9 +128,9 @@ Each row counts deployments in one suite of the [small study](../research/studie
 | `graph_lsqb` | LSQB | 11 | 2 | 2 |
 | `graph_snb` | SNB interactive | 10 | 2 | 2 |
 | `graph_snb_bi` | SNB BI | 10 | 2 | 2 |
-| `cross_model` | linked | 10 | 0 | 0 |
+| `cross_model` | linked | 10 | 1 | 1 |
 | `vector` | vector | 11 | 2 | 2 |
-| Total | | 151 | 58 | 34 |
+| Total | | 151 | 59 | 35 |
 
 The table analytics row counts the [stand-in and SF1 checks](#concurrent-table-analytics) for SQLite, PostgreSQL, HumemDB embedded, and DuckDB. The separate HumemDB HTTP checks and the PostgreSQL key-value pilot fall outside this roster.
 
@@ -389,6 +389,16 @@ Add `--changes` to either command for separate insert, update, and delete trials
 uv run --no-project --with sqlean.py==3.55.0 python -I experiments/multi_client_text_reads.py --backend sqlite --clients 1 2 4
 uv run --no-project --with humemdb==0.10.0 python -I experiments/multi_client_text_reads.py --backend humemdb --clients 1 2 4
 ```
+
+### Cross-model reads
+
+The [HumemDB pilot](../experiments/multi_client_cross_model.py) gives each client a separate connection to the same 240 synthetic records, vectors, and citation graph. Each client runs all three bindings of CM01 to CM04, CM11, and CM12 in a rotated order. The driver checks every table against the generated input before and after the reads, then verifies it again on a new connection.
+
+```sh
+MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --with humemdb==0.10.0 --with numpy==2.5.5 python -I experiments/multi_client_cross_model.py --clients 1 2 4
+```
+
+The [lane grader](../experiments/cross_model_lane/cross_model_cells.py) checks the returned IDs and the rows linked to them. CM11 ranks the reachable set exactly. Each client must meet the lane’s mean recall floor of 0.95 for each operation separately, at 100 neighbors for CM12 and 10 otherwise. This checks only the first query form on a fixed snapshot. It does not tune the index, try the CM02 fallback, or exercise concurrent writes.
 
 ### Document analytics
 

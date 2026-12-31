@@ -54,11 +54,15 @@ def test_the_tpcc_cells_are_off_by_default():
     assert [(c["backend"], c["workload"]) for c in on] == [
         (backend, workload)
         for backend in ("sqlite", "mongodb")
-        for workload in ("tpcc", "tpcc.2clients", "tpcc.4clients")
+        for workload in ("tpcc.1clients", "tpcc.2clients", "tpcc.4clients")
     ]
     assert all(cells.is_write(c) and core.store_name(c) == f"{c['backend']}.tpcc_small" for c in on)
     assert {c["scale"] for c in on} == {"tpcc_small"} and core.size_of_scale(tpcc.scale_of(100)) == "large"
-    assert [core.is_client_cell(core.cell_id(c)) for c in on] == [False, True, True] * 2
+    import mixed_pass
+
+    for c in on:  # every count, 1 included, runs in the same part of a mixed pass, so on the same CPU quota
+        cid = core.cell_id(c)
+        assert mixed_pass.in_part(cid, "clients") and not mixed_pass.in_part(cid, "one"), cid
 
 
 @pytest.mark.parametrize("over", ["sqlite", "sqlite.tpcc_large"])
@@ -133,7 +137,7 @@ def test_the_lane_cell_goes_round_the_stream_for_the_window_and_the_conditions_h
     finally:
         eng.close()
     assert row["answer_ok"], row["answer_note"]  # the check counts every run of a repeated transaction
-    assert row["ops"] > 100 and row["run_limit_s"] == 5 and row["total_s"] >= 5
+    assert row["ops"] > 100 and row["run_limit_s"] == 5 and row["total_s"] > 4.9  # the window starts at the release, the wall figure at the first client
     assert sum(t["count"] for t in row["transactions"].values()) == row["ops"]
 
 

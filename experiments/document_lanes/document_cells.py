@@ -537,7 +537,7 @@ def run_oltp_clients(eng, wl, form, params, golden, warm, timed, warm_args, time
     """D01 or D04a with its number of clients at the same time: the same operations, dealt to the clients, each going round its own part for the run time."""
     writes = wl in WRITES
     mode, opener = client_runner.form_opener(eng, "document_engines", form, wl, writes)
-    row.update(clients=clients, client_mode=mode)
+    client_runner.announce(row, clients, mode)
     if writes:
         # a client goes round its keys many times, and an update that sets the values a work already has is a no-op in several engines (MongoDB and
         # Elasticsearch say so): each round takes the other of two versions, the second with the count one higher
@@ -565,7 +565,7 @@ def run_olap_clients(eng, wl, clients, form, params, row, on_cap):
     exp = params["expected"][wl]
     args = [prepared(eng, wl, b) for b in params[wl]]
     mode, opener = client_runner.form_opener(eng, "document_engines", form, wl, False)
-    row.update(clients=clients, client_mode=mode)
+    client_runner.announce(row, clients, mode)
     try:
         many = client_runner.run_reads(opener, args, mode, clients)
     except tcells.OpOverCap:

@@ -32,6 +32,7 @@ from client_runner import (  # noqa: E402
     P99_MIN_OPS,
     ClientError,
     PeerFailed,
+    announce,
     collect,
     percentile,
     pipes,
@@ -660,6 +661,7 @@ def run_workload(eng, cell, forms, trace, oracle, seed, row):
     warm_limit, timed_limit = limits()
     plans = build_plans(trace, oracle, data.insert_positions(trace), clients)
     kids0 = resource.getrusage(resource.RUSAGE_CHILDREN)
+    announce(row, clients, mode)
     eng.release_for_clients(mode)
     try:
         wall, lat, held, extra = run_clients(eng, plans, n, forms["kinds"], seed, True, mode, (warm_limit, timed_limit))

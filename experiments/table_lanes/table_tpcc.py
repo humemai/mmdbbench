@@ -635,11 +635,12 @@ def scale_of(warehouses):
 
 
 def workload_of(clients):
-    return "tpcc" if clients == 1 else f"tpcc.{clients}clients"
+    """The count is in the id at 1 client too: it puts the cell in the part of a mixed pass that holds the other counts, on the same CPU quota (#1065)."""
+    return client_runner.with_clients("tpcc", clients)
 
 
 def clients_of(workload):
-    return int(workload.split(".")[1].removesuffix("clients")) if "." in workload else 1
+    return client_runner.split(workload)[1]
 
 
 def _pct(xs, q):
@@ -675,7 +676,7 @@ def run_cell(eng, cell, row, transactions=TRANSACTIONS, warm=WARM, *, pilot=Fals
     mode = eng.client_mode(True)
     # Keep the original table lane's policy. Fresh pilots expose the first conflict by default.
     max_tries = 1 if pilot and not lane_retries else MAX_TRIES
-    row.update(clients=clients, client_mode=mode)  # on the row of a run that ends over the cap or wrong too
+    client_runner.announce(row, clients, mode)
     got = client_runner.run(
         opener(eng, mode, max_tries),
         warm_list,

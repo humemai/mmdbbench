@@ -720,7 +720,7 @@ def run_oltp(eng, cell, ws, row):
     all_ok = True
     many = None
     if counted:
-        row.update(clients=clients, client_mode=eng.client_mode(w == "read_modify_write"))
+        client_runner.announce(row, clients, eng.client_mode(w == "read_modify_write"))
         mode, many = table_clients.run(eng, w, warm, timed, clients)
         if w == "point_read":
             read_rows = [(timed[i], r) for i, r in many["answers"]] + [(warm[i], r) for i, r in many["warm_answers"]]

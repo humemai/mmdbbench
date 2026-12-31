@@ -64,6 +64,15 @@ def split(workload):
     return (workload[: m.start()], int(m[1])) if m else (workload, 1)
 
 
+def announce(row, clients, mode):
+    """Put the client count and mode on the row and publish it again, before any client starts: the driver completes the published row when it ends a run that
+    hangs, and the row of such a run has to say how its clients ran."""
+    import table_core
+
+    row.update(clients=clients, client_mode=mode)
+    table_core.publish_cap_row(row)
+
+
 def percentile(xs, q):
     return xs[min(len(xs) - 1, int(q * len(xs)))] if xs else None
 
@@ -247,7 +256,7 @@ def _one(session, x):
 
 
 def _client(
-    t, opener, warm, timed, start, go, release, failed, out, cap, run_s, variants, keep_all, one_pass, interrupted=None
+    t, opener, warm, timed, start, go, release, failed, out, cap, deadline, run_s, variants, keep_all, one_pass, interrupted=None
 ):
     session = None
     try:
@@ -284,9 +293,9 @@ def _client(
         wait_at(go, failed)  # the warm-up is over for every client and the parent has marked the start, then the clock
         lat, first, other, retries = array.array("d"), {}, {}, 0
         t_first = time.monotonic()  # CLOCK_MONOTONIC is shared by the processes of one host
-        deadline = t_first + run_s
         i, n = 0, len(timed)
-        while n and ((one_pass and i < n) or i == 0 or time.monotonic() < deadline):
+        # `deadline` is the one end of the window of all clients: a client that wakes late starts no operation after it (a first pass that is owed runs whole)
+        while n and ((one_pass and i < n) or time.monotonic() < deadline.value):
             if interrupted is not None and interrupted.is_set():
                 raise PeerFailed("driver interrupted")
             k = i % n
@@ -377,7 +386,8 @@ class _Window:
     and marks the cell's meter (#901) from that second release to the last client's end, with the operations of all clients together. The meter reads the client scope's `cpu.stat`, which holds the client processes; without a scope its
     fallback (`getrusage` of this process) does not see them while they live, so clients that are processes then get no CPU figure."""
 
-    def __init__(self, clients, mode, start, go, release, failed):
+    def __init__(self, clients, mode, start, go, release, failed, deadline=None, run_s=0.0):
+        self.deadline, self.run_s = deadline, run_s  # None: a lane whose clients run a fixed list under its own limits
         self.clients, self.start, self.go, self.release, self.abort = clients, start, go, release, failed
         meter = memory_peak.METER
         self.marked = meter is not None and (mode == "threads" or bool(meter.client_dir))
@@ -395,6 +405,8 @@ class _Window:
             if self.ready == self.clients and not self.failed:
                 if self.marked:
                     memory_peak.window_mark("start")
+                if self.deadline is not None:  # CLOCK_MONOTONIC is shared by the processes of one host
+                    self.deadline.value = time.monotonic() + self.run_s
                 self._open(self.go)
         elif kind == "done":
             self.done, self.ops = self.done + 1, self.ops + value
@@ -539,6 +551,7 @@ def run(
         out = queue.Queue()
         start, go, release = (threading.Semaphore(0) for _ in range(3))
         failed = types.SimpleNamespace(value=0)
+        deadline = types.SimpleNamespace(value=0.0)
         interrupted = threading.Event()
         workers = [
             threading.Thread(
@@ -554,6 +567,7 @@ def run(
                     failed,
                     out,
                     cap,
+                    deadline,
                     run_s,
                     variants,
                     keep_all,
@@ -568,6 +582,7 @@ def run(
         out = pipes(ctx, clients)
         start, go, release = (ctx.Semaphore(0) for _ in range(3))
         failed = ctx.RawValue("b", 0)
+        deadline = ctx.RawValue("d", 0.0)
         workers = [
             ctx.Process(
                 target=_process_entry,
@@ -583,6 +598,7 @@ def run(
                     failed,
                     out[t][1],
                     cap,
+                    deadline,
                     run_s,
                     variants,
                     keep_all,
@@ -592,7 +608,7 @@ def run(
             )
             for t in range(clients)
         ]
-    window = _Window(clients, mode, start, go, release, failed)
+    window = _Window(clients, mode, start, go, release, failed, deadline, run_s)
     try:
         results = collect(workers, out, window.fail, window.note)
     except BaseException:

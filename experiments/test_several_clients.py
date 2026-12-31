@@ -5,6 +5,7 @@ import gc
 import multiprocessing
 import multiprocessing.queues
 import multiprocessing.synchronize
+import json
 import os
 import signal
 import struct
@@ -110,7 +111,7 @@ def test_the_clients_go_round_their_part_until_the_time_is_up():
 def test_each_round_takes_the_next_version_of_a_write():
     r = cr.run((make, {}), [], [(i, i + 100) for i in range(8)], "threads", run_s=0.0, variants=True, clients=8)
     assert r["runs"] == [1] * 8 and sorted(a for _, a in r["answers"]) == [i * 10 for i in range(8)]
-    r = cr.run((make, {}), [], [(i, i + 100) for i in range(8)], "threads", run_s=0.2, variants=True, clients=8)
+    r = cr.run((make, {}), [], [(i, i + 100) for i in range(8)], "threads", run_s=1.0, variants=True, clients=8)
     assert max(r["runs"]) > 1 and {a for i, a in r["answers"] if i == 3} == {30, 1030}
 
 
@@ -157,8 +158,65 @@ def test_no_measured_read_starts_after_the_window():
     assert {i for i, _ in r["warm_answers"]} == set(range(30))  # the warm-up pass still covers every binding
 
 
+@pytest.mark.parametrize("reads", [True, False])
+def test_a_client_that_wakes_after_the_window_starts_no_timed_operation(monkeypatch, reads):
+    wait_at, late = cr.wait_at, []
+
+    def slow_to_wake(gate, failed):
+        wait_at(gate, failed)
+        if threading.current_thread().name == "late" or late == [threading.get_ident()]:
+            time.sleep(0.4)
+
+    def opener():
+        if not late:
+            late.append(threading.get_ident())
+        return Echo()
+
+    monkeypatch.setattr(cr, "wait_at", slow_to_wake)
+    r = cr.run((opener, {}), [1, 2], [3, 4], "threads", clients=2, run_s=0.2, reads=reads, one_pass=False)
+    assert sorted(r["per_client"])[0] == 0 and r["ops"] > 0
+
+
+def test_a_hanging_run_has_its_client_mode_on_the_published_row(tmp_path, monkeypatch):
+    import table_core
+
+    monkeypatch.setenv(table_core.CAP_SLOT_ENV, str(tmp_path / "slot"))
+    cr.announce({"workload": "D08.2clients"}, 2, "threads")
+    got = json.loads((tmp_path / "slot.partial").read_text())
+    assert (got["clients"], got["client_mode"]) == (2, "threads")
+
+
+def test_a_hybrid_query_without_a_lexical_match_may_have_an_empty_bm25_list(tmp_path):
+    import text_search_cells as tsc
+
+    corpus = tmp_path / "corpus.jsonl"
+    corpus.write_text(json.dumps({"_id": "a", "title": "Solar_cell", "text": "of the roof"}) + "\n")
+    terms = [["roof"], ["wind"], ["of"], ["solar"]]
+    assert tsc.data.lexical_matches(str(corpus), terms, True) == [True, False, True, True]
+    assert tsc.data.lexical_matches(str(corpus), terms, False) == [True, False, False, False]
+    b = {"qid": "q1", "terms": ["wind"], "pool": 3, "k": 2, "rrf_k": 60}
+    r = {"ids": tsc.data.rrf([[], ["a"]], 60, 2), "bm25": [], "vector": ["a"]}
+    assert tsc.check_hybrid(b, r, False) == [] and tsc.check_hybrid(b, r, True)
+
+
+def test_every_hybrid_query_weighs_the_same_in_the_recall():
+    import numpy as np
+    import text_search_cells as tsc
+
+    class Approx:
+        VECTOR_TARGET = 0.95
+
+    ids, matrix = ["a", "b"], np.array([[1.0, 0.0], [0.0, 1.0]], dtype=np.float32)
+    binds = [{"qid": "q1", "qvec": 0, "pool": 1}, {"qid": "q2", "qvec": 1, "pool": 1}]
+    eng = Approx()
+    # q1 is right, repeated and in two orders of arrival; q2 is wrong once
+    answered = {0: [["a"]] * 50, 1: [["a"]]}
+    assert tsc.check_vectors(eng, binds, matrix, ids, matrix, 2, answered=answered)[0] is False
+    assert eng.sample_recall == 0.5
+
+
 def test_every_distinct_answer_of_an_operation_is_kept():
-    r = cr.run((make, {"cls": Varies}), [], list(range(8)), "threads", run_s=0.1, clients=8)
+    r = cr.run((make, {"cls": Varies}), [], list(range(8)), "threads", run_s=1.0, clients=8)
     assert sorted(a for i, a in r["answers"] if i == 2) == [(2, 0), (2, 1), (2, 2)]
 
 
@@ -503,7 +561,7 @@ def test_the_hybrid_answers_of_the_clients_are_checked():
     b = {"qid": "q1", "terms": ["solar", "panel"], "pool": 3, "k": 2, "rrf_k": 60}
     bm, vt = ["a", "b"], ["b", "c", "d"]
     good = {"ids": tsc.data.rrf([bm, vt], 60, 2), "bm25": bm, "vector": vt, "total": None}
-    assert tsc.check_hybrid(b, good) == []
+    assert tsc.check_hybrid(b, good, True) == []
     for bad in (
         {**good, "ids": []},
         {**good, "ids": list(reversed(good["ids"]))},
@@ -511,7 +569,7 @@ def test_the_hybrid_answers_of_the_clients_are_checked():
         {**good, "bm25": [], "ids": tsc.data.rrf([[], vt], 60, 2)},
         {**good, "vector": ["b", "b"]},
     ):
-        assert tsc.check_hybrid(b, bad), bad
+        assert tsc.check_hybrid(b, bad, True), bad
 
     class Exact:
         def vector_top(self, q, k):

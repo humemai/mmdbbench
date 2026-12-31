@@ -383,11 +383,11 @@ VECTOR_RECALL_FLOOR = 0.9  # an engine that searches an approximate index (`VECT
 VECTOR_CHECK_SAMPLE = 50  # the queries of that sample for an approximate engine: on 10, one or two hard queries decide the outcome (mmdbbench#928); an exact engine keeps the profile's sample
 
 
-def check_hybrid(b, r):
-    """The problems of one T08 answer, from the answer alone: each side returned something (BM25 may not only for a query of stop words) and at most the
+def check_hybrid(b, r, matched):
+    """The problems of one T08 answer: each side returned something (BM25 may not only where no passage matches lexically, `matched` False) and at most the
     pool, without repeats, and the list is the fusion of the two."""
     bm, vt = r["bm25"], r["vector"]
-    for side, got, may_be_empty in (("BM25", bm, data.only_stop_words(b["terms"])), ("vector", vt, False)):
+    for side, got, may_be_empty in (("BM25", bm, not matched), ("vector", vt, False)):
         if len(set(got)) != len(got) or len(got) > b["pool"] or not (got or may_be_empty):
             return [
                 f"query {b['qid']}: the {side} side returned {len(got)} ids, {len(set(got))} distinct, pool {b['pool']}"
@@ -399,8 +399,9 @@ def check_hybrid(b, r):
 
 def check_vectors(eng, binds, qvecs, ids, matrix, sample, answered=None):
     """The vector side equals brute force on a sample: exactly for an engine that scans, and by recall for one that searches an approximate index at its calibrated breadth (design 3.7).
-    `answered` is {position in `binds`: the vector lists the clients got}; without it, this connection is asked."""
-    bad, hits, total = [], 0, 0
+    `answered` is {position in `binds`: the vector lists the clients got}; without it, this connection is asked. The recall is the mean over the sampled
+    queries: each weighs the same, however many different lists the clients got for it."""
+    bad, recalls = [], []
     approx = getattr(eng, "VECTOR_TARGET", None) is not None
     checked = binds[: VECTOR_CHECK_SAMPLE if approx else sample]
     if approx:  # one pass over the matrix for all of them; the pool is the same for every binding
@@ -411,13 +412,15 @@ def check_vectors(eng, binds, qvecs, ids, matrix, sample, answered=None):
         wants = [data.cosine_top(qvecs[b["qvec"]], matrix, ids, b["pool"]) for b in checked]
     for i, (b, exact) in enumerate(zip(checked, wants)):
         want = set(exact)
-        for top in answered[i] if answered is not None else [eng.vector_top(qvecs[b["qvec"]], b["pool"])]:
-            got = set(top)
-            hits, total = hits + len(want & got), total + len(want)
-            if not approx and got != want:
+        tops = answered[i] if answered is not None else [eng.vector_top(qvecs[b["qvec"]], b["pool"])]
+        variants = {tuple(top) for top in tops}  # the warm-up and the window repeat the same lists
+        for top in variants:
+            if not approx and set(top) != want:
                 bad.append(f"query {b['qid']}: the vector top {b['pool']} differs from brute force")
+        if want and variants:
+            recalls.append(sum(len(want & set(top)) for top in variants) / (len(want) * len(variants)))
     if approx:
-        eng.sample_recall = hits / total if total else None
+        eng.sample_recall = sum(recalls) / len(recalls) if recalls else None
         if eng.sample_recall is not None and eng.sample_recall < VECTOR_RECALL_FLOOR:
             bad.append(
                 f"the recall of the vector top {binds[0]['pool']} against brute force is {eng.sample_recall:.3f} on {len(checked)} queries, below {VECTOR_RECALL_FLOOR}"
@@ -563,7 +566,7 @@ def run_query_clients(eng, cls, config, form, ds, binds, exp, clients, row, on_c
         with tcells.Watchdog(core.CAP_S, lambda: on_cap and on_cap(time.perf_counter())):
             prepare(binds)  # untimed, and before the clients take their state from this engine
     mode, opener = client_runner.form_opener(eng, "text_search_engines", form, cls, False, call=call_form)
-    row.update(clients=clients, client_mode=mode)
+    client_runner.announce(row, clients, mode)
     if cls == "T08" and mode == "processes":  # the query vectors are the client's input, not connection state
         opener[1]["state"]["qvecs"] = (
             eng.qvecs
@@ -576,9 +579,18 @@ def run_query_clients(eng, cls, config, form, ds, binds, exp, clients, row, on_c
         raise
     last = [None] * len(binds)
     bad, extra, vectors = [], {}, {}
-    for i, r in many["answers"] + many["warm_answers"]:  # the cold answers of the clients are answers too
+    answers = many["answers"] + many["warm_answers"]  # the cold answers of the clients are answers too
+    matched = {}  # T08: {position: whether any passage matches lexically}, looked up only where BM25 returned nothing
+    if cls == "T08":
+        silent = sorted({i for i, r in answers if not r["bm25"]})
+        if silent:
+            found = data.lexical_matches(
+                data.hybrid_view(ds)["corpus"], [binds[i]["terms"] for i in silent], config == "aligned"
+            )
+            matched = dict(zip(silent, found))
+    for i, r in answers:
         if cls == "T08":
-            bad += check_hybrid(binds[i], r)
+            bad += check_hybrid(binds[i], r, matched.get(i, True))
             vectors.setdefault(i, []).append(r["vector"])
         elif last[i] is not None:
             bad += check_results(config, [binds[i]], [r], exp[i : i + 1])

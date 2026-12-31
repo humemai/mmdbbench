@@ -86,6 +86,9 @@ def test_small_postgres_shared_memory_stops_before_load(monkeypatch, transaction
         ["timescaledb"],
         ["surrealdb_server"],
         ["surrealdb", "--time-series", "read"],
+        ["sqlite", "--document"],
+        ["surrealdb_server", "--document"],
+        ["surrealdb", "--document", "--time-series", "read"],
         ["timescaledb", "--time-series", "read", "--lifecycle", "steady"],
         ["postgresql", "--lifecycle", "writers", "--lane-retries"],
         ["postgresql", "--lifecycle", "steady", "--tpcc-warehouses", "1"],
@@ -114,6 +117,13 @@ def test_served_surreal_refuses_image_override(monkeypatch, name):
     monkeypatch.setenv(name, "other")
     with pytest.raises(ValueError, match="pinned SurrealDB"):
         pilot.launch(Namespace(backend="surrealdb_server", time_series="windows"), None, "0,1")
+
+
+@pytest.mark.parametrize("name", ["DOCLANES_SURREALDB_IMAGE", "KV_SURREALDB_IMAGE"])
+def test_document_pilot_refuses_image_override(monkeypatch, name):
+    monkeypatch.setenv(name, "other")
+    with pytest.raises(ValueError, match="pinned SurrealDB"):
+        pilot.launch(Namespace(backend="surrealdb", document=True), None, "0,1")
 
 
 @pytest.mark.parametrize("name", ["TABLELANES_ARANGO_IMAGE", "KV_ARANGODB_IMAGE"])
@@ -461,3 +471,34 @@ def test_arcade_failed_before_restart_preserves_remaining_trials(monkeypatch, ca
     assert [len(row["budget_checks"]) for row in rows] == [1, 2, 2]
     assert rows[0]["errors"] == ["shutdown timed out"]
     assert child.stdin.getvalue() == "ok\n" * 5
+
+
+@pytest.mark.parametrize("backend", ["surrealdb", "surrealdb_embedded"])
+def test_document_conflict_preserves_remaining_trials(monkeypatch, capsys, backend):
+    args = Namespace(backend=backend, clients=[2], document=True)
+    served = backend == "surrealdb"
+    messages = []
+    for cell, mode in pilot.multi_client.DOCUMENT_CASES:
+        ok = (cell, mode) != ("D05", "hot")
+        messages.append({"driver": 2, "server": 3})
+        if served:
+            messages.append({"driver": 2, "server": 4})
+        messages.append(dict(backend=backend, clients=2, cell=cell, mode=mode, ok=ok, restart_verified=ok))
+    monkeypatch.setattr(pilot, "verify", verified)
+
+    def run(rows):
+        child = Namespace(stdout=map(json.dumps, rows), stdin=io.StringIO(), wait=lambda: 1)
+        pilot.relay(child, CID, args, "0-3")
+
+    with pytest.raises(SystemExit) as exc:
+        run(messages)
+    assert exc.value.code == 1
+    rows = list(map(json.loads, capsys.readouterr().out.splitlines()))
+    assert [(row["cell"], row["mode"]) for row in rows] == list(pilot.multi_client.DOCUMENT_CASES)
+    assert {len(row["budget_checks"]) for row in rows} == {1 + served}
+    assert [row["ok"] for row in rows].count(False) == 1
+    # Both hot trials report the same mode. The operation has to match too.
+    with pytest.raises(ValueError, match="unexpected trial"):
+        run([dict(row, cell="D05") if row.get("cell") == "D04b" else row for row in messages])
+    with pytest.raises(ValueError, match="budget checks"):
+        run([row for row in messages if "driver" not in row])

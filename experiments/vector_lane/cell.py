@@ -391,7 +391,8 @@ def run_cell(
     row["cpus_ok"] = (sorted(os.sched_getaffinity(0)) == sorted(parse_cpus(cpuset))) if cpuset else None
     row["started_at"] = time.time()
     try:
-        row.update(cell_budget.driver_fields(memory_key="VECLANE_MEM_LIMIT_MB"))
+        allocation = cell_budget.driver_fields(memory_key="VECLANE_MEM_LIMIT_MB")
+        row.update(allocation)
     except (OSError, KeyError, ValueError) as exc:
         row.update(outcome="error", invalid_reason=sq.DRIVER_BUDGET, error=str(exc))
         return row
@@ -550,6 +551,17 @@ def run_cell(
             engine, spec.engine_metric
         )  # the index answers with the distance the dataset asks for
         row.update({"breadth_kind": engine.breadth_kind, "breadth_note": engine.breadth_note or None})
+        # Reopening a built index or opening a private copy can change the driver's placement.
+        # Check again before either search path tunes or reads an operating point.
+        if allocation:
+            try:
+                if cell_budget.driver_fields(memory_key="VECLANE_MEM_LIMIT_MB") != allocation:
+                    raise ValueError("driver budget changed during vector setup")
+            except (OSError, KeyError, ValueError) as exc:
+                row.update(outcome="error", invalid_reason=sq.DRIVER_BUDGET, error=str(exc))
+                limits.core.publish_cap_row(row)  # preserve the rejection if the supervisor ends cleanup
+                return row
+            row["driver_budget_rechecked"] = True
         row["cap_phase"] = "query"
         limits.core.publish_cap_row(
             row

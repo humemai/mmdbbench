@@ -61,7 +61,7 @@ The table lanes of the next run (`table_olap`, `table_oltp`; `experiments/table_
 
 In scoped table and vector runs, `driver_budget` records the driver’s cgroup path (`group`), CPU mask (`cpus`), and live limits (`limits`) before engine open. CPU quota and period use microseconds. Memory and swap use bytes or `max`. The driver verifies its scope, placement, limits, and ancestors before opening the database or loading vectors. A `driver budget` failure contributes neither a calibration peak nor a completed repetition. Missing evidence cannot confirm the allocation.
 
-For registered table adapters in a scheduled scope, the driver checks its allocation again after open, before queries or transactions. A match sets `driver_budget_rechecked` to true. A mismatch stops the run, even if cleanup exceeds the deadline. With a separate Docker server, this flag covers only the driver. Each process group still has its own allowance.
+For registered table adapters and vector searches in a scheduled scope, the driver checks its allocation again before queries or transactions. Vector runs check after the index opens or restarts, before tuning or using a saved search setting. A match sets `driver_budget_rechecked` to true. A mismatch stops the run, even if cleanup exceeds the deadline. With a separate Docker server, this flag covers only the driver. Each process group still has its own allowance.
 
 SQLite, DuckDB, HumemDB, and embedded SurrealDB report one CPU total. For parts averaging under 0.1 s without client processes, `cpu_source: rusage` preserves the resolution of the process clock. The meter still verifies the group counters and reads throttling and memory from the group.
 

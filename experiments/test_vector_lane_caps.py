@@ -151,6 +151,44 @@ def test_query_under_the_cap_is_unchanged(toy):
     assert row["outcome"] in ("reached", "not reached")
 
 
+@pytest.mark.parametrize("copied", [False, True])
+@pytest.mark.parametrize("fault", ["mask", "unreadable", "missing"])
+def test_failed_recheck_prevents_vector_tuning_even_if_cleanup_times_out(toy, monkeypatch, copied, fault):
+    tmp, _ = toy
+    if copied:
+        build(toy)
+    slot_path = str(tmp / "cell.cap")
+    monkeypatch.setenv(core.CAP_SLOT_ENV, slot_path)
+    checked = []
+
+    def evidence(*, memory_key):
+        assert memory_key == "VECLANE_MEM_LIMIT_MB"
+        checked.append(True)
+        if len(checked) == 1:
+            return {"driver_budget": {"cpus": "0-3"}}
+        if fault == "unreadable":
+            raise OSError("cannot read cpu.max")
+        return {} if fault == "missing" else {"driver_budget": {"cpus": "0"}}
+
+    monkeypatch.setattr(cell.cell_budget, "driver_fields", evidence)
+    monkeypatch.setattr(FileEngine, "search", lambda *args: pytest.fail("search after allocation changed"))
+    row = base.measure(toy, store_root=str(tmp / "stores") if copied else None)
+    assert row["cache_drop_restart_done"] and len(checked) == 2
+    assert row["invalid_reason"] == "driver budget" and row["outcome"] == "error"
+    assert row["driver_budget"] == {"cpus": "0-3"} and "driver_budget_rechecked" not in row
+    assert "timed_t0" not in row and not (tmp / "op.json").exists()
+    assert not list((tmp / "w").glob("measure-*"))
+
+    cli._check_cell_limit(types.SimpleNamespace(passed=lambda: True), cell.datasets.SPECS["toy5"], row)
+    assert row["outcome"] == "error" and "cap_scope" not in row
+    out = tmp / "rows.jsonl"
+    slot = types.SimpleNamespace(overdue_entry=lambda grace: (core.CELL_SLOT, 1))
+    assert cli._record_killed(types.SimpleNamespace(out=str(out)), slot, slot_path) == 1
+    saved = json.loads(out.read_text())
+    assert saved["outcome"] == "error" and saved["invalid_reason"] == "driver budget"
+    assert saved["error"] == row["error"] and "cap_scope" not in saved
+
+
 def test_hung_query_is_ended_from_outside_and_recorded(toy, monkeypatch):
     """A query that never returns (an engine holding the interpreter) is ended by the supervisor of `cmd_cell`, which writes the over-cap row."""
     monkeypatch.setattr(core, "CAP_S", 0.3)

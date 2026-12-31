@@ -16,6 +16,7 @@ import re
 import shutil
 import sys
 import time
+import types
 import zipfile
 
 import pytest
@@ -1093,7 +1094,7 @@ def test_prereg_states_the_constants():
         10000,
         0.015,
     )
-    assert data.TOKEN_RE.pattern == r"[^\W_]+" and tc.INGEST_CAP_S == 3600 and "3,600 s" in PREREG
+    assert data.TOKEN_RE.pattern == r"[^\W_]+" and core.load_cap_s("beir_nq_small") == 3600 and "3,600 s" in PREREG
     for c, row in tc.BY_ID.items():
         assert f"| {c} |" in PREREG or f"| {c} " in PREREG, c
     for key, d in data.DATASETS.items():
@@ -2930,3 +2931,40 @@ def test_a_vendor_answer_may_be_empty_for_a_term_that_is_only_a_part_of_a_longer
         for b, e, ok in zip(binds[cls], exp[cls], may_be_empty):
             assert e["total"] >= 1
             assert (not tc.check_results("vendor", [b], [{"ids": []}], [e])) is ok, (cls, b["terms"])
+
+
+class LimitSeen(Exception):
+    """Ends a load at the point where its limit is set, with the limit."""
+
+
+@pytest.mark.parametrize(
+    "scale, limit", [("beir_nq_small", 3600), ("cohere_text", 3600), ("beir_hotpotqa_large", 36000)]
+)
+def test_a_timed_load_gets_the_limit_of_its_size(monkeypatch, scale, limit):
+    def watchdog(seconds, on_fire, extra=None):
+        on_fire()
+        raise LimitSeen(seconds, extra)
+
+    monkeypatch.setattr(tc.tcells, "Watchdog", watchdog)
+    monkeypatch.setattr(data, "prep_docs", lambda corpus: [])
+    engine, seen = types.SimpleNamespace(prepare_rows=lambda prep, run_dir: []), []
+    with pytest.raises(LimitSeen) as e:
+        tc.run_load(engine, {"scale": scale}, {"corpus": ""}, "", {}, lambda row, hard: seen.append(dict(row)))
+    assert e.value.args == (limit, {"lower_bound_s": limit})
+    assert seen[0]["outcome"] == "over cap" and seen[0]["cap_s"] == seen[0]["lower_bound_s"] == limit
+    assert f"the cap of {limit} s" in seen[0]["error"]
+
+
+@pytest.mark.parametrize("dataset, limit", [("nq", 3600), ("cohere", 3600), ("hotpotqa", 36000)])
+def test_the_load_behind_the_queries_gets_the_limit_of_its_size(monkeypatch, tmp_path, dataset, limit):
+    def arm(seconds):
+        raise LimitSeen(seconds)
+
+    monkeypatch.setattr(core, "arm_cap", arm)
+    monkeypatch.setattr(data, "prep_docs", lambda corpus: [])
+    engine = types.SimpleNamespace(
+        dataset=dataset, open=lambda *a: None, close=lambda *a: None, prepare_rows=lambda prep, store: []
+    )
+    with pytest.raises(LimitSeen) as e:
+        te.TextMixin.load(engine, str(tmp_path), str(tmp_path / "store"))
+    assert e.value.args == (limit,)

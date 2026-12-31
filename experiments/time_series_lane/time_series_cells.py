@@ -53,7 +53,6 @@ APPEND_ENGINES = (
     "duckdb",
     "timescaledb",
 )
-INGEST_CAP_S = 3600  # one load; the cap of a query execution is the shared 300 s (core.CAP_S). Equal for every engine; a decision to confirm (PREREG section 11)
 BULK = "bulk-load"
 TIER = {
     1: "measured (recency), designed (the query)",
@@ -250,22 +249,23 @@ def run_ingest(eng, cell, params, run_dir, files, profile, row, emit):
     os.makedirs(run_dir, exist_ok=True)
     row["bulk_prepare_s"] = eng.bulk_prepare(prep, run_dir)
     eng.create_schema(schema, with_indexes=False)
+    cap = core.load_cap_s(scale_name(profile))  # by size, equal for every engine
     row["exec_t0"] = time.time()
 
     def fire(now):
         row.update(
             {
                 "outcome": "over cap",
-                "cap_s": INGEST_CAP_S,
-                "error": f"the load passed the cap of {INGEST_CAP_S} s; the run was stopped",
+                "cap_s": cap,
+                "error": f"the load passed the cap of {cap} s; the run was stopped",
                 "valid": True,
                 "metrics": {},
-                "lower_bound_s": INGEST_CAP_S,
+                "lower_bound_s": cap,
             }
         )
         emit(row, hard=True)
 
-    with tcells.Watchdog(INGEST_CAP_S, lambda: fire(time.perf_counter()), extra={"lower_bound_s": INGEST_CAP_S}):
+    with tcells.Watchdog(cap, lambda: fire(time.perf_counter()), extra={"lower_bound_s": cap}):
         t0 = time.perf_counter()
         info = eng.ingest(prep, run_dir)
         dt = time.perf_counter() - t0

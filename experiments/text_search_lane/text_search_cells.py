@@ -42,7 +42,6 @@ import memory_peak  # noqa: E402
 
 HARNESS = "text_search_lane/1"
 LANE_QUERY, LANE_LOAD, LANE_WRITE = "text_search_query", "text_search_load", "text_search_write"
-INGEST_CAP_S = 3600  # one load; the cap of one query execution is the shared 300 s. Equal for every engine; decided 2026-12-07 (PREREG section 6)
 LOAD_BULK, INSERT_BATCH, T09 = "bulk-load", "insert-batch", "T09"
 T10, T11 = "T10", "T11"  # change the text of a loaded document, delete a loaded document (mmdbbench#897)
 CHANGES = [T10, T11]
@@ -588,22 +587,23 @@ def run_load(eng, cell, ds, run_dir, row, emit):
     file, that file). The clock covers the bulk path and the index build. After it: the count and digest against the oracle's."""
     prep = data.prep_docs(ds["corpus"])
     rows = eng.prepare_rows(prep, run_dir)
+    cap = core.load_cap_s(cell["scale"])  # by size, equal for every engine
     row["exec_t0"] = time.time()
 
     def fire(now):
         row.update(
             {
                 "outcome": "over cap",
-                "cap_s": INGEST_CAP_S,
-                "error": f"the load passed the cap of {INGEST_CAP_S} s; the run was stopped",
+                "cap_s": cap,
+                "error": f"the load passed the cap of {cap} s; the run was stopped",
                 "valid": True,
                 "metrics": {},
-                "lower_bound_s": INGEST_CAP_S,
+                "lower_bound_s": cap,
             }
         )
         emit(row, hard=True)
 
-    with tcells.Watchdog(INGEST_CAP_S, lambda: fire(time.perf_counter()), extra={"lower_bound_s": INGEST_CAP_S}):
+    with tcells.Watchdog(cap, lambda: fire(time.perf_counter()), extra={"lower_bound_s": cap}):
         t0 = time.perf_counter()
         info = eng.ingest_rows(rows, run_dir)
         dt = time.perf_counter() - t0
@@ -842,7 +842,7 @@ def execute(cell, eng, store, run_dir, forms, ds, claim_cpus, emit, runs_dir=Non
 
     if is_load(cell) or is_write(
         cell
-    ):  # the load has its own limit (INGEST_CAP_S) and the write cells stay as they are
+    ):  # the load has its own limit (core.load_cap_s) and the write cells stay as they are
         return tcells.run_envelope(cell, eng, store, run_dir, claim_cpus, emit, is_write(cell), body, harness=HARNESS)
     return tcells.run_limited(cell, eng, store, run_dir, claim_cpus, emit, False, body, harness=HARNESS)
 

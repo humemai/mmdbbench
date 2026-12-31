@@ -362,9 +362,9 @@ class TextMixin:
         self.open(None, store, True)
         try:
             rows = self.prepare_rows(prep, store)
-            # the limit of the load (3,600 s at the small size, from outside) covers the load itself, the bulk path with the engine's index build; the corpus reading, the
-            # state digest and the counts are the harness's own work and stay outside it, as the digest of a table lane does
-            cap = core.load_cap_s(data.DATASETS[self.dataset]["scale"], "small")
+            # the limit of the load (3,600 s at the small size, 36,000 s at the large one, from outside) covers the load itself, the bulk path with the engine's
+            # index build; the corpus reading, the state digest and the counts are the harness's own work and stay outside it, as the digest of a table lane does
+            cap = core.load_cap_s(data.DATASETS[self.dataset]["scale"])
             if cap:
                 core.arm_cap(cap)
             memory_peak.stage("data")

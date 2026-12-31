@@ -6,6 +6,8 @@ Changes to the protocol and corrected results, newest first. Engine versions are
 
 The release will hold the code, the setup of every database, the rules, and the results of run 26.12.1. The rules and the setup are public in this repository before the first timed run, and every row names the commit it was measured with.
 
+Large text search loads get the large limit, 2026-12-31 ([#1267](https://github.com/humemai/mmdbbench/issues/1267)): text search loads had 3,600 s at every size. A large one now has 36,000 s, as the rule says. The timed load of the time series lane also reads its limit from the size, although that lane has no large size yet. No large load had run, and the small limits do not change.
+
 ArcadeDB is not measured in the table lanes, 2026-12-26 ([decision](decisions.md#arcadedb-is-not-measured-in-the-table-lane-2026-12-26)): ArcadeDB's SQL is used here for documents. It has no join between two tables that were not linked in advance, so 2 of the 22 TPC-H queries run as published and the other 20 would need links stored at load time and a rewrite by hand. The benchmark therefore shows no table result for ArcadeDB. It stays in every other lane.
 
 A graph-first cross-model query, 2026-12-25 ([#993](https://github.com/humemai/mmdbbench/issues/993)): CM11 takes the cases within 2 citation hops of a given case and returns the 10 nearest by vector, exact. It is on by default.

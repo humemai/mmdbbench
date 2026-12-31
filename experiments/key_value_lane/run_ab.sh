@@ -17,7 +17,7 @@ KV_RUN=${KV_RUN:?KV_RUN is the run name, YY.MM}
 CPUS=${HUMEM_HOST_CPUS:-0-11}
 BACKENDS=${KV_BACKENDS:-arcadedb_jvm,arcadedb,arcadedb_server,arcadedb_server_native,arangodb,surrealdb_embedded,surrealdb,humemdb,sqlite,redis}
 REAL=${KV_REAL:-sqlite,humemdb,redis,arcadedb,arcadedb_jvm,arcadedb_server}
-# The timed design (amendments of 2026-12-18, #788, and 2026-12-25, #993): workloads A to F at 1 and 8 clients. KV_WORKLOADS and KV_CLIENTS name any other set.
+# The timed design (amendments of 2026-12-18, #788, and 2026-12-25, #993): workloads A to F at 1, 2, and 4 clients (#1065). KV_WORKLOADS and KV_CLIENTS name any other set.
 CLIENTS=${KV_CLIENTS:-1,8}
 WORKLOADS=${KV_WORKLOADS:-${KV_ONLY:-A,B,C,D,E,F}}
 # ArcadeDB: `arcadedb` (native) and `arcadedb-jvm` share the import name, so one environment holds one of them: KV_ARCADE_PACKAGE names it, and the other row set runs in a pass of its own

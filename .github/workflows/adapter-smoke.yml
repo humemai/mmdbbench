@@ -162,6 +162,10 @@ jobs:
           docker build -t dbbench:drophelper -f experiments/Dockerfile.drophelper experiments
           echo "MMDB_DROP_HELPER_IMAGE=dbbench:drophelper" >> "$GITHUB_ENV"
 
+      # The several-client cells go round their operations for `client_runner.RUN_S` (60 s, after a warm-up of 10 s). A smoke checks that they run and answer right, so one pass is enough.
+      - name: One pass in the several-client cells
+        run: echo "MMDB_CLIENTS_RUN_S=1" >> "$GITHUB_ENV"
+
       # The vector lane's JVM build of ArcadeDB (`arcadedb-jvm`) starts the Java engine through JPype.
       - name: Set up Java
         if: ${{ matrix.java != '' }}

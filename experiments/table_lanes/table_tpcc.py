@@ -33,7 +33,7 @@ import client_runner  # noqa: E402
 import tpcc_data  # noqa: E402
 
 SEED = "20261207"  # the seed of the published data (datasets/manifest.json); the streams and C_RUN follow from it
-CLIENT_COUNTS = (1, 4, 16)  # design 3.1
+CLIENT_COUNTS = (1, 2, 4)  # #1065
 TRANSACTIONS, WARM = 10000, 500  # the timed and the untimed warm-up transactions of one cell, each run exactly once
 # Clause 5.2.3, minimum mix: Payment 43 %, Order-Status, Delivery and Stock-Level 4 % each; New-Order is the rest
 MIX = {"new_order": 45, "payment": 43, "order_status": 4, "delivery": 4, "stock_level": 4}

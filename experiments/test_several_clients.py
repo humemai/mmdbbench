@@ -17,7 +17,6 @@ for d in ("", "table_lanes", "document_lanes", "text_search_lane"):
 import pytest  # noqa: E402
 
 import client_runner as cr  # noqa: E402
-import text_search_data as data  # noqa: E402
 
 
 class Echo:
@@ -50,7 +49,7 @@ def make(cls=Echo, **kw):
 
 @pytest.mark.parametrize("mode", cr.MODES)
 def test_every_operation_runs_and_its_answer_comes_back(mode):
-    r = cr.run((make, {}), list(range(16)), list(range(40)), mode, run_s=0.0)
+    r = cr.run((make, {}), list(range(16)), list(range(40)), mode, run_s=0.0, clients=8)
     assert r["ops"] == 40 and r["per_client"] == [5] * 8
     assert sorted(r["answers"]) == [(i, i * 10) for i in range(40)]
     assert r["retries"] == 0 and r["ops_per_s"] > 0 and r["p99_ms"] is None
@@ -101,15 +100,15 @@ def test_ordinary_failure_preserves_a_later_warm_up_wrong_answer(monkeypatch):
 
 
 def test_the_clients_go_round_their_part_until_the_time_is_up():
-    r = cr.run((make, {}), [], list(range(16)), "threads", run_s=0.2)
+    r = cr.run((make, {}), [], list(range(16)), "threads", run_s=0.2, clients=8)
     assert r["ops"] > 16 and sorted(i for i, _ in r["answers"]) == list(range(16))
     assert r["wall_s"] >= 0.2
 
 
 def test_each_round_takes_the_next_version_of_a_write():
-    r = cr.run((make, {}), [], [(i, i + 100) for i in range(8)], "threads", run_s=0.0, variants=True)
+    r = cr.run((make, {}), [], [(i, i + 100) for i in range(8)], "threads", run_s=0.0, variants=True, clients=8)
     assert r["runs"] == [1] * 8 and sorted(a for _, a in r["answers"]) == [i * 10 for i in range(8)]
-    r = cr.run((make, {}), [], [(i, i + 100) for i in range(8)], "threads", run_s=0.2, variants=True)
+    r = cr.run((make, {}), [], [(i, i + 100) for i in range(8)], "threads", run_s=0.2, variants=True, clients=8)
     assert max(r["runs"]) > 1 and {a for i, a in r["answers"] if i == 3} == {30, 1030}
 
 
@@ -120,18 +119,18 @@ class Varies(Echo):
 
 
 def test_every_distinct_answer_of_an_operation_is_kept():
-    r = cr.run((make, {"cls": Varies}), [], list(range(8)), "threads", run_s=0.1)
+    r = cr.run((make, {"cls": Varies}), [], list(range(8)), "threads", run_s=0.1, clients=8)
     assert sorted(a for i, a in r["answers"] if i == 2) == [(2, 0), (2, 1), (2, 2)]
 
 
 def test_the_warm_up_answers_come_back_too():
-    r = cr.run((make, {}), list(range(16)), list(range(8)), "threads", run_s=0.0)
+    r = cr.run((make, {}), list(range(16)), list(range(8)), "threads", run_s=0.0, clients=8)
     assert sorted(r["warm_answers"]) == [(i, i * 10) for i in range(16)]
 
 
 def test_a_client_that_dies_releases_the_others(tmp_path):
     with pytest.raises(cr.ClientError, match="without a result"):
-        cr.run((die_once, {"marker": str(tmp_path / "died")}), [], list(range(8)), "processes", run_s=0.0)
+        cr.run((die_once, {"marker": str(tmp_path / "died")}), [], list(range(8)), "processes", run_s=0.0, clients=8)
 
 
 def die_once(marker):
@@ -193,15 +192,15 @@ def test_a_message_cut_off_by_the_kill_is_a_client_without_a_result():
 
 
 def test_a_refused_write_is_sent_again_and_counted():
-    r = cr.run((make, {"refuse": 2}), [], list(range(8)), "threads", run_s=0.0)
+    r = cr.run((make, {"refuse": 2}), [], list(range(8)), "threads", run_s=0.0, clients=8)
     assert r["retries"] == 16 and len(r["answers"]) == 8
 
 
 def test_the_retries_are_bounded_and_a_failure_names_itself():
     with pytest.raises(cr.ClientError, match="conflict"):
-        cr.run((make, {"refuse": cr.MAX_RETRIES + 1}), [], list(range(8)), "threads", run_s=0.0)
+        cr.run((make, {"refuse": cr.MAX_RETRIES + 1}), [], list(range(8)), "threads", run_s=0.0, clients=8)
     with pytest.raises(cr.ClientError, match="ValueError: broken"):
-        cr.run((make, {"cls": Broken}), [], list(range(8)), "threads", run_s=0.0)
+        cr.run((make, {"cls": Broken}), [], list(range(8)), "threads", run_s=0.0, clients=8)
 
 
 class FakeMeter:
@@ -219,7 +218,7 @@ def test_the_timed_window_is_marked_once_with_the_operations_of_all_clients(mode
     """The CPU figure of a cell (#901): one start mark after every warm-up, one end mark after the last client's loop."""
     meter = FakeMeter()
     monkeypatch.setattr(cr.memory_peak, "METER", meter)
-    r = cr.run((make, {}), list(range(8)), list(range(24)), mode, run_s=0.0)
+    r = cr.run((make, {}), list(range(8)), list(range(24)), mode, run_s=0.0, clients=8)
     assert meter.marks == [("start", 0), ("end", r["ops"])] and r["ops"] == 24
 
 
@@ -227,7 +226,7 @@ def test_processes_without_a_scope_get_no_cpu_figure(monkeypatch):
     meter = FakeMeter()
     meter.client_dir = None  # getrusage of the parent does not see living client processes
     monkeypatch.setattr(cr.memory_peak, "METER", meter)
-    cr.run((make, {}), [], list(range(8)), "processes", run_s=0.0)
+    cr.run((make, {}), [], list(range(8)), "processes", run_s=0.0, clients=8)
     assert meter.marks == []
 
 
@@ -243,12 +242,14 @@ def test_a_client_that_fails_in_the_timed_part_does_not_hang_the_others(mode, mo
     meter = FakeMeter()
     monkeypatch.setattr(cr.memory_peak, "METER", meter)
     with pytest.raises(cr.ClientError, match="broken in the timed part"):
-        cr.run((make, {"cls": BreaksLater}), [], list(range(16)), mode, run_s=0.0)
+        cr.run((make, {"cls": BreaksLater}), [], list(range(16)), mode, run_s=0.0, clients=8)
     assert ("end", 0) not in meter.marks and len(meter.marks) <= 1
 
 
 def test_workload_ids():
-    assert cr.split("point_read.8clients") == ("point_read", 8)
+    assert cr.split("point_read.4clients") == ("point_read", 4)
+    assert cr.split("T02.aligned.2clients") == ("T02.aligned", 2)
+    assert cr.with_clients("D01", 2) == "D01.2clients"
     assert cr.split("point_read") == ("point_read", 1)
 
 
@@ -260,30 +261,32 @@ def test_the_table_lane_has_the_two_cells():
     import table_cells
 
     got = ids(table_cells.cell_list(["sqlite"], "tpch_small"))
-    assert [c for c in got if c[0].endswith(cr.SUFFIX)] == [
-        ("point_read.8clients", "-"),
-        ("read_modify_write.8clients", "bounded"),
+    assert [c for c in got if "clients" in c[0]] == [
+        ("point_read.2clients", "-"),
+        ("point_read.4clients", "-"),
+        ("read_modify_write.2clients", "bounded"),
+        ("read_modify_write.4clients", "bounded"),
     ]
-    assert table_cells.is_write({"lane": "table_oltp", "workload": "read_modify_write.8clients"})
+    assert table_cells.is_write({"lane": "table_oltp", "workload": "read_modify_write.4clients"})
 
 
 def test_the_document_lane_has_the_two_cells():
     import document_cells
 
     got = ids(document_cells.cell_list(["sqlite"], "openalex_small"))
-    assert [c for c in got if c[0].endswith(cr.SUFFIX)] == [("D01.8clients", "-"), ("D04a.8clients", "bounded")]
+    reads = ["D01", *document_cells.OLAP]
+    assert [w for w, _ in got if "clients" in w] == [f"{w}.{n}clients" for w in [*reads, "D04a"] for n in (2, 4)]
 
 
-def test_the_text_lane_has_one_search():
+def test_every_text_search_runs_with_several_clients():
     import text_search_cells as tsc
 
-    scale = tsc.data.DATASETS["cohere"]["scale"]  # no judged questions, so no T02: the one term
-    got = [c["workload"] for c in tsc.cell_list(["sqlite"], scale)]
-    assert [w for w in got if w.endswith(cr.SUFFIX)] == ["T01.aligned.8clients"]
-    assert tsc.split_workload("T01.aligned.8clients") == ("T01", "aligned")
-    nq = data.DATASETS["nq"]["scale"]  # the set of the small pass has no T01: the cell must still be there
-    got = [c["workload"] for c in tsc.cell_list(["sqlite"], nq)]
-    assert [w for w in got if w.endswith(cr.SUFFIX)] == ["T02.aligned.8clients"]
+    for dataset in ("cohere", "nq"):
+        cells = tsc.cell_list(["sqlite"], tsc.data.DATASETS[dataset]["scale"])
+        searches = {c["workload"] for c in cells if c["lane"] == tsc.LANE_QUERY}
+        one = {w for w in searches if "clients" not in w}
+        assert searches == one | {cr.with_clients(w, n) for w in one for n in cr.CLIENT_COUNTS}
+    assert tsc.split_workload("T01.aligned.4clients") == ("T01", "aligned")
 
 
 def test_a_mixed_pass_splits_into_the_one_client_cells_and_the_8_client_cells():
@@ -292,7 +295,9 @@ def test_a_mixed_pass_splits_into_the_one_client_cells_and_the_8_client_cells():
     import shared_queue as sq
     import table_core as core
 
-    assert core.CLIENT_CELL_SUFFIX.search(cr.SUFFIX) and core.is_client_cell("a/table/s/tpcc.16clients@bounded")
+    assert core.CLIENT_CELL_SUFFIX.search(cr.with_clients("w", 2)) and core.is_client_cell(
+        "a/table/s/tpcc.16clients@bounded"
+    )
     one, many = "a/table/s/point_read@-", "a/table/s/point_read.8clients@-"
     other, others = "b/table/s/point_read@-", "b/table/s/point_read.8clients@-"  # a part needs one cell per worker
     assert not core.is_client_cell(one) and core.is_client_cell(many) and core.is_client_cell(many + core.AA_SUFFIX)

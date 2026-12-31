@@ -1,4 +1,4 @@
-"""The 8-client cells of the table lane (mmdbbench#898): `point_read` and `read_modify_write` with eight clients at the same time, on the machinery of
+"""The several-client cells of the table lane (mmdbbench#898, #1065): `point_read` and `read_modify_write` with `client_runner.CLIENT_COUNTS` clients, on the machinery of
 `client_runner`. A client is a process with its own connection where the engine lets several processes use one database, else a thread of the one application
 that holds it; each engine class says which (`client_mode`), from its own documentation:
 
@@ -57,14 +57,20 @@ def thread_client(engine, workload):
     return Session(engine.client_thread_copy(), workload)
 
 
-def opener(eng, workload, mode):
+def opener(eng, workload, mode, clients):
     if mode == "threads":
+        eng.client_count = clients
         return thread_client, {"engine": eng, "workload": workload}
     ctor = {"cpus": eng.cpus, "mem_gb": eng.mem_gb, "durability": eng.durability}
-    return process_client, {"backend": eng.name, "ctor": ctor, "state": eng.client_state(), "workload": workload}
+    return process_client, {
+        "backend": eng.name,
+        "ctor": ctor,
+        "state": {**eng.client_state(), "client_count": clients},
+        "workload": workload,
+    }
 
 
-def run(eng, workload, warm, timed):
+def run(eng, workload, warm, timed, clients):
     """(client mode, `client_runner.run`'s result) for one of the two workloads on the open engine."""
     mode = eng.client_mode(workload == "read_modify_write")
-    return mode, client_runner.run(opener(eng, workload, mode), warm, timed, mode, cap=True)
+    return mode, client_runner.run(opener(eng, workload, mode, clients), warm, timed, mode, cap=True, clients=clients)

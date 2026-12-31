@@ -416,3 +416,7 @@ For new measurements, the [JVM heap policy](../../docs/methodology.md#jvm-heap-p
 ## Amendment of 2026-12-29 for new runs
 
 Under [#1153](https://github.com/humemai/mmdbbench/issues/1153), the harness omits `-Xms` for Elasticsearch too. Keep the same `-Xmx` and total budget. Record the single-node startup warning about possible heap resize pauses and include such pauses in measurements. Recalibrate before timing.
+
+## Amendment of 2026-12-31: 2 and 4 clients, 10 s warm-up and 60 s (Refs #1065; added before any timed run of the next pass)
+
+Every search class of both configurations runs with 2 and with 4 clients (`T01.aligned.2clients`, and so on), each with a warm-up of at least 10 s (and at least one pass of the client's share) and a measured window of 60 s. Every distinct answer is checked as in the one-client cell (`T08`: the vector side against brute force). A several-client cell records no relevance figure. These counts and this window replace those of the amendment of 2026-12-22 (8 clients, a warm-up of one pass, 10 s). The reasons are in `docs/decisions.md` (2026-12-31).

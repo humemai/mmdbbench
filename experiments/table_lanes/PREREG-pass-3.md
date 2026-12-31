@@ -183,3 +183,7 @@ For run 26.12.1, this amendment replaces the earlier client and worker counts be
 Before timing, [#1081](https://github.com/humemai/mmdbbench/issues/1081) supersedes all earlier repetition counts and spread triggers for this pass. Each cell and its A/A copy independently target three valid runs. Replace attempts invalidated by documented interference. Keep valid variability and report the median and range. Existing correctness and failure rules still apply.
 
 For new runs, [#1104](https://github.com/humemai/mmdbbench/issues/1104) supersedes the earlier HumemDB pin with 0.10.0. The [registered 0.8.1 study](../../research/studies/small-pass-20261227/README.txt) retains its original inputs. Qualify the new release separately before timing.
+
+## Amendment of 2026-12-31: 2 and 4 clients, 10 s warm-up and 60 s (Refs #1065; added before any timed run of the next pass)
+
+`point_read` and `read_modify_write` (class `bounded`) run with 2 and with 4 clients (`point_read.2clients`, `point_read.4clients`, and so on), each with a warm-up of at least 10 s (and at least one pass of the client's share) and a measured window of 60 s. The transaction test runs 1, 2, and 4 clients. These counts and this window replace those of the amendment of 2026-12-22 (8 clients, a warm-up of one pass, 10 s). The reasons are in `docs/decisions.md` (2026-12-31).

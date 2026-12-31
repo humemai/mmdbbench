@@ -253,3 +253,7 @@ For new measurements, the [JVM heap policy](../../docs/methodology.md#jvm-heap-p
 Under [#1153](https://github.com/humemai/mmdbbench/issues/1153), the harness omits `-Xms` for Elasticsearch too. Keep the same `-Xmx` and total budget. Record the single-node startup warning about possible heap resize pauses and include such pauses in measurements. Recalibrate before timing.
 
 For fresh runs, apply the [updated package pins](../COMPARATORS.md#fresh-comparison). Earlier registrations keep their original versions.
+
+## Amendment of 2026-12-31: 2 and 4 clients, 10 s warm-up and 60 s (Refs #1065; added before any timed run of the next pass)
+
+`D01`, `D04a` (class `bounded`), and every analytical query `D08` to `D19` run with 2 and with 4 clients (`D01.2clients`, `D01.4clients`, and so on), each with a warm-up of at least 10 s (and at least one pass of the client's share) and a measured window of 60 s. An analytical query with fewer bindings than clients repeats its bindings so that every client has one, and every distinct answer is checked against the expected result. These counts and this window replace those of the amendment of 2026-12-22 (8 clients, a warm-up of one pass, 10 s). The reasons are in `docs/decisions.md` (2026-12-31).

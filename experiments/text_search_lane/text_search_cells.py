@@ -224,34 +224,24 @@ def write_classes(backend):
     return [w for w in WRITE if w not in CHANGES or backend in CHANGE_BACKENDS]
 
 
-# The one search that also runs with eight clients (mmdbbench#898), top 10, on the aligned configuration: the first of these that the dataset has. The BEIR sets (NQ,
-# the set of the small pass) take T02, a judged question as the OR of its words; the Cohere set has no judged questions and takes T01, one term.
-CLIENT_CLASSES = ("T02", "T01")
-
-
-def client_class(classes):
-    return next((c for c in CLIENT_CLASSES if c in classes), None)
-
-
 def cell_list(backends, scale, configs=data.CONFIGS):
     out = []
     for b in backends:
         for cfg in configs:
             classes = data.classes_of(data.BY_SCALE[scale], cfg)
             for c in classes:
-                out.append(
-                    {
-                        "backend": b,
-                        "lane": LANE_QUERY,
-                        "scale": scale,
-                        "workload": workload_name(c, cfg),
-                        "durability_class": "-",
-                    }
-                )
-            if cfg == data.CONFIGS[0] and client_class(classes):
-                one = workload_name(client_class(classes), cfg)
-                out.append({**next(x for x in reversed(out) if x["workload"] == one)})
-                out[-1]["workload"] += client_runner.SUFFIX
+                one = {
+                    "backend": b,
+                    "lane": LANE_QUERY,
+                    "scale": scale,
+                    "workload": workload_name(c, cfg),
+                    "durability_class": "-",
+                }
+                out.append(one)
+                out += [  # every search also runs with several clients (mmdbbench#1065)
+                    {**one, "workload": client_runner.with_clients(one["workload"], n)}
+                    for n in client_runner.CLIENT_COUNTS
+                ]
             out.append(
                 {
                     "backend": b,
@@ -458,8 +448,9 @@ def run_query(eng, cell, form, ds, row, on_cap, run_dir=None, runs_dir=None, cap
             memory_peak.call_mark("end")
             return r, dt
 
-    if client_runner.split(cell["workload"])[1] > 1:
-        return run_query_clients(eng, cls, config, form, ds, binds, exp, row, on_cap)
+    clients = client_runner.split(cell["workload"])[1]
+    if clients > 1:
+        return run_query_clients(eng, cls, config, form, ds, binds, exp, clients, row, on_cap)
     prepare = getattr(eng, "before_timed", None)
     if prepare:
         with tcells.Watchdog(
@@ -548,30 +539,36 @@ def run_query(eng, cell, form, ds, row, on_cap, run_dir=None, runs_dir=None, cap
     return row
 
 
-def run_query_clients(eng, cls, config, form, ds, binds, exp, row, on_cap=None):
-    """The same bindings with eight clients at the same time: each client warms on its share and goes round it for the run time. Every distinct answer is checked
-    against the expected sets after the clock."""
+def run_query_clients(eng, cls, config, form, ds, binds, exp, clients, row, on_cap=None):
+    """The same bindings with several clients at the same time: each client warms on its share and goes round it for the run time. Every distinct answer is
+    checked against the expected sets (T08: the vector side against brute force) after the clock."""
     prepare = getattr(eng, "before_timed", None)
     if prepare:
-        prepare(binds)  # untimed, and before the clients take their state from this engine
-    mode, opener = client_runner.form_opener(eng, "text_search_engines", form, cls, False)
-    args = [(b,) for b in binds]
+        with tcells.Watchdog(core.CAP_S, lambda: on_cap and on_cap(time.perf_counter())):
+            prepare(binds)  # untimed, and before the clients take their state from this engine
+    mode, opener = client_runner.form_opener(eng, "text_search_engines", form, cls, False, call=call_form)
+    row.update(clients=clients, client_mode=mode)
+    if cls == "T08" and mode == "processes":  # the query vectors are the client's input, not connection state
+        opener[1]["state"]["qvecs"] = (
+            eng.qvecs
+        )  # not the corpus matrix: no form reads it, and each copy would count in the cell's memory
     try:
-        many = client_runner.run(opener, args, args, mode, cap=True)
+        many = client_runner.run_reads(opener, [(b,) for b in binds], mode, clients)
     except tcells.OpOverCap:
         if on_cap:
             on_cap(time.perf_counter())  # the lane's own over-cap row
         raise
     last = [None] * len(binds)
-    bad = []
-    for i, r in many["answers"]:
+    bad, extra = [], {}
+    for i, r in many["answers"] + many["warm_answers"]:  # the cold answers of the clients are answers too
         if last[i] is None:
             last[i] = r
-        else:
+        elif cls != "T08":
             bad += check_results(config, [binds[i]], [r], exp[i : i + 1])
-    for i, r in many["warm_answers"]:  # the cold answers of the clients are answers too
-        bad += check_results(config, [binds[i]], [r], exp[i : i + 1])
-    ok, note, extra = check_sets(eng, cls, config, binds, last, exp)
+    if cls == "T08":
+        ok, note = check_vectors(eng, binds, eng.qvecs, eng.vec_ids, eng.vec_matrix, ds["profile_params"]["sample"])
+    else:
+        ok, note, extra = check_sets(eng, cls, config, binds, last, exp)
     if ok and bad:
         ok, note = False, "; ".join(bad[:3])
     row.update(extra)

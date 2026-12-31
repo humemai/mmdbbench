@@ -50,10 +50,9 @@ SCALE = "ycsb_small"
 
 # The client counts of the registration. PLACEHOLDER: the design leaves them open (8.2, question 2) and the numbers here are not registered. They are a
 # parameter of every command (`--clients`), never a constant of a cell.
-# The timed design runs all six workloads of YCSB at 1 and 8 clients (amendment of 2026-12-25, #993; the client counts are those of the amendment of
-# 2026-12-18, #788). Fewer workloads and every client count stay available (`--workloads`, `--clients`). `ALL_CLIENT_COUNTS` are the counts of the 26.12 pass.
+# The timed design runs all six workloads of YCSB (amendment of 2026-12-25, #993) at 1, 2, and 4 clients (amendment of 2026-12-31, #1065). Fewer workloads and every client count stay available (`--workloads`, `--clients`). `ALL_CLIENT_COUNTS` are the counts of the 26.12 pass.
 ALL_CLIENT_COUNTS = (1, 8, 32)
-CLIENT_COUNTS = (1, 8)
+CLIENT_COUNTS = (1, 2, 4)
 TIMED_WORKLOADS = tuple(data.RUN_ORDER)
 # What a run checks after the clock has stopped. A record costs about 150 microseconds to check in pure Python, so the checks that YCSB does not do at all are
 # bounded: YCSB's `verifyRow` covers every read and every read-modify-write (all of them are kept and checked here, `VERIFY_EVERY = 1`; the answers are held in

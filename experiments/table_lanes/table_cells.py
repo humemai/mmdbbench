@@ -49,36 +49,20 @@ def cell_list(backends, scale, tpcc_warehouses=0):
         for w in OLAP:
             cells.append({"backend": b, "lane": LANE_OLAP, "scale": scale, "workload": w, "durability_class": "-"})
         for w in OLTP_READ:
-            cells.append({"backend": b, "lane": LANE_OLTP, "scale": scale, "workload": w, "durability_class": "-"})
-            cells.append(
-                {
-                    "backend": b,
-                    "lane": LANE_OLTP,
-                    "scale": scale,
-                    "workload": w + client_runner.SUFFIX,
-                    "durability_class": "-",
-                }
-            )
+            one = {"backend": b, "lane": LANE_OLTP, "scale": scale, "workload": w, "durability_class": "-"}
+            cells.append(one)
+            cells += [{**one, "workload": client_runner.with_clients(w, n)} for n in client_runner.CLIENT_COUNTS]
         for w in OLTP_WRITE:
-            cells.append(
-                {
-                    "backend": b,
-                    "lane": LANE_OLTP,
-                    "scale": scale,
-                    "workload": w,
-                    "durability_class": engines.CLASS_BOUNDED,
-                }
-            )
+            one = {
+                "backend": b,
+                "lane": LANE_OLTP,
+                "scale": scale,
+                "workload": w,
+                "durability_class": engines.CLASS_BOUNDED,
+            }
+            cells.append(one)
             if w == CHECK_WORKLOAD:
-                cells.append(
-                    {
-                        "backend": b,
-                        "lane": LANE_OLTP,
-                        "scale": scale,
-                        "workload": w + client_runner.SUFFIX,
-                        "durability_class": engines.CLASS_BOUNDED,
-                    }
-                )
+                cells += [{**one, "workload": client_runner.with_clients(w, n)} for n in client_runner.CLIENT_COUNTS]
             if w == CHECK_WORKLOAD and has_check_cell(b, scale):
                 cells.append(
                     {
@@ -737,11 +721,14 @@ def run_oltp(eng, cell, ws, row):
     all_ok = True
     many = None
     if clients > 1:
-        mode, many = table_clients.run(eng, w, warm, timed)
+        row.update(clients=clients, client_mode=eng.client_mode(w == "read_modify_write"))
+        mode, many = table_clients.run(eng, w, warm, timed, clients)
         if w == "point_read":
             read_rows = [(timed[i], r) for i, r in many["answers"]] + [(warm[i], r) for i, r in many["warm_answers"]]
             all_ok = all(len(r) == 1 for _, r in read_rows)
-        n = len(warm) + many["ops"]  # every acknowledged operation moves the state: a lost update shows in the sums
+        n = (
+            many["warm_ops"] + many["ops"]
+        )  # every acknowledged operation moves the state: a lost update shows in the sums
     else:
         for x in warm:
             with capped_op():
@@ -784,7 +771,9 @@ def run_oltp(eng, cell, ws, row):
         if not ok:
             note = f"lost or doubled updates: {n} operations, the order totals moved by {after['ototal'] - before['ototal']:.2f}, the balances by {after['cacct'] - before['cacct']:.2f}"
     if many is not None:
-        row.update({"warm_ops": len(warm), **client_runner.row_fields(many, mode, eng.klass == "in-process", ok, note)})
+        row.update(
+            {"warm_ops": many["warm_ops"], **client_runner.row_fields(many, mode, eng.klass == "in-process", ok, note)}
+        )
         return row
     lat.sort()
     row.update(

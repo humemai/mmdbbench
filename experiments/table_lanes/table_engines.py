@@ -615,7 +615,7 @@ class DuckDBEngine(Engine):
         self.duckdb = duckdb
         config = self.duckdb_config()
         config["memory_limit"] = (
-            f"{int(self.mem_gb * 1024 * 0.8 / client_runner.CLIENTS)}MiB"  # the budget, shared by the clients
+            f"{int(self.mem_gb * 1024 * 0.8 / self.client_count)}MiB"  # the budget, shared by the clients
         )
         self.cx = duckdb.connect(self.path, read_only=True, config=config)
 

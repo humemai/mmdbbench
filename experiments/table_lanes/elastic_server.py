@@ -86,4 +86,5 @@ class ElasticServer(tl.ChildServer):
             raise RuntimeError("elasticsearch did not stop: it was killed")
 
     def run_stats(self):
-        return tl.PostgresEngine.run_stats(self)
+        # the adapter's own fields first (the text lane: analyzer, BM25, the vector breadth), then the server's
+        return {**super().run_stats(), **tl.PostgresEngine.run_stats(self)}

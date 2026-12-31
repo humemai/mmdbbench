@@ -885,7 +885,7 @@ class ChildServer:
         meta = check_store_image(store, self.store_image())
         if "data" not in meta:
             raise RuntimeError(f"the store {store} is a Docker volume of an earlier harness: reload the store")
-        run = self._run_path(run_dir)
+        run = self.run_vol = self._run_path(run_dir)  # named before the copy: a failed one is still removed
         pagecache.copytree(os.path.join(store, meta["data"]), run)
         return run
 

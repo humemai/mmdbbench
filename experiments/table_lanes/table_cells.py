@@ -1039,6 +1039,8 @@ def run_envelope(
         pass
     ru = resource.getrusage(resource.RUSAGE_SELF)
     wall_s = time.time() - t_start
+    # the server is in no figure of this process: take the whole scope's, over the same span as `wall_s`
+    scope_use = memory_peak.own_scope_use() if row.get("scoped_server") else {}
     pending = row.get("pending_check")
     if pending:  # TPC-C: the check of the database is a process of its own (`table_driver.Run`), and it opens the store this one leaves
         eng.keep_store = True
@@ -1064,8 +1066,7 @@ def run_envelope(
             "claim_cpus": claim_cpus,
         }
     )
-    if row.get("scoped_server"):  # the server is in no figure of this process: take the whole scope's
-        row.update(memory_peak.own_scope_use())
+    row.update(scope_use)
     row.setdefault("valid", True)
     emit(row, hard=False)
     return row

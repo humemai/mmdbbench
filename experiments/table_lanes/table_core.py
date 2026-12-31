@@ -2013,6 +2013,25 @@ FALLBACK_WALL_S = (
 )
 
 
+def cpu_and_io(rows, med):
+    """(CPU seconds, MiB moved) of a cell's runs, from their medians (`med`). A server inside the driver's scope (`scoped_server`, #1112) has no `server_*`
+    figures, and `cpu_s` and `io_blocks` are the driver's alone: the scope's own figures cover both. CPU and disk are chosen each by itself, since a scope may
+    have no `io.stat`."""
+
+    def scoped(key):
+        return any(r.get("scoped_server") and r.get(key) is not None for r in rows)
+
+    if scoped("scope_cpu_s"):
+        cpu = med("scope_cpu_s")
+    else:
+        cpu = med("cpu_s") + med("server_cpu_s")
+    if scoped("scope_io_read_mib"):
+        io = med("scope_io_read_mib") + med("scope_io_write_mib")
+    else:
+        io = med("io_blocks") * 512 / 1048576 + med("server_io_read_mib") + med("server_io_write_mib")
+    return cpu, io
+
+
 def calibration_stats(rows):
     """{cell: {"wall", "cores", "io_rate", "heat"}} from the valid calibration rows (medians, the same figures `solo_stats` reads from a solo run). A cell whose peak comes from the
     cap has no solo run; its calibration run is the only measurement of its wall time, so the balance, the control cell and the classes read it (#878)."""
@@ -2029,8 +2048,7 @@ def calibration_stats(rows):
 
         walls = [w for w in map(run_wall_s, rs) if w is not None]
         wall = max(statistics.median(walls), 1e-6) if walls else FALLBACK_WALL_S
-        io = med("io_blocks") * 512 / 1048576 + med("server_io_read_mib") + med("server_io_write_mib")
-        cpu = med("cpu_s") + med("server_cpu_s")
+        cpu, io = cpu_and_io(rs, med)
         out[cid] = {"wall": wall, "cores": cpu / wall, "io_rate": io / wall, "heat": cpu}
         if not any(r.get("outcome", "answered") in ANSWERED for r in rs):
             out[cid]["answered"] = False

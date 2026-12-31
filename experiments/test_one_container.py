@@ -405,3 +405,88 @@ def test_a_scoped_server_s_cpu_and_disk_come_from_the_scope(tmp_path):
     }
     (got,) = table_analyze.solo_stats([{**row, **use}])
     assert got["cores"] == 2.0 and got["io_rate"] == 2.0
+
+
+def test_elasticsearch_rows_keep_the_adapters_own_fields(monkeypatch):
+    for lane in ("document_lanes", "text_search_lane"):
+        monkeypatch.syspath_prepend(os.path.join(HERE, lane))
+    monkeypatch.setattr(core.memory_peak, "oom_kill_count", lambda: 0)
+    text = importlib.import_module("text_search_engines")
+    e = text.ENGINES["elasticsearch"]()
+    e.config, e.breadth, e.vector_recall, e.vector_recall_depth = "aligned", 100, 0.99, 10
+    got = e.run_stats()
+    assert got["server_oom_killed"] is False and got["bm25"] and got["analyzer"]
+    assert (got["vector_breadth"], got["vector_recall_calibration"], got["vector_recall_depth"]) == (100, 0.99, 10)
+    doc = importlib.import_module("document_engines").ENGINES["elasticsearch"]()
+    assert doc.run_stats() == {"server_oom_killed": False}
+
+
+def test_a_copy_that_fails_part_way_is_removed(monkeypatch, tmp_path):
+    e, store, run = table_engines.PostgresEngine(), str(tmp_path / "store"), str(tmp_path / "run")
+    e.save_store(store, e.new_golden(store, "p"), table_engines.PG_IMAGE)
+
+    def full_disk(src, dst):
+        os.makedirs(dst)
+        raise OSError("no space left on device")
+
+    monkeypatch.setattr(table_engines.pagecache, "copytree", full_disk)
+    e.keep_store = False
+    with pytest.raises(OSError):
+        e.clone_store(store, run)
+    e.close_server()
+    assert os.listdir(run) == []
+
+
+def test_the_scope_is_read_before_the_server_stops(monkeypatch, tmp_path):
+    import table_cells
+
+    closed, rows = [], []
+
+    class Engine:
+        klass, name = "in-process", "fake"
+        open = lambda self, *a: None
+        version = lambda self: "0"
+        settings = run_stats = lambda self: {}
+        settings_ok = lambda self: (True, {})
+        declares_durability = is_syntax_error = lambda self, *a: False
+        close = lambda self: closed.append(1)
+
+    monkeypatch.setattr(table_cells.memory_peak, "own_scope_use", lambda: {"scope_cpu_s": 2.0 if closed else 1.0})
+    cell = {"backend": "x", "lane": "t", "scale": "s", "workload": "w", "durability_class": "bounded"}
+    table_cells.run_envelope(
+        {**cell, "scoped_server": {"pid": 1}},
+        Engine(),
+        "store",
+        str(tmp_path / "run"),
+        "0",
+        lambda r, hard=False: rows.append(r),
+        False,
+        lambda row, on_cap: row.update(outcome="answered", metrics={}),
+        cold_start=False,
+    )
+    assert closed and rows[-1]["scope_cpu_s"] == 1.0
+
+
+def test_calibration_and_solo_read_cpu_and_disk_the_same_way():
+    import table_analyze
+
+    row = {
+        "valid": True,
+        "lane": "l",
+        "backend": "b",
+        "workload": "w",
+        "scale": "s",
+        "wall_s": 2.0,
+        "cpu_s": 0.5,
+        "io_blocks": 4096,
+        "scoped_server": {"pid": 1},
+        "scope_cpu_s": 4.0,
+        "outcome": "answered",
+        "metrics": {"m": 1},
+    }
+    disk = {"scope_io_read_mib": 3.0, "scope_io_write_mib": 1.0}
+    for extra, rate in (({}, 1.0), (disk, 2.0)):  # without `io.stat` the driver's blocks stand (2 MiB over 2 s)
+        (solo,) = table_analyze.solo_stats([{**row, **extra, "mode": "solo"}])
+        (cal,) = core.calibration_stats([{**row, **extra, "mode": "calibration"}]).values()
+        assert solo["cores"] == cal["cores"] == 2.0
+        assert solo["io_rate"] == cal["io_rate"] == rate

@@ -43,6 +43,8 @@ def test_matrix_matches_kit_deployments():
         "timescaledb",
         "surrealdb_server",
         "arcadedb_embedded",
+        "arcadedb",
+        "arcadedb_jvm",
         "arcadedb_embedded_native",
         "arcadedb_server",
         "arcadedb_server_native",
@@ -210,7 +212,13 @@ def test_matrix_matches_kit_deployments():
                 )
             else:
                 assert r["adapter"] == "missing"
-    assert all("threads" in r["client_model"] for r in rows if r["lane"] == "kv" and r["backend"] == "arcadedb")
+    for r in rows:
+        if r["lane"] == "kv":
+            assert r["pilot"] == "read, disjoint update, hot row update"
+            if r["backend"] in pilot.ARCADE_KV:
+                assert r["client_model"] == "threads, shared handle"
+            if r["backend"] in pilot.ARCADE_TS_SERVER:
+                assert "threads for the pilot" in r["client_model"]
     assert all("processes" in r["client_model"] for r in rows if r["lane"] == "kv" and r["backend"] == "redis")
     writers = [r for r in rows if r["backend"] == "humemdb" and r["concurrent_writes"]]
     assert {r["lane"] for r in writers} == {

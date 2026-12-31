@@ -165,6 +165,8 @@ def test_restart_checks_host_identities_before_approval(monkeypatch, streams, ch
         ("arangodb", None),
         ("surrealdb_server", "windows"),
         ("arangodb", "ordered"),
+        ("arcadedb_server", None),
+        ("arcadedb_server_native", None),
         ("arcadedb_server", "append"),
         ("arcadedb_server_native", "read"),
     ],

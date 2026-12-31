@@ -345,6 +345,24 @@ class DocPostgres(DocBase, tl.PostgresEngine):
     def index_limits():
         return "D15 (ix_authors): GIN ((doc->'authorships') jsonb_path_ops); D11 (ix_topics): GIN ((doc->'topics') jsonb_path_ops) on the array alone; a GIN index cannot hold `id` (it would need the btree_gin extension, which the image of the lane does not load), so the sort by id is a sort of the matches"
 
+    def load_rows(self, cx, rows):
+        """The table, the COPY of `(id, JSON text)` rows, the indexes and the finish of a load on an open connection. Return the number of rows."""
+        cx.execute("CREATE TABLE works (id text PRIMARY KEY, doc jsonb NOT NULL)")
+        n = 0
+        with cx.cursor() as cur, cur.copy("COPY works (id, doc) FROM STDIN") as cp:
+            for row in rows:
+                cp.write_row(row)
+                n += 1
+        memory_peak.stage("index")
+        for name, _, _ in idx.LIST:
+            if name not in idx.ARRAYS:
+                cx.execute(f"CREATE INDEX {name} ON works ({', '.join(self.index_columns(name))})")
+        cx.execute("CREATE INDEX ix_topics ON works USING gin ((doc->'topics') jsonb_path_ops)")
+        cx.execute("CREATE INDEX ix_authors ON works USING gin ((doc->'authorships') jsonb_path_ops)")
+        memory_peak.stage("finish")
+        self.finish_load(cx)  # VACUUM (ANALYZE) and a checkpoint, inside the load time (humemai/mmdbbench#880)
+        return n
+
     def load(self, data_dir, store):
         os.makedirs(store, exist_ok=True)
         vol = f"tl_pg_golden_{tl.uuid.uuid4().hex[:8]}"
@@ -357,20 +375,7 @@ class DocPostgres(DocBase, tl.PostgresEngine):
         cx = self.psycopg.connect(
             host="127.0.0.1", port=self.port, user="postgres", password="bench", dbname=self.DBNAME, autocommit=True
         )
-        cx.execute("CREATE TABLE works (id text PRIMARY KEY, doc jsonb NOT NULL)")
-        n = 0
-        with cx.cursor() as cur, cur.copy("COPY works (id, doc) FROM STDIN") as cp:
-            for i, _, raw in data.iter_docs(self.load_files(data_dir)):
-                cp.write_row((i, raw.decode("utf-8")))
-                n += 1
-        memory_peak.stage("index")
-        for name, _, _ in idx.LIST:
-            if name not in idx.ARRAYS:
-                cx.execute(f"CREATE INDEX {name} ON works ({', '.join(self.index_columns(name))})")
-        cx.execute("CREATE INDEX ix_topics ON works USING gin ((doc->'topics') jsonb_path_ops)")
-        cx.execute("CREATE INDEX ix_authors ON works USING gin ((doc->'authorships') jsonb_path_ops)")
-        memory_peak.stage("finish")
-        self.finish_load(cx)  # VACUUM (ANALYZE) and a checkpoint, inside the load time (humemai/mmdbbench#880)
+        n = self.load_rows(cx, ((i, raw.decode("utf-8")) for i, _, raw in data.iter_docs(self.load_files(data_dir))))
         memory_peak.stage("check")
         cx.close()
         tl._sh("docker", "stop", "-t", "120", self.cname)

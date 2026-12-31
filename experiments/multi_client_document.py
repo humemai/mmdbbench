@@ -2,6 +2,7 @@
 
 import argparse
 from contextlib import contextmanager
+from functools import partial
 import gzip
 import json
 from pathlib import Path
@@ -118,6 +119,107 @@ class Session:
 
     def update(self, key, op):
         cells.call(self.eng, self.cell.lower(), self.cell, op)
+
+
+class EngineSession:
+    """A lane engine's operations on one handle. They send each statement once."""
+
+    def __init__(self, engine, workload, prefixes, scans, scan):
+        self.engine = engine
+        self.workload = workload
+        self.prefixes = prefixes
+        self.scans = scans
+        self.scan = scan
+
+    def all_rows(self):
+        count, rows = self.scan(self.engine)
+        # A short reply and a wrong document both fail the comparison. The count tells them apart, so it is kept
+        # before any document is decoded.
+        self.scans.append(count)
+        for key, doc in rows:
+            yield key, canonical(doc, self.prefixes.get(key))
+
+    def read(self, key):
+        return canonical(self.engine.read(key))
+
+    def update(self, key, op):
+        cells.call(self.engine, self.workload.lower(), self.workload, op)
+
+
+def acknowledged(workload, mode, works, streams, trace, prefixes):
+    def apply(rows, key, op):
+        rows[key] = data.apply_op(workload, op, rows[key]) if key in rows else data.new_work_for_d06(op)
+
+    rows = driver.acknowledged(mode, works, streams, trace, apply)
+    if rows is None:
+        return None
+    return {key: canonical(doc, prefixes.get(key)) for key, doc in rows.items()}
+
+
+def engine_trial(plan, works, cell, *, open_store, scan, conflict, shared_handle=False):
+    """One case on a lane engine's store, then the same comparison after a clean reopen or restart.
+
+    `open_store(session, create=...)` yields a connection factory and the verified settings. `scan(engine)` returns the
+    number of stored records and their `(key, document)` pairs.
+    """
+    workload, mode, initial, streams, expected, prefixes = plan
+    trace = []
+    scans = []
+    result = None
+
+    def session(engine):
+        return EngineSession(engine, workload, prefixes, scans, scan)
+
+    try:
+        with open_store(session, create=True) as (connect, settings):
+            with cell.cpu_window() as cpu:
+                result = driver.run_trial(
+                    connect,
+                    mode,
+                    initial,
+                    streams,
+                    expected,
+                    shared_handle=shared_handle,
+                    trace=trace,
+                    conflict=conflict,
+                )
+            result.update(shared_cpu=cpu, settings=settings)
+            target = acknowledged(workload, mode, works, streams, trace, prefixes)
+            matches = partial(driver.matches, target=target)
+            result["observer_matches_acknowledged"] = driver.observe(connect, matches, result["errors"])
+        with open_store(session, create=False) as (reopen, _):
+            result["reopened_matches_acknowledged"] = driver.observe(reopen, matches, result["errors"])
+        if False in (result["observer_matches_acknowledged"], result["reopened_matches_acknowledged"]):
+            result["errors"].append("state differs from acknowledged operations")
+        result["ok"] = result["ok"] and not result["errors"]
+    except Exception as exc:
+        if result is None:
+            raise
+        result.setdefault("observer_matches_acknowledged", None)
+        result.setdefault("reopened_matches_acknowledged", None)
+        result["errors"].extend([f"{type(exc).__name__}: {exc}", *getattr(exc, "__notes__", ())])
+        result["ok"] = False
+    return dict(
+        result,
+        lane="document",
+        cell=workload,
+        trace=trace,
+        scanned_rows=scans,
+        conflicts=sum(t["outcome"] == "conflict" for t in trace),
+        deadline_s=driver.DEADLINE,
+        **({} if shared_handle else {"restart_verified": result["ok"]}),
+        reopened_verified=result["ok"],
+    )
+
+
+def engine_pilot(clients, cell, trial):
+    """Every case of the document fixture on its own fresh store. `trial(root, plan, works)` gives one result."""
+    with tempfile.TemporaryDirectory(dir="/tmp") as temp:
+        works, absent = fixture(Path(temp) / "data")
+        for plan in plans(works, absent, clients):
+            with tempfile.TemporaryDirectory(dir=cell.store_dir or "/tmp") as work:
+                result = trial(Path(work), plan, works)
+            yield result
 
 
 def store(root, directory, cell, prefixes, backend="sqlite"):

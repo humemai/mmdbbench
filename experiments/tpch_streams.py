@@ -198,8 +198,12 @@ def checked_postgres(root, cell, loader):
         raise RuntimeError("; ".join(errors))
 
 
+# Deployments that take the translated request of each client in place of the SQL.
+NATIVE = {"arangodb": "aql", "surrealdb": "surrealql", "surrealdb_embedded": "surrealql"}
+
+
 class Suite:
-    def __init__(self, data, answers, backend):
+    def __init__(self, data, answers, backend, *, draws=None):
         self.data = Path(data)
         bundle = json.loads(Path(answers).read_bytes())
         self.bundle = digest(bundle)
@@ -216,16 +220,24 @@ class Suite:
         )
         self.first_queries = bundle["queries"][0]
         self.bindings = {}
-        if backend in ("duckdb", "postgresql"):
+        self.native = None
+        if backend in NATIVE:
+            if draws is None:
+                raise ValueError("native requests need the checked qgen parameters")
+            self.native = NativeBindings(bundle["queries"], json.loads(Path(draws).read_bytes()), NATIVE[backend])
+            self.forms = dict.fromkeys(NUMBERS, NATIVE[backend])
+        elif backend in ("duckdb", "postgresql"):
             self.forms = {n: "interval-precision" if n == 1 else "suite" for n in NUMBERS}
         else:
             forms = tc.engines.SQLiteEngine().forms()
             self.forms = {n: forms[FORM[n - 1]] for n in NUMBERS}
         for index, (queries, refs) in enumerate(zip(bundle["queries"], bundle["answers"], strict=True)):
             for n, stmts, ref in zip(NUMBERS, queries, refs, strict=True):
-                if n == 15:
-                    stmts = [s.replace("revenue0", f"revenue{index}") for s in stmts]
-                self.bindings[index, n] = tc.tpch.apply_form(stmts, self.forms[n]), ref
+                if self.native is None:
+                    if n == 15:
+                        stmts = [s.replace("revenue0", f"revenue{index}") for s in stmts]
+                    stmts = tc.tpch.apply_form(stmts, self.forms[n])
+                self.bindings[index, n] = stmts, ref
 
     @contextmanager
     def duck_store(self, root, cell):

@@ -149,6 +149,37 @@ class ArangoEngine(nat.NativeMixin, tl.Engine):
     def _connect(self):
         self.db = self.client.db(DBNAME, username="root", password=PASSWORD, verify=True)
 
+    def _load_data(self, data_dir):
+        """The collections and then the indexes into the open database. Returns the row count of each table and the seconds of the index build."""
+        counts = {}
+        for t in self.schema.LOAD_ORDER:
+            col = self.db.create_collection(t, sync=False)
+            names = [c for c, _ in self.schema.TABLES[t]]
+            batch, n = [], 0
+            for row in self.schema.read_table(os.path.join(data_dir, f"{t}.tbl"), t, as_decimal=False):
+                batch.append(with_key(self.schema, t, dict(zip(names, row))))
+                n += 1
+                if len(batch) >= BATCH:
+                    self._import(col, batch)
+                    batch = []
+            if batch:
+                self._import(col, batch)
+            counts[t] = n
+            memory_peak.stage("check")
+            want = sum(1 for _ in open(os.path.join(data_dir, f"{t}.tbl"), "rb"))
+            if col.count() != want:
+                raise SystemExit(f"{t}: stored {col.count()} of {want} rows, the load lost records")
+            memory_peak.resume("data")
+        t_ix = time.time()
+        memory_peak.stage("index")
+        for t, cols, uniq in self.schema.INDEXES:
+            self.db.collection(t).add_persistent_index(
+                fields=list(cols), unique=uniq, name=tpch.index_name(t, cols, uniq)
+            )
+        index_s = time.time() - t_ix
+        memory_peak.stage("check")
+        return counts, index_s
+
     # ------------------------------------------------------------ load and open
     def load(self, data_dir, store):
         os.makedirs(store, exist_ok=True)
@@ -157,38 +188,12 @@ class ArangoEngine(nat.NativeMixin, tl.Engine):
         t0 = time.time()
         memory_peak.stage("data")
         ok = False
-        counts = {}
         try:
             self._start(vol)
             self.sysdb.create_database(DBNAME)
             self._connect()
             version = self.db.version()
-            for t in self.schema.LOAD_ORDER:
-                col = self.db.create_collection(t, sync=False)
-                names = [c for c, _ in self.schema.TABLES[t]]
-                batch, n = [], 0
-                for row in self.schema.read_table(os.path.join(data_dir, f"{t}.tbl"), t, as_decimal=False):
-                    batch.append(with_key(self.schema, t, dict(zip(names, row))))
-                    n += 1
-                    if len(batch) >= BATCH:
-                        self._import(col, batch)
-                        batch = []
-                if batch:
-                    self._import(col, batch)
-                counts[t] = n
-                memory_peak.stage("check")
-                want = sum(1 for _ in open(os.path.join(data_dir, f"{t}.tbl"), "rb"))
-                if col.count() != want:
-                    raise SystemExit(f"{t}: stored {col.count()} of {want} rows, the load lost records")
-                memory_peak.resume("data")
-            t_ix = time.time()
-            memory_peak.stage("index")
-            for t, cols, uniq in self.schema.INDEXES:
-                self.db.collection(t).add_persistent_index(
-                    fields=list(cols), unique=uniq, name=tpch.index_name(t, cols, uniq)
-                )
-            index_s = time.time() - t_ix
-            memory_peak.stage("check")
+            counts, index_s = self._load_data(data_dir)
             self.client.close()
             self.db = None
             self._stop()

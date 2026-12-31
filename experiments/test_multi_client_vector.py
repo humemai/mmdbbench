@@ -1,7 +1,9 @@
 """Exercise the shared HumemDB vector index and distinguish misses from invalid results."""
 
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
 import sys
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -18,8 +20,6 @@ def database():
 @pytest.mark.parametrize("miss", [False, True])
 def test_flat_index_requires_every_neighbor(monkeypatch, miss):
     # Keep unit tests offline. Exercise the connection pool and exact gate without building the extension.
-    from types import SimpleNamespace
-
     opened = []
     closed = []
     monkeypatch.setitem(sys.modules, "apsw", SimpleNamespace(apswversion=lambda: vector.vec1_ext.APSW_VERSION))
@@ -174,3 +174,197 @@ def test_reopen_checks_the_index_again(monkeypatch, database):
     assert row["final_snapshots_verified"] == 1
     assert not row["ok"] and not row["reopened_verified"]
     assert "reopen:" in row["errors"][0]
+
+
+class Server:
+    """A stand-in for the pgvector store: exact search over one dict that survives the restart."""
+
+    def __init__(self, fault=None):
+        self.fault = fault
+        self.rows = {}
+        self.opened = 0
+        self.first_run = None
+
+    @contextmanager
+    def store(self, root, cell, errors, base):
+        if base is not None:
+            self.rows = {i: row.copy() for i, row in enumerate(base)}
+        else:
+            self.first_run = self.opened
+            if self.fault == "lost_on_restart":
+                self.rows.popitem()
+
+        @contextmanager
+        def connect():
+            self.opened += 1
+            yield Client(self), self.opened
+
+        yield connect, {"versions": {}}
+        if base is not None and self.fault == "bad_shutdown":
+            errors.append("shutdown timed out")
+
+
+class Client:
+    arm = "pgvector"
+
+    def __init__(self, server):
+        self.server = server
+        self.cx = self
+
+    def execute(self, sql, params=None):
+        rows = self.server.rows
+        if sql.startswith("SELECT"):
+            stored = [(key, SimpleNamespace(to_numpy=lambda row=row: row)) for key, row in list(rows.items())]
+            return SimpleNamespace(fetchall=lambda: stored)
+        if self.server.fault == "conflict":
+            raise RuntimeError("could not serialize access")
+        if sql.startswith("INSERT"):
+            rows[params[0]] = params[1].copy()
+        elif sql.startswith("UPDATE"):
+            rows[params[1]] = params[0].copy()
+        else:
+            del rows[params[0]]
+        if self.server.fault == "lost_reply":
+            raise TimeoutError("no reply")
+
+    @contextmanager
+    def cursor(self):
+        yield self
+
+    def search(self, query, k):
+        keys = np.array(list(self.server.rows))
+        stored = np.stack(list(self.server.rows.values()))
+        ids = keys[np.argsort(vector.scoring.exact_scores_matrix("l2", stored, query))].tolist()
+        if self.server.fault == "wrong_after_restart" and self.server.first_run is not None:
+            _, queries, truth, _ = vector.plans(4)
+            key = np.flatnonzero(np.all(queries == query, axis=1)).item()
+            # The second client's first query answers with another query's neighbors, near enough for the mean.
+            if key == vector.REQUESTS:
+                return sorted(truth[0])
+        return ids[-k:] if self.server.fault == "wrong_answer" else ids[:k]
+
+
+CELL = SimpleNamespace(store_dir=None, cpu_window=lambda: nullcontext({}))
+
+
+def served(monkeypatch, clients, mode, fault=None):
+    monkeypatch.setattr(vector, "pgvector_store", Server(fault).store)
+    return vector.served_trial(clients, "pgvector", mode, CELL)
+
+
+@pytest.mark.parametrize("count", vector.driver.COUNTS)
+@pytest.mark.parametrize("mode", ["read", *vector.OPERATIONS])
+def test_served_trial(monkeypatch, count, mode):
+    row = served(monkeypatch, count, mode)
+    assert row["ok"], row
+    assert row["connections"] == row["final_snapshots_verified"] == count
+    assert row["planned"] == row["successful"] == count * (vector.REQUESTS if mode == "read" else 1)
+    assert row["restart_verified"] and row["reopened_recall10"] == 1
+
+
+@pytest.mark.parametrize("mode", ["read", *vector.OPERATIONS])
+def test_served_wrong_answer_fails(monkeypatch, mode):
+    row = served(monkeypatch, 2, mode, "wrong_answer")
+    assert not row["ok"] and row["errors"]
+    assert not row["restart_verified"]
+
+
+@pytest.mark.parametrize("fault", ["conflict", "lost_reply"])
+def test_served_failed_write_is_not_replayed(monkeypatch, fault):
+    row = served(monkeypatch, 2, "add", fault)
+    assert not row["ok"]
+    assert row["failed"] == row["attempted"] == 2 and row["successful"] == 0
+    assert row["timeouts"] == (2 if fault == "lost_reply" else 0)
+    assert row["reopened_verified"] is None and not row["restart_verified"]
+
+
+def test_served_state_must_survive_the_restart(monkeypatch):
+    row = served(monkeypatch, 1, "add", "lost_on_restart")
+    assert row["successful"] == 1 and row["final_snapshots_verified"] == 1
+    assert not row["ok"] and row["reopened_verified"] is False
+    assert any("restart:" in error for error in row["errors"])
+
+
+def test_served_reads_are_checked_again_after_the_restart(monkeypatch):
+    row = served(monkeypatch, 2, "read", "wrong_after_restart")
+    assert row["successful"] == row["planned"] and row["final_snapshots_verified"] == 2
+    assert not row["ok"] and not row["restart_verified"]
+    assert any("different query" in error for error in row["errors"])
+
+
+def test_served_bad_shutdown_is_not_a_verified_restart(monkeypatch):
+    row = served(monkeypatch, 1, "add", "bad_shutdown")
+    assert row["reopened_verified"] and not row["restart_verified"] and not row["ok"]
+
+
+def test_unapplied_write_is_a_timeout():
+    session = object.__new__(vector.Writer)
+    session.operation = "delete"
+    session.writer = SimpleNamespace(delete=lambda key: SimpleNamespace(status="wait_timeout"))
+    session.rows = session.expected = {}
+    with pytest.raises(TimeoutError, match="not applied"):
+        session.update(1, None)
+
+
+def test_grpc_deadline_counts_as_a_timeout():
+    class Deadline(Exception):
+        def code(self):
+            return SimpleNamespace(name="DEADLINE_EXCEEDED")
+
+    Deadline.__module__ = "grpc._channel"
+
+    class Slow:
+        def all_rows(self):
+            return []
+
+        def update(self, key, value):
+            raise Deadline
+
+    @contextmanager
+    def connect():
+        yield Slow(), 1
+
+    result = vector.driver.run_trial(connect, "add", {}, [[(1, None)]], {})
+    assert result["timeouts"] == 1 and not result["ok"]
+
+
+def test_served_pilot_needs_the_verified_budget():
+    with pytest.raises(ValueError, match="verified budget"):
+        next(vector.served_pilot("pgvector", 1))
+
+
+def test_shared_pilot_modes_and_pinned_images():
+    import shared_pilot
+
+    assert shared_pilot.VECTOR_MODES == ("read", *vector.OPERATIONS)
+    assert shared_pilot.VECTOR == vector.SERVED
+    assert set(vector.SERVED) <= set(shared_pilot.RESTART) & shared_pilot.SERVED
+    assert all("@sha256:" in image for image in (vector.engines.PG_IMAGE, vector.engines.QDRANT_IMAGE))
+
+
+def test_counts_only_established_client_sockets(tmp_path):
+    table = tmp_path / "tcp"
+    table.write_text(
+        "header\n 0: 0100007F:9C40 0100007F:18BE 01\n 1: 0100007F:18BE 0100007F:9C40 01\n"
+        " 2: 0100007F:9C41 0100007F:18BE 06\n"
+    )
+    assert vector.tcp_connections(6334, (str(table), str(table))) == 2
+    assert vector.tcp_connections(6334, (str(table), str(tmp_path / "tcp6"))) == 1
+
+
+def test_reopened_read_recall_covers_the_whole_workload(monkeypatch):
+    """Misses in the first client's queries stay under the target there and over it across two clients."""
+    _, queries, truth, _ = vector.plans(4)
+    search = Client.search
+
+    def missing(self, query, k):
+        ids = search(self, query, k)
+        key = np.flatnonzero(np.all(queries == query, axis=1)).item()
+        if key < 9:
+            ids[-1] = min(set(range(128)) - truth[key])
+        return ids
+
+    monkeypatch.setattr(Client, "search", missing)
+    row = served(monkeypatch, 2, "read")
+    assert row["ok"], row
+    assert row["recall10"] == row["reopened_recall10"] == 1 - 9 / 320

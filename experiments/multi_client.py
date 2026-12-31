@@ -128,9 +128,20 @@ def matrix():
                 )
                 if analytics:
                     reads, missing = "TPC-H Q1-Q22 (stand-in and SF1)", ""
-                graph = lane == "graph" and backend in ("humemdb", "ladybugdb")
+                native = (
+                    lane == "table" and suite == "OLAP" and backend in ("arangodb", "surrealdb", "surrealdb_embedded")
+                )
+                if native:
+                    reads, missing = "TPC-H Q1-Q22 (stand-in)", ""
+                graph = lane == "graph" and backend in (
+                    "humemdb",
+                    "ladybugdb",
+                    "neo4j",
+                    "surrealdb_embedded",
+                    "surrealdb_server",
+                )
                 lsqb = lane == "graph_lsqb" and backend in ("humemdb", "ladybugdb")
-                vector = lane == "vector" and backend in ("humemdb", "sqlite_vec1")
+                vector = lane == "vector" and backend in ("humemdb", "sqlite_vec1", "pgvector", "qdrant")
                 if graph and suite == "OLTP":
                     reads, missing = "G01-G05 (micro)", "G10-G14 writes"
                 if graph and suite == "OLAP":
@@ -138,14 +149,15 @@ def matrix():
                 if lsqb:
                     reads, missing = "LSQB Q1-Q9 (smoke)", ""
                 if vector:
-                    reads = "indexed L2 search (synthetic)"
+                    # Qdrant builds no graph for a collection this small.
+                    reads = "exact L2 search (synthetic)" if backend == "qdrant" else "indexed L2 search (synthetic)"
                     writes = "disjoint add, replace, delete"
                     missing = "visibility during writes"
                 document = lane == "document" and suite == "OLAP" and backend in ("humemdb", "sqlite")
                 document_oltp = (
                     lane == "document"
                     and suite == "OLTP"
-                    and backend in ("humemdb", "sqlite", "surrealdb", "surrealdb_embedded")
+                    and backend in ("humemdb", "sqlite", "surrealdb", "surrealdb_embedded", "postgresql", "mongodb")
                 )
                 if document:
                     reads, missing = "D08-D19 (synthetic)", ""
@@ -161,7 +173,7 @@ def matrix():
                     reads = "CM01-CM04, CM11 and CM12 (smoke)"
                     writes = "linked CM06-CM10 (smoke)"
                     missing = ""
-                read_pilot = analytics or graph or lsqb or vector or document or interactive or bi or linked
+                read_pilot = analytics or native or graph or lsqb or vector or document or interactive or bi or linked
                 arcade_ts = lane == "ts" and backend in (*ARCADE_TS, *ARCADE_TS_SERVER)
                 time_series = lane == "ts" and backend in (
                     *ARCADE_TS,
@@ -191,7 +203,13 @@ def matrix():
                 view_repeat = lane == "graph" and backend.endswith("_nogav") and suite == "OLTP"
                 if view_repeat:
                     missing = "G01-G05 point reads"
-                text = lane == "text" and backend in ("humemdb", "sqlite")
+                text = lane == "text" and backend in (
+                    "humemdb",
+                    "sqlite",
+                    "surrealdb",
+                    "surrealdb_embedded",
+                    "arangodb",
+                )
                 checked = f"{reads}, {writes}" if time_series or vector or linked or lifecycle else "unverified"
                 if lane == "kv" and backend in (*PILOT, *CONTAINER_KV, *ARCADE_KV, *ARCADE_TS_SERVER):
                     checked = "read, disjoint update, hot row update"
@@ -220,7 +238,8 @@ def matrix():
                     "missing_concurrent_path": missing,
                     "inapplicable": "writes" if suite in READ_ONLY or view_repeat else "",
                     "client_model": "threads, shared handle"
-                    if (arcade_ts and backend in ARCADE_TS) or (document_oltp and backend == "surrealdb_embedded")
+                    if (arcade_ts and backend in ARCADE_TS)
+                    or ((document_oltp or graph or text) and backend == "surrealdb_embedded")
                     else "processes by default, threads for the pilot, independent sessions"
                     if (lane == "kv" and backend in ARCADE_TS_SERVER) or document_oltp
                     else (
@@ -746,7 +765,7 @@ def postgres_server(
     # The official image uses a temporary cluster on 5432 during initdb.
     # Only the final server listens on this socket. The outer directory remains private.
     sockets = root / "pg"
-    sockets.mkdir(mode=0o700)
+    sockets.mkdir(mode=0o700, exist_ok=True)  # a restart reuses the data directory
     port = 5433
     engine = engines.KVPostgres
     settings = engine.CLASS_SETTINGS["bounded"]
@@ -883,6 +902,16 @@ def acknowledged(mode, initial, streams, trace, apply):
     return rows if certain else None
 
 
+def observe(connect, check, errors):
+    """Run `check` on a new connection. Keep a failed scan as an error so the check after reopening still runs."""
+    try:
+        with connect() as (observer, _):
+            return check(observer)
+    except Exception as exc:
+        errors.append(f"observer: {type(exc).__name__}: {exc}")
+        return None
+
+
 def matches(observer, target):
     actual = snapshot(observer)
     return actual == target if target is not None else None
@@ -1001,10 +1030,20 @@ def run_trial(
                         ws_timeout = (
                             type(exc).__module__ == "surrealdb.errors" and type(exc).__name__ == "TransportTimeoutError"
                         )
+                        grpc_timeout = (
+                            type(exc).__module__.startswith("grpc")
+                            and getattr(exc, "code", None) is not None
+                            and exc.code().name == "DEADLINE_EXCEEDED"
+                        )
+                        mongo_timeout = (
+                            type(exc).__module__ == "pymongo.errors" and getattr(exc, "timeout", False) is True
+                        )
                         if (
                             pg_timeout
+                            or grpc_timeout
                             or http_timeout
                             or ws_timeout
+                            or mongo_timeout
                             or isinstance(exc, TimeoutError)
                             or type(exc).__name__ == "TimeoutError"
                         ):

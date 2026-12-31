@@ -129,23 +129,23 @@ Each row counts deployments in one suite of the [small study](../research/studie
 | Lane | Suite | Deployments | Any concurrent path | Pilot |
 | --- | --- | ---: | ---: | ---: |
 | `table` | OLTP | 7 | 7 | 5 |
-| `table` | OLAP | 7 | 4 | 4 |
-| `document` | OLTP | 11 | 11 | 4 |
+| `table` | OLAP | 7 | 7 | 7 |
+| `document` | OLTP | 11 | 11 | 6 |
 | `document` | OLAP | 11 | 2 | 2 |
 | `kv` | YCSB | 10 | 10 | 10 |
 | `lifecycle` | steady state | 10 | 3 | 3 |
 | `ts` | time series | 11 | 11 | 11 |
-| `text` | search | 10 | 10 | 2 |
-| `graph` | OLTP | 11 | 2 | 2 |
-| `graph` | OLAP | 11 | 2 | 2 |
+| `text` | search | 10 | 10 | 5 |
+| `graph` | OLTP | 11 | 5 | 5 |
+| `graph` | OLAP | 11 | 5 | 5 |
 | `graph_lsqb` | LSQB | 11 | 2 | 2 |
 | `graph_snb` | SNB interactive | 10 | 2 | 2 |
 | `graph_snb_bi` | SNB BI | 10 | 2 | 2 |
 | `cross_model` | linked | 10 | 1 | 1 |
-| `vector` | vector | 11 | 2 | 2 |
-| Total | | 151 | 71 | 54 |
+| `vector` | vector | 11 | 4 | 4 |
+| Total | | 151 | 82 | 70 |
 
-The table analytics row counts the [stand-in and SF1 checks](#concurrent-table-analytics) for SQLite, PostgreSQL, HumemDB embedded, and DuckDB. The separate HumemDB HTTP checks and the PostgreSQL key-value pilot fall outside this roster.
+The table analytics row counts the [stand-in and SF1 checks](#concurrent-table-analytics) for SQLite, PostgreSQL, HumemDB embedded, and DuckDB, and the [stand-in checks](#native-table-requests) for ArangoDB and both SurrealDB deployments. The separate HumemDB HTTP checks and the PostgreSQL key-value pilot fall outside this roster.
 
 Regenerate the table from the repository root with the first command. The second prints each deployment’s operations, restrictions, and missing paths. Update the table when the inventory changes. The test in [test_multi_client.py](../experiments/test_multi_client.py) compares it with the generated rows.
 
@@ -190,7 +190,7 @@ This pilot produces correctness and overlap records only. The driver uses thread
 
 ### Concurrent graph and vector reads
 
-These untimed checks use one, two, and four independent connections to one embedded store per trial. Each connection checks the complete fixture before and after the reads. Writes, HTTP, and full-size runs need separate verification.
+These untimed checks use one, two, and four independent connections to one store per trial. Each connection checks the complete fixture before and after the reads. Writes, HTTP, and full-size runs need separate verification.
 
 ```sh
 uv run --no-project --with humemdb==0.10.0 python -I experiments/multi_client_graph.py
@@ -199,15 +199,40 @@ uv run --no-project --with humemdb==0.10.0 --with numpy==2.5.5 python -I experim
 uv run --no-project --with apsw==3.55.0.0 --with numpy==2.5.5 python -I experiments/multi_client_vector.py --backend sqlite_vec1
 ```
 
+#### Neo4j and SurrealDB graph reads
+
+`shared_pilot.py --graph` runs G01 through G09 on the same fixture with the driver and the database in [one container](#single-container-key-value-pilot). Each query count and client count gets a fresh store, loaded by the graph lane’s own loader and indexes. Neo4j opens one driver with a single pooled connection per client, with the lane’s 1 GiB heap and 512 MiB page cache for a 2 GiB budget. The served SurrealDB opens one WebSocket per client. Embedded SurrealDB shares one SDK handle, so calls can serialize.
+
+Each query is sent in the first form that the lane declares for it, with no fallback to a later form, and the row records the form. Every client compares all nodes and edges before and after its reads. The pilot checks them again on a new connection and after a clean reopen or server restart. Neo4j and served SurrealDB need their lane images available locally.
+
+```sh
+MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with neo4j==6.4.1 python -I experiments/shared_pilot.py neo4j --graph
+MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with 'surrealdb[embedded]==3.0.0' python -I experiments/shared_pilot.py surrealdb_embedded --graph
+MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with surrealdb==3.0.0 python -I experiments/shared_pilot.py surrealdb_server --graph
+```
+
 The base graph check uses the graph lane’s micro dataset. For G01 through G05, each client issues one query with a distinct starting vertex. In a separate analytical trial, each client runs all four queries from G06 through G09. These queries take no parameters, so each client starts at a different query and wraps around. The report records each client’s planned order. The driver checks every answer against the graph reference implementation.
 
 Add `--suite lsqb` to either graph command to run LSQB Q1 through Q9 in rotating order on the generated smoke graph. The driver checks every count against the fixture reference and compares sorted node and edge rows, including duplicate edges. LadybugDB uses the lane’s Cypher queries with a combined Message table. HumemDB uses `cypher_per_pair`, which translates the patterns to its separate relationship tables and sums the counts. The report names the form. This checks the translation on a fixture. It does not qualify the full LSQB dataset or SNB.
 
-The vector check builds an L2 index over 128 synthetic vectors. Each client issues 16 distinct queries. The pilot checks IDs against exhaustive distances and rejects any result with more hits for another query than for the intended one. HumemDB uses the static lane’s mean recall@10 target of 0.95. SQLite vec1 uses its flat index and must return every exact neighbor. The [streaming study](streaming-vector.md) has its own protocol.
+The vector check builds an L2 index over 128 synthetic vectors. Each client issues 16 distinct queries. The pilot checks IDs against exhaustive distances and rejects any result with more hits for another query than for the intended one. HumemDB, pgvector, and Qdrant use the static lane’s mean recall@10 target of 0.95. SQLite vec1 uses its flat index and must return every exact neighbor. The [streaming study](streaming-vector.md) has its own protocol.
+
+#### pgvector and Qdrant
+
+The server checks run in the [single-container setup](#single-container-key-value-pilot), with the pinned pgvector and Qdrant images present locally. Each client count runs the reads and then add, replace, and delete, each on a fresh server.
+
+```sh
+MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with 'psycopg[binary]==3.3.11' --with pgvector==0.5.1 --with numpy==2.5.5 python -I experiments/shared_pilot.py pgvector
+MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with qdrant-client==1.21.0 --with numpy==2.5.5 python -I experiments/shared_pilot.py qdrant
+```
+
+pgvector uses the lane’s server settings, loader, and HNSW index with the default `ef_search`. The planner would scan a table of 128 rows, so each client turns `enable_seqscan` off and checks that the plan uses the index. Qdrant uses the lane’s collection with its default settings. A collection this small stays under the indexing threshold, so Qdrant searches it exactly (`indexed_vectors_count` is zero). This check does not exercise its HNSW graph. Each Qdrant client uses one gRPC channel over its own TCP connection.
+
+After a trial whose requests all succeed, the server is stopped cleanly and started again on the same files. The pilot then compares every ID and vector and repeats the index probes. A read trial also repeats every planned query under the same rules. A failed trial does not stop the remaining ones, and the command exits nonzero.
 
 ### Vector visibility after writes
 
-Append `--changes` to either vector command above. Each operation starts with a fresh index. Each client adds, replaces, or deletes one distinct ID. Every connection searches all affected locations before writes and again after all clients finish. A fresh connection repeats the final check after the others close.
+Append `--changes` to either embedded vector command above. The server commands already include the writes. Each operation starts with a fresh index. Each client adds, replaces, or deletes one distinct ID. Every connection searches all affected locations before writes and again after all clients finish. A fresh connection repeats the final check after the others close.
 
 The check compares IDs and vector bytes with the planned snapshot and recomputes exact neighbors at each checkpoint. It rejects short, duplicate, or non-live results, missing first-place self matches, and a replaced ID ranked first at its old location when outside the exact top ten. Each connection uses the same recall targets on 16 probes per snapshot, filling the remaining slots with independent queries. An incomplete write plan skips the reopen check (`null`). These probes test visibility after acknowledgment. They do not measure visibility while writes are in flight.
 
@@ -363,7 +388,21 @@ For ArangoDB and both SurrealDB deployments, add `--native-draws "$answers.draws
 
 The [native adapters](../experiments/table_lanes/table_stream_queries.py) check the SQL, parameter sequence, and translated requests separately. On the stand-in, three clients return no rows for Q18. Comparing those answers alone would miss a request sent with another client’s threshold.
 
-For an untimed check, construct `NativeBindings(bundle["queries"], draws, language)` from the checked JSON files. Use `aql` or `surrealql` for `language`. Pass the result to `engine.run_stream_query(bindings, client, n, stmts)`, with a zero-based client, query number 1 through 22, and the original statements. Compare the returned rows with `bundle["answers"][client][n - 1]`. The fixed validation path remains separate. These checks do not qualify a deployment for timing.
+The [native pilot](../experiments/multi_client_tpch_native.py) runs the same 22 templates at one, two, and four clients on the stand-in, with the table lane’s loader and indexes. Each command runs in the [single-container setup](#single-container-key-value-pilot):
+
+```sh
+set -e
+tables="$HOME/datasets/tpch-standin-001/data"
+answers="$HOME/datasets/tpch-standin-001-streams.json"
+run() {
+    MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with "$1" python -I experiments/shared_pilot.py "$2" --tpch-streams "$tables" "$answers" --native-draws "$answers.draws" --store-parent "$HOME/build-scratch"
+}
+run 'surrealdb[embedded]==3.0.0' surrealdb_embedded
+run surrealdb==3.0.0 surrealdb
+run python-arango==8.4.0 arangodb
+```
+
+The server deployments use one connection per client. Embedded SurrealDB clients are threads that share one SDK handle. Each client count loads a fresh store. The pilot checks each table’s row count on every connection, and hashes every stored row, record keys included, before the streams, afterwards on a new connection, and again after a server restart or an embedded reopen. A request that passes the five-second deadline counts as failed, and that client sends nothing more, so its later templates are not checked in that trial. The pilot covers the stand-in only. These checks do not qualify a deployment for timing.
 
 #### Single-client cold query
 
@@ -456,13 +495,21 @@ Use the [single-container setup](#single-container-key-value-pilot) and follow t
 
 ### Text search
 
-The existing `T02` adapter uses separate processes. This pilot gives each thread its own connection to the same store. Each client runs the aligned queries `T01` through `T07` on a shared synthetic corpus. The pilot checks the returned IDs and counts against the reference and compares the full set of matches for each query. It checks the stored documents again after reopening. Both adapters use SQLite FTS5 in this configuration. The pilot does not score ranking quality or cover vendor analyzers or hybrid retrieval.
+The existing `T02` adapter uses separate processes. This pilot gives each thread its own connection to the same store. Each client runs the aligned queries `T01` through `T07` on a shared synthetic corpus. The pilot checks the returned IDs and counts against the reference and compares the full set of matches for each query. It checks the stored documents again after reopening. The SQLite and HumemDB adapters use SQLite FTS5 in this configuration. The pilot does not score ranking quality or cover vendor analyzers or hybrid retrieval.
 
 Add `--changes` to either command for separate insert, update, and delete trials (`T09` through `T11`). Each client writes one distinct document on a fresh shared store. Before the writes and after all acknowledgments, every connection checks the full match sets for the affected old terms and new markers against the stored text. The pilot also checks every document and its ID mapping, then repeats the final checks after reopening. An incomplete write plan skips the reopen check. This tests committed snapshots and does not measure indexing delay.
 
 ```sh
 uv run --no-project --with sqlean.py==3.55.0 python -I experiments/multi_client_text_reads.py --backend sqlite --clients 1 2 4
 uv run --no-project --with humemdb==0.10.0 python -I experiments/multi_client_text_reads.py --backend humemdb --clients 1 2 4
+```
+
+Both SurrealDB deployments and ArangoDB run the same reads and writes through the [shared pilot](../experiments/shared_pilot.py), with the text lane's aligned analyzer, indexes, and statements. SurrealDB has no phrase or prefix operator, so `T04` and `T07` use the lane's labelled rewrites. Its embedded clients share one SDK handle. Served clients have their own connections. SurrealDB writes are searchable at commit. An ArangoDB view applies writes at its next commit, so each match-set check first runs the lane's `OPTIONS {waitForSync: true}` query and does not measure that delay. A failed write stays failed, and the live and reopened stores must still hold exactly the acknowledged writes. Served engines restart before the last check.
+
+```sh
+MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with 'surrealdb[embedded]==3.0.0' python -I experiments/shared_pilot.py surrealdb_embedded --text --store-parent "$HOME/build-scratch" --clients 1 2 4
+MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with surrealdb==3.0.0 python -I experiments/shared_pilot.py surrealdb --text --store-parent "$HOME/build-scratch" --clients 1 2 4
+MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with python-arango==8.4.0 python -I experiments/shared_pilot.py arangodb --text --store-parent "$HOME/build-scratch" --clients 1 2 4
 ```
 
 ### Cross-model reads
@@ -514,6 +561,15 @@ The pilot uses each engine’s document loader, indexes, and operations. Both st
 - `D06` upserts disjoint keys. Each client updates eight existing works and inserts eight new ones.
 
 Each client compares every key and full JSON document with the expected state before and after the requests. Both engines have a test for unintended field deletion. A separate SQLite test checks that each blocked writer stops on its first busy response. Same-field write races and the other document writes require separate checks.
+
+PostgreSQL and MongoDB run the same cases inside the shared pilot's container, so the driver and the server share two CPUs and 2 GiB. PostgreSQL uses the lane's table, `COPY` load, indexes, and statements on a private Unix socket, with the lane's memory flags and `synchronous_commit=off`. MongoDB uses the lane's `mongoimport` load, indexes, and operations on a single-node replica set with `w=1`, `j=false`, and a 100 ms journal commit interval. Each client has one connection and reads these settings back. The MongoDB client has `retryWrites`, `retryReads`, and overload retries off.
+
+```sh
+MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with 'psycopg[binary]==3.3.11' python -I experiments/shared_pilot.py postgresql --document --clients 1 2 4
+MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with pymongo==4.20.3 python -I experiments/shared_pilot.py mongodb --document --clients 1 2 4
+```
+
+The pilot checks the server and client versions, keeps a failed case, and exits nonzero after the others. A new connection compares every document with the state implied by the acknowledged writes, then again after a clean server restart. `MMDB_TEST_DOCUMENT_SERVERS=1` adds these runs to `experiments/test_multi_client_server_document.py`, which needs Docker and the pinned images.
 
 #### SurrealDB
 

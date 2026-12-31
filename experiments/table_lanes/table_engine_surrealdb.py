@@ -253,6 +253,41 @@ class SurrealEngine(nat.NativeMixin, tl.Engine):
                 raise SystemExit(f"index {name} is {st} ({last})")
             time.sleep(INDEX_POLL_S)
 
+    def _date_fields(self, table):
+        pass  # the served SDK sends a `PlainDate`, which the server stores as a date
+
+    def _load_data(self, data_dir):
+        """The tables and then the indexes into the open store. Returns the row count of each table and the seconds of the index build."""
+        counts = {}
+        for t in self.schema.LOAD_ORDER:
+            names = [c for c, _ in self.schema.TABLES[t]]
+            self._date_fields(t)
+            batch, n = [], 0
+            for row in self.schema.read_table(os.path.join(data_dir, f"{t}.tbl"), t, as_decimal=True):
+                d = dict(zip(names, row))
+                batch.append(with_id(self.schema, t, d))
+                n += 1
+                if len(batch) >= BATCH:
+                    self._retry(f"INSERT INTO {t} $docs RETURN NONE", {"docs": batch})
+                    batch = []
+            if batch:
+                self._retry(f"INSERT INTO {t} $docs RETURN NONE", {"docs": batch})
+            counts[t] = n
+            memory_peak.stage("check")
+            got = self._retry(f"SELECT count() AS n FROM {t} GROUP ALL")
+            stored = int(got[0]["n"]) if got else 0
+            want = sum(1 for _ in open(os.path.join(data_dir, f"{t}.tbl"), "rb"))
+            if stored != want:
+                raise SystemExit(f"{t}: stored {stored} of {want} rows, the load lost records")
+            memory_peak.resume("data")
+        t_ix = time.time()
+        memory_peak.stage("index")
+        for t, cols, uniq in self.schema.INDEXES:
+            self._define_index(tpch.index_name(t, cols, uniq), t, cols, uniq)
+        index_s = time.time() - t_ix
+        memory_peak.stage("check")
+        return counts, index_s
+
     # ------------------------------------------------------------ load and open
     def load(self, data_dir, store):
         os.makedirs(store, exist_ok=True)
@@ -261,37 +296,11 @@ class SurrealEngine(nat.NativeMixin, tl.Engine):
         t0 = time.time()
         memory_peak.stage("data")
         ok = False
-        counts = {}
         try:
             self._start(vol)
             self.retries = 0
             version = str(self.cx.version()).replace("surrealdb-", "")
-            for t in self.schema.LOAD_ORDER:
-                names = [c for c, _ in self.schema.TABLES[t]]
-                batch, n = [], 0
-                for row in self.schema.read_table(os.path.join(data_dir, f"{t}.tbl"), t, as_decimal=True):
-                    d = dict(zip(names, row))
-                    batch.append(with_id(self.schema, t, d))
-                    n += 1
-                    if len(batch) >= BATCH:
-                        self._retry(f"INSERT INTO {t} $docs RETURN NONE", {"docs": batch})
-                        batch = []
-                if batch:
-                    self._retry(f"INSERT INTO {t} $docs RETURN NONE", {"docs": batch})
-                counts[t] = n
-                memory_peak.stage("check")
-                got = self._retry(f"SELECT count() AS n FROM {t} GROUP ALL")
-                stored = int(got[0]["n"]) if got else 0
-                want = sum(1 for _ in open(os.path.join(data_dir, f"{t}.tbl"), "rb"))
-                if stored != want:
-                    raise SystemExit(f"{t}: stored {stored} of {want} rows, the load lost records")
-                memory_peak.resume("data")
-            t_ix = time.time()
-            memory_peak.stage("index")
-            for t, cols, uniq in self.schema.INDEXES:
-                self._define_index(tpch.index_name(t, cols, uniq), t, cols, uniq)
-            index_s = time.time() - t_ix
-            memory_peak.stage("check")
+            counts, index_s = self._load_data(data_dir)
             self.cx.close()
             self.cx = self.db = None
             tl._sh("docker", "stop", "-t", "120", self.cname)
@@ -559,6 +568,13 @@ class SurrealEmbeddedEngine(SurrealEngine):
     run_stats_cgroup = None
     # has_txn and TXN_CHECK are the served class's True: the same `BEGIN TRANSACTION; ...; COMMIT TRANSACTION;` block, sent through `query_raw` of the in-process client (humemai/mmdbbench#547, #546)
 
+    def _date_fields(self, table):
+        # the in-process SDK speaks plain `cbor`, which carries a date as a `datetime` at midnight; a `date` field turns it into a date on every write
+        # (https://surrealdb.com/docs/surrealql/statements/define/field)
+        for c, k in self.schema.TABLES[table]:
+            if k == "date":
+                self._retry(f"DEFINE FIELD {c} ON TABLE {table} TYPE date")
+
     def _open_store(self, path):
         import surreal_common
         from surrealdb import Surreal
@@ -576,41 +592,10 @@ class SurrealEmbeddedEngine(SurrealEngine):
         shutil.rmtree(path, ignore_errors=True)
         t0 = time.time()
         memory_peak.stage("data")
-        counts = {}
         self._open_store(path)
         self.retries = 0
         version = self.version()
-        for t in self.schema.LOAD_ORDER:
-            names = [c for c, _ in self.schema.TABLES[t]]
-            # the in-process SDK speaks plain `cbor`, which carries a date as a `datetime` at midnight; a `date` field turns it into a date on every write
-            # (https://surrealdb.com/docs/surrealql/statements/define/field)
-            for c, k in self.schema.TABLES[t]:
-                if k == "date":
-                    self._retry(f"DEFINE FIELD {c} ON TABLE {t} TYPE date")
-            batch, n = [], 0
-            for row in self.schema.read_table(os.path.join(data_dir, f"{t}.tbl"), t, as_decimal=True):
-                d = dict(zip(names, row))
-                batch.append(with_id(self.schema, t, d))
-                n += 1
-                if len(batch) >= BATCH:
-                    self._retry(f"INSERT INTO {t} $docs RETURN NONE", {"docs": batch})
-                    batch = []
-            if batch:
-                self._retry(f"INSERT INTO {t} $docs RETURN NONE", {"docs": batch})
-            counts[t] = n
-            memory_peak.stage("check")
-            got = self._retry(f"SELECT count() AS n FROM {t} GROUP ALL")
-            stored = int(got[0]["n"]) if got else 0
-            want = sum(1 for _ in open(os.path.join(data_dir, f"{t}.tbl"), "rb"))
-            if stored != want:
-                raise SystemExit(f"{t}: stored {stored} of {want} rows, the load lost records")
-            memory_peak.resume("data")
-        t_ix = time.time()
-        memory_peak.stage("index")
-        for t, cols, uniq in self.schema.INDEXES:
-            self._define_index(tpch.index_name(t, cols, uniq), t, cols, uniq)
-        index_s = time.time() - t_ix
-        memory_peak.stage("check")
+        counts, index_s = self._load_data(data_dir)
         self.close()
         return {
             "build_s": time.time() - t0,

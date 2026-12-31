@@ -35,11 +35,13 @@ def test_matrix_matches_kit_deployments():
         "humemdb",
         "duckdb",
         "postgresql",
+        "mongodb",
         "redis",
         "surrealdb_embedded",
         "surrealdb",
         "arangodb",
         "ladybugdb",
+        "neo4j",
         "timescaledb",
         "surrealdb_server",
         "arcadedb_embedded",
@@ -49,6 +51,8 @@ def test_matrix_matches_kit_deployments():
         "arcadedb_server",
         "arcadedb_server_native",
         "sqlite_vec1",
+        "pgvector",
+        "qdrant",
     }
     assert "postgresql" in pilot.PILOT and "postgresql" not in config["KV_BACKENDS"].split(",")
     assert {
@@ -69,10 +73,15 @@ def test_matrix_matches_kit_deployments():
         ("document", "OLTP", "humemdb"): "D01, disjoint D04a and D06, disjoint and hot D04b and D05",
         ("document", "OLTP", "surrealdb"): "D01, disjoint D04a and D06, disjoint and hot D04b and D05",
         ("document", "OLTP", "surrealdb_embedded"): "D01, disjoint D04a and D06, disjoint and hot D04b and D05",
+        ("document", "OLTP", "postgresql"): "D01, disjoint D04a and D06, disjoint and hot D04b and D05",
+        ("document", "OLTP", "mongodb"): "D01, disjoint D04a and D06, disjoint and hot D04b and D05",
         ("table", "OLAP", "sqlite"): "TPC-H Q1-Q22 (stand-in and SF1)",
         ("table", "OLAP", "duckdb"): "TPC-H Q1-Q22 (stand-in and SF1)",
         ("table", "OLAP", "humemdb"): "TPC-H Q1-Q22 (stand-in and SF1)",
         ("table", "OLAP", "postgresql"): "TPC-H Q1-Q22 (stand-in and SF1)",
+        ("table", "OLAP", "arangodb"): "TPC-H Q1-Q22 (stand-in)",
+        ("table", "OLAP", "surrealdb"): "TPC-H Q1-Q22 (stand-in)",
+        ("table", "OLAP", "surrealdb_embedded"): "TPC-H Q1-Q22 (stand-in)",
         (
             "lifecycle",
             "steady state",
@@ -92,10 +101,18 @@ def test_matrix_matches_kit_deployments():
         ("graph", "OLTP", "ladybugdb"): "G01-G05 (micro)",
         ("graph", "OLAP", "humemdb"): "G06-G09 (micro)",
         ("graph", "OLAP", "ladybugdb"): "G06-G09 (micro)",
+        ("graph", "OLTP", "neo4j"): "G01-G05 (micro)",
+        ("graph", "OLAP", "neo4j"): "G06-G09 (micro)",
+        ("graph", "OLTP", "surrealdb_embedded"): "G01-G05 (micro)",
+        ("graph", "OLAP", "surrealdb_embedded"): "G06-G09 (micro)",
+        ("graph", "OLTP", "surrealdb_server"): "G01-G05 (micro)",
+        ("graph", "OLAP", "surrealdb_server"): "G06-G09 (micro)",
         ("graph_lsqb", "LSQB", "humemdb"): "LSQB Q1-Q9 (smoke)",
         ("graph_lsqb", "LSQB", "ladybugdb"): "LSQB Q1-Q9 (smoke)",
         ("vector", "vector", "sqlite_vec1"): "indexed L2 search (synthetic), disjoint add, replace, delete",
         ("vector", "vector", "humemdb"): "indexed L2 search (synthetic), disjoint add, replace, delete",
+        ("vector", "vector", "pgvector"): "indexed L2 search (synthetic), disjoint add, replace, delete",
+        ("vector", "vector", "qdrant"): "exact L2 search (synthetic), disjoint add, replace, delete",
         ("document", "OLAP", "sqlite"): "D08-D19 (synthetic)",
         ("document", "OLAP", "humemdb"): "D08-D19 (synthetic)",
         ("graph_snb", "SNB interactive", "humemdb"): "IC1-IC14 and IS1-IS7 (micro)",
@@ -105,6 +122,9 @@ def test_matrix_matches_kit_deployments():
         ("cross_model", "linked", "humemdb"): "CM01-CM04, CM11 and CM12 (smoke), linked CM06-CM10 (smoke)",
         ("text", "search", "sqlite"): "aligned T01-T07 (synthetic), disjoint T09-T11",
         ("text", "search", "humemdb"): "aligned T01-T07 (synthetic), disjoint T09-T11",
+        ("text", "search", "surrealdb"): "aligned T01-T07 (synthetic), disjoint T09-T11",
+        ("text", "search", "surrealdb_embedded"): "aligned T01-T07 (synthetic), disjoint T09-T11",
+        ("text", "search", "arangodb"): "aligned T01-T07 (synthetic), disjoint T09-T11",
         (
             "ts",
             "time series",
@@ -164,7 +184,17 @@ def test_matrix_matches_kit_deployments():
             assert r["client_model"] == "threads, independent sessions"
             assert r["restriction"]
             assert not r["concurrent_writes"]
-        if (r["lane"], r["suite"]) == ("document", "OLTP") and r["backend"] in {"sqlite", "humemdb"}:
+        if r["lane"] == "graph" and r["backend"] in {"neo4j", "surrealdb_embedded", "surrealdb_server"}:
+            assert r["adapter"] == "path present" and not r["concurrent_writes"]
+            shared = r["backend"] == "surrealdb_embedded"
+            assert r["client_model"] == ("threads, shared handle" if shared else "threads, independent sessions")
+            assert ("shared SDK handle" in r["restriction"]) is shared
+        if (r["lane"], r["suite"]) == ("document", "OLTP") and r["backend"] in {
+            "sqlite",
+            "humemdb",
+            "postgresql",
+            "mongodb",
+        }:
             assert r["concurrent_writes"] == "D04a, D04b, D05, D06 (synthetic)"
             assert "threads for the pilot" in r["client_model"]
             assert "same-field" in r["missing_concurrent_path"]
@@ -172,13 +202,17 @@ def test_matrix_matches_kit_deployments():
             assert r["concurrent_writes"] == "linked CM06-CM10 (smoke)"
             assert r["missing_concurrent_path"] == ""
             assert r["client_model"] == "threads, independent sessions"
-        if r["lane"] == "vector" and r["backend"] in {"sqlite_vec1", "humemdb"}:
+        if r["lane"] == "vector" and r["backend"] in {"sqlite_vec1", "humemdb", "pgvector", "qdrant"}:
             assert r["concurrent_writes"] == "disjoint add, replace, delete"
             assert r["missing_concurrent_path"] == "visibility during writes"
             assert r["client_model"] == "threads, independent sessions"
-        if r["lane"] == "text" and r["backend"] in {"sqlite", "humemdb"}:
+        if r["lane"] == "text" and r["backend"] in {"sqlite", "humemdb", "surrealdb", "surrealdb_embedded", "arangodb"}:
             assert r["concurrent_reads"] == "aligned T02"
-            assert r["client_model"] == "processes for T02, threads for synthetic pilots, independent sessions"
+            assert r["client_model"] == (
+                "threads, shared handle"
+                if r["backend"] == "surrealdb_embedded"
+                else "processes for T02, threads for synthetic pilots, independent sessions"
+            )
             assert r["concurrent_writes"] == "disjoint T09-T11"
             assert r["missing_concurrent_path"] == "visibility during writes"
         if r["lane"] == "ts" and r["backend"] in pilot.ARCADE_TS:
@@ -207,16 +241,17 @@ def test_matrix_matches_kit_deployments():
             assert r["restriction"] == "one writer at a time"
         if r["suite"] == "OLAP":
             pilots = {
-                "table": {"sqlite", "humemdb", "duckdb", "postgresql"},
-                "graph": {"humemdb", "ladybugdb"},
+                "table": {"sqlite", "humemdb", "duckdb", "postgresql", "arangodb", "surrealdb", "surrealdb_embedded"},
+                "graph": {"humemdb", "ladybugdb", "neo4j", "surrealdb_embedded", "surrealdb_server"},
                 "document": {"humemdb", "sqlite"},
             }
             if r["backend"] in pilots[r["lane"]]:
                 assert not r["concurrent_writes"] and r["inapplicable"] == "writes"
                 assert r["adapter"] == "path present" and not r["missing_concurrent_path"]
-                assert r["client_model"] == (
-                    "threads, independent cursors" if r["backend"] == "duckdb" else "threads, independent sessions"
-                )
+                assert r["client_model"] == {
+                    "duckdb": "threads, independent cursors",
+                    "surrealdb_embedded": "threads, shared handle",
+                }.get(r["backend"], "threads, independent sessions")
             else:
                 assert r["adapter"] == "missing"
     for r in rows:

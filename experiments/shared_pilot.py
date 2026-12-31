@@ -616,7 +616,11 @@ def launch(args, engines, mask):
         "GRAPHLANES_NEO4J_IMAGE" in os.environ or "DOCLANES_SURREALDB_IMAGE" in os.environ
     ):
         raise ValueError("the graph pilot requires the pinned images")
-    if getattr(args, "graph_suite", None) and any(
+    if (
+        getattr(args, "graph_suite", None)
+        or getattr(args, "vector", False)
+        or (getattr(args, "graph", False) and args.backend == "arangodb")
+    ) and any(
         name in os.environ
         for name in (
             "KV_ARCADEDB_IMAGE",
@@ -626,7 +630,7 @@ def launch(args, engines, mask):
             "TABLELANES_SURREALDB_IMAGE",
         )
     ):
-        raise ValueError("the graph query pilot requires the pinned images")
+        raise ValueError("the graph and vector pilots require the pinned images")
     if getattr(args, "document", False) and (
         (args.backend == "postgresql" and "TABLELANES_PG_IMAGE" in os.environ)
         or (args.backend == "mongodb" and "DOCLANES_MONGO_IMAGE" in os.environ)

@@ -77,6 +77,11 @@ def limit(seconds=None, grace_s=None, **facts):
         _send({"disarm": token})
 
 
+def on_kill(command):
+    """A command for the watcher to run when it has killed the pilot, such as the removal of a server that is not one of its processes."""
+    _send({"on_kill": command})
+
+
 def _below(root):
     """`root` and every process under it, parents first."""
     children = {}
@@ -94,7 +99,7 @@ def _below(root):
 
 def watch(root, out):
     """Follow the announcements on standard input until it closes or a deadline passes."""
-    armed, pending = {}, b""
+    armed, cleanup, pending = {}, [], b""
     while True:
         wait = None if not armed else max(0.0, min(d for d, _ in armed.values()) - time.monotonic())
         if select.select([0], [], [], wait)[0]:
@@ -106,6 +111,8 @@ def watch(root, out):
                 message = json.loads(line)
                 if "arm" in message:
                     armed[message["arm"]] = message["deadline"], message["record"]
+                elif "on_kill" in message:
+                    cleanup.append(message["on_kill"])
                 else:
                     armed.pop(message["disarm"], None)
             # Everything that has arrived is read before a deadline counts.
@@ -113,13 +120,23 @@ def watch(root, out):
         now = time.monotonic()
         for deadline, record in armed.values():
             if deadline <= now:
-                os.write(out, (json.dumps(record) + "\n").encode())
+                # The record first: in a container, the end of the driver ends the watcher too. A reader that is gone or stuck does
+                # not keep the pilot alive.
+                try:
+                    if select.select([], [out], [], 5)[1]:
+                        os.write(out, (json.dumps(record) + "\n").encode())
+                except OSError:
+                    pass
                 for pid in _below(root):
                     if pid != os.getpid():
                         try:
                             os.kill(pid, signal.SIGKILL)
                         except (ProcessLookupError, PermissionError):
                             pass
+                for command in cleanup:
+                    subprocess.run(
+                        command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60, check=False
+                    )
                 return
 
 

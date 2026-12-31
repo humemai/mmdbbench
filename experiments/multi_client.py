@@ -729,6 +729,8 @@ def private_server(root, command, cleanup_errors):
         *command,
     ]
     try:
+        # The server is no child of this process: the watcher of the query limit removes it when it kills the pilot.
+        pilot_limit.on_kill(["docker", "rm", "-f", "-v", container])
         # A terminal interrupt must reach the driver, not kill Docker mid-request.
         with engines.tl.term_deferred():
             subprocess.run(args, check=True, capture_output=True, text=True, start_new_session=True)

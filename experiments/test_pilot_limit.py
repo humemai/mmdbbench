@@ -5,6 +5,7 @@ from pathlib import Path
 import signal
 import subprocess
 import sys
+import time
 
 import pytest
 
@@ -81,3 +82,17 @@ time.sleep(600)
     done = subprocess.run([sys.executable, "-I", "-c", code], capture_output=True, text=True, timeout=60)
     assert done.returncode == -signal.SIGKILL, done.stderr
     assert json.loads(done.stdout)["query"] == "operation"
+
+
+def test_a_closed_output_does_not_keep_the_pilot_alive_and_cleanup_runs(tmp_path):
+    mark = tmp_path / "cleaned"
+    code = TRIAL.format(here=str(HERE), library="CDLL").replace(
+        'print("started", flush=True)', f'pilot_limit.on_kill(["touch", {str(mark)!r}])'
+    )
+    child = subprocess.Popen([sys.executable, "-I", "-c", code], stdout=subprocess.PIPE)
+    child.stdout.close()
+    assert child.wait(timeout=60) == -signal.SIGKILL
+    deadline = time.monotonic() + 10
+    while not mark.exists() and time.monotonic() < deadline:
+        time.sleep(0.05)
+    assert mark.exists()

@@ -13,6 +13,7 @@ import time
 import arcade_pilot
 import arcadedb_build
 import multi_client as driver
+import pilot_limit
 from vector_lane import changes, engines
 
 # The trial's backend name -> the lane's arm, which names its adapter and its write forms.
@@ -172,7 +173,8 @@ def arcade_server(root, cell, errors, base, backend):
         def connect():
             engine = client()
             breadth(engine)
-            engine.row_count()  # opens this client's own HTTP session
+            with pilot_limit.limit(query="session setup"):
+                engine.row_count()  # opens this client's own HTTP session
             try:
                 yield engine, id(engine.sess)
             finally:

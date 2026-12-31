@@ -235,8 +235,10 @@ def _measure_scoped(row, engine, spec, ds, cell, calibrate, calibrate_if_missing
         }
     )
     warm = slice(EXACT_WARM) if exact_scan else slice(None)
-    _, first = run_search_pass(engine, qs[warm], conds=cs[warm])  # warm pass; its median is the cold figure
+    first_ids, first = run_search_pass(engine, qs[warm], conds=cs[warm])  # warm pass; its median is the cold figure
     row.update(cold_fields(row, first))
+    if answers.recall(ds.base, qs[warm], first_ids, spec.tol)[2]:  # rows outside the scope: not a figure of this search
+        row["cold_ms"] = None
     humemdb_engine.watch(engine)
     memory_peak.window_mark("start")  # the CPU window is the timed loop only (#901)
     t0 = time.perf_counter()

@@ -1487,7 +1487,7 @@ def run_update(eng, cell, params, row, cap_s, budget_s, clock=time.perf_counter)
 
     The meter's window opens at the first timed update; the other updates between two timed ones fall inside it."""
     q, times, spent = cell["workload"], [], 0.0
-    extra = {}
+    extra, replayed_first = {}, False  # an update replayed before the first timed one has touched the store
     available = sum(o["q"] == q for o in sd.ops(params["ops_root"]))
     if not available:
         raise RuntimeError(f"{params['ops_root']} has no {q} operation to time")
@@ -1496,6 +1496,8 @@ def run_update(eng, cell, params, row, cap_s, budget_s, clock=time.perf_counter)
             continue
         if o["q"] == q and not times:
             memory_peak.window_mark("start")
+        elif o["q"] != q and not times:
+            replayed_first = True
         with tcells.capped_op(cap_s):
             t0 = clock()
             eng.snb_update(o["q"], o["p"])
@@ -1523,7 +1525,7 @@ def run_update(eng, cell, params, row, cap_s, budget_s, clock=time.perf_counter)
             "bindings_available": available,
             "budget_reached": len(times) < available,
             "w_reduced": len(times) < available,
-            "cold_ms": times[0],
+            "cold_ms": None if replayed_first else times[0],
             "median_ms": median,
             **client_runner.tail_fields(ordered),
             "min_ms": ordered[0],

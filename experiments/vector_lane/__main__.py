@@ -929,8 +929,9 @@ def cmd_verdict(a):
         durability = engines.bc.durability_of([*rs, *refused.get(cid, [])])
         if durability:
             fig["durability"] = durability
-        if fig.get("n"):
-            fig["resources"] = verdict.resource_figures(runs)
+        # A run on a prebuilt store has no load time and so no run index, but it has its search figures.
+        if fig.get("n") or any(isinstance(fig.get(m), dict) for m in verdict.SPEED_METRICS):
+            fig["resources"] = verdict.resource_figures(runs, speedless=verdict.speed_rejected)
         if runs:  # also of a cell that ran on a prebuilt store, whose load gives no figure of time
             fig["load_memory"] = verdict.load_memory_figures(runs)
         fig["n_valid"] = len(rs)

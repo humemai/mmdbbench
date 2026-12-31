@@ -1,8 +1,10 @@
 """Exercise the stand-in queries and verify that bad answers and writes fail."""
 
+from contextlib import contextmanager
 import json
 from pathlib import Path
 import sys
+from types import SimpleNamespace
 
 import pytest
 
@@ -197,6 +199,25 @@ def test_preexisting_path_is_preserved(tmp_path):
     with pytest.raises(FileExistsError):
         ts.trial(tmp_path, "sqlite", "append", 1)
     assert marker.read_text() == "keep"
+
+
+def test_timescale_retains_server_exit_on_load_error(monkeypatch):
+    @contextmanager
+    def server(root, errors, cell, **options):
+        assert options["check_connections"]
+        try:
+            yield None
+        finally:
+            errors.append("server exit -9")
+
+    def fail(*args, **kwargs):
+        raise ConnectionError("lost connection")
+
+    monkeypatch.setattr(ts.driver, "postgres_server", server)
+    monkeypatch.setattr(ts, "trial", fail)
+    with pytest.raises(ConnectionError, match="lost connection") as exc:
+        next(ts.timescale_pilot("timescaledb", 1, cell=SimpleNamespace(memory_mib=2048), mode="read"))
+    assert exc.value.__notes__ == ["server exit -9"]
 
 
 def test_stopped_append_skips_full_plan_check(tmp_path, monkeypatch):

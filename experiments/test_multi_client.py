@@ -40,6 +40,7 @@ def test_matrix_matches_kit_deployments():
         "surrealdb",
         "arangodb",
         "ladybugdb",
+        "timescaledb",
         "sqlite_vec1",
     }
     assert "postgresql" in pilot.PILOT and "postgresql" not in config["KV_BACKENDS"].split(",")
@@ -98,6 +99,11 @@ def test_matrix_matches_kit_deployments():
         (
             "ts",
             "time series",
+            "timescaledb",
+        ): "time windows on fixed and changing data (stand-in), disjoint and ordered append steps",
+        (
+            "ts",
+            "time series",
             "duckdb",
         ): "time windows on fixed and changing data (stand-in), disjoint and ordered append steps",
         (
@@ -142,6 +148,10 @@ def test_matrix_matches_kit_deployments():
             assert r["client_model"] == "processes for T02, threads for synthetic pilots, independent sessions"
             assert r["concurrent_writes"] == "disjoint T09-T11"
             assert r["missing_concurrent_path"] == "visibility during writes"
+        if r["lane"] == "ts" and r["backend"] == "timescaledb":
+            assert r["deployment"] == "server"
+            assert "one postmaster" in r["restriction"]
+            assert r["client_model"] == "threads, independent sessions"
         if r["lane"] == "ts" and r["backend"] == "duckdb":
             assert r["restriction"] == "one writer process"
             assert r["client_model"] == "threads, independent cursors"

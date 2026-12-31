@@ -201,6 +201,23 @@ def test_preexisting_path_is_preserved(tmp_path):
     assert marker.read_text() == "keep"
 
 
+def test_surreal_lastpoint_uses_one_statement(tmp_path, monkeypatch):
+    pytest.importorskip("surrealdb_embedded")
+    original = ts.SurrealStore.q
+    calls = []
+
+    def record(self, sql, *args):
+        if "FROM cpu" in sql and "LIMIT 1" in sql:
+            calls.append(sql)
+        return original(self, sql, *args)
+
+    monkeypatch.setattr(ts.SurrealStore, "q", record)
+    row = ts.trial(tmp_path / "read", ts.SURREAL, "read", 2)
+    assert row["ok"] and row["settings"]["lastpoint"] == "lastpoint_correlated"
+    assert len(calls) == row["clients"]
+    assert all("$parent.hostname" in sql for sql in calls)
+
+
 def test_surreal_uses_one_handle_and_checks_generated_ids(tmp_path):
     pytest.importorskip("surrealdb")
     pytest.importorskip("surrealdb_embedded")

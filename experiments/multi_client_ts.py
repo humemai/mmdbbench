@@ -184,6 +184,20 @@ def window_plan(root, schema, profile, streams, checkpoints):
     return rounds, [state for state in checkpoints for _ in range(2)], data.answers_sha256(frames)
 
 
+class SurrealStore(ENGINES[SURREAL]):
+    # A commit between per-host requests could mix snapshots during a window check.
+    FORMS = {**ENGINES[SURREAL].FORMS, "lastpoint": ["lastpoint_correlated"]}
+
+    def lastpoint_correlated(self, qid, binding):
+        cols = ["hostname", "time", *self.cpu_fields()]
+        rows = self.q(
+            f"SELECT hostname, (SELECT {', '.join(cols)} FROM cpu WHERE hostname = $parent.hostname "
+            "ORDER BY time DESC LIMIT 1)[0] AS latest FROM (SELECT hostname FROM cpu GROUP BY hostname) "
+            "ORDER BY hostname"
+        )
+        return [tuple(row["latest"][c] for c in cols) for row in rows]
+
+
 class SurrealSession(Session):
     def all_rows(self):
         # The load assigns numeric IDs. Subsequent inserts use generated IDs outside those ranges.
@@ -206,8 +220,7 @@ def surreal_sessions(root, schema, queries):
     packages = {name: version(name) for name in ("surrealdb", "surrealdb-embedded")}
     if set(packages.values()) != {"3.0.0"}:
         raise ValueError(f"unexpected SurrealDB packages: {packages}")
-    owner = ENGINES[SURREAL](durability="bounded", mem_gb=2)
-    owner.FORMS = {**owner.FORMS, "lastpoint": ["lastpoint_per_host"]}
+    owner = SurrealStore(durability="bounded", mem_gb=2)
 
     @contextmanager
     def connect():
@@ -236,7 +249,7 @@ def surreal_sessions(root, schema, queries):
                 **owner.settings(),
                 "version": owner.db.version(),
                 "packages": packages,
-                "lastpoint": "lastpoint_per_host",
+                "lastpoint": owner.FORMS["lastpoint"][0],
             },
         )
 

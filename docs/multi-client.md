@@ -264,7 +264,7 @@ MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with duck
 MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with 'surrealdb[embedded]==3.0.0' python -I experiments/multi_client_ts.py --backend surrealdb_embedded --clients 1 2 4
 ```
 
-Embedded SurrealDB uses one SDK handle for all client threads. Calls can serialize. The `lastpoint` rewrite requests the latest reading separately for each host. The state check scans every record because appended rows can have generated IDs outside the numeric range used during loading.
+Embedded SurrealDB uses one SDK handle for all client threads. Calls can serialize. The pilot’s `lastpoint_correlated` query selects the latest reading for each host in one statement. The single-client lane’s separate requests per host can span an append. The state check scans every record because appended rows can have generated IDs outside the numeric range used during loading.
 
 The default append check allows out-of-order commits. Add `--ordered` to any command to run the ordered check alone. At each timestamp one client appends a batch and the writer rotates. The other clients each read all table counts in one statement. The counts must match either the previous or the new state (`before` or `after` in the trace). Once the requests finish, every client checks all table digests against the committed data up to that timestamp before the next batch can start. The trace marks each successful check with `checkpoint_verified`.
 

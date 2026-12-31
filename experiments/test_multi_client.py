@@ -58,6 +58,16 @@ def test_matrix_matches_kit_deployments():
         ("table", "OLAP", "duckdb"): "TPC-H Q1-Q22 (stand-in and SF1)",
         ("table", "OLAP", "humemdb"): "TPC-H Q1-Q22 (stand-in and SF1)",
         ("table", "OLAP", "postgresql"): "TPC-H Q1-Q22 (stand-in and SF1)",
+        (
+            "lifecycle",
+            "steady state",
+            "sqlite",
+        ): "point reads during changes (smoke), rotating insert, update and delete",
+        (
+            "lifecycle",
+            "steady state",
+            "humemdb",
+        ): "point reads during changes (smoke), rotating insert, update and delete",
         ("graph", "OLTP", "humemdb"): "G01-G05 (micro)",
         ("graph", "OLTP", "ladybugdb"): "G01-G05 (micro)",
         ("graph", "OLAP", "humemdb"): "G06-G09 (micro)",
@@ -87,6 +97,10 @@ def test_matrix_matches_kit_deployments():
         ): "time windows on fixed and changing data (stand-in), disjoint and ordered append steps",
     }
     for r in rows:
+        if r["lane"] == "lifecycle" and r["backend"] in {"sqlite", "humemdb"}:
+            assert r["client_model"] == "threads, independent sessions"
+            assert r["missing_concurrent_path"] == "competing writers"
+            assert r["restriction"] == "one writer at a time"
         if (r["lane"], r["suite"], r["backend"]) == ("table", "OLTP", "postgresql"):
             assert r["client_model"] == "processes by default, threads for the TPC-C pilot, independent sessions"
         if (r["lane"], r["suite"], r["backend"]) in {
@@ -136,7 +150,16 @@ def test_matrix_matches_kit_deployments():
     assert all("threads" in r["client_model"] for r in rows if r["lane"] == "kv" and r["backend"] == "arcadedb")
     assert all("processes" in r["client_model"] for r in rows if r["lane"] == "kv" and r["backend"] == "redis")
     writers = [r for r in rows if r["backend"] == "humemdb" and r["concurrent_writes"]]
-    assert {r["lane"] for r in writers} == {"table", "document", "kv", "ts", "vector", "text", "cross_model"}
+    assert {r["lane"] for r in writers} == {
+        "table",
+        "document",
+        "kv",
+        "ts",
+        "vector",
+        "text",
+        "cross_model",
+        "lifecycle",
+    }
     assert all(r["restriction"] == "one writer at a time" for r in writers)
     repeat = [r for r in rows if r["backend"].endswith("_nogav") and r["suite"] == "OLTP"]
     assert repeat and all(r["inapplicable"] == "writes" and "G10" not in r["missing_concurrent_path"] for r in repeat)

@@ -141,6 +141,7 @@ def matrix():
                     writes = "disjoint add, replace, delete"
                     missing = "visibility during writes"
                 document = lane == "document" and suite == "OLAP" and backend in ("humemdb", "sqlite")
+                document_oltp = lane == "document" and suite == "OLTP" and backend in ("humemdb", "sqlite")
                 if document:
                     reads, missing = "D08-D19 (synthetic)", ""
                 interactive = lane == "graph_snb" and backend in ("humemdb", "ladybugdb")
@@ -199,7 +200,8 @@ def matrix():
                     writes = "disjoint T09-T11"
                     missing = "visibility during writes"
                     checked = f"aligned T01-T07 (synthetic), {writes}"
-                elif (lane, suite, backend) == ("document", "OLTP", "sqlite"):
+                elif document_oltp:
+                    writes, missing = "D04a, D04b, D05, D06 (synthetic)", "same-field races and other writes"
                     checked = "D01, disjoint D04a and D06, disjoint and hot D04b and D05"
                 yield {
                     "lane": lane,
@@ -215,7 +217,7 @@ def matrix():
                     "client_model": "threads, shared handle"
                     if arcade_ts and backend in ARCADE_TS
                     else "processes by default, threads for the pilot, independent sessions"
-                    if lane == "kv" and backend in ARCADE_TS_SERVER
+                    if (lane == "kv" and backend in ARCADE_TS_SERVER) or document_oltp
                     else (
                         {"duckdb": "threads, independent cursors", "surrealdb_embedded": "threads, shared handle"}.get(
                             backend, "threads, independent sessions"

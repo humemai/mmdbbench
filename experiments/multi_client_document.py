@@ -1,4 +1,4 @@
-"""Untimed SQLite document checks with independent clients on one shared store."""
+"""Untimed embedded document checks with independent clients on one shared store."""
 
 import argparse
 from contextlib import contextmanager
@@ -10,13 +10,17 @@ import sys
 import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import humemdb_pin  # noqa: E402
 import multi_client as driver  # noqa: E402
 import sqlite_pin  # noqa: E402
 
-SQLite = driver.small_pass.registry("document")["sqlite"]
+ENGINES = driver.small_pass.registry("document")
 import document_cells as cells  # noqa: E402
 import document_data as data  # noqa: E402
 import table_engines  # noqa: E402
+
+
+VERSIONS = {"sqlite": sqlite_pin.VERSION, "humemdb": humemdb_pin.VERSION}
 
 
 def fixture(root):
@@ -116,18 +120,28 @@ class Session:
         cells.call(self.eng, self.cell.lower(), self.cell, op)
 
 
-def store(root, directory, cell, prefixes):
-    import sqlean
-
-    if sqlean.sqlite_version != sqlite_pin.VERSION:
-        raise RuntimeError(f"expected SQLite {sqlite_pin.VERSION}, got {sqlean.sqlite_version}")
-    SQLite(durability="bounded").load(root, directory)
+def store(root, directory, cell, prefixes, backend="sqlite"):
+    if backend == "sqlite":
+        import sqlean as binding
+    elif backend == "humemdb":
+        import humemdb as binding
+    else:
+        raise ValueError(f"unknown document backend {backend}")
+    if binding.sqlite_version != sqlite_pin.VERSION:
+        raise RuntimeError(f"expected SQLite {sqlite_pin.VERSION}, got {binding.sqlite_version}")
+    engine = ENGINES[backend]
+    loader = engine(durability="bounded")
+    try:
+        loader.load(root, directory)
+    finally:
+        loader.close()
 
     @contextmanager
     def connect():
-        eng = SQLite(durability="bounded")
+        eng = engine(durability="bounded")
         eng.path = str(directory / eng.FILE)
-        eng.BUSY_TIMEOUT_S = driver.DEADLINE
+        if backend == "sqlite":
+            eng.BUSY_TIMEOUT_S = driver.DEADLINE
         try:
             eng.client_connect(cell != "D01")
             settings = eng.settings()
@@ -136,8 +150,9 @@ def store(root, directory, cell, prefixes):
                 settings["journal_mode"] != "WAL"
                 or settings["synchronous"] != "NORMAL"
                 or timeout != driver.DEADLINE * 1000
+                or eng.version() != f"{backend} {VERSIONS[backend]}"
             ):
-                raise RuntimeError(f"unexpected SQLite settings {settings}, busy_timeout={timeout}")
+                raise RuntimeError(f"unexpected {eng.version()} settings {settings}, busy_timeout={timeout}")
             yield Session(eng, cell, prefixes), eng.cx
         finally:
             eng.close()
@@ -145,17 +160,19 @@ def store(root, directory, cell, prefixes):
     return connect
 
 
-def pilot(clients):
+def pilot(clients, backend="sqlite"):
     if clients not in driver.COUNTS:
         raise ValueError(f"client count must be one of {driver.COUNTS}")
     with tempfile.TemporaryDirectory(dir="/tmp") as temp:
         root = Path(temp) / "data"
         works, absent = fixture(root)
         for cell, mode, initial, streams, expected, prefixes in plans(works, absent, clients):
-            connect = store(root, Path(temp) / f"{cell}-{mode}", cell, prefixes)
+            connect = store(root, Path(temp) / f"{cell}-{mode}", cell, prefixes, backend)
             result = driver.run_trial(connect, mode, initial, streams, expected)
             yield {
-                "backend": "sqlite",
+                "backend": backend,
+                "version": VERSIONS[backend],
+                "sqlite_version": sqlite_pin.VERSION,
                 "lane": "document",
                 "cell": cell,
                 "client_model": "one thread per connection",
@@ -166,12 +183,13 @@ def pilot(clients):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--backend", choices=VERSIONS, default="sqlite")
     parser.add_argument("--clients", type=int, choices=driver.COUNTS, nargs="+", default=driver.COUNTS)
     args = parser.parse_args()
     table_engines.install_term_handlers()
     ok = True
     for count in args.clients:
-        for result in pilot(count):
+        for result in pilot(count, args.backend):
             print(json.dumps(result), flush=True)
             ok &= result["ok"]
     return 0 if ok else 1

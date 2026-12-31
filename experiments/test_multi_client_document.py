@@ -1,4 +1,4 @@
-"""Exercise SQLite document operations through independent clients on the same store."""
+"""Exercise embedded document operations through independent clients on the same store."""
 
 from pathlib import Path
 import sys
@@ -10,8 +10,9 @@ import multi_client_document as doc  # noqa: E402
 
 
 @pytest.mark.parametrize("count", doc.driver.COUNTS)
-def test_document_clients(count):
-    results = list(doc.pilot(count))
+@pytest.mark.parametrize("backend", doc.VERSIONS)
+def test_document_clients(count, backend):
+    results = list(doc.pilot(count, backend))
     assert [(r["cell"], r["mode"]) for r in results] == [
         ("D01", "read"),
         ("D04a", "disjoint"),
@@ -22,6 +23,7 @@ def test_document_clients(count):
         ("D06", "disjoint"),
     ]
     for row in results:
+        assert row["backend"] == backend
         assert row["ok"], row
         assert row["connections"] == row["final_snapshots_verified"] == count
         assert row["planned"] == row["attempted"] == row["successful"] == 16 * count
@@ -60,17 +62,18 @@ def test_upsert_inserts_and_updates(tmp_path):
             assert expected[key] == doc.canonical(want)
 
 
-def test_unrelated_change_fails_final_check(tmp_path, monkeypatch):
+@pytest.mark.parametrize("backend", doc.VERSIONS)
+def test_unrelated_change_fails_final_check(tmp_path, monkeypatch, backend):
     works, absent = doc.fixture(tmp_path)
     cell, mode, initial, streams, expected, prefixes = next(p for p in doc.plans(works, absent, 2) if p[0] == "D04a")
-    connect = doc.store(tmp_path, tmp_path / "store", cell, prefixes)
-    update = doc.SQLite.d04a
+    connect = doc.store(tmp_path, tmp_path / "store", cell, prefixes, backend)
+    update = doc.ENGINES[backend].d04a
 
     def corrupt(eng, key, status, count):
         update(eng, key, status, count)
         eng.cx.execute("UPDATE works SET doc = json_remove(doc, '$.title') WHERE id = ?", (key,))
 
-    monkeypatch.setattr(doc.SQLite, "d04a", corrupt)
+    monkeypatch.setattr(doc.ENGINES[backend], "d04a", corrupt)
     result = doc.driver.run_trial(connect, mode, initial, streams, expected)
     assert not result["ok"]
     assert result["successful"] == 32
@@ -92,3 +95,11 @@ def test_busy_writer_is_not_retried(tmp_path, monkeypatch):
         assert result["final_snapshots_verified"] == 0
         blocker.eng.rollback()
         assert doc.driver.snapshot(blocker) == initial
+
+
+@pytest.mark.parametrize("backend", doc.VERSIONS)
+def test_wrong_release_fails_before_requests(monkeypatch, backend):
+    monkeypatch.setitem(doc.VERSIONS, backend, "wrong")
+    row = next(doc.pilot(1, backend))
+    assert not row["ok"] and not row["attempted"]
+    assert "unexpected" in row["errors"][0]

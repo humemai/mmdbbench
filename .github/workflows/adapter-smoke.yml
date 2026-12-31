@@ -129,7 +129,23 @@ jobs:
         if: ${{ matrix.pull_image != '' }}
         env:
           IMAGE: ${{ matrix.pull_image }}
-        run: for i in $IMAGE; do docker pull "$i"; done
+        shell: bash
+        run: |
+          set -euo pipefail
+          read -ra images <<< "$IMAGE"
+          for image in "${images[@]}"; do
+            for attempt in 1 2 3; do
+              if docker pull "$image"; then
+                break
+              else
+                rc=$?
+              fi
+              if (( attempt == 3 )); then
+                exit "$rc"
+              fi
+              sleep 5
+            done
+          done
 
       # An image of this repository (MongoDB with mongot, used by the vector, text search and cross-model jobs; `BUILD` of the engine class in adapter_ci.py): both images it starts from are pinned by digest in the Dockerfile. The build takes 15 to 25 s, less than a shared artifact would cost to move, so each job builds its own.
       - name: Build the image

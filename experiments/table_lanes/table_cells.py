@@ -882,6 +882,7 @@ def run_envelope(
     `cache_drop_*`, and a cell whose drop failed runs no queries (outcome `cache drop failed`). The lifecycle lane has its own cold reopen and passes False."""
     row = dict(cell)
     row.update(harness=harness or core.HARNESS, ts_utc=core.now_utc(), pid=os.getpid(), **hostjob.cell_fields())
+    row.pop("driver_budget_rechecked", None)  # a cell that is an earlier result must not carry its check into this run
     row["budget_shared"] = False  # until the live check below proves it, so a run that ends early claims nothing
     try:
         allocation = cell_budget.driver_fields()

@@ -97,6 +97,7 @@ def base_row(arm, ds_id, rep, mode, extra):
         "scale": spec.size if not extra.get("smoke") else "smoke",
         "workload": scoped.WORKLOADS.get(spec.scope, WORKLOAD),
         "durability_class": "-",
+        "budget_shared": False,  # until the live check proves it, so a row written for a run that ended early claims nothing
         **hostjob.cell_fields(),  # the cell's cores and CPU quota (mmdbbench#754)
         "cell_cpus": os.environ.get("VECLANE_CPUS"),  # the cpus the queue placed it on, shared with its neighbours
         "rep": rep,
@@ -402,7 +403,6 @@ def run_cell(
     cpuset = os.environ.get("VECLANE_CPUS")
     row["cpus_ok"] = (sorted(os.sched_getaffinity(0)) == sorted(parse_cpus(cpuset))) if cpuset else None
     row["started_at"] = time.time()
-    row["budget_shared"] = False  # until the live check below proves it, so a run that ends early claims nothing
     try:
         allocation = cell_budget.driver_fields(memory_key="VECLANE_MEM_LIMIT_MB")
         row.update(allocation)

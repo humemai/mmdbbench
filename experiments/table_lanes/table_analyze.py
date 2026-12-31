@@ -277,11 +277,11 @@ def verdicts(rows, classes=None, rule=None):
             fig["window_flag"] = flagged[0]["window_flag"]
             fig["lost_age_ms_max"] = max(r["lost_age_ms_max"] for r in flagged)
         cells[key] = fig
-    aa = None
+    aa, aa_clients = None, []
     for key in sorted(par):
         if key.endswith(core.AA_SUFFIX):
             orig = key[: -len(core.AA_SUFFIX)]
-            aa = dict(
+            control = dict(
                 vv.aa_control(
                     sq.runs_used(par[key], core.run_figure, rule),
                     sq.runs_used(par.get(orig, []), core.run_figure, rule),
@@ -291,7 +291,16 @@ def verdicts(rows, classes=None, rule=None):
                 cell=orig,
                 copy=key,
             )
-    return {"cells": cells, "aa": aa, "engine_versions": engine_versions(valid(rows, "parallel"))}
+            if core.is_client_cell(key):
+                aa_clients.append(control)
+            else:
+                aa = control
+    return {
+        "cells": cells,
+        "aa": aa,
+        "aa_clients": aa_clients,
+        "engine_versions": engine_versions(valid(rows, "parallel")),
+    }
 
 
 def _flag_note(c):
@@ -299,6 +308,17 @@ def _flag_note(c):
     if c.get("window_flag"):
         out += f"; {c['window_flag']} (oldest lost {c['lost_age_ms_max']:.0f} ms)"
     return out
+
+
+def aa_controls(v):
+    """Every A/A control of the verdicts `v`: the one of the cells without a client count, and one per client count."""
+    return [a for a in (v.get("aa"), *v.get("aa_clients", ())) if a]
+
+
+def aa_summary(v):
+    """The verdicts of the A/A controls in one line, for a CLI."""
+    out = (f"{a.get('verdict', 'none')}" + (f" ratio {a['ratio']:.3f}" if "ratio" in a else "") for a in aa_controls(v))
+    return ", ".join(out) or "none"
 
 
 def table(v):
@@ -317,8 +337,7 @@ def table(v):
     out = "\n".join(lines) + "\n"
     if any(tpcc.is_tpcc(cid.split("/")[-1].split("@")[0]) for cid in v["cells"]):
         out += f"\nThe `tpcc` cells: {tpcc.NOTE}.\n"
-    aa = v.get("aa")
-    if aa:
+    for aa in aa_controls(v):
         out += (
             f"\nA/A control of the pass, `{aa['cell']}` against its copy: {aa['verdict']}"
             + (
@@ -328,6 +347,6 @@ def table(v):
             )
             + "\n"
         )
-    else:
+    if not aa_controls(v):
         out += "\nA/A control of the pass: no copy run.\n"
     return out

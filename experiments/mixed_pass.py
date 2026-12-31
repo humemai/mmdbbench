@@ -104,9 +104,9 @@ class Lane:
         self.store_of_cell = store_of_cell  # (work, cell) -> the store the cell opens, None when it opens none, or None for the lane: no store check
         self.setup()
         self.cbid = {core.cell_id(c): c for c in cells}
-        aa = schedule.get("aa")
-        if aa and aa["cell"] in self.cbid:
-            self.cbid[aa["copy"]] = self.cbid[aa["cell"]]  # the A/A copy of this lane's control cell
+        for aa in core.aa_pairs(schedule):  # the A/A copies of this lane's control cells
+            if aa["cell"] in self.cbid:
+                self.cbid[aa["copy"]] = self.cbid[aa["cell"]]
 
     @property
     def seed(self):
@@ -699,9 +699,10 @@ def balance_report(queue, top=3):
     cells = sorted(queue["needed"])
     durations, classes = queue.get("durations") or {}, queue.get("classes") or None
     order = [(j["cell"], j["rep"]) for j in queue["jobs"]]
-    conflicts, imbalance, score = sq.neighbour_score(order, queue["n_workers"], durations, classes, mods or None)
+    workers = min(queue["n_workers"], len(queue["needed"]))  # no cell runs twice at once: the other workers stay idle
+    conflicts, imbalance, score = sq.neighbour_score(order, workers, durations, classes, mods or None)
     pair, beside = {}, {}  # beside[(cell, modality)]: time of the cell beside cells of that modality
-    for ci, cj, ov in sq.overlap_events(order, queue["n_workers"], durations):
+    for ci, cj, ov in sq.overlap_events(order, workers, durations):
         if ci == cj:
             continue
         pair[(ci, cj) if ci < cj else (cj, ci)] = pair.get((ci, cj) if ci < cj else (cj, ci), 0.0) + ov
@@ -712,13 +713,13 @@ def balance_report(queue, top=3):
         f"the queue file records score {queue['score']:g}"
         + ("" if abs(score - queue["score"]) <= 1e-6 * max(1.0, abs(score)) else " (they differ)")
     ]
-    alone = queue["n_workers"] == 1
+    alone = workers == 1
     needed, timed = queue["needed"], [c for c in cells if c in durations]
     hours = sum(needed[c] * durations[c] for c in timed) / 3600
     untimed = [(mods or {}).get(c, "?") for c in cells if c not in durations]
     left_out = ", ".join(f"{m} {untimed.count(m)}" for m in sorted(set(untimed)))
     lines.append(
-        f"  estimate: {hours:.1f} worker-hours at the queued runs, about {hours / queue['n_workers']:.1f} h on {queue['n_workers']} workers "
+        f"  estimate: {hours:.1f} worker-hours at the queued runs, about {hours / workers:.1f} h on {workers} workers "
         + (
             "before any replacements or historical spread top-ups"
             if queue.get("needed_spread")
@@ -894,6 +895,18 @@ def calibrate_together(lanes, cfg, log=print, exclude=None, part=None):
     needs a peak at its first limit (the lane's smaller one, else its cap); step 2 runs again, at the cap, the cells that reached the first limit or failed at it. Each run's peak is written as the run ends
     (the lane's hooks), so an interrupted calibration keeps what it measured. Returns {lane: peaks}."""
     exclude = exclude or {}
+    for ln in lanes:  # every queued cell of every lane, before the first run of any
+        out = set(exclude.get(ln.name, ()))
+        clients = [
+            c
+            for c in getattr(ln, "schedule", {}).get("needed", {})
+            if c in ln.cbid
+            and in_part(c, part)
+            and core.is_client_cell(c)
+            and c.removesuffix(core.AA_SUFFIX) not in out
+        ]
+        if clients:
+            ln.refuse_client_cells(clients)
     plans = {
         ln.name: {c: p for c, p in ln.calibration_plan(cfg, exclude.get(ln.name, ())).items() if in_part(c, part)}
         for ln in lanes
@@ -945,10 +958,6 @@ def calibrate_together(lanes, cfg, log=print, exclude=None, part=None):
             throttle_voids=False,  # a calibration run measures a memory peak: heat is recorded, never a reason
         )
 
-    for lane, plan in plans.items():  # before the first run of any lane
-        clients = [c for c in plan if core.is_client_cell(c)]
-        if clients:
-            by_name[lane].refuse_client_cells(clients)
     step1 = {lane: {c: (p["first"] or p["full"]) for c, p in plan.items()} for lane, plan in plans.items() if plan}
     for lane, plan in plans.items():
         for c, p in plan.items():

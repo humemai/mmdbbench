@@ -609,6 +609,7 @@ def record(ctx, row, reason):
 def solo_pass(ctx, cells, reps=core.N_RUNS, seed=core.SEED, log=print, check_reps=None):
     """cells: [(cell, has_form)]. Repetition-major; engine order shuffled per repetition. A `@strict` check cell runs `check_reps` times when it is given
     (the kits that register the check cell pass `core.CHECK_RUNS`). Returns the rows written."""
+    refuse_clients_beside_server(ctx, [c for c, ok in cells if ok])  # all of them, before the first run starts
     rng = random.Random(seed)
     written = []
     backends = sorted({c["backend"] for c, _ in cells})
@@ -808,6 +809,8 @@ def served_of(registry):
 def refuse_clients_beside_server(ctx, cells):
     """A QueueError for a test with a client count whose database server still has a container of its own: the server and the clients would each get the
     test's cores, twice the budget of every other test (#1065). Such a database is planned and timed once it has moved into one container (#1112)."""
+    if ctx.get("run_name") == "smoke":  # a lane's `smoke` checks that the tests work; its rows are never a result
+        return
     served = set(ctx.get("served_backends") or ())
     bad = sorted(
         core.cell_id(c)
@@ -1294,12 +1297,15 @@ def parallel_pass(ctx, schedule, cells, log=print):
     run. One cell is queued twice, the second time as its A/A copy (`aa` of the schedule), permuted with the others. A restart skips the valid runs
     already on disk."""
     cfg = queue_config(ctx)
+    # all queued cells, before anything runs: a refusal in the middle of the queue would leave the runs beside it going
+    refuse_clients_beside_server(ctx, [c for c in cells if core.cell_id(c) in schedule["needed"]])
     write_static_rows(ctx)
     row_provenance.require_known("start the pass", smoke=bool(ctx.get("no_cgroup")))
     row_provenance.refuse_mix(resume_rows(ctx), "resume the pass", current=row_provenance.harness_commit())
     cbid = {core.cell_id(c): c for c in cells}
-    if schedule.get("aa") and schedule["aa"]["cell"] in cbid:
-        cbid[schedule["aa"]["copy"]] = cbid[schedule["aa"]["cell"]]
+    for aa in core.aa_pairs(schedule):
+        if aa["cell"] in cbid:
+            cbid[aa["copy"]] = cbid[aa["cell"]]
     peaks = timed_needs(schedule, calibrate(ctx, cfg, schedule, cbid, log), ctx, cbid)
     queued, solo_only = sq.split_by_peak([c for c in schedule["needed"] if c in cbid], peaks, cfg)
     solo_only = dict(schedule.get("solo_only", {}), **solo_only)

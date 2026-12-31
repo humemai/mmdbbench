@@ -408,7 +408,9 @@ def test_a_mixed_pass_splits_into_the_one_client_cells_and_the_8_client_cells():
     for n in cr.CLIENT_COUNTS:
         cid = f"a/table/s/{cr.with_clients('point_read', n)}@-"
         assert mp.in_part(cid, "clients") and not mp.in_part(cid, "one"), cid
-    assert core.aa_cell({one: {"wall": 9}, many: {"wall": 1}}, [one, many]) == one
+    stats = [{"id": i, "rss": 100, "io_rate": 0, "cores": 1, "heat": 0, "wall": w} for i, w in ((one, 9), (many, 1))]
+    sched = core.build_schedule(stats)
+    assert sched["aa"]["cell"] == one and [a["cell"] for a in sched["aa_clients"]] == [many]
 
     class FakeLane:
         name, seed = "table", 1
@@ -584,3 +586,23 @@ def test_the_hybrid_answers_of_the_clients_are_checked():
     binds, qvecs = [{"qid": "q1", "qvec": 0, "pool": 1}], matrix[:1]
     assert tsc.check_vectors(Exact(), binds, qvecs, ids, matrix, 1, answered={0: [["a"], ["a"]]}) == (True, "")
     assert tsc.check_vectors(Exact(), binds, qvecs, ids, matrix, 1, answered={0: [["a"], ["b"]]})[0] is False
+
+
+def test_a_schedule_has_one_a_a_copy_for_each_client_count():
+    import table_core as core
+
+    def cid(workload):
+        return f"sqlite/table_oltp/s/{workload}@bounded"
+
+    walls = {"insert": 5, "read.1clients": 3, "write.1clients": 2, "read.2clients": 4, "read.4clients": 6}
+    stats = [{"id": cid(w), "rss": 100, "io_rate": 0, "cores": 1, "heat": 0, "wall": t} for w, t in walls.items()]
+    sched = core.build_schedule(stats)
+    assert sched["aa"]["cell"] == cid("insert")
+    assert [a["cell"] for a in sched["aa_clients"]] == [
+        cid("write.1clients"),
+        cid("read.2clients"),
+        cid("read.4clients"),
+    ]
+    assert all(sched["needed"][a["copy"]] == sched["needed"][a["cell"]] for a in core.aa_pairs(sched))
+    assert core.schedule_check(sched) == []
+    assert core.build_schedule(stats[1:2])["aa"] is None  # no cell without a client count, so no control of that kind

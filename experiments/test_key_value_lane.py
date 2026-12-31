@@ -1358,15 +1358,17 @@ def test_schedule_and_verdicts_over_key_value_cells(lanes):
     }  # the runs each cell needs from the shared queue (#378)
     assert all(len(rounds[core.cell_id(c)]) == core.sq.NEEDED for c in cells)
     fake = _fake_rows(cells)
+    controls = {
+        a["cell"] for a in sched["aa_clients"]
+    }  # every key-value cell names a client count: one control for 1 and one for 8
+    assert sched["aa"] is None and len(controls) == 2
     v = analyze.verdicts(
-        fake + [dict(r, aa_copy=True) for r in fake if core.cell_id(r) == sched["aa"]["cell"]], sched["classes"]
-    )  # the A/A copy is the control cell run again
-    assert (
-        v["aa"] is not None
-        and v["aa"]["verdict"] in ("PASS", "FAIL", "UNDECIDED", "NOT-DECIDABLE")
-        and v["aa"]["copy"].endswith(core.AA_SUFFIX)
-        and len(v["cells"]) == len(cells)
-    )
+        fake + [dict(r, aa_copy=True) for r in fake if core.cell_id(r) in controls], sched["classes"]
+    )  # each A/A copy is its control cell run again
+    assert v["aa"] is None and len(v["cells"]) == len(cells)
+    assert {a["cell"] for a in v["aa_clients"]} == controls
+    assert all(a["verdict"] in ("PASS", "FAIL", "UNDECIDED", "NOT-DECIDABLE") for a in v["aa_clients"])
+    assert analyze.table(v).count("A/A control of the pass, `") == 2 and analyze.aa_summary(v) != "none"
     assert "/key_value/" in analyze.table(v)
 
 

@@ -1247,3 +1247,34 @@ def test_a_client_count_is_accepted_when_the_server_and_the_clients_share_one_bu
     }
     assert core.is_client_cell(core.cell_id(cell))
     driver.refuse_clients_beside_server({"served_backends": served}, [cell])
+
+
+def test_smoke_runs_a_client_count_beside_a_server_that_has_not_moved(monkeypatch):
+    monkeypatch.setattr(core, "is_client_cell", lambda cid: True)
+    monkeypatch.setattr(driver, "CLI", "key_value_cli.py")
+    cell = {
+        "backend": "redis",
+        "lane": "key_value",
+        "scale": "s",
+        "workload": "a.4clients",
+        "durability_class": "bounded",
+    }
+    driver.refuse_clients_beside_server({"served_backends": ["redis"], "run_name": "smoke"}, [cell])
+    with pytest.raises(sq.QueueError, match="#1112"):
+        driver.refuse_clients_beside_server({"served_backends": ["redis"], "run_name": "pass"}, [cell])
+
+
+@pytest.mark.parametrize("step", ["parallel", "solo"])
+def test_a_lane_pass_refuses_before_it_starts_any_run(tmp_path, monkeypatch, step):
+    lane, cs = make_cap_lane(tmp_path, "graph", "neo4j", "a", 4)
+    lane.ctx["served_backends"] = ["neo4j"]
+    lane.ctx["queue"] = {"budget_gb": 56, "margin_mb": 100}
+    last = core.cell_id(cs[-1])  # only the last cell is refused: no run of an earlier one may start
+    monkeypatch.setattr(core, "is_client_cell", lambda cid: cid == last)
+    monkeypatch.setattr(driver, "queue_config", lambda ctx: cfg())
+    monkeypatch.setattr(driver, "Run", lambda *a, **k: pytest.fail("a run was started"))
+    with pytest.raises(sq.QueueError, match="#1112"):
+        if step == "parallel":
+            driver.parallel_pass(lane.ctx, lane.schedule, cs)
+        else:
+            driver.solo_pass(lane.ctx, [(c, True) for c in cs])

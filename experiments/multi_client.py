@@ -146,7 +146,7 @@ def restriction(lane, backend, candidate):
         "arcadedb_embedded",
         "arcadedb_embedded_native",
         "arcadedb_embedded_nogav",
-    ):
+    ) and (lane, backend) != ("lifecycle", "arcadedb"):  # there the key names the served JVM deployment
         return "one opening process, no separate writer processes"
     if backend == "surrealdb_embedded":
         return "one opening process, shared SDK handle, calls may serialize under the GIL"

@@ -619,7 +619,8 @@ def relay(child, cid, args, mask):
         if (row["ok"] or transactions or row.get("restart_verified")) and len(evidence) != checks:
             raise ValueError("missing or extra budget checks")
         # A graph query trial whose database failed to load or start sent nothing, so it may have no receipt.
-        unstarted = bool(getattr(args, "graph_suite", None) or cross) and not row["ok"] and row.get("planned") == 0
+        may_not_start = getattr(args, "graph_suite", None) or cross or lifecycle_module
+        unstarted = bool(may_not_start) and not row["ok"] and row.get("planned") == 0
         if fresh_store(args) and not evidence and not unstarted:
             raise ValueError("missing or extra budget checks")
         restarts = args.backend in RESTART or (document and args.backend in DOCUMENT_SERVERS)
@@ -683,6 +684,10 @@ def launch(args, engines, mask):
         )
     ):
         raise ValueError("the time-series pilot requires the pinned ArangoDB image")
+    if getattr(args, "cross_model", None) and any(
+        name in os.environ for name in ("KV_ARANGODB_IMAGE", "KV_SURREALDB_IMAGE", "KV_ARCADEDB_IMAGE")
+    ):
+        raise ValueError("the cross-model pilot requires the pinned server images")
     if (
         getattr(args, "text", False)
         and args.backend == "arangodb"
@@ -955,6 +960,7 @@ def main():
             or args.cross_model
             or args.graph
             or args.text
+            or _lifecycle_deployment(args)
             or args.backend in (*RESTART, *multi_client.ARCADE_KV)
         )
     ):

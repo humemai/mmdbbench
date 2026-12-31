@@ -591,7 +591,7 @@ MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with nump
 
 The packages are `arcadedb-jvm==26.12.1.post1` or `arcadedb==26.12.1.post1` (embedded JVM or native), `requests==2.34.2` (ArcadeDB served), `python-arango==8.4.0`, `surrealdb[embedded]==3.0.0` (both SurrealDB deployments), and, for the stack, `qdrant-client==1.21.0`, `neo4j==6.4.1`, and `sqlean.py==3.55.0`. The stack needs its image first: `uv run --no-project python -I experiments/composed_image.py build`.
 
-Three things differ from the lane’s single-client forms. ArangoDB sends CM07 as one AQL query, since the lane’s stream transaction holds its keys across several requests. One CM07 call before the clients start picks the form, and its increments are part of the initial state. The stack starts CM06 with `BEGIN IMMEDIATE`, because a deferred SQLite transaction that reads and then writes fails when another client commits in between.
+Three things differ from the lane’s single-client forms. ArangoDB sends CM07 as one AQL query, since the lane’s stream transaction holds its keys across several requests. One CM07 call before the clients start runs the form, and its increments are part of the initial state. There is no fallback to the update alone. The stack starts CM06 with `BEGIN IMMEDIATE`, because a deferred SQLite transaction that reads and then writes fails when another client commits in between.
 
 Conflicts are recorded and never retried. The stack’s CM10 fails by design of the stack: the three stores share no transaction, so the injected failure leaves a record without its vector. This fails the trial, as does a CM07 or CM09 conflict.
 

@@ -378,5 +378,5 @@ def pilot(backend, clients, *, cell, mode):
     if backend not in BACKENDS or clients not in driver.COUNTS or mode not in ("steady", "writers"):
         raise ValueError("unsupported lifecycle trial")
     os.environ["LIFELANE_MEM_GB"] = str(cell.memory_mib / 1024)
-    with tempfile.TemporaryDirectory(dir="/tmp") as root:
+    with tempfile.TemporaryDirectory(dir=cell.store_dir or "/tmp") as root:
         yield trial(backend, clients, Path(root), cell, mode=mode)

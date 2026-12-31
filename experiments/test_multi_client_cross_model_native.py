@@ -52,14 +52,15 @@ class Oracle:
         self.applied = seeds
 
 
-def test_cm07_takes_the_next_form_only_when_refused():
+def test_cm07_sends_one_form_and_does_not_fall_back_on_a_failure():
     fixture = type("F", (), {"params": {"CM07": [{}]}})
     oracle = Oracle()
-    method, refused = native.cm07_form(Client(), {}, fixture, oracle)
-    assert method == "cm07_update_only" and "refused" in refused and oracle.applied == [1]
+    with pytest.raises(RuntimeError, match="refused"):
+        native.cm07_form(Client(), {}, fixture, oracle)
+    assert oracle.applied is None
     client = Client()
     client.cm07_one_request = lambda binding: {"seeds": [2]}
-    assert native.cm07_form(client, {}, fixture, Oracle()) == ("cm07_one_request", None)
+    assert native.cm07_form(client, {}, fixture, oracle) == "cm07_one_request" and oracle.applied == [2]
 
 
 @pytest.mark.parametrize("op", ["read", "CM10"])

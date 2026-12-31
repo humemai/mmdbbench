@@ -109,7 +109,14 @@ def composed_rows(c):
         points += batch
         if offset is None:
             break
-    return rows_of(records, c.graph.pairs(), ((p.id, p.vector) for p in points))
+    yield from rows_of(records, c.graph.pairs(), ((p.id, p.vector) for p in points))
+    # Edges alone do not show a paper's node: one left behind by a delete, or never created.
+    nodes = {r[0] for r in c.graph.run(f"MATCH (s:{c.graph.LABEL}) RETURN s.id")}
+    ids = {r[0] for r in records}
+    for i in nodes - ids:
+        yield ("node_without_record", i), True
+    for i in ids - nodes:
+        yield ("record_without_node", i), True
 
 
 class Store:
@@ -782,23 +789,14 @@ def change_trial(run, clients, rotating):
 
 
 def cm07_form(client, records, fixture, oracle):
-    """The lane's rule: the whole operation in one transaction, and the update alone only where the database refuses that.
+    """One CM07 call before the clients start. Its increments become part of the trial's initial state.
 
-    One call before the clients start picks the form. Its increments become part of the trial's initial state."""
-    refused = None
-    forms = cells.forms_of(client, "CM07")
-    if hasattr(client, "cm07_one_request"):
-        forms = ["cm07_one_request", *forms]
-    for method in forms:
-        effort.apply(client, records.get("CM07"))
-        try:
-            seeds = list(cells.call(client, method, fixture.params["CM07"][0])["seeds"])
-        except Exception as exc:
-            refused = exc
-            continue
-        oracle.apply_cm07(seeds)
-        return method, None if refused is None else f"{type(refused).__name__}: {refused}"[:500]
-    raise refused
+    The form is the whole operation in one transaction. There is no fallback to the update alone: a refusal, a conflict, or a
+    dropped connection here fails the trial's setup."""
+    method = "cm07_one_request" if hasattr(client, "cm07_one_request") else cells.forms_of(client, "CM07")[0]
+    effort.apply(client, records.get("CM07"))
+    oracle.apply_cm07(list(cells.call(client, method, fixture.params["CM07"][0])["seeds"]))
+    return method
 
 
 def transaction_trial(run, clients, op):
@@ -808,7 +806,7 @@ def transaction_trial(run, clients, op):
     observations = [[] for _ in range(clients)]
     gate = threading.Lock()
     trace = []
-    form = refused = None
+    form = None
     records = {}
     initial = fixture.initial
     with run.open(True) as store:
@@ -816,7 +814,7 @@ def transaction_trial(run, clients, op):
         if op == "CM07":
             with store.connect() as (client, _):
                 records = choose_effort(client, fixture)
-                form, refused = cm07_form(client, records, fixture, oracle)
+                form = cm07_form(client, records, fixture, oracle)
                 initial = linked.linked_snapshot(oracle)
                 expected = initial.copy()
 
@@ -874,7 +872,7 @@ def transaction_trial(run, clients, op):
     reopened = run.reopen(result, expected)
     extra = {"observations": observations}
     if op == "CM07":
-        extra.update(mean_recall=means, recall_floor=data.RECALL_FLOOR, form=form, first_form_refused=refused)
+        extra.update(mean_recall=means, recall_floor=data.RECALL_FLOOR, form=form)
     return finish(run, result, clients, reopened, settings, trace, **extra)
 
 
@@ -890,7 +888,7 @@ def one(backend, clients, mode, row_mode, cell):
             if mode == "changes":
                 return change_trial(run, clients, row_mode == "rotate")
             return transaction_trial(run, clients, mode)
-        except Exception as exc:
+        except (Exception, SystemExit) as exc:  # the lane's loaders exit on a short load or a failed index build
             return failed_setup(run, clients, row_mode, exc)
     finally:
         shutil.rmtree(work, ignore_errors=True)

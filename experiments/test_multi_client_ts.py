@@ -178,6 +178,28 @@ def test_ordered_failure_stops_before_next_round(monkeypatch, fault):
     json.dumps(row)
 
 
+def test_last_checkpoint_failure_survives_successful_reopen(monkeypatch, tmp_path):
+    pytest.importorskip("sqlean")
+    original = ts.driver.snapshot
+    calls = 0
+
+    def stale_once(session):
+        nonlocal calls
+        state = original(session)
+        calls += 1
+        # One initial scan, then one per append. The final reopen reads the real state.
+        settings = ts.data.PROFILES[ts.PROFILES["append"]]
+        if calls == 1 + settings["append_warm"] + settings["append_steps"]:
+            state["cpu"]["row_hash"] = "stale"
+        return state
+
+    monkeypatch.setattr(ts.driver, "snapshot", stale_once)
+    row = ts.trial(tmp_path / "changing", "sqlite", "ordered", 1)
+    assert row["reopened_verified"] and row["successful"] == row["planned"]
+    assert not row["ok"] and not row["final_snapshots_verified"]
+    assert row["trace"][-1]["checkpoint_mismatch"]["cpu"]["observed"]["row_hash"] == "stale"
+
+
 def test_checkpoint_retains_same_count_hash_mismatch_and_absent_tables():
     a, b = {"rows": 1, "row_hash": "aa"}, {"rows": 1, "row_hash": "bb"}
     assert ts.digest_diff({"cpu": a, "same": b, "missing": b}, {"cpu": b, "same": b, "extra": a}) == {

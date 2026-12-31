@@ -506,7 +506,7 @@ uv run --no-project --with sqlean.py==3.55.0 python -I experiments/multi_client_
 uv run --no-project --with humemdb==0.10.0 python -I experiments/multi_client_document.py --backend humemdb
 ```
 
-The pilot uses each engine’s document loader, indexes, and operations. Both store the JSON in SQLite. The driver checks the engine version and bundled SQLite version on each client. Each case starts with a fresh WAL store of 256 synthetic works and 32 additional keys reserved for inserts. The first work has four authors so each writer can modify a separate array position. One, two, or four threads each open an independent connection with `synchronous=NORMAL` and a five-second busy timeout. Each client issues 16 requests without retries.
+The pilot uses each engine’s document loader, indexes, and operations. Both store the JSON in SQLite. The driver checks the bundled SQLite version before each load and the engine version on each connection. Each case starts with a fresh WAL store of 256 synthetic works and 32 additional keys reserved for inserts. The first work has four authors so each writer can modify a separate array position. One, two, or four threads each open an independent connection with `synchronous=NORMAL` and a five-second busy timeout. Each client issues 16 requests without retries.
 
 - `D01` reads a seeded sample of keys and checks each returned document.
 - `D04a` updates access status and citation count on disjoint works. `D04b` changes the corresponding-author flag on disjoint works or on one shared work, with one author per client.

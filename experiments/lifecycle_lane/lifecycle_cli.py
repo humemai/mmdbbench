@@ -186,7 +186,9 @@ def cell_in_container(a, cell, image):
     rows = p(ns.work, "rows.jsonl")
     before = len(core.read_rows(rows)) if os.path.exists(rows) else 0
     rc = core._start_in_scope(ns, int(ns.mem_gb * 1024), image, [os.path.abspath(__file__), *argv])
-    if rc and (len(core.read_rows(rows)) if os.path.exists(rows) else 0) == before:
+    new = core.read_rows(rows)[before:] if os.path.exists(rows) else []
+    mine = ("backend", "workload", "durability_class")
+    if rc and not any(all(r.get(k) == cell[k] for k in mine) for r in new):
         # the container ended with its harness (out of memory, a kill): the cell still has its row
         row = dict(
             not_run_row(cell, f"the cell's container ended with exit {rc}"), outcome="error", mode="direct", role="data"

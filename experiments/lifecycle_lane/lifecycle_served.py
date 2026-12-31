@@ -27,6 +27,7 @@ import table_core  # noqa: E402
 import table_engines as tl  # noqa: E402
 import hostjob  # noqa: E402  (after `table_engines`, which puts experiments/ on the path)
 import one_container  # noqa: E402
+import cell_budget  # noqa: E402
 import vendor_memory  # noqa: E402
 
 LABEL = tl.LABEL  # the label the driver recognizes as the study's own (`table_driver.foreign_containers`); another one makes the container foreign to a mixed pass
@@ -230,6 +231,7 @@ class ChildBox:
         self.created = False
         self.kills, self.last_kill = [], {}
         self.last_start_s = self.started_at = self.start_lead_s = None
+        self.member = None
 
     @property
     def endpoint(self):
@@ -254,6 +256,9 @@ class ChildBox:
         self.launch(os.path.abspath(self.data_dir))
         returned = time.perf_counter()
         self.last_start_s, self.started_at, self.start_lead_s = returned - t, t, returned - t
+        if hostjob.DRIVER_SCOPE_ENV in os.environ:
+            # every start, not the first alone: the server that runs the work is often a restarted one. About 1 ms of the server's own start-up
+            self.member = cell_budget.scoped_pair(self.pid)["server"]
         with open(self.state_file + ".tmp", "w") as fh:
             fh.write(f"{self.server.server.pid}\n{self.server.server_log}\n")
         os.replace(self.state_file + ".tmp", self.state_file)

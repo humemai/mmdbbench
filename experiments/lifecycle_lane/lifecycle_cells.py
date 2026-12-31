@@ -23,7 +23,6 @@ import lifecycle_engines as engines  # noqa: E402
 import lifecycle_kill as kill  # noqa: E402
 import lifecycle_oracle as oracle  # noqa: E402
 import lifecycle_served as served_mod  # noqa: E402
-import cell_budget  # noqa: E402
 import table_cells as tcells  # noqa: E402
 import table_engines as tl  # noqa: E402
 import hostjob  # noqa: E402
@@ -186,12 +185,15 @@ class LifeHandle(tl.Engine):
         """A served engine whose server is a child of the harness in the test's one container (`served_mod.ChildBox`)."""
         return hasattr(self.cls, "child")
 
+    @property
+    def server_member(self):
+        """The identity of the server as `ChildBox.restart` last checked it."""
+        return getattr(self.box, "member", None)
+
     def open(self, store, run_dir, writable):
         self.root, self.store = run_dir, os.path.join(run_dir, "store")
         os.makedirs(run_dir, exist_ok=True)
         self.spawn(True)
-        if self.server_in_scope and hostjob.DRIVER_SCOPE_ENV in os.environ:
-            self.server_member = cell_budget.scoped_pair(self.box.pid)["server"]
 
     def stop(self):
         """A clean stop: the worker's close, then for a served engine the container's stop. Returns the seconds it took."""

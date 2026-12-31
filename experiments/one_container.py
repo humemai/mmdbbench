@@ -236,6 +236,29 @@ def end(cidfile, run=subprocess.run):
             print(f"docker kill {cid[:12]} did not answer within {KILL_TIMEOUT_S} s", flush=True)
 
 
+def pidfd_open(pid):
+    """A pidfd for `pid`. Some Python builds (the standalone 3.12 among them) lack `os.pidfd_open`; the syscall numbers 434 and 424 are the same on x86-64 and arm64."""
+    if hasattr(os, "pidfd_open"):
+        return os.pidfd_open(pid)
+    import ctypes
+
+    fd = ctypes.CDLL(None, use_errno=True).syscall(434, pid, 0)
+    if fd < 0:
+        e = ctypes.get_errno()
+        raise OSError(e, os.strerror(e))
+    return fd
+
+
+def pidfd_send_signal(fd, sig):
+    if hasattr(signal, "pidfd_send_signal"):
+        return signal.pidfd_send_signal(fd, sig)
+    import ctypes
+
+    if ctypes.CDLL(None, use_errno=True).syscall(424, fd, int(sig), None, 0) < 0:
+        e = ctypes.get_errno()
+        raise OSError(e, os.strerror(e))
+
+
 def _stat(pid, proc="/proc"):
     """(state, parent pid) of `pid`, or None when it is gone."""
     try:
@@ -245,9 +268,9 @@ def _stat(pid, proc="/proc"):
     return fields[0].decode(), int(fields[1])
 
 
-def _signal(pid, sig):
+def _signal(fd, sig):
     try:
-        os.kill(pid, sig)
+        pidfd_send_signal(fd, sig)
     except ProcessLookupError:
         pass
 
@@ -259,27 +282,42 @@ def kill_tree(process, timeout=60):
     that the next start needs. Returns (their pids, the `time.time()` of the server's own kill)."""
     if process.poll() is not None:
         raise RuntimeError(f"the server had ended before the kill (exit {process.returncode})")
-    tree = [process.pid]
-    _signal(process.pid, signal.SIGSTOP)
+    tree, fds = [process.pid], []
+    process.send_signal(signal.SIGSTOP)
     deadline = time.monotonic() + timeout
-    grown = True
-    while grown:
-        grown = False
-        # SIGSTOP takes effect later: a fork under way can still add a child until its parent reads as stopped
-        while any((_stat(pid) or ("Z",))[0] not in "TtZX" for pid in tree):
-            if time.monotonic() > deadline:
-                raise RuntimeError(f"processes of the server did not stop in {timeout} s")
-            time.sleep(0.001)
-        for name in os.listdir("/proc"):
-            if not name.isdigit() or int(name) in tree:
-                continue
-            stat = _stat(name)
-            if stat and stat[1] in tree:
-                _signal(int(name), signal.SIGSTOP)
+    try:
+        grown = True
+        while grown:
+            grown = False
+            # SIGSTOP takes effect later: a fork under way can still add a child until its parent reads as stopped
+            while any((_stat(pid) or ("Z",))[0] not in "TtZX" for pid in tree):
+                if time.monotonic() > deadline:
+                    raise RuntimeError(f"processes of the server did not stop in {timeout} s")
+                time.sleep(0.001)
+            for name in os.listdir("/proc"):
+                if not name.isdigit() or int(name) in tree:
+                    continue
+                stat = _stat(name)
+                if not stat or stat[1] not in tree:
+                    continue
+                # The number can be reused before a signal is sent (the container shares the host's process numbers): hold it with a pidfd and check it again
+                try:
+                    fd = pidfd_open(int(name))
+                except ProcessLookupError:
+                    continue
+                stat = _stat(name)
+                if not stat or stat[1] not in tree:
+                    os.close(fd)
+                    continue
+                fds.append(fd)
+                _signal(fd, signal.SIGSTOP)
                 tree.append(int(name))
                 grown = True
-    for pid in reversed(tree[1:]):
-        _signal(pid, signal.SIGKILL)
+        for fd in reversed(fds):
+            _signal(fd, signal.SIGKILL)
+    finally:
+        for fd in fds:
+            os.close(fd)
     killed_at = time.time()
     process.kill()
     process.wait(timeout)

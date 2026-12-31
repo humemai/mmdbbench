@@ -1008,16 +1008,28 @@ def test_the_restart_of_an_embedded_engine_starts_at_open_and_reports_the_worker
 
 
 @pytest.mark.parametrize("name,in_scope", [("redis", True), ("postgresql", True), ("sqlite", False)])
-def test_a_life_of_a_server_in_the_test_s_container_says_where_its_server_is(tmp_path, monkeypatch, name, in_scope):
+def test_a_life_of_a_server_in_the_test_s_container_says_where_its_server_is(name, in_scope):
     """The shared executor checks the budget of the driver and the server, and reads the scope's CPU and disk, from these two."""
     handle = lc.LifeHandle(name)
-    assert handle.server_in_scope is in_scope
+    assert handle.server_in_scope is in_scope and handle.server_member is None
+    handle.box = type("Box", (), {"member": {"pid": 11}})()
+    assert handle.server_member == {"pid": 11}
 
-    def spawn(create):
-        handle.box = type("Box", (), {"pid": 11})()
 
-    monkeypatch.setattr(handle, "spawn", spawn)
-    monkeypatch.setattr(lc.cell_budget, "scoped_pair", lambda pid: {"server": {"pid": pid}})
-    monkeypatch.setenv(lc.hostjob.DRIVER_SCOPE_ENV, "x.scope")
-    handle.open(None, str(tmp_path / "run"), True)
-    assert getattr(handle, "server_member", None) == ({"pid": 11} if in_scope else None)
+def test_every_start_of_a_child_server_is_checked_against_the_budget(tmp_path, monkeypatch):
+    pids = iter([11, 12])
+
+    class Engine:
+        server, server_log = None, "log"
+
+        def child(durability, mem_gb):
+            engine = Engine()
+            return engine, lambda data: setattr(engine, "server", type("P", (), {"pid": next(pids)})()), 1
+
+    monkeypatch.setattr(served.cell_budget, "scoped_pair", lambda pid: {"server": {"pid": pid}})
+    monkeypatch.setenv(served.hostjob.DRIVER_SCOPE_ENV, "x.scope")
+    box = served.ChildBox(Engine, "strict", str(tmp_path / "data"))
+    box.start()
+    assert box.member == {"pid": 11}
+    box.restart()
+    assert box.member == {"pid": 12}

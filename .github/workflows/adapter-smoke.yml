@@ -175,6 +175,8 @@ jobs:
           LANE: ${{ matrix.lane }}
           BACKENDS: ${{ matrix.backends }}
           RED: ${{ matrix.expected_red && '--expected-red' || '' }}
+          # The driver's Python runs inside the database's image (#1112). uv's own builds run on an older C library; the runner's does not (Elasticsearch).
+          UV_PYTHON_PREFERENCE: only-managed
         run: |
           set -euo pipefail
           uv run --no-project python -I experiments/adapter_ci.py run --lane "$LANE" --backend "$BACKENDS" --work "$RUNNER_TEMP/adapter-ci" $RED

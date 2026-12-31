@@ -121,7 +121,7 @@ Each row counts deployments in one suite of the [small study](../research/studie
 | `document` | OLAP | 11 | 2 | 2 |
 | `kv` | YCSB | 10 | 10 | 6 |
 | `lifecycle` | steady state | 10 | 3 | 3 |
-| `ts` | time series | 11 | 4 | 4 |
+| `ts` | time series | 11 | 5 | 5 |
 | `text` | search | 10 | 10 | 2 |
 | `graph` | OLTP | 11 | 2 | 2 |
 | `graph` | OLAP | 11 | 2 | 2 |
@@ -130,7 +130,7 @@ Each row counts deployments in one suite of the [small study](../research/studie
 | `graph_snb_bi` | SNB BI | 10 | 2 | 2 |
 | `cross_model` | linked | 10 | 1 | 1 |
 | `vector` | vector | 11 | 2 | 2 |
-| Total | | 151 | 64 | 40 |
+| Total | | 151 | 65 | 41 |
 
 The table analytics row counts the [stand-in and SF1 checks](#concurrent-table-analytics) for SQLite, PostgreSQL, HumemDB embedded, and DuckDB. The separate HumemDB HTTP checks and the PostgreSQL key-value pilot fall outside this roster.
 
@@ -261,9 +261,12 @@ SQLite and HumemDB use separate connections to the same store. DuckDB uses one c
 uv run --no-project --with sqlean.py==3.55.0 python -I experiments/multi_client_ts.py --backend sqlite --clients 1 2 4
 uv run --no-project --with humemdb==0.10.0 python -I experiments/multi_client_ts.py --backend humemdb --clients 1 2 4
 MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with duckdb==2.0.1 python -I experiments/multi_client_ts.py --backend duckdb --clients 1 2 4
+MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with 'surrealdb[embedded]==3.0.0' python -I experiments/multi_client_ts.py --backend surrealdb_embedded --clients 1 2 4
 ```
 
-The default append check allows out-of-order commits. Add `--ordered` to any command to run the ordered check alone. At each timestamp one client appends a batch and the writer rotates. The other clients each read all table counts in one SQL statement. The counts must match either the previous or the new state (`before` or `after` in the trace). Once the requests finish, every client checks all table digests against the committed data up to that timestamp before the next batch can start. The trace marks each successful check with `checkpoint_verified`.
+Embedded SurrealDB uses one SDK handle for all client threads. Calls can serialize. The `lastpoint` rewrite requests the latest reading separately for each host. The state check scans every record because appended rows can have generated IDs outside the numeric range used during loading.
+
+The default append check allows out-of-order commits. Add `--ordered` to any command to run the ordered check alone. At each timestamp one client appends a batch and the writer rotates. The other clients each read all table counts in one statement. The counts must match either the previous or the new state (`before` or `after` in the trace). Once the requests finish, every client checks all table digests against the committed data up to that timestamp before the next batch can start. The trace marks each successful check with `checkpoint_verified`.
 
 Use `--windows` instead of `--ordered` to run the query suite as each batch arrives. The queries keep the seeded hosts and metrics and move each window to include the new timestamp. Each reader runs all query types in order. A statement may see the previous state or the new one. Once an answer uniquely identifies the new state, later statements must also match it. The trace labels an answer that matches both states as `same`.
 

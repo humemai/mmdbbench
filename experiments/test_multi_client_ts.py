@@ -201,6 +201,16 @@ def test_preexisting_path_is_preserved(tmp_path):
     assert marker.read_text() == "keep"
 
 
+def test_surreal_uses_one_handle_and_checks_generated_ids(tmp_path):
+    pytest.importorskip("surrealdb")
+    pytest.importorskip("surrealdb_embedded")
+    row = ts.trial(tmp_path / "changing", ts.SURREAL, "ordered", 2)
+    assert row["ok"] and row["connections"] == 1 and row["final_snapshots_verified"] == 2
+    assert row["observed"] == row["expected"] != row["initial"] and row["reopened_verified"]
+    assert row["settings"]["sync"] == "1s"
+    assert all(t["checkpoint_verified"] for t in row["trace"])
+
+
 def test_timescale_retains_server_exit_on_load_error(monkeypatch):
     @contextmanager
     def server(root, errors, cell, **options):

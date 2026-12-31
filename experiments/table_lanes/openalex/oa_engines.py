@@ -280,7 +280,7 @@ class PostgresOA(OAEngine):
         super().__init__(cpus, mem_gb)
         import table_engines
 
-        self._pg = table_engines.PostgresEngine(cpus=cpus, mem_gb=mem_gb)
+        self._pg = table_engines.ServedPostgres(cpus=cpus, mem_gb=mem_gb)
         self.image = table_engines.PG_IMAGE
 
     def sql(self, q):

@@ -516,6 +516,8 @@ class TsPostgres(TsBase, tl.PostgresEngine):
 
         if importlib.util.find_spec("psycopg") is None:
             return "the psycopg package is not installed in this environment"
+        if cls.server_in_scope and tl.one_container.inside():
+            return None  # this process is in the image, and it has no docker
         if not shutil.which("docker"):
             return "docker is not available"
         r = subprocess.run(["docker", "image", "inspect", cls.IMAGE], capture_output=True, text=True)
@@ -559,7 +561,6 @@ class TsPostgres(TsBase, tl.PostgresEngine):
         return {"path": self.BULK_PATH, "batches": 1, "index_build_s": time.perf_counter() - t0}
 
     def load(self, data_dir, store):
-        import json
 
         os.makedirs(store, exist_ok=True)
         prep = data.prepare_batches(data.files_of(data_dir), 10_000)
@@ -579,8 +580,7 @@ class TsPostgres(TsBase, tl.PostgresEngine):
         self.cx.close()
         self.cx = None
         self.stop_server()
-        with open(os.path.join(store, "store.json"), "w") as fh:
-            json.dump({**self.golden_meta(golden), "image": self.IMAGE}, fh)
+        self.save_store(store, golden, self.IMAGE)
         return {
             "build_s": build,
             "rows": counts,

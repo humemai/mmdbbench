@@ -5,6 +5,7 @@ differs from that file is a bug in one of the two, and test_table_lanes_core.py 
 """
 
 import hashlib
+import argparse
 import json
 import math
 import mmap
@@ -355,6 +356,9 @@ def remove_server_detached(eng):
     for k, v in names.items():
         if k != "cname" and v:
             vols += [v] if isinstance(v, str) else list(v.values() if isinstance(v, dict) else v)
+    vols = [
+        v for v in vols if not os.path.isabs(v)
+    ]  # a data directory is no volume (and its path must not reach docker in pieces)
     _remove_detached([names["cname"]] if names["cname"] else [], vols)
 
 
@@ -470,7 +474,10 @@ def unanswered_form(form, outcome):
 def reopen_after_kill(entry, eng):
     """A query left its server killed for memory: every later one would be an `error` on a dead server. A supervised check ends here, and its next process skips what
     is on file and opens the engine again, as after a query over its cap."""
-    if entry.get("outcome") != "out of memory" or not os.environ.get(CAP_SLOT_ENV) or not getattr(eng, "cname", None):
+    served = getattr(eng, "cname", None) or getattr(
+        eng, "server", None
+    )  # a container, or a child in the test's container
+    if entry.get("outcome") != "out of memory" or not os.environ.get(CAP_SLOT_ENV) or not served:
         return
     remove_server_detached(types_ns(resources_of(eng, RUN_ATTRS)))
     sys.stdout.flush()
@@ -582,27 +589,49 @@ def run_step(a, argv=None):
         write_step_record(a, rc)
 
 
+def step_argv(parser, cmd, values):
+    """The command line of the lane command `cmd` with the values of the namespace `values`, where its parser takes them."""
+    sub = next(x for x in parser._actions if isinstance(x, argparse._SubParsersAction)).choices[cmd]
+    argv = [cmd]
+    for action in sub._actions:
+        value = getattr(values, action.dest, None)
+        if not action.option_strings or value in (None, False, ""):
+            continue
+        argv += [action.option_strings[0]] if value is True else [action.option_strings[0], str(value)]
+    return argv
+
+
+def smoke_step(parser, sub, cmd, here):
+    """One step of one backend in a lane's `smoke`: `here()` in this process, or, for a database in one container, the lane's command `cmd` in that container."""
+    image = one_container.image_for(sys.argv[0], sub.backend)
+    if not image:
+        return here()
+    argv = step_argv(parser, cmd, sub)
+    a = parser.parse_args(argv)
+    return _start_in_scope(a, int(a.mem_gb * 1024), image, [os.path.abspath(sys.argv[0]), *argv])
+
+
 def _exit_code(code):
     return code if code >= 0 else 128 - code  # a shell's 128 + signal
 
 
-def _step_container(a, limit, image, cidfile):
+def _step_container(a, limit, image, cidfile, argv):
     """The command and environment of a step as the one container of its test (`one_container`)."""
     import table_engines as engines
     from shared_queue import format_cpus
 
-    cpus = format_cpus(sorted(os.sched_getaffinity(0)))
+    cpus = getattr(a, "cpus", None) or format_cpus(sorted(os.sched_getaffinity(0)))  # the mask the command was given
     env = {**os.environ, STEP_LIMIT_ENV: str(limit), "TABLELANES_MEM_LIMIT_MB": str(limit)}
     ro = [p for p in (getattr(a, "data_root", None),) if p and os.path.isdir(p)]
     if getattr(a, "manifest", None):
         ro.append(os.path.dirname(os.path.abspath(a.manifest)))
     os.makedirs(a.work, exist_ok=True)
     cmd = one_container.command(
-        [sys.executable, *sys.orig_argv[1:]],
+        [sys.executable, *argv],
         image=image,
         cidfile=cidfile,
         cpus=cpus,
-        cores=hostjob.cell_cores(),
+        cores=hostjob.cores_of(cpus),
         memory_mib=limit,
         python=sys.executable,
         env=env,
@@ -625,7 +654,7 @@ def _end_step_container(cidfile):
     return state.stdout.strip() == "true"
 
 
-def _start_in_scope(a, limit, image=None):
+def _start_in_scope(a, limit, image=None, argv=None):
     """The outer process: start this command again in the step's scope (or, with `image`, in the step's container), pass a stop on to it, wait, and write the
     record when the inner one could not."""
     path = step_record_path(a)
@@ -638,7 +667,7 @@ def _start_in_scope(a, limit, image=None):
         os.remove(path)
     if image:
         cidfile = os.path.abspath(f"{path}.{os.getpid()}.cid")
-        cmd, env = _step_container(a, limit, image, cidfile)
+        cmd, env = _step_container(a, limit, image, cidfile, argv or sys.orig_argv[1:])
     else:
         cmd = step_scope_prefix(limit, f"mmdb-step-{a.cmd}-{os.getpid()}-{time.time_ns()}")
         cmd += [sys.executable, *sys.orig_argv[1:]]

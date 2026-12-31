@@ -12,10 +12,12 @@ write row through `durability_fields()`.
 
 import contextlib
 import copy
+import json
 import os
 from pathlib import Path
-import signal
+import shlex
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -693,7 +695,6 @@ def check_store_image(store, expected):
 
     A volume loaded by PostgreSQL 18 cannot be started by 19 (the data directory is per major), and a store that records no image cannot be told apart. The check runs
     before the store is cloned, and says to reload: the store is a cache of a load, never converted."""
-    import json
 
     with open(os.path.join(store, "store.json")) as fh:
         meta = json.load(fh)
@@ -721,10 +722,75 @@ def pg_memory_flags(mem_gb):
     return ("-c", f"shared_buffers={pg_size(sb)}", "-c", f"effective_cache_size={pg_size(ec)}")
 
 
+def sql_text(value):
+    """`value` as an SQL string literal (`standard_conforming_strings`, on by default)."""
+    return "'" + value.replace("'", "''") + "'"
+
+
 class VolumeStore:
     """For a PostgreSQL-based class whose server still runs in a container of its own (`_start` runs `docker run` and sets `cname`): its data is in Docker volumes."""
 
     server_in_scope = False
+
+    def _start(self, volume, data_dir=None, flags=()):
+        if data_dir:
+            raise ValueError("a server in a container of its own has no input mount: load through the client")
+        cname = f"tl-pg-{uuid.uuid4().hex[:10]}"
+        args = [
+            "docker",
+            "run",
+            *JOB_LABEL,
+            "-d",
+            "--name",
+            cname,
+            "--label",
+            LABEL,
+            "--label",
+            RUN_LABEL,
+            *hostjob.container_cpu_flags(self.cpus),
+            *memory_flags(docker_memory(self.mem_gb)),
+            "--shm-size",
+            str(PG_TABLE_SHM_BYTES),
+            "-e",
+            "POSTGRES_PASSWORD=bench",
+            "-v",
+            f"{volume}:/var/lib/postgresql",
+            "-p",
+            "127.0.0.1::5432",
+        ]
+        args += [PG_IMAGE, "postgres", *self.memory_flags(), *flags]
+        # the name is recorded before the container exists, so close() removes it however `docker run -d` ends
+        self.cname = cname
+        with term_deferred():
+            r = subprocess.run(args, capture_output=True, text=True)
+        if r.returncode:
+            raise RuntimeError("docker run failed: " + r.stderr.strip()[:300])
+        port = _sh("docker", "port", cname, "5432/tcp").stdout.split(":")[-1].strip()
+        import psycopg
+
+        self.psycopg = psycopg
+        deadline = time.time() + 600
+        while True:
+            try:
+                cx = psycopg.connect(
+                    host="127.0.0.1",
+                    port=int(port),
+                    user="postgres",
+                    password="bench",
+                    dbname="postgres",
+                    autocommit=True,
+                    connect_timeout=3,
+                )
+                break
+            except Exception:
+                if time.time() > deadline:
+                    raise RuntimeError(
+                        "postgres did not start: "
+                        + _sh("docker", "logs", "--tail", "5", cname, check=False).stderr[-300:]
+                    )
+                time.sleep(0.5)
+        self.port = int(port)
+        return cx
 
     def new_golden(self, store, prefix):
         return self._new_volume(prefix)
@@ -738,8 +804,9 @@ class VolumeStore:
         _sh("docker", "volume", "create", "--label", RUN_LABEL, vol)
         return vol
 
-    def golden_meta(self, golden):
-        return {"volume": golden}
+    def save_store(self, store, golden, image, name="store.json"):
+        with open(os.path.join(store, name), "w") as fh:
+            json.dump({"volume": golden, "image": image}, fh)
 
     def golden_info(self, golden):
         return {"volume": golden}
@@ -805,20 +872,33 @@ class PostgresEngine(Engine):
 
     # Where a data directory lives. A class whose server still runs in a container of its own overrides these with volumes (`VolumeStore`).
     def new_golden(self, store, prefix):
-        """The empty data directory (or volume) a load fills, and the mark of it in `store.json`."""
-        return self._new_data(store)
+        """The empty data directory (or volume) a load fills. A new one each time: the earlier store stands until `save_store` names this one."""
+        os.makedirs(store, exist_ok=True)
+        return tempfile.mkdtemp(prefix=PG_DATA + "-", dir=os.path.abspath(store))
 
     def new_run(self, run_dir, prefix):
-        return self._new_data(run_dir)
-
-    @staticmethod
-    def _new_data(folder):
-        path = os.path.join(os.path.abspath(folder), PG_DATA)
+        path = self._run_path(run_dir)
         os.makedirs(path, mode=0o700)
         return path
 
-    def golden_meta(self, golden):
-        return {"data": PG_DATA}
+    @staticmethod
+    def _run_path(run_dir):
+        """The data directory of one run. What an earlier start in the same folder left (it was ended at a cap) goes: its server went with it."""
+        path = os.path.join(os.path.abspath(run_dir), PG_DATA)
+        if os.path.exists(path):
+            shutil.rmtree(path)
+        return path
+
+    def save_store(self, store, golden, image, name="store.json"):
+        """Name the loaded data directory in the store's mark, in one step, then remove the directories of earlier and failed loads."""
+        kept = os.path.basename(golden)
+        mark = os.path.join(store, name)
+        with open(mark + ".tmp", "w") as fh:
+            json.dump({"data": kept, "image": image}, fh)
+        os.replace(mark + ".tmp", mark)
+        for entry in os.listdir(store):
+            if entry.startswith(PG_DATA + "-") and entry != kept:
+                shutil.rmtree(os.path.join(store, entry))
 
     def golden_info(self, golden):
         return {}  # the data is in the store folder, so its bytes are counted there
@@ -828,7 +908,7 @@ class PostgresEngine(Engine):
         meta = check_store_image(store, getattr(self, "IMAGE", None) or PG_IMAGE)
         if "data" not in meta:
             raise RuntimeError(f"the store {store} is a Docker volume of an earlier harness: reload the store")
-        run = os.path.join(os.path.abspath(run_dir), PG_DATA)
+        run = self._run_path(run_dir)
         pagecache.copytree(os.path.join(store, meta["data"]), run)
         return run
 
@@ -898,6 +978,7 @@ class PostgresEngine(Engine):
         golden = self.new_golden(store, "tl_pg_golden")
         t0 = time.time()
         memory_peak.stage("data")
+        data_dir = os.path.abspath(data_dir)  # the server reads the files: `COPY FROM` takes an absolute path only
         cx = self._start(golden, data_dir)
         cx.execute(f"CREATE DATABASE {self.DBNAME}")
         cx.close()
@@ -909,10 +990,7 @@ class PostgresEngine(Engine):
         counts = self.load_tables(cx, data_dir)
         cx.close()
         self.stop_server()
-        import json
-
-        with open(os.path.join(store, "store.json"), "w") as fh:
-            json.dump({**self.golden_meta(golden), "image": PG_IMAGE}, fh)
+        self.save_store(store, golden, PG_IMAGE)
         return {
             "build_s": time.time() - t0,
             "rows": counts,
@@ -927,11 +1005,11 @@ class PostgresEngine(Engine):
             cols = self.schema.TABLES[t]
             cx.execute(f"CREATE TABLE {t} ({', '.join(f'{c} {self.TYPES[k]}' for c, k in cols)})")
             if self.schema is tpch:
-                cx.execute(
-                    f"COPY {t} FROM PROGRAM $$sed 's/|$//' '{data_dir}/{t}.tbl'$$ WITH (FORMAT text, DELIMITER '|')"
-                )
+                program = f"sed 's/|$//' {shlex.quote(f'{data_dir}/{t}.tbl')}"
+                cx.execute(f"COPY {t} FROM PROGRAM {sql_text(program)} WITH (FORMAT text, DELIMITER '|')")
             else:  # TPC-C: no trailing delimiter, NULL is the empty field
-                cx.execute(f"COPY {t} FROM '{data_dir}/{t}.tbl' WITH (FORMAT text, DELIMITER '|', NULL '')")
+                path = sql_text(f"{data_dir}/{t}.tbl")
+                cx.execute(f"COPY {t} FROM {path} WITH (FORMAT text, DELIMITER '|', NULL '')")
             counts[t] = memory_peak.aside("check", lambda: cx.execute(f"SELECT count(*) FROM {t}").fetchone())[0]
         memory_peak.stage("index")
         for t, cols, uniq in self.schema.INDEXES:
@@ -1079,6 +1157,11 @@ from table_engine_mongodb import MongoEngine  # noqa: E402
 from table_engine_arangodb import ArangoEngine  # noqa: E402
 from table_engine_surrealdb import SurrealEngine, SurrealEmbeddedEngine  # noqa: E402
 from table_engine_humemdb import HumemDBEngine  # noqa: E402
+
+
+class ServedPostgres(VolumeStore, PostgresEngine):
+    """PostgreSQL in a container of its own, for a caller whose driver runs on the host (OpenAlex)."""
+
 
 ENGINES = {
     c.name: c

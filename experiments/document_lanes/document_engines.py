@@ -380,8 +380,7 @@ class DocPostgres(DocBase, tl.PostgresEngine):
         memory_peak.stage("check")
         cx.close()
         self.stop_server()
-        with open(os.path.join(store, "store.json"), "w") as fh:
-            json.dump({**self.golden_meta(golden), "image": tl.PG_IMAGE}, fh)
+        self.save_store(store, golden, tl.PG_IMAGE)
         return {
             "build_s": time.time() - t0,
             "rows": {"works": n},

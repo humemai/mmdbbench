@@ -1426,7 +1426,7 @@ class PGSession(SQLSession):
             last = rows[-1][0]
 
 
-class KVPostgres(KVMixin, tl.PostgresEngine):
+class KVPostgres(KVMixin, tl.VolumeStore, tl.PostgresEngine):
     """PostgreSQL in a container (`tl.PG_IMAGE`, pinned by digest), the keyed table `usertable(ycsb_key text PRIMARY KEY, field0 ... field9)` of YCSB's JDBC binding, SQL through psycopg,
     one connection per client process. The key column has the `C` collation, so that the ordered range read is byte order, the order of the oracle's keys (the image's default
     collation is a locale's). `synchronous_commit` of the class is a server flag at the start of the container (one container per run on a clone of the loaded volume), read

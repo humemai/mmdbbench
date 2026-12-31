@@ -869,8 +869,7 @@ class TextPostgres(TextMixin, tl.PostgresEngine):
             self.cx.close()
             self.cx = None
             self.stop_server()
-            with open(os.path.join(self.store_dir, self.FILE), "w") as fh:
-                json.dump({**self.golden_meta(self.golden), "image": tl.PG_IMAGE}, fh)
+            self.save_store(self.store_dir, self.golden, tl.PG_IMAGE, self.FILE)
             self._loaded = False
         super().close()
 

@@ -10,6 +10,7 @@ working), and `cell_budget.check_driver` reads the container's own scope as it r
 import json
 import os
 from pathlib import Path
+import platform
 import re
 import signal
 import subprocess
@@ -18,6 +19,8 @@ import hostjob
 import memory_peak
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+# The one file outside `experiments/` that the harness reads in a test: the published checksums of the data (`table_tpcc.check_data`).
+PUBLISHED_MANIFEST = os.path.join(os.path.dirname(HERE), "datasets", "manifest.json")
 ID_FILE_ENV = "MMDB_CONTAINER_ID_FILE"  # set in the container: the file `docker run --cidfile` wrote its full ID to
 FORWARDED = re.compile(r"^(MMDB_|HUMEMOPS_JOB$|HUMEMDB|TABLELANES_|[A-Z]*LANE[A-Z]*_|KV_|PYTHON|OMP_|OPENBLAS_|MKL_)")
 # The lane CLIs whose PostgreSQL tests run in one container. They share `table_engines.PostgresEngine`.
@@ -36,8 +39,11 @@ def image_for(cli, backend):
 def bind(source, target, *, writable=False):
     # Docker parses --mount as CSV, including the src= prefix.
     escaped = str(source).replace('"', '""')
+    destination = f"dst={target}"
+    if any(c in str(target) for c in ',"'):
+        destination = '"' + destination.replace('"', '""') + '"'
     mode = "" if writable else ",readonly"
-    return ["--mount", f'type=bind,"src={escaped}",dst={target}{mode}']
+    return ["--mount", f'type=bind,"src={escaped}",{destination}{mode}']
 
 
 def confinement(cpus, *, cores=None):
@@ -98,6 +104,8 @@ def command(argv, *, image, cidfile, cpus, memory_mib, cores, python, env, rw, r
     for p in dict.fromkeys(os.path.abspath(p) for p in readable):
         if p not in writable:
             mounts += bind(os.path.realpath(p), p)
+    if os.path.isfile(PUBLISHED_MANIFEST):
+        mounts += bind(os.path.realpath(PUBLISHED_MANIFEST), PUBLISHED_MANIFEST)
     for p in dict.fromkeys(writable):
         mounts += bind(os.path.realpath(p), p, writable=True)
     inner = {k: v for k, v in env.items() if FORWARDED.match(k)}
@@ -124,6 +132,8 @@ def command(argv, *, image, cidfile, cpus, memory_mib, cores, python, env, rw, r
         *confinement(cpus, cores=cores),
         *(("--shm-size", str(shm_bytes)) if shm_bytes else ()),
         "--network=none",
+        "--hostname",
+        platform.node(),  # a row names the host it was measured on, not the container
         "--pid=host",
         "--cgroupns=host",
         "--cidfile",
@@ -143,12 +153,15 @@ def inside():
     return ID_FILE_ENV in os.environ
 
 
-def adopt(environ=os.environ):
-    """In the container: name its own scope as the driver's, so the checks of a budget read it."""
+def adopt(environ=os.environ, cgroup="/proc/self/cgroup"):
+    """In the container: name its own cgroup as the driver's scope, so the checks of a budget read it. Docker's two drivers name it differently."""
     cid = Path(environ[ID_FILE_ENV]).read_text().strip()
     if not re.fullmatch("[0-9a-f]{64}", cid):
         raise ValueError(f"invalid container ID in {environ[ID_FILE_ENV]}")
-    environ[hostjob.DRIVER_SCOPE_ENV] = f"docker-{cid}.scope"
+    (own,) = (line[3:] for line in Path(cgroup).read_text().splitlines() if line.startswith("0::"))
+    if own.strip("/") not in [d.format(cid=cid) for d in memory_peak.DOCKER_SCOPE_DIRS]:
+        raise ValueError(f"this process is in the cgroup {own}, not in that of the container {cid}")
+    environ[hostjob.DRIVER_SCOPE_ENV] = os.path.basename(own)
 
 
 def container_id(cidfile):

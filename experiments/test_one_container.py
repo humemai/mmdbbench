@@ -1,16 +1,25 @@
 """One container for one test (humemai/mmdbbench#1112): the flags of its `docker run`, and which databases have moved into it."""
 
+import argparse
+import csv
+import importlib
 import os
+import platform
+import shlex
 import sys
+import types
 
 import pytest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [HERE, os.path.join(HERE, "table_lanes")]
 
+import cell_budget  # noqa: E402
 import hostjob  # noqa: E402
 import one_container  # noqa: E402
+import table_core as core  # noqa: E402
 import table_engines  # noqa: E402
+import table_tpcc  # noqa: E402
 
 CID = "a" * 64
 
@@ -54,14 +63,193 @@ def test_only_the_harness_variables_go_in_and_no_scope_of_the_host(tmp_path):
     assert not {"SECRET_TOKEN", "PATH", "MMDB_DRIVER_SCOPE"} & env.keys()
 
 
-def test_the_container_names_its_own_scope(tmp_path):
+@pytest.mark.parametrize(
+    "group,scope", [(f"/system.slice/docker-{CID}.scope", f"docker-{CID}.scope"), (f"/docker/{CID}", CID)]
+)
+def test_the_container_names_its_own_scope_under_either_cgroup_driver(tmp_path, group, scope):
     (tmp_path / "id").write_text(CID)
+    (tmp_path / "cgroup").write_text(f"0::{group}\n")
     env = {one_container.ID_FILE_ENV: str(tmp_path / "id")}
-    one_container.adopt(env)
-    assert env[hostjob.DRIVER_SCOPE_ENV] == f"docker-{CID}.scope"
+    one_container.adopt(env, tmp_path / "cgroup")
+    assert env[hostjob.DRIVER_SCOPE_ENV] == scope
+    (tmp_path / "cgroup").write_text("0::/system.slice/other.scope\n")
+    with pytest.raises(ValueError, match="not in that"):
+        one_container.adopt(env, tmp_path / "cgroup")
     (tmp_path / "id").write_text("short")
     with pytest.raises(ValueError):
-        one_container.adopt(env)
+        one_container.adopt(env, tmp_path / "cgroup")
+
+
+@pytest.mark.parametrize("group", [f"/system.slice/docker-{CID}.scope", f"/docker/{CID}"])
+def test_the_budget_of_a_container_is_checked_under_either_cgroup_driver(tmp_path, group):
+    proc, root = tmp_path / "proc", tmp_path / "cgroup"
+    (proc / "7").mkdir(parents=True)
+    (proc / "7" / "stat").write_text("7 (x) " + " ".join(["S", *["1"] * 25]))
+    (proc / "7" / "cgroup").write_text(f"0::{group}\n")
+    (proc / "7" / "status").write_text("Tgid:\t7\nCpus_allowed_list:\t0-1\n")
+    folder = root / group.lstrip("/")
+    folder.mkdir(parents=True)
+    files = {"cpu.max": "20000 10000", "memory.max": str(2**30), "memory.high": "max"}
+    for name, value in {**files, "memory.swap.max": "0", "memory.swap.current": "0"}.items():
+        (folder / name).write_text(value)
+    name = os.path.basename(group).removeprefix("docker-").removesuffix(".scope")
+    env = {
+        hostjob.DRIVER_SCOPE_ENV: os.path.basename(group) if group.endswith(".scope") else name,
+        hostjob.HELPER_CPUS_ENV: "0-1",
+        "TABLELANES_MEM_LIMIT_MB": "1024",
+    }
+    for parent in list(folder.parents)[: len(folder.relative_to(root).parts) - 1]:
+        for key, value in (("cpu.max", "max 10000"), ("memory.max", "max"), ("memory.high", "max")):
+            (parent / key).write_text(value)
+    assert cell_budget.check_driver(env, 7, proc, root)["group"] == group
+
+
+def test_the_container_has_the_hosts_name_and_the_published_manifest(tmp_path):
+    cmd = make(tmp_path)
+    assert cmd[cmd.index("--hostname") + 1] == platform.node()
+    assert os.path.samefile(one_container.PUBLISHED_MANIFEST, table_tpcc.MANIFEST)
+    path = one_container.PUBLISHED_MANIFEST
+    assert f'type=bind,"src={os.path.realpath(path)}",dst={path},readonly' in cmd
+
+
+def test_a_mount_destination_with_a_comma_stays_one_field(tmp_path):
+    spec = one_container.bind('/a,"b', '/a,"b')[1]
+    assert next(csv.reader([spec])) == ["type=bind", 'src=/a,"b', 'dst=/a,"b', "readonly"]
+
+
+@pytest.mark.parametrize("cls", ["KVPostgres", "ServedPostgres", "CmPostgres", "TsTimescale"])
+def test_a_class_whose_driver_runs_on_the_host_keeps_a_server_of_its_own(cls):
+    sys.path[:0] = [os.path.join(HERE, d) for d in ("key_value_lane", "cross_model_lane", "time_series_lane")]
+    modules = {
+        "KVPostgres": "key_value_engines",
+        "CmPostgres": "cross_model_engines",
+        "TsTimescale": "time_series_engines",
+    }
+    c = getattr(importlib.import_module(modules.get(cls, "table_engines")), cls)
+    assert c.server_in_scope is False and c._start is not table_engines.PostgresEngine._start
+    assert c.stop_server is table_engines.VolumeStore.stop_server
+
+
+def test_openalex_takes_the_server_of_its_own():
+    sys.path.insert(0, os.path.join(HERE, "table_lanes", "openalex"))
+    import oa_engines
+
+    assert type(oa_engines.PostgresOA()._pg) is table_engines.ServedPostgres
+
+
+def test_a_reload_keeps_the_earlier_store_until_the_new_one_is_whole(tmp_path):
+    e, store = table_engines.PostgresEngine(), str(tmp_path / "store")
+    first = e.new_golden(store, "p")
+    e.save_store(store, first, table_engines.PG_IMAGE)
+    second = e.new_golden(store, "p")
+    assert second != first and os.path.isdir(first)  # a load that fails here leaves the first one named and whole
+    e.save_store(store, second, table_engines.PG_IMAGE)
+    assert sorted(os.listdir(store)) == sorted(["store.json", os.path.basename(second)])
+
+
+def test_a_new_start_in_a_run_folder_replaces_what_an_ended_one_left(tmp_path):
+    e, store, run = table_engines.PostgresEngine(), str(tmp_path / "store"), str(tmp_path / "run")
+    golden = e.new_golden(store, "p")
+    open(os.path.join(golden, "PG_VERSION"), "w").write("19")
+    e.save_store(store, golden, table_engines.PG_IMAGE)
+    clone = e.clone_store(store, run)
+    open(os.path.join(clone, "postmaster.pid"), "w").write("1")
+    assert os.listdir(e.clone_store(store, run)) == ["PG_VERSION"]
+    assert e.new_run(run, "p") == clone and os.listdir(clone) == []
+
+
+@pytest.mark.parametrize("warehouses", [0, 1])
+def test_copy_reads_an_absolute_quoted_path(monkeypatch, tmp_path, warehouses):
+    seen, e = [], table_engines.PostgresEngine()
+    if warehouses:
+        e.schema = table_tpcc.SCHEMA
+
+    class Cx:
+        def execute(self, sql):
+            seen.append(sql)
+            return self
+
+        def fetchone(self):
+            return (0,)
+
+        def close(self):
+            pass
+
+    def stop(data, data_dir=None, flags=()):
+        seen.append(data_dir)
+        raise KeyboardInterrupt
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(e, "_start", stop)
+    with pytest.raises(KeyboardInterrupt):
+        e.load("it's data", str(tmp_path / "store"))
+    folder = seen.pop()
+    assert folder == str(tmp_path / "it's data")
+    e.load_tables(Cx(), folder)
+    copy = next(s for s in seen if s.startswith("COPY"))
+    literal = copy.split("FROM PROGRAM " if not warehouses else "FROM ", 1)[1].split(" WITH (", 1)[0]
+    value = literal[1:-1].replace("''", "'")
+    path = value if warehouses else shlex.split(value)[-1]
+    assert os.path.dirname(path) == folder
+
+
+def test_a_data_directory_is_never_handed_to_docker(monkeypatch):
+    calls = []
+    monkeypatch.setattr(core, "_remove_detached", lambda c, v: calls.append((c, v)))
+    core.remove_server_detached(types.SimpleNamespace(run_vol="/w/run/a b/pgdata", golden_vol="vol"))
+    assert calls == [([], ["vol"])]
+
+
+def test_a_query_that_lost_the_server_to_memory_ends_the_process(monkeypatch, tmp_path):
+    ended = []
+    monkeypatch.setenv(core.CAP_SLOT_ENV, str(tmp_path / "slot"))
+    monkeypatch.setattr(core, "remove_server_detached", lambda eng: None)
+    monkeypatch.setattr(core.os, "_exit", ended.append)
+    core.reopen_after_kill({"outcome": "out of memory"}, types.SimpleNamespace(server=object()))
+    assert ended == [core.OVER_CAP_EXIT]
+
+
+def step_values(tmp_path, **more):
+    return argparse.Namespace(
+        cmd="load", backend="postgresql", work=str(tmp_path), data_root=str(tmp_path), mem_gb=2, **more
+    )
+
+
+@pytest.mark.parametrize("cpus,share,cores", [("0-1", None, 2), ("0-3", "2", 2)])
+def test_a_step_runs_on_the_cpus_it_was_given(monkeypatch, tmp_path, cpus, share, cores):
+    monkeypatch.setattr(one_container, "python_paths", lambda python: [])
+    monkeypatch.delenv(hostjob.CELL_CORES_ENV, raising=False)
+    if share:
+        monkeypatch.setenv(hostjob.CELL_CORES_ENV, share)
+    cmd, _ = core._step_container(step_values(tmp_path, cpus=cpus), 2048, "img", str(tmp_path / "c.cid"), ["cli.py"])
+    after = dict(zip(cmd, cmd[1:]))
+    assert after["--cpuset-cpus"] == cpus and after["--cpu-quota"] == str(cores * hostjob.CPU_PERIOD_US)
+
+
+@pytest.mark.parametrize(
+    "lane,cli,steps",
+    [
+        ("document_lanes", "document_cli", ["load", "qualify", "capabilities"]),
+        ("time_series_lane", "time_series_cli", ["load", "qualify"]),
+        ("text_search_lane", "text_search_cli", ["load", "qualify", "capabilities", "durability"]),
+    ],
+)
+def test_a_smoke_step_of_postgresql_runs_the_lane_command_in_the_container(monkeypatch, tmp_path, lane, cli, steps):
+    sys.path.insert(0, os.path.join(HERE, lane))
+    ap = importlib.import_module(cli).parser()
+    started = []
+    monkeypatch.setattr(core, "_start_in_scope", lambda a, limit, image, argv: started.append((a, argv)) or 0)
+    monkeypatch.setattr(sys, "argv", [os.path.join(HERE, lane, cli + ".py"), "smoke"])
+    values = step_values(tmp_path, cpus="0-1", profile="smoke", config="vendor", dataset="nq", vectors=True)
+    for step in steps:
+        assert core.smoke_step(ap, values, step, lambda: pytest.fail("ran on the host")) == 0
+    assert [a.cmd for a, _ in started] == steps
+    for a, argv in started:
+        assert argv[0].endswith(cli + ".py") and a.backend == "postgresql" and a.cpus == "0-1" and a.mem_gb == 2
+    if cli == "text_search_cli":
+        assert started[0][0].vectors and started[0][0].config == "vendor"
+    values.backend = "sqlite"
+    assert core.smoke_step(ap, values, "load", lambda: 5) == 5
 
 
 @pytest.mark.parametrize("cli", one_container.POSTGRES_CLIS)

@@ -68,9 +68,11 @@ def _limits(root, group, *, child=False):
 def check(args, proc=Path("/proc"), root=Path("/sys/fs/cgroup")):
     """Return evidence only on success. Never infer the budget from the observed limits."""
     parent = _group(args.parent)
-    docker = re.fullmatch(r"/system\.slice/docker-[0-9a-f]{64}\.scope", args.parent)
+    docker = re.fullmatch(
+        r"/system\.slice/docker-[0-9a-f]{64}\.scope|/docker/[0-9a-f]{64}", args.parent
+    )  # either Docker cgroup driver
     if not docker and not re.fullmatch(r"mmdb-[\w.-]+\.(scope|slice)", parent.name):
-        raise ValueError("expected a dedicated mmdb scope or slice, or a full systemd Docker scope")
+        raise ValueError("expected a dedicated mmdb scope or slice, or the cgroup of a Docker container")
     if len(args.client) != args.clients or len(args.server) != args.servers:
         raise ValueError("missing or extra client or server processes")
     pids = args.client + args.server
@@ -134,7 +136,10 @@ def check_driver(
     """Verify the run-one process and, when supplied, a server in the same scope."""
     expected = env[hostjob.DRIVER_SCOPE_ENV]
     parent = _member(proc, pid)["group"]
-    if not expected.endswith(".scope") or Path(parent).name != expected:
+    named = expected.endswith(".scope") or re.fullmatch(
+        "[0-9a-f]{64}", expected
+    )  # the latter: Docker's cgroupfs driver
+    if not named or Path(parent).name != expected:
         raise Rejected(f"driver is in {parent}, expected {expected}")
     cpus = env[hostjob.HELPER_CPUS_ENV]
     args = argparse.Namespace(

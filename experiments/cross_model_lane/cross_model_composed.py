@@ -43,6 +43,7 @@ import cross_model_effort as ceff  # noqa: E402
 import table_engines as tl  # noqa: E402
 import hostjob  # noqa: E402
 import vendor_memory  # noqa: E402
+import time_limits  # noqa: E402
 from cross_model_engines import InjectedFailure, K  # noqa: E402
 
 BATCH = 5000
@@ -200,7 +201,7 @@ class Records:
 class QdrantVectors:
     PUBLIC = ("load", "top", "upsert", "delete", "has", "ids")
     COLLECTION = "papers"
-    INDEX_WAIT_S = 36_000  # not under the longest load limit, which ends the load from outside
+    INDEX_WAIT_S = time_limits.INDEX_WAIT_S
 
     def __init__(self, host, rest, grpc):
         from qdrant_client import QdrantClient

@@ -24,6 +24,7 @@ sys.path.insert(
 )  # experiments/: shared_queue.py (stdlib only)
 import memory_peak  # noqa: E402
 import pagecache  # noqa: E402
+import time_limits  # noqa: E402
 import hostjob  # noqa: E402
 import shared_queue as sq  # noqa: E402
 
@@ -116,10 +117,7 @@ def arm_cap(cap_s):
 CELL_LIMIT_ENV = (
     "MMDB_CELL_LIMIT_S"  # a kit or a test sets the limit of a whole cell (seconds); unset, the size's own figure below
 )
-CELL_LIMIT_S_BY_SIZE = {
-    "small": 3600,
-    "large": 36000,
-}  # one whole query cell, in seconds, equal for every engine (small decided 2026-12-20, mmdbbench#857). Large is the small figure times 10, one round factor for every lane and engine, set before any large row exists (#174, 2026-12-21).
+CELL_LIMIT_S_BY_SIZE = time_limits.CELL_LIMIT_S_BY_SIZE  # one whole query cell, in seconds, equal for every engine (small decided 2026-12-20, mmdbbench#857; large 2026-12-31, #174)
 
 
 def cell_limit_s(scale=None, size=None):
@@ -229,10 +227,7 @@ CAP_FILES = (
     ".oom",
     ".opening",
 )  # what the supervisor of a slot leaves in the work folder, removed when it ends
-LOAD_CAP_S_BY_SIZE = {
-    "small": 3600,
-    "large": 36000,
-}  # one load with its index build, in seconds, equal for every engine (small decided 2026-12-19; text search had it since 2026-12-07). Large is the small figure times 10, the same factor as the cell limit (#174, 2026-12-21); a query keeps 300 s at every size.
+LOAD_CAP_S_BY_SIZE = time_limits.LOAD_CAP_S_BY_SIZE  # one load with its index build, in seconds, equal for every engine (small decided 2026-12-19; large 2026-12-31, #174); a query keeps 300 s at every size
 RESOURCE_ATTRS = (
     "cname",
     "run_vol",

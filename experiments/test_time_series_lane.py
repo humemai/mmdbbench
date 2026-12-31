@@ -1424,7 +1424,7 @@ def test_run_ab_times_the_roster_and_checks_answers_with_two_engines():
     assert default["BACKENDS"] | default["REAL"] <= set(time_series_cli.BACKENDS)
 
 
-@pytest.mark.parametrize("profile, limit", [("small", 3600), ("large", 36000)])
+@pytest.mark.parametrize("profile, limit", [("small", 3600), ("large", 14400)])
 def test_a_timed_load_gets_the_limit_of_its_size(monkeypatch, tmp_path, profile, limit):
     """The lane has no large profile yet, so the test adds one: the limit has to follow the name."""
 

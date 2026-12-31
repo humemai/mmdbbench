@@ -262,8 +262,8 @@ def test_http_loader_uses_large_cap_only_for_setup(monkeypatch):
     monkeypatch.setattr(streams.table.driver, "_http_server", server)
     limit = streams.tc.core.load_cap_s(size="large")
     with streams.table.http_loader("store", None, limit):
-        server.assert_called_once_with("store", None, time_limit=36000)
-        connect.assert_called_once_with("url", token="token", timeout=36000)
+        server.assert_called_once_with("store", None, time_limit=14400)
+        connect.assert_called_once_with("url", token="token", timeout=14400)
 
 
 @pytest.mark.parametrize("close_stderr", [False, True])

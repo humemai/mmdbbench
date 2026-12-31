@@ -175,7 +175,7 @@ Durability of each engine of the roster, in the words of design 6.6. MongoDB Sea
 7. Duplicate tokens of a query are sent once.
 8. The write cells use copies of seeded corpus passages with a marker token (section 2), so that the scored corpus is not altered and a passage can be found by one rare token.
 9. SQLite's index step is `optimize` and DuckDB's is the pragma that builds the index; each is counted as `index_build_s`. DuckDB is flagged `stricter`.
-10. The cap of one load is 3,600 s at the small size (the time-series lane's) and 36,000 s at the large one. The cap of one write operation is 300 s.
+10. The cap of one load is 3,600 s at the small size (the time-series lane's) and 14,400 s at the large one. The cap of one write operation is 300 s.
 11. The vector oracle of T08 is exact brute force on a sample of queries and must equal the top 60 of an engine that scans as a set; an engine with an approximate index is judged by its recall of the top 60 (amendments of 2026-12-22, #881 and #928). Ties at the 60th place are broken by the id in the oracle only.
 12. The ids returned by an engine are compared as text; BEIR ids are strings.
 
@@ -191,7 +191,7 @@ Values the design left open, decided on 2026-12-07 (parameters of the code; the 
 | sample of whole sets compared, in `qualify` | 10 bindings per class | `sample` |
 | smallest match count of a T03 and a T06 binding | 20 (the smoke profile: 3) | `floor` |
 | passages inserted, batch size, T09 operations | 1,000, 100, 200 | `inserts`, `insert_batch`, `t09_ops` |
-| cap of one load | 3,600 s small, 36,000 s large | `core.LOAD_CAP_S_BY_SIZE` |
+| cap of one load | 3,600 s small, 14,400 s large | `core.LOAD_CAP_S_BY_SIZE` |
 | the BGE-base-en-v1.5 vectors | layout only, 768 dimensions; no converter in this harness (section 2) | `VECTORS`, `read_f32` |
 | client counts and throughput with N clients | one client registered | section 6 |
 | anchor run at k1 0.9 and b 0.4 with the aligned analyzer | not built (design 3.7, "a check, not a third configuration") | none |

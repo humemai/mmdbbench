@@ -50,6 +50,7 @@ if EXP not in sys.path:
     sys.path.insert(0, EXP)
 import arcadedb_build as ab  # noqa: E402
 import vendor_memory  # noqa: E402
+import time_limits  # noqa: E402
 import bounded_class as bc  # noqa: E402
 
 SAFE = re.compile(r"^[A-Za-z0-9_.\-]+$")
@@ -1884,7 +1885,7 @@ class TsArcadeServer(ArcadeTsSql, TsBase, tl.Engine):
         self.http = lean_http.LeanSession()  # the client of the served ArcadeDB arms (docs/methodology.md)
         self.http.auth = (self.USER, self.PASSWORD)
 
-    def _post(self, path, body, timeout=900):
+    def _post(self, path, body, timeout=time_limits.INDEX_WAIT_S):
         r = self.http.post(self.url_ + path, json=body, timeout=timeout)
         if r.status_code >= 300:
             raise RuntimeError(f"HTTP {r.status_code}: {r.text[:300]}")

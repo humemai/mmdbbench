@@ -8,6 +8,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # experiments/: shared_queue.py
 import shared_queue as sq  # noqa: E402
+import time_limits  # noqa: E402
 
 SEED = 20261203
 NEEDED = sq.NEEDED
@@ -16,8 +17,8 @@ SPREAD_LIMIT = sq.SPREAD_LIMIT
 # The limits of a cell are the shared ones, enforced from outside the cell by `cmd_cell` (`limits.py`): 3,600 s for the load with its index build and 3,600 s for the whole cell at the
 # small size, apart from each other (#881, #866). `RUN_CAP_S` is only the last resort of this driver, for a run that outlived its own supervisor: the whole-cell limit plus the
 # supervisor's grace and the stop wait of `stop_group`. It is never the limit of a cell, and a run it stops is `over the limit` like any other.
-RUN_CAP_S = 3600 + 10 + 120
-LARGE_RUN_CAP_S = 36_000 + 10 + 120
+RUN_CAP_S = time_limits.CELL_LIMIT_S_BY_SIZE["small"] + 10 + 120
+LARGE_RUN_CAP_S = time_limits.CELL_LIMIT_S_BY_SIZE["large"] + 10 + 120
 
 
 def run_cap(cells):

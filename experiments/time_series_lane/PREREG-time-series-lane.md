@@ -139,7 +139,7 @@ No figure here is a row of a run until its own registration says so. Nothing abo
 
 1. n per side is 5 for every cell (the design page says n=5 for every cell; the document lanes' 20 for their OLTP cells does not apply, because a load is one long run).
 2. Bindings: 5 per query type (1 for `lastpoint`), as the document lanes' 5 per read cell; windows start on a multiple of the log interval; the readings of a query are a seeded choice of the 10 cpu readings.
-3. The cap of a load is 3600 s for every engine at the small size and 36000 s at a large one; the cap of a query execution is the shared 300 s.
+3. The cap of a load is 3600 s for every engine at the small size and 14400 s at a large one; the cap of a query execution is the shared 300 s.
 4. The bulk path of each engine is its documented one (SQLite: `executemany` in one transaction, because its Python client has no loader; DuckDB: `COPY` from a CSV file), and the file is read in batches of 10,000 points, TSBS's loader default. The engine is configured in its class before the load (`bounded`, and `strict` in the check cell).
 5. The layout is denormalised, one table per measurement; indexes as in section 3.
 6. The reference is the agreement of SQLite and DuckDB with the oracle, until a PostgreSQL adapter exists.

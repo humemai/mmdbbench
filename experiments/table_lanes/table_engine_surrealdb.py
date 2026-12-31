@@ -35,6 +35,7 @@ import table_engines as tl
 import memory_peak  # noqa: E402
 import hostjob  # noqa: E402
 import surreal_common
+import time_limits
 import table_surreal_queries as sq
 import table_mongo_queries as mq
 import table_native as nat
@@ -52,7 +53,7 @@ CONFLICT_MARKS = (
     "try again",
 )  # the server's words for a write that lost the optimistic check of the storage layer: the statement rolled back and may be sent again
 CONFLICT_TRIES = 8
-INDEX_WAIT_S = 36_000  # not under the longest load limit, which ends the load from outside
+INDEX_WAIT_S = time_limits.INDEX_WAIT_S
 INDEX_POLL_S = 2.0
 
 

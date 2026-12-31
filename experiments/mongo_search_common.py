@@ -17,6 +17,7 @@ import uuid
 
 import table_engines as tl
 import hostjob  # noqa: E402  (after `table_engines`, which puts experiments/ on the path)
+import time_limits  # noqa: E402
 
 IMAGE = os.environ.get("MMDB_MONGO_SEARCH_IMAGE", "dbbench:mongo-search")
 USER, PASSWORD = (
@@ -163,7 +164,7 @@ def search_index(coll, name):
     return None
 
 
-def wait_queryable(coll, name, seconds=900):
+def wait_queryable(coll, name, seconds=time_limits.INDEX_WAIT_S):
     """Wait until `mongot` reports the search index READY and queryable (its initial sync of the collection is done). A FAILED index raises at once with the server's message."""
 
     def ready():

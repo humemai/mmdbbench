@@ -2938,7 +2938,7 @@ class LimitSeen(Exception):
 
 
 @pytest.mark.parametrize(
-    "scale, limit", [("beir_nq_small", 3600), ("cohere_text", 3600), ("beir_hotpotqa_large", 36000)]
+    "scale, limit", [("beir_nq_small", 3600), ("cohere_text", 3600), ("beir_hotpotqa_large", 14400)]
 )
 def test_a_timed_load_gets_the_limit_of_its_size(monkeypatch, scale, limit):
     def watchdog(seconds, on_fire, extra=None):
@@ -2955,7 +2955,7 @@ def test_a_timed_load_gets_the_limit_of_its_size(monkeypatch, scale, limit):
     assert f"the cap of {limit} s" in seen[0]["error"]
 
 
-@pytest.mark.parametrize("dataset, limit", [("nq", 3600), ("cohere", 3600), ("hotpotqa", 36000)])
+@pytest.mark.parametrize("dataset, limit", [("nq", 3600), ("cohere", 3600), ("hotpotqa", 14400)])
 def test_the_load_behind_the_queries_gets_the_limit_of_its_size(monkeypatch, tmp_path, dataset, limit):
     def arm(seconds):
         raise LimitSeen(seconds)
@@ -2989,4 +2989,4 @@ def test_an_untimed_check_gets_the_limit_of_its_size(monkeypatch, tmp_path, step
     for dataset in ("nq", "hotpotqa"):
         a = argparse.Namespace(work=str(tmp_path), backend="sqlite", config="aligned", dataset=dataset)
         assert getattr(text_search_cli, "cmd_" + step)(a) == 0
-    assert seen == [(step, 3600), (step, 36000)]
+    assert seen == [(step, 3600), (step, 14400)]

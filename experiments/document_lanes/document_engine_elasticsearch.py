@@ -57,13 +57,14 @@ import memory_peak  # noqa: E402
 import table_engines as tl  # noqa: E402
 import hostjob  # noqa: E402  (after `table_engines`, which puts experiments/ on the path)
 import vendor_memory  # noqa: E402
+import time_limits  # noqa: E402
 
 # server 9.6.0 by digest, the pin of the sparse and dense lanes (COMPARATORS.md)
 ES_IMAGE = os.environ.get(
     "DOCLANES_ES_IMAGE",
     "docker.elastic.co/elasticsearch/elasticsearch@sha256:ff159fe107068d95a96c377267b193194875e855fd488df289be80da1e8a2d3b",
 )
-INDEX_WAIT_S = 36_000  # not under the longest load limit, which ends the load from outside
+INDEX_WAIT_S = time_limits.INDEX_WAIT_S
 INDEX = "works"
 LOOKUP = "works_lookup_d16"
 DATA_PATH = "/usr/share/elasticsearch/data"
@@ -359,7 +360,7 @@ class DocElasticsearch(de.DocBase, tl.Engine):
             memory_peak.stage("index")  # the segment merge
             es.indices.put_settings(index=INDEX, settings={"refresh_interval": None})
             es.indices.refresh(index=INDEX)
-            es.indices.forcemerge(index=INDEX, max_num_segments=1)
+            es.options(request_timeout=INDEX_WAIT_S).indices.forcemerge(index=INDEX, max_num_segments=1)
             es.indices.flush(index=INDEX)
             memory_peak.stage("index")
             es.indices.create(
@@ -374,7 +375,7 @@ class DocElasticsearch(de.DocBase, tl.Engine):
                 raise SystemExit(
                     f"the lookup index of D16 did not take all {n} works: {str(copied.get('failures'))[:300]}"
                 )
-            es.indices.forcemerge(index=LOOKUP, max_num_segments=1)
+            es.options(request_timeout=INDEX_WAIT_S).indices.forcemerge(index=LOOKUP, max_num_segments=1)
             es.indices.flush(index=LOOKUP)
             memory_peak.stage("check")
             stored = int(es.count(index=INDEX)["count"])

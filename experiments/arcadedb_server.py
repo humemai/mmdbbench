@@ -25,6 +25,7 @@ import vendor_memory
 import lean_http
 import table_engines as tl
 import hostjob  # noqa: E402
+import time_limits  # noqa: E402
 
 IMAGE = os.environ.get(
     "TABLELANES_ARCADEDB_IMAGE", ab.image("jvm")
@@ -102,7 +103,9 @@ class ArcadeServerEngine(tl.Engine):
 
     def _http(self, path, body, method="POST", session=False, want_headers=False):
         headers = {"arcadedb-session-id": self.sid} if session and self.sid else None
-        r = self._session().request(method, self.url_ + path, json=body, headers=headers, timeout=3600)
+        r = self._session().request(
+            method, self.url_ + path, json=body, headers=headers, timeout=time_limits.INDEX_WAIT_S
+        )
         if r.status_code >= 400:
             raise HttpError(f"HTTP {r.status_code}: {r.content.decode(errors='replace')[:400]}")
         out = json.loads(r.content) if r.content.strip() else {}

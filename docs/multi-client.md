@@ -115,7 +115,7 @@ Each row counts deployments in one suite of the [small study](../research/studie
 
 | Lane | Suite | Deployments | Any concurrent path | Pilot |
 | --- | --- | ---: | ---: | ---: |
-| `table` | OLTP | 7 | 7 | 1 |
+| `table` | OLTP | 7 | 7 | 4 |
 | `table` | OLAP | 7 | 4 | 4 |
 | `document` | OLTP | 11 | 11 | 1 |
 | `document` | OLAP | 11 | 2 | 2 |
@@ -130,7 +130,7 @@ Each row counts deployments in one suite of the [small study](../research/studie
 | `graph_snb_bi` | SNB BI | 10 | 2 | 2 |
 | `cross_model` | linked | 10 | 0 | 0 |
 | `vector` | vector | 11 | 2 | 2 |
-| Total | | 151 | 58 | 30 |
+| Total | | 151 | 58 | 33 |
 
 The table analytics row counts the [stand-in and SF1 checks](#concurrent-table-analytics) for SQLite, PostgreSQL, HumemDB embedded, and DuckDB. The separate HumemDB HTTP checks and the PostgreSQL key-value pilot fall outside this roster.
 
@@ -353,7 +353,19 @@ uv run --no-project --with sqlean.py==3.55.0 python -I experiments/multi_client_
 
 The table pilot uses the same driver and the table lane’s `point_read` and `read_modify_write` statements. Each workload starts with a fresh WAL file containing 100 orders and 50 customers. One, two, or four threads each open their own connection with `synchronous=NORMAL` and a five-second busy timeout. Each client makes 16 requests. Reads use a seeded sample of order keys and check every returned row. Writers either use separate sets of 16 orders per client or all update order zero.
 
-Each transaction takes the writer lock with `BEGIN IMMEDIATE`, looks up the customer by order key, adds one to the order price, and subtracts one from the customer balance. The driver compares every order and customer against the expected state after all requests succeed. Separate tests hold the writer lock to check that each blocked client stops at its first busy response and reject the second update to check rollback of the first. The small fixture covers these two table operations. TPC-C needs a separate pilot.
+Each transaction takes the writer lock with `BEGIN IMMEDIATE`, looks up the customer by order key, adds one to the order price, and subtracts one from the customer balance. The driver compares every order and customer against the expected state after all requests succeed. Separate tests hold the writer lock to check that each blocked client stops at its first busy response and reject the second update to check rollback of the first. The small fixture covers these two table operations.
+
+### Embedded transaction mix
+
+The [transaction pilot](../experiments/multi_client_tpcc.py) runs the table lane’s five TPC-C-derived transactions at one, two, and four clients. SQLite and HumemDB use separate processes. DuckDB threads use separate cursors. SurrealDB threads share an embedded handle.
+
+```sh
+MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --with sqlean.py==3.55.0 --with numpy==2.5.5 python -I experiments/multi_client_tpcc.py --backend sqlite
+```
+
+Replace `sqlean.py==3.55.0` and `sqlite` with `humemdb==0.10.0` and `humemdb`, `duckdb==2.0.1` and `duckdb`, or `'surrealdb[embedded]==3.0.0'` and `surrealdb_embedded`. Each count gets a fresh copy of the same load. The [smoke test](../experiments/test_table_tpcc.py) uses one warehouse, 20 warm-up transactions, and 200 more. Add `--warehouses 2 --full` for cross-warehouse requests and the [lane’s full stream](../experiments/table_lanes/table_tpcc.py) of 500 warm-up and 10,000 main transactions. Both fixtures are untimed and smaller than the study sizes.
+
+The driver checks every position and expected rollback, then reopens the store to check consistency. Recognized conflicts allow up to 50 attempts per transaction. Overall retries and failures include warm-up. Counts by type cover the main stream. Any failed transaction fails the trial. Overlap describes client intervals including waits. It does not establish parallel execution inside the engine.
 
 ### Text search
 

@@ -226,7 +226,7 @@ def _one(session, x):
         delay = min(delay * 2, BACKOFF_MAX_S)
 
 
-def _client(t, opener, warm, timed, start, go, release, failed, out, cap, run_s, variants):
+def _client(t, opener, warm, timed, start, go, release, failed, out, cap, run_s, variants, interrupted=None):
     session = None
     try:
         if cap:
@@ -240,6 +240,8 @@ def _client(t, opener, warm, timed, start, go, release, failed, out, cap, run_s,
         wait_at(start, failed)  # every session is open
         warmed = []
         for x in warm:
+            if interrupted is not None and interrupted.is_set():
+                raise PeerFailed("warm-up interrupted")
             with guard():
                 warmed.append(_one(session, x[0] if variants else x)[0])
         out.put(("ready", t))
@@ -249,6 +251,8 @@ def _client(t, opener, warm, timed, start, go, release, failed, out, cap, run_s,
         deadline = t_first + run_s
         i, n = 0, len(timed)
         while n and (i < n or time.monotonic() < deadline):
+            if interrupted is not None and interrupted.is_set():
+                raise PeerFailed("driver interrupted")
             k = i % n
             x = (
                 timed[k][(i // n) % len(timed[k])] if variants else timed[k]
@@ -452,10 +456,12 @@ def run(opener, warm, timed, mode="processes", cap=False, clients=CLIENTS, run_s
         out = queue.Queue()
         start, go, release = (threading.Semaphore(0) for _ in range(3))
         failed = types.SimpleNamespace(value=0)
+        interrupted = threading.Event()
         workers = [
             threading.Thread(
                 target=_client,
                 args=(t, opener, warm_parts[t], parts[t], start, go, release, failed, out, cap, run_s, variants),
+                kwargs={"interrupted": interrupted},
             )
             for t in range(clients)
         ]
@@ -487,7 +493,18 @@ def run(opener, warm, timed, mode="processes", cap=False, clients=CLIENTS, run_s
             for t in range(clients)
         ]
     window = _Window(clients, mode, start, go, release, failed)
-    results = collect(workers, out, window.fail, window.note)  # a client that died releases the ones waiting for it
+    try:
+        results = collect(workers, out, window.fail, window.note)
+    except BaseException:
+        # A signal can interrupt the parent while clients wait at any of the three gates.
+        # Stop between operations and close thread cursors before the caller closes the shared store.
+        if mode == "threads":
+            interrupted.set()
+            window.fail()
+            for worker in workers:
+                if worker.ident is not None:
+                    worker.join()
+        raise
     errors = [results[t] for t in sorted(results) if "error" in results[t]]
     if errors:
         over = next((r for r in errors if r.get("over_cap")), None)
@@ -519,6 +536,12 @@ def run(opener, warm, timed, mode="processes", cap=False, clients=CLIENTS, run_s
         "p99_ms": percentile(lat, 0.99) if ops >= P99_MIN_OPS else None,
         "retries": sum(r["retries"] for r in results.values()),
         "per_client": [len(results[t]["lat"]) for t in range(clients)],
+        # A common driver interval includes waiting and scheduling. It does not show simultaneous execution.
+        "client_windows_overlap": (
+            max(r["t_first"] for r in results.values()) < min(r["t_last"] for r in results.values())
+            if clients > 1
+            else None
+        ),
         "answers": answers,
         "warm_answers": warm_answers,
         "runs": runs,

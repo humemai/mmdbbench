@@ -56,6 +56,50 @@ def test_every_operation_runs_and_its_answer_comes_back(mode):
     assert r["retries"] == 0 and r["ops_per_s"] > 0 and r["p99_ms"] is None
 
 
+@pytest.mark.parametrize("stage", ["open", "ready", "done"])
+def test_parent_interrupt_releases_thread_clients(monkeypatch, stage):
+    seen = []
+    original = cr._Window.note
+
+    def interrupt(self, kind, value):
+        if kind == stage:
+            raise SystemExit("stop")
+        original(self, kind, value)
+
+    class Tracked(Echo):
+        def close(self):
+            seen.append(threading.current_thread())
+
+    monkeypatch.setattr(cr._Window, "note", interrupt)
+    with pytest.raises(SystemExit, match="stop"):
+        cr.run((make, {"cls": Tracked}), [1, 2], [3, 4], "threads", clients=2, run_s=0.0)
+    assert len(seen) == 2 and not any(worker.is_alive() for worker in seen)
+
+
+def test_ordinary_failure_preserves_a_later_warm_up_wrong_answer(monkeypatch):
+    entered, failed = threading.Event(), threading.Event()
+    original = cr._Window.fail
+
+    def signal(self):
+        original(self)
+        failed.set()
+
+    class Mixed(Echo):
+        def op(self, x):
+            if x == 0:
+                assert entered.wait(5)
+                raise ValueError("first client failed")
+            if x == 1:
+                entered.set()
+                assert failed.wait(5)
+                return x
+            raise cr.WrongAnswer("second client found a wrong answer")
+
+    monkeypatch.setattr(cr._Window, "fail", signal)
+    with pytest.raises(cr.WrongAnswer, match="second client"):
+        cr.run((make, {"cls": Mixed}), [0, 1, 2, 3], [4, 5], "threads", clients=2, run_s=0.0)
+
+
 def test_the_clients_go_round_their_part_until_the_time_is_up():
     r = cr.run((make, {}), [], list(range(16)), "threads", run_s=0.2)
     assert r["ops"] > 16 and sorted(i for i, _ in r["answers"]) == list(range(16))

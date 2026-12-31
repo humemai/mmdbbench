@@ -641,7 +641,22 @@ def _pct(xs, q):
     return None if v is None else v * 1000
 
 
-def run_cell(eng, cell, row, transactions=TRANSACTIONS, warm=WARM):
+def _verified_stream(got, warm, timed, clients):
+    """Require one correct outcome at each assigned position, including deliberate rollbacks."""
+    if got["runs"] != [1] * len(timed) or got["per_client"] != [len(timed[i::clients]) for i in range(clients)]:
+        return False
+    for field, items in (("answers", timed), ("warm_answers", warm)):
+        actual = sorted((i, result[0], result[1]) for i, result in got[field])
+        expected = [
+            (i, kind, "rolled back" if params.get("rollback") else "committed")
+            for i, (kind, params) in enumerate(items)
+        ]
+        if actual != expected:
+            return False
+    return True
+
+
+def run_cell(eng, cell, row, transactions=TRANSACTIONS, warm=WARM, *, pilot=False):
     """Run the mix once with the cell's number of clients. Fills `row`, and leaves in `row["pending_check"]` what the check of the database needs. The check is not
     part of the cell: the driver runs it in a process of its own after the cell has ended (`check_store`), so it is in none of the cell's figures or limits."""
     clients = clients_of(cell["workload"])
@@ -654,6 +669,10 @@ def run_cell(eng, cell, row, transactions=TRANSACTIONS, warm=WARM):
     mode = eng.client_mode(True)
     # run_s=0: every transaction of the stream runs exactly once
     got = client_runner.run(opener(eng, mode), warm_list, timed, mode, cap=True, clients=clients, run_s=0)
+    if pilot:
+        row["per_client"] = got["per_client"]
+        row["client_windows_overlap"] = got["client_windows_overlap"]
+        row["stream_verified"] = _verified_stream(got, warm_list, timed, clients)
     answers = [a for _, a in got["answers"]]
     everything = answers + [a for _, a in got["warm_answers"]]
     delivered = {}

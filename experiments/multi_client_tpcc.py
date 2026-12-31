@@ -1,0 +1,121 @@
+"""Untimed TPC-C-derived transactions against fresh copies of the same embedded store."""
+
+import argparse
+import json
+import os
+from pathlib import Path
+import sys
+import tempfile
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import multi_client as driver  # noqa: E402
+
+ENGINES = driver.small_pass.registry("table")
+import table_engines  # noqa: E402
+import table_tpcc as tpcc  # noqa: E402
+
+BACKENDS = driver.TPCC_PILOT
+# The short mix from test_table_tpcc, or the lane's complete parameter streams.
+SHORT = (200, 20)
+
+
+def engine(backend):
+    placement = ",".join(map(str, sorted(os.sched_getaffinity(0))))
+    eng = ENGINES[backend](cpus=placement, mem_gb=2, durability="bounded")
+    eng.schema = tpcc.SCHEMA
+    return eng
+
+
+def trial(backend, store, work, warehouses, clients, full):
+    transactions, warm = (tpcc.TRANSACTIONS, tpcc.WARM) if full else SHORT
+    eng = engine(backend)
+    try:
+        eng.open(str(store), str(work), True)
+        settings_ok, bad = eng.settings_ok()
+        if not settings_ok:
+            raise ValueError(f"unexpected settings: {bad}")
+        version = eng.version()
+        settings = eng.settings()
+        durability = eng.durability_fields()
+        cell = {"workload": tpcc.workload_of(clients), "tpcc_warehouses": warehouses}
+        row = tpcc.run_cell(eng, cell, {}, transactions=transactions, warm=warm, pilot=True)
+    finally:
+        eng.close()
+
+    pending = row["pending_check"]
+    # Read the actual post-transaction store. Reopening the original load would miss every write.
+    verdict = tpcc.check_store(engine(backend), dict(pending, run_dir=str(work), run_vol=None))
+    counts = {
+        kind: {k: values[k] for k in ("count", "committed", "rolled_back", "failed", "retries")}
+        for kind, values in row["transactions"].items()
+    }
+    return {
+        "backend": backend,
+        "version": version,
+        "settings": settings,
+        "durability": durability,
+        "clients": clients,
+        "warehouses": warehouses,
+        "transactions": counts,
+        "max_tries": tpcc.MAX_TRIES,
+        "rollbacks_due": pending["rollbacks_due"],
+        "rolled_back": pending["rolled_back"],
+        "ok": row["stream_verified"] and row["failed_transactions"] == 0 and verdict["answer_ok"],
+        **verdict,
+        **{
+            key: row[key]
+            for key in (
+                "ops",
+                "warm_ops",
+                "per_client",
+                "client_mode",
+                "client_windows_overlap",
+                "isolation",
+                "stream_verified",
+                "tpcc_stream_sha256",
+                "tpcc_note",
+                "retries",
+                "failed_transactions",
+            )
+        },
+    }
+
+
+def pilot(backend, counts, *, warehouses=1, full=False):
+    if backend not in BACKENDS or warehouses not in (1, 2) or not counts or any(n not in driver.COUNTS for n in counts):
+        raise ValueError("invalid pilot configuration")
+    with tempfile.TemporaryDirectory() as temp:
+        root = Path(temp)
+        files = Path(tpcc.data_dir(temp, warehouses))
+        manifest = json.loads((files / "tpcc.json").read_text())
+        store = root / "store"
+        loader = engine(backend)
+        try:
+            loaded = loader.load(str(files), str(store))
+        finally:
+            loader.close()
+        if loaded["rows"] != {t: manifest["files"][t + ".tbl"]["rows"] for t in tpcc.TABLES}:
+            raise ValueError("incorrect load counts")
+        for clients in counts:
+            with tempfile.TemporaryDirectory(dir=root) as work:
+                row = trial(backend, store, work, warehouses, clients, full)
+            yield row
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--backend", choices=BACKENDS, required=True)
+    parser.add_argument("--clients", type=int, choices=driver.COUNTS, nargs="+", default=driver.COUNTS)
+    parser.add_argument("--warehouses", type=int, choices=(1, 2), default=1)
+    parser.add_argument("--full", action="store_true", help="Use the normal transaction count on this fixture.")
+    args = parser.parse_args()
+    table_engines.install_term_handlers()
+    ok = True
+    for row in pilot(args.backend, args.clients, warehouses=args.warehouses, full=args.full):
+        print(json.dumps(row), flush=True)
+        ok &= row["ok"]
+    return 0 if ok else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -130,12 +130,16 @@ class ArcadeServerEngine(tl.Engine):
         return tuple(v for k, v in d.items() if not k.startswith("@"))
 
     # ------------------------------------------------------------ the container
-    def _start(self, volume):
-        cname = f"tl-adb-{uuid.uuid4().hex[:10]}"
-        opts = (
+    def java_opts(self):
+        """The heap, the root password and the durability class of every server of this lane."""
+        return (
             f"-Xmx{vendor_memory.jvm_heap(self.mem_gb)} -Darcadedb.server.rootPassword={PASSWORD} "
             f"-Darcadedb.txWalFlush={self.CLASS_SETTINGS[self.durability]['txWalFlush']}"
         )
+
+    def _start(self, volume):
+        cname = f"tl-adb-{uuid.uuid4().hex[:10]}"
+        opts = self.java_opts()
         args = [
             "docker",
             "run",

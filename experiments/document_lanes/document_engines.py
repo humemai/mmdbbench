@@ -611,8 +611,20 @@ class DocArcade(DocBase, arc.ArcadeEngine):
         path = os.path.join(store, "db")
         shutil.rmtree(path, ignore_errors=True)
         db = arcadedb.create_database(path, **self._kw())
-        t0, n = time.time(), 0
+        t0 = time.time()
         memory_peak.stage("data")
+        n = self.load_documents(db, (d for _, d, _ in data.iter_docs(self.load_files(data_dir))))
+        db.close()
+        return {
+            "build_s": time.time() - t0,
+            "rows": {"works": n},
+            "indexes": self.index_plan(),
+            "ingest_path": f"`insert_many(parallel=True)` batches of 2,000 (the engine's batch insert API), `txWalFlush={self.CLASS_SETTINGS[self.durability]['txWalFlush']}` (class `{self.durability}`) set explicitly",
+        }
+
+    def load_documents(self, db, works):
+        """The type, the works and the indexes in an open database. Return the number of works."""
+        n = 0
         db.command("sql", "CREATE DOCUMENT TYPE Work")
         for prop, kind in (
             ("id", "STRING"),
@@ -623,7 +635,7 @@ class DocArcade(DocBase, arc.ArcadeEngine):
         ):
             db.command("sql", f"CREATE PROPERTY Work.{prop} {kind}")
         batch = []
-        for _, d, _ in data.iter_docs(self.load_files(data_dir)):
+        for d in works:
             batch.append(d)
             n += 1
             if len(batch) >= 2000:
@@ -638,13 +650,7 @@ class DocArcade(DocBase, arc.ArcadeEngine):
             raise SystemExit(f"stored {stored} of {n} works, the load lost records")
         memory_peak.stage("index")
         self.create_indexes(lambda sql: db.command("sql", sql))
-        db.close()
-        return {
-            "build_s": time.time() - t0,
-            "rows": {"works": n},
-            "indexes": self.index_plan(),
-            "ingest_path": f"`insert_many(parallel=True)` batches of 2,000 (the engine's batch insert API), `txWalFlush={self.CLASS_SETTINGS[self.durability]['txWalFlush']}` (class `{self.durability}`) set explicitly",
-        }
+        return n
 
     def present_ids(self, ids):
         out = []

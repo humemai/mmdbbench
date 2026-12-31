@@ -39,7 +39,10 @@ SERVED = {
 }
 # The document pilots that start the lane's server in the shared container and restart it. SurrealDB server is in RESTART.
 DOCUMENT_SERVERS = ("postgresql", "mongodb")
-DOCUMENT_PILOTS = ("surrealdb", "surrealdb_embedded", *DOCUMENT_SERVERS)
+ARCADE_DOCUMENTS = ("arcadedb_embedded", "arcadedb_embedded_native")
+# The document pilots that `multi_client_document_native` runs.
+DOCUMENT_NATIVE = ("arangodb", *ARCADE_DOCUMENTS, *ARCADE_TS)
+DOCUMENT_PILOTS = ("surrealdb", "surrealdb_embedded", *DOCUMENT_SERVERS, *DOCUMENT_NATIVE)
 MEMORY_MIB = 2048
 
 
@@ -153,7 +156,15 @@ def inside(args):
 
         pilot = multi_client_vector.served_pilot
     elif document:
-        if args.backend in DOCUMENT_SERVERS:
+        if getattr(args, "analytics", False):
+            import multi_client_document_reads
+
+            pilot = multi_client_document_reads.cell_pilot
+        elif args.backend in DOCUMENT_NATIVE:
+            import multi_client_document_native
+
+            pilot = multi_client_document_native.pilot
+        elif args.backend in DOCUMENT_SERVERS:
             import multi_client_server_document
 
             pilot = multi_client_server_document.pilot
@@ -262,6 +273,8 @@ def create_command(args, engines, mask, store=None, *, libraries=None):
         "arangodb": "python-arango",
         "arcadedb": "arcadedb",
         "arcadedb_jvm": "arcadedb-jvm",
+        "arcadedb_embedded": "arcadedb-jvm",
+        "arcadedb_embedded_native": "arcadedb",
         "arcadedb_server": "requests",
         "arcadedb_server_native": "requests",
         "pgvector": "psycopg",
@@ -292,7 +305,7 @@ def create_command(args, engines, mask, store=None, *, libraries=None):
     elif getattr(args, "text", False):
         flags = ["--text"]
     elif getattr(args, "document", False):
-        flags = ["--document"]
+        flags = ["--document", *(["--analytics"] if getattr(args, "analytics", False) else [])]
         if args.backend == "postgresql":
             mounts = ["--shm-size", str(engines.tl.PG_TABLE_SHM_BYTES)]
     elif getattr(args, "graph", False):
@@ -449,7 +462,7 @@ def relay(child, cid, args, mask):
         if args.backend in VECTOR:
             return VECTOR_MODES
         if document:
-            return multi_client.DOCUMENT_CASES
+            return (("analytics", "read"),) if getattr(args, "analytics", False) else multi_client.DOCUMENT_CASES
         if lifecycle or ts:
             return (lifecycle or ts,)
         if transactions:
@@ -569,6 +582,11 @@ def launch(args, engines, mask):
         or (args.backend == "mongodb" and "DOCLANES_MONGO_IMAGE" in os.environ)
     ):
         raise ValueError("the document pilot requires the pinned server image")
+    if getattr(args, "document", False) and (
+        (args.backend == "arangodb" and ("KV_ARANGODB_IMAGE" in os.environ or "DOCLANES_ARANGO_IMAGE" in os.environ))
+        or (args.backend in ARCADE_TS and "TABLELANES_ARCADEDB_IMAGE" in os.environ)
+    ):
+        raise ValueError("the document pilot requires the pinned server image")
     if (
         getattr(args, "text", False)
         and args.backend == "surrealdb"
@@ -674,6 +692,7 @@ def main():
             *multi_client.PILOT,
             *multi_client.CONTAINER_KV,
             *multi_client.ARCADE_KV,
+            *ARCADE_DOCUMENTS,
             "duckdb",
             "neo4j",
             "mongodb",
@@ -691,6 +710,7 @@ def main():
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--graph", action="store_true", help="check Neo4j or SurrealDB graph reads")
     group.add_argument("--document", action="store_true", help="check document reads and writes")
+    parser.add_argument("--analytics", action="store_true", help="with --document, check the D08-D19 reads instead")
     group.add_argument("--text", action="store_true", help="check SurrealDB or ArangoDB text searches and writes")
     group.add_argument(
         "--time-series",
@@ -716,6 +736,10 @@ def main():
     args = parser.parse_args()
     if args.document and args.backend not in DOCUMENT_PILOTS:
         parser.error(f"--document requires one of {', '.join(DOCUMENT_PILOTS)}")
+    if args.analytics and not args.document:
+        parser.error("--analytics requires --document")
+    if args.backend in ARCADE_DOCUMENTS and not args.document:
+        parser.error(f"{args.backend} requires --document")
     if args.backend == "mongodb" and not args.document:
         parser.error("mongodb requires --document")
     if args.graph and args.backend not in ("neo4j", "surrealdb_embedded", "surrealdb_server"):
@@ -774,7 +798,7 @@ def main():
     _, engines = multi_client.kv_modules()
     engines.tl.install_term_handlers()
     if args.inside:
-        if args.backend == "arcadedb_jvm":
+        if args.backend in ("arcadedb_jvm", "arcadedb_embedded"):
             # Keep AOT cache diagnostics off the JSON control channel through JVM shutdown.
             sys.stdout = os.fdopen(os.dup(1), "w", encoding="utf-8")
             os.dup2(2, 1)

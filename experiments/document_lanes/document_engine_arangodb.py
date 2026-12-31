@@ -224,27 +224,14 @@ class DocArango(de.DocBase, tl.Engine):
             self.sysdb.create_database(DBNAME)
             self._connect()
             col = self.db.create_collection(COLLECTION, sync=self.CLASS_SETTINGS[tl.CLASS_BOUNDED]["waitForSync"])
-            n, batch = 0, []
-            for i, d, _ in data.iter_docs(self.load_files(data_dir)):
-                d["_key"] = key_of(i)
-                batch.append(d)
-                if len(batch) >= LOAD_BATCH:
-                    self._import(col, batch)
-                    n += len(batch)
-                    batch = []
-            if batch:
-                self._import(col, batch)
-                n += len(batch)
+            n = self.import_works(col, (d for _, d, _ in data.iter_docs(self.load_files(data_dir))))
             stored = memory_peak.aside("check", col.count)
             if stored != n:
                 raise SystemExit(f"stored {stored} of {n} works, the load lost records")
             t_load = time.time() - t0
             t1 = time.time()
             memory_peak.stage("index")
-            for name, fields, _ in idx.LIST:
-                if name == "ix_authors":  # one `[*]` per persistent index: D15 is a scan
-                    continue
-                col.add_persistent_index(fields=list(fields), name=name)
+            self.create_indexes(col)
             index_s = time.time() - t1
             memory_peak.stage("check")
         finally:
@@ -264,6 +251,28 @@ class DocArango(de.DocBase, tl.Engine):
             "indexes": self.index_plan(),
             "ingest_path": f"`POST /_api/import` (the endpoint `arangoimport` uses) through `import_bulk`, batches of {LOAD_BATCH}, `waitForSync=false`, indexes after the load",
         }
+
+    def import_works(self, col, works):
+        """Every work into `col`, each under its `_key`, in batches. Return the number sent."""
+        n, batch = 0, []
+        for d in works:
+            d["_key"] = key_of(d["id"])
+            batch.append(d)
+            if len(batch) >= LOAD_BATCH:
+                self._import(col, batch)
+                n += len(batch)
+                batch = []
+        if batch:
+            self._import(col, batch)
+            n += len(batch)
+        return n
+
+    @staticmethod
+    def create_indexes(col):
+        for name, fields, _ in idx.LIST:
+            if name == "ix_authors":  # one `[*]` per persistent index: D15 is a scan
+                continue
+            col.add_persistent_index(fields=list(fields), name=name)
 
     @staticmethod
     def _import(col, batch):

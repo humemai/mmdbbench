@@ -11,6 +11,7 @@ import tempfile
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import humemdb_pin  # noqa: E402
 import multi_client as driver  # noqa: E402
+import multi_client_document as document  # noqa: E402
 import sqlite_pin  # noqa: E402
 
 ENGINES = driver.small_pass.registry("document")
@@ -135,6 +136,97 @@ def trial(root, backend, clients):
         "trace": trace,
         **result,
     }
+
+
+class EngineSession(Session):
+    """A lane engine's reads on one handle. The snapshot is every stored document, as the lane compares it."""
+
+    def __init__(self, engine, queries, scan):
+        super().__init__(engine, queries)
+        self.scan = scan
+
+    def all_rows(self):
+        count, rows = self.scan(self.engine)
+        records = [(key, document.lane_canonical(doc)) for key, doc in rows]
+        if len(records) != count:
+            raise ValueError("the scan lost records")
+        return records
+
+
+def engine_fixture(root):
+    """The synthetic works and the expected answers, computed from the input files and not by any database."""
+    root.mkdir()
+    data.write_synthetic(root, 300, 100, seed=1)
+    files = data.files_of(root, "load")
+    params, _ = data.draw_params(files, data.files_of(root, "insert"), PROFILE, log=lambda _: None)
+    works = {key: doc for key, doc, _ in data.iter_docs(files)}
+    if len(works) != params["works"]:
+        raise ValueError("duplicate document ID")
+    return works, params
+
+
+def engine_trial(root, backend, clients, works, params, cell):
+    """The D08-D19 reads on one lane engine's store, then the snapshot after a clean reopen or restart."""
+    import multi_client_document_native as native
+
+    opener, scan, version, shared = native.lane_store(backend)
+    initial = {key: document.lane_canonical(doc) for key, doc in works.items()}
+    queries, streams = read_plan(params, clients)
+    trace = []
+    result = observed = None
+
+    def session(engine):
+        return EngineSession(engine, queries, scan)
+
+    def open_store(*, create):
+        return opener(root=root, session=session, works=works, cell=cell, create=create)
+
+    try:
+        with open_store(create=True) as (connect, settings):
+            with cell.cpu_window() as cpu:
+                result = driver.run_trial(connect, "read", initial, streams, initial, shared_handle=shared, trace=trace)
+            result.update(shared_cpu=cpu, settings=settings)
+        with open_store(create=False) as (reopen, _), reopen() as (observer, _):
+            observed = driver.snapshot(observer)
+        if observed != initial:
+            result["errors"].append("reopened snapshot mismatch")
+    except Exception as exc:
+        if result is None:
+            raise
+        result["errors"].extend([f"{type(exc).__name__}: {exc}", *getattr(exc, "__notes__", ())])
+    reopened = observed == initial
+    result["ok"] = result["ok"] and not result["errors"] and result["final_snapshots_verified"] == clients
+    snapshot = {"works": len(initial), "sha256": digest(initial)}
+    return {
+        "backend": backend,
+        "version": version,
+        "lane": "document",
+        "cell": "analytics",
+        "profile": PROFILE,
+        "generator_kind": "standin",
+        "client_model": native.client_model(shared),
+        "deadline_s": driver.DEADLINE,
+        "binding_counts": {qid: len(params[qid]) for qid in cells.OLAP},
+        "answers_sha256": digest({qid: params["expected"][qid] for qid in cells.OLAP}),
+        "initial": snapshot,
+        "expected": snapshot,
+        "observed": {"works": len(observed), "sha256": digest(observed)} if observed is not None else None,
+        "reopened_verified": reopened and result["ok"],
+        "trace": trace,
+        **({} if shared else {"restart_verified": result["ok"]}),
+        **result,
+    }
+
+
+def cell_pilot(backend, clients, *, cell):
+    """One trial in the shared container, on its own fresh store."""
+    if clients not in driver.COUNTS:
+        raise ValueError(f"client count must be one of {driver.COUNTS}")
+    with tempfile.TemporaryDirectory(dir="/tmp") as temp:
+        works, params = engine_fixture(Path(temp) / "data")
+        with tempfile.TemporaryDirectory(dir=cell.store_dir or "/tmp") as work:
+            result = engine_trial(Path(work), backend, clients, works, params, cell)
+        yield result
 
 
 def pilot(clients, backend="sqlite"):

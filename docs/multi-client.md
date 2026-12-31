@@ -130,8 +130,8 @@ Each row counts deployments in one suite of the [small study](../research/studie
 | --- | --- | ---: | ---: | ---: |
 | `table` | OLTP | 7 | 7 | 5 |
 | `table` | OLAP | 7 | 7 | 7 |
-| `document` | OLTP | 11 | 11 | 6 |
-| `document` | OLAP | 11 | 2 | 2 |
+| `document` | OLTP | 11 | 11 | 11 |
+| `document` | OLAP | 11 | 11 | 11 |
 | `kv` | YCSB | 10 | 10 | 10 |
 | `lifecycle` | steady state | 10 | 3 | 3 |
 | `ts` | time series | 11 | 11 | 11 |
@@ -143,7 +143,7 @@ Each row counts deployments in one suite of the [small study](../research/studie
 | `graph_snb_bi` | SNB BI | 10 | 2 | 2 |
 | `cross_model` | linked | 10 | 1 | 1 |
 | `vector` | vector | 11 | 4 | 4 |
-| Total | | 151 | 82 | 70 |
+| Total | | 151 | 91 | 84 |
 
 The table analytics row counts the [stand-in and SF1 checks](#concurrent-table-analytics) for SQLite, PostgreSQL, HumemDB embedded, and DuckDB, and the [stand-in checks](#native-table-requests) for ArangoDB and both SurrealDB deployments. The separate HumemDB HTTP checks and the PostgreSQL key-value pilot fall outside this roster.
 
@@ -546,6 +546,8 @@ uv run --no-project --with sqlean.py==3.55.0 python -I experiments/multi_client_
 uv run --no-project --with humemdb==0.10.0 python -I experiments/multi_client_document_reads.py --backend humemdb --clients 1 2 4
 ```
 
+The other nine deployments run the same reads in the shared pilot's container, with `--analytics` added to the [document commands](#document-oltp) below. Each trial loads a fresh store with the lane's loader and indexes, computes the reference answers from the input files, and compares every stored document before and after the reads and again after a restart or reopen. These databases do not return the input text, so documents are compared by the lane's rule: an absent field equals a null one, and an integer equals a float of the same value.
+
 ### Document OLTP
 
 ```sh
@@ -570,6 +572,20 @@ MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with pymo
 ```
 
 The pilot checks the server and client versions, keeps a failed case, and exits nonzero after the others. A new connection compares every document with the state implied by the acknowledged writes, then again after a clean server restart. `MMDB_TEST_DOCUMENT_SERVERS=1` adds these runs to `experiments/test_multi_client_server_document.py`, which needs Docker and the pinned images.
+
+#### ArcadeDB and ArangoDB
+
+ArangoDB and both ArcadeDB builds, embedded and served, run the same cases in the shared pilot's container. ArangoDB uses the lane's import, indexes, and operations with `waitForSync=false`. ArcadeDB uses the lane's loader and operations with `txWalFlush=0`. Embedded client threads share one open database, because one process may open it. Documents are compared by the rule above.
+
+ArcadeDB 26.12.1 does not parse the lane's first `D04b` statement, so the pilot uses the lane's second form, as the single-client lane would: the client reads the work and writes the whole `authorships` array back. The read is outside the write's transaction, so with two or four clients on one work, this form can lose acknowledged updates. The row records the form in `settings.write_forms`.
+
+```sh
+MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with python-arango==8.4.0 python -I experiments/shared_pilot.py arangodb --document
+MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with arcadedb-jvm==26.12.1.post1 python -I experiments/shared_pilot.py arcadedb_embedded --document
+MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with arcadedb==26.12.1.post1 python -I experiments/shared_pilot.py arcadedb_embedded_native --document
+MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with requests==2.34.2 python -I experiments/shared_pilot.py arcadedb_server --document
+MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with requests==2.34.2 python -I experiments/shared_pilot.py arcadedb_server_native --document
+```
 
 #### SurrealDB
 

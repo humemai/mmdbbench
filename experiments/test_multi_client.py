@@ -75,6 +75,11 @@ def test_matrix_matches_kit_deployments():
         ("document", "OLTP", "surrealdb_embedded"): "D01, disjoint D04a and D06, disjoint and hot D04b and D05",
         ("document", "OLTP", "postgresql"): "D01, disjoint D04a and D06, disjoint and hot D04b and D05",
         ("document", "OLTP", "mongodb"): "D01, disjoint D04a and D06, disjoint and hot D04b and D05",
+        **{
+            ("document", "OLTP", backend): "D01, disjoint D04a and D06, disjoint and hot D04b and D05"
+            for backend in ("arangodb", *pilot.ARCADE_DOCUMENTS)
+        },
+        **{("document", "OLAP", backend): "D08-D19 (synthetic)" for backend in pilot.DOCUMENT_PILOT},
         ("table", "OLAP", "sqlite"): "TPC-H Q1-Q22 (stand-in and SF1)",
         ("table", "OLAP", "duckdb"): "TPC-H Q1-Q22 (stand-in and SF1)",
         ("table", "OLAP", "humemdb"): "TPC-H Q1-Q22 (stand-in and SF1)",
@@ -113,8 +118,6 @@ def test_matrix_matches_kit_deployments():
         ("vector", "vector", "humemdb"): "indexed L2 search (synthetic), disjoint add, replace, delete",
         ("vector", "vector", "pgvector"): "indexed L2 search (synthetic), disjoint add, replace, delete",
         ("vector", "vector", "qdrant"): "exact L2 search (synthetic), disjoint add, replace, delete",
-        ("document", "OLAP", "sqlite"): "D08-D19 (synthetic)",
-        ("document", "OLAP", "humemdb"): "D08-D19 (synthetic)",
         ("graph_snb", "SNB interactive", "humemdb"): "IC1-IC14 and IS1-IS7 (micro)",
         ("graph_snb", "SNB interactive", "ladybugdb"): "IC1-IC14 and IS1-IS7 (micro)",
         ("graph_snb_bi", "SNB BI", "humemdb"): "BI1-BI20 except BI15, BI19, BI20 (micro)",
@@ -243,7 +246,7 @@ def test_matrix_matches_kit_deployments():
             pilots = {
                 "table": {"sqlite", "humemdb", "duckdb", "postgresql", "arangodb", "surrealdb", "surrealdb_embedded"},
                 "graph": {"humemdb", "ladybugdb", "neo4j", "surrealdb_embedded", "surrealdb_server"},
-                "document": {"humemdb", "sqlite"},
+                "document": set(pilot.DOCUMENT_PILOT),
             }
             if r["backend"] in pilots[r["lane"]]:
                 assert not r["concurrent_writes"] and r["inapplicable"] == "writes"
@@ -251,6 +254,8 @@ def test_matrix_matches_kit_deployments():
                 assert r["client_model"] == {
                     "duckdb": "threads, independent cursors",
                     "surrealdb_embedded": "threads, shared handle",
+                    "arcadedb_embedded": "threads, shared handle",
+                    "arcadedb_embedded_native": "threads, shared handle",
                 }.get(r["backend"], "threads, independent sessions")
             else:
                 assert r["adapter"] == "missing"

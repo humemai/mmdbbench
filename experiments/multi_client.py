@@ -154,13 +154,16 @@ def matrix():
                 view_repeat = lane == "graph" and backend.endswith("_nogav") and suite == "OLTP"
                 if view_repeat:
                     missing = "G01-G05 point reads"
+                text = lane == "text" and backend in ("humemdb", "sqlite")
                 checked = f"{reads}, {writes}" if time_series or vector else "unverified"
                 if lane == "kv" and backend in (*PILOT, *CONTAINER_KV):
                     checked = "read, disjoint update, hot row update"
                 elif (lane, suite, backend) == ("table", "OLTP", "sqlite"):
                     checked = "point_read, disjoint and hot read_modify_write"
-                elif lane == "text" and backend in ("humemdb", "sqlite"):
-                    checked = "aligned T01-T07 (synthetic)"
+                elif text:
+                    writes = "disjoint T09-T11"
+                    missing = "visibility during writes"
+                    checked = f"aligned T01-T07 (synthetic), {writes}"
                 elif (lane, suite, backend) == ("document", "OLTP", "sqlite"):
                     checked = "D01, disjoint D04a and D06, disjoint and hot D04b and D05"
                 yield {
@@ -178,6 +181,8 @@ def matrix():
                         "threads, independent cursors" if backend == "duckdb" else "threads, independent sessions"
                     )
                     if read_pilot or time_series
+                    else "processes for T02, threads for synthetic pilots, independent sessions"
+                    if text
                     else client_model(lane, cls)
                     if candidate
                     else "unverified",

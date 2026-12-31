@@ -21,6 +21,7 @@ import time_series_data as data  # noqa: E402
 
 VERSIONS = {"sqlite": sqlite_pin.VERSION, "humemdb": humemdb_pin.VERSION, "duckdb": "2.0.1"}
 SURREAL = "surrealdb_embedded"
+SERVED = "surrealdb_server"
 PROFILES = {"read": "smoke", "append": "micro"}
 
 
@@ -184,7 +185,7 @@ def window_plan(root, schema, profile, streams, checkpoints):
     return rounds, [state for state in checkpoints for _ in range(2)], data.answers_sha256(frames)
 
 
-class SurrealStore(ENGINES[SURREAL]):
+class SurrealWindows:
     # A commit between per-host requests could mix snapshots during a window check.
     FORMS = {**ENGINES[SURREAL].FORMS, "lastpoint": ["lastpoint_correlated"]}
 
@@ -196,6 +197,16 @@ class SurrealStore(ENGINES[SURREAL]):
             "ORDER BY hostname"
         )
         return [tuple(row["latest"][c] for c in cols) for row in rows]
+
+
+class SurrealStore(SurrealWindows, ENGINES[SURREAL]):
+    pass
+
+
+class SurrealServer(SurrealWindows, ENGINES[SERVED]):
+    def _retry(self, sql, vars=None):
+        # Expose every conflict, including those the single-client lane would retry.
+        return self.cx.query(sql, vars).execute()[-1]
 
 
 class SurrealSession(Session):
@@ -252,6 +263,67 @@ def surreal_sessions(root, schema, queries):
                 "lastpoint": owner.FORMS["lastpoint"][0],
             },
         )
+
+
+@contextmanager
+def served_sessions(root, schema, queries, cell):
+    sdk = version("surrealdb")
+    if sdk != "3.0.0":
+        raise ValueError(f"unexpected SurrealDB SDK: {sdk}")
+
+    @contextmanager
+    def opened():
+        errors = []
+        try:
+            with driver.surreal_sockets(root, errors, cell, "timeseries") as socket:
+
+                @contextmanager
+                def connect():
+                    with socket() as cx:
+                        engine = SurrealServer(durability="bounded", mem_gb=cell.memory_mib / 1024)
+                        engine.cx = engine.db = cx
+                        engine.schema = schema
+                        yield SurrealSession(engine, queries), id(cx)
+
+                yield connect
+        except BaseException as exc:
+            for error in errors:
+                exc.add_note(error)
+            raise
+        if errors:
+            raise RuntimeError("; ".join(errors))
+
+    @contextmanager
+    def reopen():
+        with opened() as connect, connect() as verify:
+            yield verify
+
+    with opened() as connect:
+        with connect() as (loader, _):
+            owner = loader.engine
+            server = owner.db.version()
+            if server != "surrealdb-4.1.4":
+                raise ValueError(f"unexpected SurrealDB server: {server}")
+            owner.create_schema(schema, with_indexes=False)
+            owner.ingest(data.prepare_batches(data.files_of(root), 10_000))
+        yield (
+            connect,
+            reopen,
+            {
+                "version": server,
+                "packages": {"surrealdb": sdk},
+                "sync": "1s",
+                "lastpoint": owner.FORMS["lastpoint"][0],
+            },
+        )
+
+
+def surreal_pilot(backend, clients, *, cell, mode):
+    if backend != SERVED or clients not in driver.COUNTS or mode not in (*PROFILES, "ordered", "windows"):
+        raise ValueError("unsupported SurrealDB trial")
+    with tempfile.TemporaryDirectory(dir=cell.store_dir or "/tmp") as work:
+        result = trial(Path(work) / "fixture", backend, mode, clients, cell=cell)
+    yield dict(result, restart_verified=result["reopened_verified"])
 
 
 @contextmanager
@@ -429,11 +501,12 @@ def trial(root, backend, mode, clients, *, cell=None, open_pg=None):
     trace = []
     result = None
     try:
-        sessions = (
-            timescale_store(root, schema, initial, queries, cell, open_pg)
-            if backend == "timescaledb"
-            else store(root, backend, mode, schema, initial, queries)
-        )
+        if backend == "timescaledb":
+            sessions = timescale_store(root, schema, initial, queries, cell, open_pg)
+        elif backend == SERVED:
+            sessions = served_sessions(root, schema, queries, cell)
+        else:
+            sessions = store(root, backend, mode, schema, initial, queries)
         with sessions as (connect, reopen, settings):
             result = driver.run_trial(
                 connect,
@@ -469,7 +542,7 @@ def trial(root, backend, mode, clients, *, cell=None, open_pg=None):
     result["ok"] = result["ok"] and reopened is True and result["final_snapshots_verified"] == clients
     return {
         "backend": backend,
-        "version": settings["version"] if backend in ("timescaledb", SURREAL) else VERSIONS[backend],
+        "version": settings["version"] if backend in ("timescaledb", SURREAL, SERVED) else VERSIONS[backend],
         **({"settings": settings} if settings else {}),
         "lane": "time_series",
         "cell": mode,

@@ -22,7 +22,9 @@ import multi_client  # noqa: E402
 import pagecache  # noqa: E402
 
 BASE = "python@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016"
-SERVED = {"redis", "postgresql", "timescaledb", "humemdb_http", *multi_client.CONTAINER_KV}
+TIME_SERIES = ("timescaledb", "surrealdb_server")
+RESTART = (*multi_client.CONTAINER_KV, "surrealdb_server")
+SERVED = {"redis", "postgresql", "humemdb_http", *TIME_SERIES, *multi_client.CONTAINER_KV}
 MEMORY_MIB = 2048
 
 
@@ -117,7 +119,7 @@ def inside(args):
         if ts:
             import multi_client_ts
 
-            pilot = multi_client_ts.timescale_pilot
+            pilot = multi_client_ts.timescale_pilot if args.backend == "timescaledb" else multi_client_ts.surreal_pilot
             kwargs["mode"] = ts
         elif lifecycle:
             import multi_client_lifecycle
@@ -161,7 +163,7 @@ def create_command(args, engines, mask, store=None, *, libraries=None):
     image = {"redis": engines.KVRedis.IMAGE, "postgresql": engines.KVPostgres.IMAGE}.get(args.backend, BASE)
     if args.backend == "timescaledb":
         image = multi_client.small_pass.registry("time_series")["timescaledb"].IMAGE
-    elif args.backend == "surrealdb":
+    elif args.backend in ("surrealdb", "surrealdb_server"):
         image = engines.SURREAL_IMAGE
     elif args.backend == "arangodb":
         image = engines.ARANGO_IMAGE
@@ -178,6 +180,7 @@ def create_command(args, engines, mask, store=None, *, libraries=None):
         "sqlite": "sqlean.py",
         "surrealdb_embedded": "surrealdb",
         "surrealdb": "surrealdb",
+        "surrealdb_server": "surrealdb",
         "arangodb": "python-arango",
     }.get(args.backend, "humemdb")
     packages = Path(distribution(wheel).locate_file("")).resolve()
@@ -197,10 +200,9 @@ def create_command(args, engines, mask, store=None, *, libraries=None):
     mounts = []
     flags = []
     if getattr(args, "lifecycle", None) or getattr(args, "time_series", None):
-        mounts = ["--shm-size", str(engines.tl.PG_TABLE_SHM_BYTES)]
-        flags = (
-            ["--time-series", args.time_series] if args.backend == "timescaledb" else ["--lifecycle", args.lifecycle]
-        )
+        if args.backend in ("postgresql", "timescaledb"):
+            mounts = ["--shm-size", str(engines.tl.PG_TABLE_SHM_BYTES)]
+        flags = ["--time-series", args.time_series] if args.backend in TIME_SERIES else ["--lifecycle", args.lifecycle]
     elif getattr(args, "tpcc_warehouses", None):
         mounts = bind(Path(args.tpcc_data).resolve(strict=True), "/data")
         mounts += ["--shm-size", str(engines.tl.PG_TABLE_SHM_BYTES)]
@@ -335,9 +337,12 @@ def relay(child, cid, args, mask):
             return ("tpch_cold",) if cold else ("tpch",)
         return ("q15", "q17") if table else (plan[0] for plan in multi_client.plans(count))
 
-    restart = args.backend in ("humemdb_http", *multi_client.CONTAINER_KV) and (not table or bool(streams))
+    restart = args.backend in ("humemdb_http", *RESTART) and (not table or bool(streams))
     cold_pg = bool(cold and args.backend == "postgresql")
-    stream_pg = bool(ts or ((streams or transactions or lifecycle) and not cold and args.backend == "postgresql"))
+    stream_pg = bool(
+        args.backend == "timescaledb"
+        or ((streams or transactions or lifecycle) and not cold and args.backend == "postgresql")
+    )
 
     def identity(check, role, index=0):
         member = check[role][index]
@@ -380,7 +385,7 @@ def relay(child, cid, args, mask):
             raise ValueError("unexpected trial")
         if (row["ok"] or transactions) and len(evidence) != checks:
             raise ValueError("missing or extra budget checks")
-        if row["ok"] and args.backend in multi_client.CONTAINER_KV and row.get("restart_verified") is not True:
+        if row["ok"] and args.backend in RESTART and row.get("restart_verified") is not True:
             raise ValueError(f"missing {args.backend} restart snapshot")
         print(json.dumps({**row, "budget_checks": evidence}), flush=True)
         if not row["ok"]:
@@ -406,6 +411,12 @@ def launch(args, engines, mask):
         with tempfile.TemporaryDirectory(dir=args.store_parent) as tmp:
             data = mix.tpcc.data_dir(tmp, args.tpcc_warehouses)
             return _launch(argparse.Namespace(**vars(args), tpcc_data=data), engines, mask)
+    if args.backend == "surrealdb_server" and (
+        "KV_SURREALDB_IMAGE" in os.environ
+        or "TABLELANES_SURREALDB_IMAGE" in os.environ
+        or engines.SURREAL_IMAGE != multi_client.small_pass.registry("time_series")[args.backend].IMAGE
+    ):
+        raise ValueError("the time-series pilot requires the pinned SurrealDB image")
     if args.backend == "timescaledb" and "TSLANE_TIMESCALE_IMAGE" in os.environ:
         raise ValueError("the time-series pilot requires the pinned TimescaleDB image")
     if args.backend not in ("arangodb", "timescaledb"):
@@ -488,7 +499,7 @@ def _launch(args, engines, mask, *, libraries=None):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("backend", choices=(*multi_client.PILOT, *multi_client.CONTAINER_KV, "duckdb", "timescaledb"))
+    parser.add_argument("backend", choices=(*multi_client.PILOT, *multi_client.CONTAINER_KV, "duckdb", *TIME_SERIES))
     parser.add_argument("--clients", type=int, choices=multi_client.COUNTS, nargs="+", default=multi_client.COUNTS)
     parser.add_argument("--inside", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--bind-store", action="store_true", help=argparse.SUPPRESS)
@@ -499,7 +510,9 @@ def main():
         "--cold-query", type=int, choices=range(1, 23), metavar="N", help="check one cold query from the first stream"
     )
     group = parser.add_mutually_exclusive_group()
-    group.add_argument("--time-series", choices=("read", "append", "ordered", "windows"), help="check TimescaleDB")
+    group.add_argument(
+        "--time-series", choices=("read", "append", "ordered", "windows"), help="check TimescaleDB or served SurrealDB"
+    )
     group.add_argument("--lifecycle", choices=("steady", "writers"), help="check PostgreSQL lifecycle changes")
     group.add_argument("--tpcc-warehouses", type=int, choices=(1, 2), help="check the PostgreSQL transaction mix")
     parser.add_argument("--tpcc-full", action="store_true", help="use the full transaction count on this fixture")
@@ -516,8 +529,8 @@ def main():
     args = parser.parse_args()
     if (args.tpcc_full or args.lane_retries) and not args.tpcc_warehouses:
         parser.error("--tpcc-full and --lane-retries require --tpcc-warehouses")
-    if bool(args.time_series) != (args.backend == "timescaledb"):
-        parser.error("--time-series requires timescaledb and vice versa")
+    if bool(args.time_series) != (args.backend in TIME_SERIES):
+        parser.error("--time-series requires timescaledb or surrealdb_server and vice versa")
     if args.lifecycle and args.backend != "postgresql":
         parser.error("--lifecycle requires postgresql")
     if args.tpcc_warehouses and args.backend != "postgresql":
@@ -532,8 +545,7 @@ def main():
     if args.bind_store and not args.inside:
         parser.error("--bind-store is internal")
     if args.store_parent is not None and (
-        args.inside
-        or not (args.tpch_dir or args.tpch_streams or args.tpcc_warehouses or args.backend in multi_client.CONTAINER_KV)
+        args.inside or not (args.tpch_dir or args.tpch_streams or args.tpcc_warehouses or args.backend in RESTART)
     ):
         parser.error("--store-parent requires a host table, ArangoDB or SurrealDB pilot")
     if args.tpch_dir is not None or args.tpch_streams is not None:

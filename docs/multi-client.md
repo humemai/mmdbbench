@@ -121,7 +121,7 @@ Each row counts deployments in one suite of the [small study](../research/studie
 | `document` | OLAP | 11 | 2 | 2 |
 | `kv` | YCSB | 10 | 10 | 6 |
 | `lifecycle` | steady state | 10 | 3 | 3 |
-| `ts` | time series | 11 | 5 | 5 |
+| `ts` | time series | 11 | 6 | 6 |
 | `text` | search | 10 | 10 | 2 |
 | `graph` | OLTP | 11 | 2 | 2 |
 | `graph` | OLAP | 11 | 2 | 2 |
@@ -130,7 +130,7 @@ Each row counts deployments in one suite of the [small study](../research/studie
 | `graph_snb_bi` | SNB BI | 10 | 2 | 2 |
 | `cross_model` | linked | 10 | 1 | 1 |
 | `vector` | vector | 11 | 2 | 2 |
-| Total | | 151 | 65 | 41 |
+| Total | | 151 | 66 | 42 |
 
 The table analytics row counts the [stand-in and SF1 checks](#concurrent-table-analytics) for SQLite, PostgreSQL, HumemDB embedded, and DuckDB. The separate HumemDB HTTP checks and the PostgreSQL key-value pilot fall outside this roster.
 
@@ -264,7 +264,7 @@ MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with duck
 MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with 'surrealdb[embedded]==3.0.0' python -I experiments/multi_client_ts.py --backend surrealdb_embedded --clients 1 2 4
 ```
 
-Embedded SurrealDB uses one SDK handle for all client threads. Calls can serialize. The pilot’s `lastpoint_correlated` query selects the latest reading for each host in one statement. The single-client lane’s separate requests per host can span an append. The state check scans every record because appended rows can have generated IDs outside the numeric range used during loading.
+Embedded SurrealDB uses one SDK handle for all client threads. Calls can serialize. In both SurrealDB deployments, the pilot’s `lastpoint_correlated` query selects the latest reading for each host in one statement. The single-client lane’s separate requests per host can span an append. The state check scans every record because appended rows can have generated IDs outside the numeric range used during loading.
 
 The default append check allows out-of-order commits. Add `--ordered` to any command to run the ordered check alone. At each timestamp one client appends a batch and the writer rotates. The other clients each read all table counts in one statement. The counts must match either the previous or the new state (`before` or `after` in the trace). Once the requests finish, every client checks all table digests against the committed data up to that timestamp before the next batch can start. The trace marks each successful check with `checkpoint_verified`.
 
@@ -272,7 +272,15 @@ Use `--windows` instead of `--ordered` to run the query suite as each batch arri
 
 After each commit, every connection checks the queries against the new state. A fresh connection repeats the final check. The trace counts one suite as one request and reports each query's result inside it. The clients start each round together. This does not guarantee overlap inside the engine. A single client checks its own writes. Neither check measures visibility delay under continuous ingestion.
 
-For TimescaleDB, use the [single-container setup](#single-container-key-value-pilot) with the pinned TimescaleDB and Python images. Run each of `read`, `append`, `ordered`, and `windows` separately.
+For served SurrealDB and TimescaleDB, use the [single-container setup](#single-container-key-value-pilot) with the pinned images. Run each of `read`, `append`, `ordered`, and `windows` separately.
+
+```sh
+MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with surrealdb==3.0.0 python -I experiments/shared_pilot.py surrealdb_server --time-series windows --clients 1 2 4
+```
+
+Each SurrealDB client opens its own WebSocket to the same server. The pilot reports conflicts without retrying. It checks the shared budget and the one-second RocksDB sync interval on both starts, then verifies the final state after a clean restart.
+
+For TimescaleDB, also have the pinned Python image available.
 
 ```sh
 MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with 'psycopg[binary]==3.3.11' python -I experiments/shared_pilot.py timescaledb --time-series windows --clients 1 2 4

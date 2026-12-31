@@ -22,6 +22,7 @@ import uuid
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import hostjob  # noqa: E402
 import small_pass  # noqa: E402
+import pilot_limit  # noqa: E402
 import time_limits  # noqa: E402
 
 # The kit runs the graph lane four times. Only LSQB and the base graph use the no-GAV arm.
@@ -112,6 +113,9 @@ GRAPH_QUERIES = (
     "surrealdb_server",
     "neo4j",
 )
+# The vector lane's arms whose stores `multi_client_vector_native` opens. The embedded ones share one handle between threads.
+VECTOR_EMBEDDED_ARMS = ("arcadedb_jvm", "arcadedb_native", "surrealdb")
+VECTOR_NATIVE_ARMS = (*VECTOR_EMBEDDED_ARMS, *ARCADE_TS_SERVER, "surrealdb_server", "arangodb")
 # These pinned BI adapters cannot execute the GDS calls in the listed requests.
 BI_EXCLUDED = {"humemdb": ("BI15", "BI19", "BI20"), "ladybugdb": ("BI15",)}
 
@@ -185,9 +189,19 @@ def matrix():
                     "neo4j",
                     "surrealdb_embedded",
                     "surrealdb_server",
+                    "arangodb",
+                    *ARCADE_TS,
+                    *ARCADE_TS_SERVER,
+                    "arcadedb_embedded_nogav",
                 )
                 lsqb = lane == "graph_lsqb" and backend in ("humemdb", "ladybugdb")
-                vector = lane == "vector" and backend in ("humemdb", "sqlite_vec1", "pgvector", "qdrant")
+                vector = lane == "vector" and backend in (
+                    "humemdb",
+                    "sqlite_vec1",
+                    "pgvector",
+                    "qdrant",
+                    *VECTOR_NATIVE_ARMS,
+                )
                 if graph and suite == "OLTP":
                     reads, missing = "G01-G05 (micro)", "G10-G14 writes"
                 if graph and suite == "OLAP":
@@ -196,7 +210,9 @@ def matrix():
                     reads, missing = "LSQB Q1-Q9 (smoke)", ""
                 if vector:
                     # Qdrant builds no graph for a collection this small.
-                    reads = "exact L2 search (synthetic)" if backend == "qdrant" else "indexed L2 search (synthetic)"
+                    # ArangoDB's pilot probes every list of its index.
+                    exact = backend in ("qdrant", "arangodb")
+                    reads = "exact L2 search (synthetic)" if exact else "indexed L2 search (synthetic)"
                     writes = "disjoint add, replace, delete"
                     missing = "visibility during writes"
                 document = lane == "document" and suite == "OLAP" and backend in DOCUMENT_PILOT
@@ -259,9 +275,10 @@ def matrix():
                     writes = "rotating and competing inserts, updates and deletes"
                     missing = "continuous writes without barriers"
                 candidate = bool(reads or writes)
+                # The arm without the view repeats the point reads and runs no writes.
                 view_repeat = lane == "graph" and backend.endswith("_nogav") and suite == "OLTP"
                 if view_repeat:
-                    missing = "G01-G05 point reads"
+                    missing = ""
                 text = lane == "text" and backend in (
                     "humemdb",
                     "sqlite",
@@ -306,7 +323,11 @@ def matrix():
                     or ((arcade_ts or document or document_oltp) and backend in ARCADE_TS)
                     or (lifecycle and backend in (*ARCADE_TS, "surrealdb_embedded"))
                     or (text and backend in ARCADE_TS)
-                    or (lane in ("graph_lsqb", "graph_snb", "graph_snb_bi") and backend.startswith("arcadedb_embedded"))
+                    or (
+                        lane in ("graph", "graph_lsqb", "graph_snb", "graph_snb_bi")
+                        and backend.startswith("arcadedb_embedded")
+                    )
+                    or (vector and backend in VECTOR_EMBEDDED_ARMS)
                     or (
                         (document_oltp or graph or text or lane in ("graph_lsqb", "graph_snb", "graph_snb_bi"))
                         and backend == "surrealdb_embedded"
@@ -617,8 +638,8 @@ def _arango_client(url):
 
 
 @contextmanager
-def arango_database(root, initialize, cleanup_errors, cell, database, *, server_args=()):
-    """Run the pinned server directly with a private data directory per trial."""
+def arango_database(root, initialize, cleanup_errors, cell, database, flags=()):
+    """Run the pinned server directly with a private data directory per trial. `flags` are further server options."""
     import requests
 
     _, engines = kv_modules()
@@ -655,7 +676,7 @@ def arango_database(root, initialize, cleanup_errors, cell, database, *, server_
             check=True,
             timeout=60,
         )
-    command = ["arangod", *paths, "--server.options-api", "admin", *common.pool_flags(cores), *server_args]
+    command = ["arangod", *paths, "--server.options-api", "admin", *flags, *common.pool_flags(cores)]
     with tempfile.TemporaryFile() as log, cell.process(root, command, cleanup_errors, log=log, extra_env=env) as server:
         deadline = time.monotonic() + 60
         while True:
@@ -741,6 +762,8 @@ def private_server(root, command, cleanup_errors):
         *command,
     ]
     try:
+        # The server is no child of this process: the watcher of the query limit removes it when it kills the pilot.
+        pilot_limit.on_kill(["docker", "rm", "-f", "-v", container])
         # A terminal interrupt must reach the driver, not kill Docker mid-request.
         with engines.tl.term_deferred():
             subprocess.run(args, check=True, capture_output=True, text=True, start_new_session=True)
@@ -946,7 +969,10 @@ DOCUMENT_CASES = (
 
 
 def snapshot(session):
-    records = list(session.all_rows())
+    # A session whose check sends many queries arms the limit for each of them itself.
+    own = getattr(session, "limits_its_checks", False)
+    with nullcontext() if own else pilot_limit.limit(query="state check"):
+        records = list(session.all_rows())
     rows = dict(records)
     if len(records) != len(rows):
         raise ValueError("duplicate key at checkpoint")
@@ -1070,13 +1096,14 @@ def run_trial(
                             request = dict(client=index, key=key, start=len(events))
                             trace.append(request)
                     try:
-                        if mode == "read":
-                            if session.read(key) != fields:
-                                raise ValueError(f"wrong read of {key}")
-                        else:
-                            action = session.update(key, fields)
-                            if checkpoints is not None and trace is not None:
-                                request["action"] = action
+                        with pilot_limit.limit(deadline_s, mode=mode, clients=clients, client=index, key=key):
+                            if mode == "read":
+                                if session.read(key) != fields:
+                                    raise ValueError(f"wrong read of {key}")
+                            else:
+                                action = session.update(key, fields)
+                                if checkpoints is not None and trace is not None:
+                                    request["action"] = action
                         result = "success"
                     except Exception as exc:
                         result = "conflict" if conflict and conflict(exc) else "error"

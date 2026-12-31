@@ -315,7 +315,7 @@ The benchmark compares how fast databases give the same answer, so a missing que
 
 ## How the limits are chosen, and the larger sizes get theirs before they run (2026-12-20)
 
-There are three limits, the same for every database:
+There are three limits, the same for every database, on every machine, and for any number of cores:
 
 | Limit | What it bounds |
 |---|---|

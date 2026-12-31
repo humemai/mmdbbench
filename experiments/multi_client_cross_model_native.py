@@ -234,7 +234,7 @@ def arango(backend, root, cell, fixture, create):
     owner = adapter(backend, cell, fixture.dim)
     errors = []
     server_args = ("--vector-index", "true")
-    with driver.arango_database(root, create, errors, cell, owner.DBNAME, server_args=server_args) as open_db:
+    with driver.arango_database(root, create, errors, cell, owner.DBNAME, flags=server_args) as open_db:
 
         def bind(client, cx, db):
             client.client, client.db, client.cx = cx, db, db

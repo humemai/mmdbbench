@@ -151,14 +151,14 @@ Each row counts deployments in one suite of the [small study](../research/studie
 | `lifecycle` | steady state | 10 | 10 | 10 |
 | `ts` | time series | 11 | 11 | 11 |
 | `text` | search | 10 | 10 | 10 |
-| `graph` | OLTP | 11 | 5 | 5 |
-| `graph` | OLAP | 11 | 5 | 5 |
+| `graph` | OLTP | 11 | 11 | 11 |
+| `graph` | OLAP | 11 | 11 | 11 |
 | `graph_lsqb` | LSQB | 11 | 11 | 11 |
 | `graph_snb` | SNB interactive | 10 | 10 | 10 |
 | `graph_snb_bi` | SNB BI | 10 | 10 | 10 |
 | `cross_model` | linked | 10 | 10 | 10 |
-| `vector` | vector | 11 | 4 | 4 |
-| Total | | 151 | 132 | 132 |
+| `vector` | vector | 11 | 11 | 11 |
+| Total | | 151 | 151 | 151 |
 
 The table analytics row counts the [stand-in and SF1 checks](#concurrent-table-analytics) for SQLite, PostgreSQL, HumemDB embedded, and DuckDB, and the [stand-in checks](#native-table-requests) for ArangoDB and both SurrealDB deployments. The separate HumemDB HTTP checks and the PostgreSQL key-value pilot fall outside this roster.
 
@@ -199,6 +199,8 @@ PostgreSQL is an additional SQL control outside the small kit’s key-value rost
 
 Each client checks the initial snapshot before the start barrier, issues 16 operations, and checks all rows after the final barrier if every call succeeded on time. An incomplete stream can leave an uncertain commit, so the trial fails and skips the full-plan comparison. `final_snapshots_verified` counts matching final snapshots. The final barrier allows time for the slowest client to finish its entire stream. Reads use a separate seeded sample per client. Disjoint updates use different keys. Hot updates target one row, with a different field per writer so every writer's final version must survive. This tests shared state and partial updates. Same-field races, transactional read-modify-write, and crash recovery require separate checks.
 
+A query that never returns cannot be ended from inside its process. Each pilot process therefore announces every request and state check to a [watcher process](../experiments/pilot_limit.py). A vector check, which sends one search per probe, announces each of its queries, so each has the limit on its own. If one is still out 40 s after its limit, the watcher writes a record with `over_limit`, kills the pilot and its processes, and the run fails. The rest of that run is not sent. The wait lets a server end the query, or a served client give up, and report it first.
+
 The driver makes no retries. Every request has the 300 s query limit: SQLite busy waits, PostgreSQL statements, and the HumemDB server use it, a served client waits 330 s for one reply, and calls that finish past 300 s are flagged. HumemDB can wait for its shared writer outside the SQLite busy handler. The deadline check records late completions and does not interrupt an in-flight call. A failed operation stops that stream. Failed, unfinished, busy, timeout, and late counts are visible together with errors and checkpoint failures. A failed check gives a nonzero exit status. `peak_in_flight` counts overlapping request intervals in the driver. It includes waiting and scheduling, so it cannot establish simultaneous execution inside the engine. A single client can finish before the next starts even after a barrier.
 
 This pilot produces correctness and overlap records only. The driver uses threads even where the existing harness defaults to processes. The pilot does not measure saturation, resource pressure, throughput, or latency distributions. The full trial still needs the workload-specific oracles, fixed total resource limits, and registration above.
@@ -231,6 +233,24 @@ The base graph check uses the graph lane’s micro dataset. For G01 through G05,
 Add `--suite lsqb` to either graph command to run LSQB Q1 through Q9 in rotating order on the generated smoke graph. The driver checks every count against the fixture reference and compares sorted node and edge rows, including duplicate edges. LadybugDB uses the lane’s Cypher queries with a combined Message table. HumemDB uses `cypher_per_pair`, which translates the patterns to its separate relationship tables and sums the counts. The report names the form. This checks the translation on a fixture. It does not qualify the full LSQB dataset or SNB.
 
 The vector check builds an L2 index over 128 synthetic vectors. Each client issues 16 distinct queries. The pilot checks IDs against exhaustive distances and rejects any result with more hits for another query than for the intended one. HumemDB, pgvector, and Qdrant use the static lane’s mean recall@10 target of 0.95. SQLite vec1 uses its flat index and must return every exact neighbor. The [streaming study](streaming-vector.md) has its own protocol.
+
+#### ArcadeDB and ArangoDB graph reads
+
+The four ArcadeDB deployments, embedded JVM ArcadeDB without its graph analytical view, and ArangoDB run the same G01 through G09 cells with the same client streams, in the [single-container setup](#single-container-key-value-pilot). The lane’s own loader and indexes build each store. As in the [LSQB and SNB checks](#lsqb-and-snb-reads-on-the-other-graph-databases), each query is first sent once by one client, and the records are read before the requests, after them, and after a reopen or restart.
+
+```sh
+MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with sqlean.py==3.55.0 --with numpy==2.5.5 --with arcadedb-jvm==26.12.1.post1 python -I experiments/shared_pilot.py arcadedb_embedded --graph
+MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with sqlean.py==3.55.0 --with python-arango==8.4.0 python -I experiments/shared_pilot.py arangodb --graph
+```
+
+#### ArcadeDB, SurrealDB, and ArangoDB vector reads and writes
+
+`shared_pilot.py --vector` runs the same reads and the add, replace, and delete trials on the four ArcadeDB deployments, both SurrealDB deployments, and ArangoDB, loaded and indexed by the vector lane’s adapters and written in the lane’s forms. The ArcadeDB index on `vid`, which the lane’s writes need, is made once with the store. Embedded clients share one handle, and each client of a server has its own connection. A write conflict is recorded and not retried. The search breadth is 128 (`efSearch` and `ef`) for ArcadeDB and SurrealDB. ArangoDB probes every list of its index, so its search is exact.
+
+```sh
+MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with numpy==2.5.5 --with requests==2.34.2 python -I experiments/shared_pilot.py arcadedb_server --vector
+MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with numpy==2.5.5 --with 'surrealdb[embedded]==3.0.0' python -I experiments/shared_pilot.py surrealdb_embedded --vector
+```
 
 #### pgvector and Qdrant
 

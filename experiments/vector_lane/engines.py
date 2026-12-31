@@ -1042,11 +1042,13 @@ class ArcadeServer(ServedEngine):
             self.sess.close()
             self.sess = None
 
+    reply_wait_s = None  # set where one reply has a shorter limit than a load or a build (the multi-client pilot)
+
     def _http(self, path, body, method="POST", timeout=None):
         import json
 
         timeout = (
-            limits.client_wait_s() if timeout is None else timeout
+            (self.reply_wait_s or limits.client_wait_s()) if timeout is None else timeout
         )  # longer than every limit that the driver enforces from outside: an over-long build is `over cap`, never `error: TimeoutError`
         raw = self._request(method, path, timeout, json=body)
         return json.loads(raw) if raw.strip() else {}

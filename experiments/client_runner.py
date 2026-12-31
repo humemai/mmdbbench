@@ -199,6 +199,15 @@ def _op_guard(cap):
     return _timer
 
 
+def _pilot_guard():
+    """The outside limit of one operation when a multi-client pilot runs it (`pilot_limit`); the lanes have their own supervisors."""
+    if "MMDB_PILOT_ROOT" not in os.environ:
+        return contextlib.nullcontext()
+    import pilot_limit
+
+    return pilot_limit.limit(query="operation")
+
+
 class _Timed:
     seconds = 0.0
 
@@ -242,7 +251,7 @@ def _client(t, opener, warm, timed, start, go, release, failed, out, cap, run_s,
         for x in warm:
             if interrupted is not None and interrupted.is_set():
                 raise PeerFailed("warm-up interrupted")
-            with guard():
+            with guard(), _pilot_guard():
                 warmed.append(_one(session, x[0] if variants else x)[0])
         out.put(("ready", t))
         wait_at(go, failed)  # the warm-up is over for every client and the parent has marked the start, then the clock
@@ -257,7 +266,7 @@ def _client(t, opener, warm, timed, start, go, release, failed, out, cap, run_s,
             x = (
                 timed[k][(i // n) % len(timed[k])] if variants else timed[k]
             )  # the next version of a write at each round
-            with guard() as tm:
+            with guard() as tm, _pilot_guard():
                 answer, r = _one(session, x)
             lat.append(tm.seconds)
             retries += r

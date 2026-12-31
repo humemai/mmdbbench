@@ -43,7 +43,7 @@ def arango_opener(root, cell, create):
     database = sys.modules[base.__module__].DBNAME
     errors = []
     try:
-        with driver.arango_database(root, create, errors, cell, database, server_args=base.SERVER_FLAGS) as open_db:
+        with driver.arango_database(root, create, errors, cell, database, flags=base.SERVER_FLAGS) as open_db:
 
             @contextmanager
             def open_engine():

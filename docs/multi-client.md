@@ -143,22 +143,22 @@ Each row counts deployments in one suite of the [small study](../research/studie
 
 | Lane | Suite | Deployments | Any concurrent path | Pilot |
 | --- | --- | ---: | ---: | ---: |
-| `table` | OLTP | 7 | 7 | 5 |
+| `table` | OLTP | 7 | 7 | 7 |
 | `table` | OLAP | 7 | 7 | 7 |
 | `document` | OLTP | 11 | 11 | 11 |
 | `document` | OLAP | 11 | 11 | 11 |
 | `kv` | YCSB | 10 | 10 | 10 |
-| `lifecycle` | steady state | 10 | 3 | 3 |
+| `lifecycle` | steady state | 10 | 10 | 10 |
 | `ts` | time series | 11 | 11 | 11 |
-| `text` | search | 10 | 10 | 5 |
+| `text` | search | 10 | 10 | 10 |
 | `graph` | OLTP | 11 | 11 | 11 |
 | `graph` | OLAP | 11 | 11 | 11 |
 | `graph_lsqb` | LSQB | 11 | 11 | 11 |
 | `graph_snb` | SNB interactive | 10 | 10 | 10 |
 | `graph_snb_bi` | SNB BI | 10 | 10 | 10 |
-| `cross_model` | linked | 10 | 1 | 1 |
+| `cross_model` | linked | 10 | 10 | 10 |
 | `vector` | vector | 11 | 11 | 11 |
-| Total | | 151 | 135 | 128 |
+| Total | | 151 | 151 | 151 |
 
 The table analytics row counts the [stand-in and SF1 checks](#concurrent-table-analytics) for SQLite, PostgreSQL, HumemDB embedded, and DuckDB, and the [stand-in checks](#native-table-requests) for ArangoDB and both SurrealDB deployments. The separate HumemDB HTTP checks and the PostgreSQL key-value pilot fall outside this roster.
 
@@ -325,6 +325,16 @@ The PostgreSQL reference uses the same schedule with a private server and a sepa
 MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with 'psycopg[binary]==3.3.11' python -I experiments/shared_pilot.py postgresql --lifecycle steady --clients 1 2 4
 MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with 'psycopg[binary]==3.3.11' python -I experiments/shared_pilot.py postgresql --lifecycle writers --clients 1 2 4
 ```
+
+#### ArcadeDB, ArangoDB and SurrealDB
+
+[The same two checks](../experiments/multi_client_lifecycle_deployments.py) run on ArcadeDB embedded and served (JVM and native), ArangoDB, and SurrealDB embedded and served, inside the shared container, with the plans and reference states of the pilot above and the lane's own schema, operations and reads. Embedded clients are threads on one handle. A server write is one request: an `sqlscript` for ArcadeDB, one AQL query for ArangoDB, one SurrealQL transaction for SurrealDB. A write conflict is recorded as `outcome: conflict` in the trace and never retried. The ledger moves of one round all change the same two records, so a database with optimistic concurrency can refuse all but one of them, and such a trial stops there with `ok: false`. A successful trial is read on a new connection and again after the database is reopened (`reopened_verified`, embedded) or the server restarted (`restart_verified`).
+
+```bash
+MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with numpy==2.5.5 --with requests==2.34.2 python -I experiments/shared_pilot.py arcadedb --lifecycle steady --clients 1 2 4
+```
+
+The database keys and their extra packages are `arcadedb_embedded` (`arcadedb-jvm==26.12.1.post1`), `arcadedb_embedded_native` (`arcadedb==26.12.1.post1`), `arcadedb` and `arcadedb_server_native` (`requests==2.34.2`), `arangodb` (`python-arango==8.4.0`), `surrealdb_embedded` (`surrealdb[embedded]==3.0.0`) and `surrealdb_served` (`surrealdb==3.0.0`). `--lifecycle writers` runs the competing writers.
 
 ### Time-series queries and appends
 
@@ -528,6 +538,13 @@ MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with 'psy
 
 Use the [single-container setup](#single-container-key-value-pilot) and follow the [non-root and libpq requirements](#untimed-correctness-pilot). The default transaction count matches the embedded smoke test. Use `--tpcc-warehouses 2 --tpcc-full` for the longer check. The private server pilot’s 300 s statement timeout applies to clients and verification. The bulk loader disables it for setup.
 
+ArangoDB and served SurrealDB run the same transaction mix in the [shared pilot](../experiments/shared_pilot.py), with [one private server per client count](../experiments/multi_client_tpcc_documents.py), the lane's loader and indexes, and one connection per client. Each client holds its transaction open across requests, as the lane does: a stream transaction in ArangoDB and a client-side transaction in SurrealDB. Embedded SurrealDB sends each transaction as one query instead. The consistency conditions are checked on a new connection and again after a server restart.
+
+```sh
+MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with python-arango==8.4.0 --with numpy==2.5.5 python -I experiments/shared_pilot.py arangodb --tpcc-warehouses 1 --store-parent "$HOME/build-scratch" --clients 1 2 4
+MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with surrealdb==3.0.0 --with numpy==2.5.5 python -I experiments/shared_pilot.py surrealdb --tpcc-warehouses 1 --store-parent "$HOME/build-scratch" --clients 1 2 4
+```
+
 ### Text search
 
 The existing `T02` adapter uses separate processes. This pilot gives each thread its own connection to the same store. Each client runs the aligned queries `T01` through `T07` on a shared synthetic corpus. The pilot checks the returned IDs and counts against the reference and compares the full set of matches for each query. It checks the stored documents again after reopening. The SQLite and HumemDB adapters use SQLite FTS5 in this configuration. The pilot does not score ranking quality or cover vendor analyzers or hybrid retrieval.
@@ -545,6 +562,16 @@ Both SurrealDB deployments and ArangoDB run the same reads and writes through th
 MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with 'surrealdb[embedded]==3.0.0' python -I experiments/shared_pilot.py surrealdb_embedded --text --store-parent "$HOME/build-scratch" --clients 1 2 4
 MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with surrealdb==3.0.0 python -I experiments/shared_pilot.py surrealdb --text --store-parent "$HOME/build-scratch" --clients 1 2 4
 MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with python-arango==8.4.0 python -I experiments/shared_pilot.py arangodb --text --store-parent "$HOME/build-scratch" --clients 1 2 4
+```
+
+The four ArcadeDB deployments and Elasticsearch run the same checks in the [shared pilot](../experiments/shared_pilot.py), through [these stores](../experiments/multi_client_text_engines.py). Embedded clients are threads on one database handle. Server clients have their own connections, and each server restarts before the last check. ArcadeDB writes are searchable at commit. Elasticsearch writes are searchable after a refresh, so each state check refreshes the index first and does not measure that delay.
+
+```sh
+MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with arcadedb-jvm==26.12.1.post1 python -I experiments/shared_pilot.py arcadedb_embedded --text --store-parent "$HOME/build-scratch" --clients 1 2 4
+MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with arcadedb==26.12.1.post1 python -I experiments/shared_pilot.py arcadedb_embedded_native --text --store-parent "$HOME/build-scratch" --clients 1 2 4
+MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with requests==2.34.2 python -I experiments/shared_pilot.py arcadedb_server --text --store-parent "$HOME/build-scratch" --clients 1 2 4
+MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with requests==2.34.2 python -I experiments/shared_pilot.py arcadedb_server_native --text --store-parent "$HOME/build-scratch" --clients 1 2 4
+MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with elasticsearch==9.6.2 python -I experiments/shared_pilot.py elasticsearch --text --store-parent "$HOME/build-scratch" --clients 1 2 4
 ```
 
 ### Cross-model reads
@@ -571,6 +598,22 @@ Run the [cross-model command](#cross-model-reads) with either flag on a fresh fi
 - `--operation CM10` runs the lane’s rollback test once per client on disjoint IDs. Each call injects 40 failures between the record and vector writes, then commits one complete pair as a control. The request deadline covers the entire call. This checks transaction rollback, not recovery after a crash.
 
 After the calls finish, every connection checks all three tables. A fresh connection repeats the check on reopen.
+
+### Linked operations on the other deployments
+
+[The other nine deployments](../experiments/multi_client_cross_model_native.py) of the lane run the same reads, linked changes, CM07, and CM10 inside [the shared container](#one-budget-for-the-whole-test): ArcadeDB embedded and served (JVM and native), ArangoDB, SurrealDB embedded and served, PostgreSQL with pgvector, and the Qdrant, Neo4j, and SQLite stack. Fixture, streams, and expected states are the HumemDB pilot’s. Loaders, statements, and the choice of search effort are the lane’s. Each client has its own connection, except that embedded databases share one handle. Served databases are restarted before the last check, embedded ones reopened. In the stack, Qdrant and Neo4j are two server processes of one container, built from [pinned images](../experiments/Dockerfile.composed), and SQLite runs in the driver.
+
+Run one mode at a time, with `--cross-model read`, `changes`, `CM07`, or `CM10` and the packages of that database:
+
+```sh
+MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with numpy==2.5.5 --with 'psycopg[binary]==3.3.11' python -I experiments/shared_pilot.py postgresql --cross-model read
+```
+
+The packages are `arcadedb-jvm==26.12.1.post1` or `arcadedb==26.12.1.post1` (embedded JVM or native), `requests==2.34.2` (ArcadeDB served), `python-arango==8.4.0`, `surrealdb[embedded]==3.0.0` (both SurrealDB deployments), and, for the stack, `qdrant-client==1.21.0`, `neo4j==6.4.1`, and `sqlean.py==3.55.0`. The stack needs its image first: `uv run --no-project python -I experiments/composed_image.py build`.
+
+Three things differ from the lane’s single-client forms. ArangoDB sends CM07 as one AQL query, since the lane’s stream transaction holds its keys across several requests. One CM07 call before the clients start runs the form, and its increments are part of the initial state. There is no fallback to the update alone. The stack starts CM06 with `BEGIN IMMEDIATE`, because a deferred SQLite transaction that reads and then writes fails when another client commits in between.
+
+Conflicts are recorded and never retried. The stack’s CM10 fails by design of the stack: the three stores share no transaction, so the injected failure leaves a record without its vector. This fails the trial, as does a CM07 or CM09 conflict.
 
 ### Document analytics
 

@@ -31,6 +31,7 @@ def test_matrix_matches_kit_deployments():
         assert {r["backend"] for r in rows if r["lane"] == lane} == set(config[var].split(","))
     assert {r["deployment"] for r in rows} == {"embedded", "server", "stack"}
     assert {r["backend"] for r in rows if r["pilot"] != "unverified"} == {
+        "surrealdb_served",
         "sqlite",
         "humemdb",
         "duckdb",
@@ -55,6 +56,8 @@ def test_matrix_matches_kit_deployments():
         "arcadedb_native",
         "pgvector",
         "qdrant",
+        "elasticsearch",
+        "composed_qdrant_neo4j_sqlite",
     }
     assert "postgresql" in pilot.PILOT and "postgresql" not in config["KV_BACKENDS"].split(",")
     assert {
@@ -71,6 +74,8 @@ def test_matrix_matches_kit_deployments():
         ("table", "OLTP", "duckdb"): "TPC-C mix (fixture)",
         ("table", "OLTP", "surrealdb_embedded"): "TPC-C mix (fixture)",
         ("table", "OLTP", "postgresql"): "TPC-C mix (shared PostgreSQL fixture)",
+        ("table", "OLTP", "arangodb"): "TPC-C mix (shared fixture)",
+        ("table", "OLTP", "surrealdb"): "TPC-C mix (shared fixture)",
         ("document", "OLTP", "sqlite"): "D01, disjoint D04a and D06, disjoint and hot D04b and D05",
         ("document", "OLTP", "humemdb"): "D01, disjoint D04a and D06, disjoint and hot D04b and D05",
         ("document", "OLTP", "surrealdb"): "D01, disjoint D04a and D06, disjoint and hot D04b and D05",
@@ -104,6 +109,20 @@ def test_matrix_matches_kit_deployments():
             "steady state",
             "humemdb",
         ): "point reads during changes (smoke), rotating and competing inserts, updates and deletes",
+        **{
+            ("lifecycle", "steady state", backend): (
+                "point reads during changes (smoke), rotating and competing inserts, updates and deletes"
+            )
+            for backend in (
+                "arcadedb_embedded",
+                "arcadedb_embedded_native",
+                "arcadedb",
+                "arcadedb_server_native",
+                "arangodb",
+                "surrealdb_embedded",
+                "surrealdb_served",
+            )
+        },
         ("graph", "OLTP", "humemdb"): "G01-G05 (micro)",
         ("graph", "OLTP", "ladybugdb"): "G01-G05 (micro)",
         ("graph", "OLAP", "humemdb"): "G06-G09 (micro)",
@@ -145,12 +164,25 @@ def test_matrix_matches_kit_deployments():
         ("graph_snb", "SNB interactive", "ladybugdb"): "IC1-IC14 and IS1-IS7 (micro)",
         ("graph_snb_bi", "SNB BI", "humemdb"): "BI1-BI20 except BI15, BI19, BI20 (micro)",
         ("graph_snb_bi", "SNB BI", "ladybugdb"): "BI1-BI20 except BI15 (micro)",
-        ("cross_model", "linked", "humemdb"): "CM01-CM04, CM11 and CM12 (smoke), linked CM06-CM10 (smoke)",
+        **{
+            ("cross_model", "linked", backend): "CM01-CM04, CM11 and CM12 (smoke), linked CM06-CM10 (smoke)"
+            for backend in pilot.CROSS_MODEL_PILOT
+        },
         ("text", "search", "sqlite"): "aligned T01-T07 (synthetic), disjoint T09-T11",
         ("text", "search", "humemdb"): "aligned T01-T07 (synthetic), disjoint T09-T11",
         ("text", "search", "surrealdb"): "aligned T01-T07 (synthetic), disjoint T09-T11",
         ("text", "search", "surrealdb_embedded"): "aligned T01-T07 (synthetic), disjoint T09-T11",
         ("text", "search", "arangodb"): "aligned T01-T07 (synthetic), disjoint T09-T11",
+        **{
+            ("text", "search", backend): "aligned T01-T07 (synthetic), disjoint T09-T11"
+            for backend in (
+                "arcadedb_embedded",
+                "arcadedb_embedded_native",
+                "arcadedb_server",
+                "arcadedb_server_native",
+                "elasticsearch",
+            )
+        },
         (
             "ts",
             "time series",
@@ -228,6 +260,8 @@ def test_matrix_matches_kit_deployments():
             assert r["concurrent_writes"] == "linked CM06-CM10 (smoke)"
             assert r["missing_concurrent_path"] == ""
             assert r["client_model"] == "threads, independent sessions"
+        if r["lane"] == "cross_model" and r["backend"] == "surrealdb_embedded":
+            assert r["client_model"] == "threads, shared handle"
         if r["lane"] == "vector" and r["backend"] in {"sqlite_vec1", "humemdb", "pgvector", "qdrant"}:
             assert r["concurrent_writes"] == "disjoint add, replace, delete"
             assert r["missing_concurrent_path"] == "visibility during writes"

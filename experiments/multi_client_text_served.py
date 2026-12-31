@@ -2,7 +2,6 @@
 
 from contextlib import contextmanager
 from importlib.metadata import version
-import sys
 
 import multi_client as driver
 import multi_client_surreal_document as surreal
@@ -10,9 +9,6 @@ import multi_client_text_reads as reads
 
 data = reads.data
 ARANGO_SDK = "8.4.0"
-
-# The fixture has 200 documents. The lane's two-second index poll would dominate every fresh store.
-sys.modules["table_engine_surrealdb"].INDEX_POLL_S = 0.05
 
 
 def single_attempt(engine):
@@ -59,7 +55,9 @@ def surreal_opener(root, backend, docs, queries, terms, forms, cell):
         return Surreal(single_attempt(engine), queries, terms, forms)
 
     def loader(engine, works):
-        load(single_attempt(engine), works)
+        # The fixture has 200 documents. The lane's two-second index poll would dominate every fresh store.
+        with surreal.setup("table_engine_surrealdb"):
+            load(single_attempt(engine), works)
 
     def opened(*, create):
         return surreal.store(root, backend, session, docs, cell, create=create, engines=reads.ENGINES, loader=loader)

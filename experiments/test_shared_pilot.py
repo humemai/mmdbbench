@@ -565,3 +565,11 @@ def test_surreal_text_pilot_refuses_image_override(monkeypatch, name):
     monkeypatch.setenv(name, "other")
     with pytest.raises(ValueError, match="text pilot requires the pinned SurrealDB"):
         pilot.launch(Namespace(backend="surrealdb", text=True), None, "0,1")
+
+
+def test_failed_trial_that_claims_a_restart_needs_both_budget_checks(monkeypatch):
+    row = dict(backend="arangodb", clients=2, mode="read", ok=False, restart_verified=True)
+    monkeypatch.setattr(pilot, "verify", verified)
+    child = Namespace(stdout=map(json.dumps, [{"driver": 2, "server": 3}, row]), stdin=io.StringIO(), wait=lambda: 1)
+    with pytest.raises(ValueError, match="budget checks"):
+        pilot.relay(child, CID, Namespace(backend="arangodb", clients=[2], text=True), "0-3")

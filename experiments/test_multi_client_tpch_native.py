@@ -110,3 +110,20 @@ def test_a_changed_row_fails_the_trial(embedded, tmp_path, monkeypatch):
     row = native.trial(tmp_path / "store", native.EMBEDDED, fake_suite(tmp_path / "data"), 1, fake_cell())
     assert not row["ok"] and row["observer_verified"] is row["reopened_verified"] is False
     assert "stored rows changed" in row["errors"]
+
+
+def test_a_failed_observer_scan_still_checks_the_reopened_store(embedded, tmp_path, monkeypatch):
+    scan = native.digests
+    scans = []
+
+    def digests(engine):
+        scans.append(1)
+        # The first scan is before the streams. The second is the live observer.
+        if len(scans) == 2:
+            raise TimeoutError("no response")
+        return scan(engine)
+
+    monkeypatch.setattr(native, "digests", digests)
+    row = native.trial(tmp_path / "store", native.EMBEDDED, fake_suite(tmp_path / "data"), 1, fake_cell())
+    assert len(scans) == 3 and row["observer_verified"] is None and row["reopened_verified"] is True
+    assert not row["ok"] and row["errors"] == ["observer: TimeoutError: no response"]

@@ -507,11 +507,9 @@ def relay(child, cid, args, mask):
         if row["backend"] != args.backend or (row["clients"], observed) != current:
             raise ValueError("unexpected trial")
         # A failed shutdown can prevent the second check. Keep its failure and the original budget receipt.
-        if (row["ok"] or transactions) and len(evidence) != checks:
+        if (row["ok"] or transactions or row.get("restart_verified")) and len(evidence) != checks:
             raise ValueError("missing or extra budget checks")
         if fresh_store(args) and not evidence:
-            raise ValueError("missing or extra budget checks")
-        if getattr(args, "native_draws", None) and row.get("restart_verified") and len(evidence) != checks:
             raise ValueError("missing or extra budget checks")
         restarts = args.backend in RESTART or (document and args.backend in DOCUMENT_SERVERS)
         if row["ok"] and restarts and row.get("restart_verified") is not True:

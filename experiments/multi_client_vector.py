@@ -13,6 +13,7 @@ import tempfile
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import hostjob  # noqa: E402
 import humemdb_pin  # noqa: E402
 import multi_client as driver  # noqa: E402
 from vector_lane import changes, containers, engines, scoring, vec1_ext  # noqa: E402
@@ -320,7 +321,7 @@ def visibility(clients, backend, operation, cache=None):
 
 
 def served_config(root):
-    return engines.Config(128, "l2", 2, mem_gib=1, workdir=str(root))
+    return engines.Config(128, "l2", hostjob.cell_cores(), mem_gib=1, workdir=str(root))
 
 
 def served_versions(backend, server, extension=None):

@@ -902,6 +902,16 @@ def acknowledged(mode, initial, streams, trace, apply):
     return rows if certain else None
 
 
+def observe(connect, check, errors):
+    """Run `check` on a new connection. Keep a failed scan as an error so the check after reopening still runs."""
+    try:
+        with connect() as (observer, _):
+            return check(observer)
+    except Exception as exc:
+        errors.append(f"observer: {type(exc).__name__}: {exc}")
+        return None
+
+
 def matches(observer, target):
     actual = snapshot(observer)
     return actual == target if target is not None else None

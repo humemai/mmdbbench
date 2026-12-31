@@ -175,14 +175,17 @@ def trial(root, backend, suite, clients, cell):
                     deadline_s=suite.deadline_s,
                 )
             row.update(shared_cpu=cpu, settings=settings, observer_verified=None, reopened_verified=None)
+
             # A new connection, and after a failed request too.
-            with connect() as (observer, _):
-                row["observer_verified"] = digests(observer.engine) == before
-        with store(root, backend, suite, cell, create=False) as (reopen, _), reopen() as (observer, _):
-            row["reopened_verified"] = digests(observer.engine) == before
-        if not (row["observer_verified"] and row["reopened_verified"]):
+            def unchanged(observer):
+                return digests(observer.engine) == before
+
+            row["observer_verified"] = driver.observe(connect, unchanged, row["errors"])
+        with store(root, backend, suite, cell, create=False) as (reopen, _):
+            row["reopened_verified"] = driver.observe(reopen, unchanged, row["errors"])
+        if False in (row["observer_verified"], row["reopened_verified"]):
             row["errors"].append("stored rows changed")
-            row["ok"] = False
+        row["ok"] = row["ok"] and not row["errors"]
     except Exception as exc:
         if row is None:
             raise

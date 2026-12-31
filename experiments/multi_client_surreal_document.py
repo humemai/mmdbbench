@@ -15,9 +15,12 @@ DATABASE = "docs"
 
 
 @contextmanager
-def setup():
-    """The lane's loader reports retries on stdout, which carries this pilot's JSON, and polls an index every five seconds."""
-    lane = sys.modules[document.ENGINES[SERVED].__module__]
+def setup(lane_module=None):
+    """A lane's loader reports retries on stdout, which carries the pilot's JSON, and polls an index every few seconds.
+
+    `lane_module` names the lane that polls, the document lane unless given.
+    """
+    lane = sys.modules[lane_module or document.ENGINES[SERVED].__module__]
     poll = lane.INDEX_POLL_S
     lane.INDEX_POLL_S = 0.05
     try:

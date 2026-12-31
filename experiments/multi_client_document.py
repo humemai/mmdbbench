@@ -2,6 +2,7 @@
 
 import argparse
 from contextlib import contextmanager
+from functools import partial
 import gzip
 import json
 from pathlib import Path
@@ -155,16 +156,6 @@ def acknowledged(workload, mode, works, streams, trace, prefixes):
     return {key: canonical(doc, prefixes.get(key)) for key, doc in rows.items()}
 
 
-def observe(connect, target, errors):
-    """Compare on a new connection. Keep a failed scan as an error so the check after reopening still runs."""
-    try:
-        with connect() as (observer, _):
-            return driver.matches(observer, target)
-    except Exception as exc:
-        errors.append(f"observer: {type(exc).__name__}: {exc}")
-        return None
-
-
 def engine_trial(plan, works, cell, *, open_store, scan, conflict, shared_handle=False):
     """One case on a lane engine's store, then the same comparison after a clean reopen or restart.
 
@@ -194,9 +185,10 @@ def engine_trial(plan, works, cell, *, open_store, scan, conflict, shared_handle
                 )
             result.update(shared_cpu=cpu, settings=settings)
             target = acknowledged(workload, mode, works, streams, trace, prefixes)
-            result["observer_matches_acknowledged"] = observe(connect, target, result["errors"])
+            matches = partial(driver.matches, target=target)
+            result["observer_matches_acknowledged"] = driver.observe(connect, matches, result["errors"])
         with open_store(session, create=False) as (reopen, _):
-            result["reopened_matches_acknowledged"] = observe(reopen, target, result["errors"])
+            result["reopened_matches_acknowledged"] = driver.observe(reopen, matches, result["errors"])
         if False in (result["observer_matches_acknowledged"], result["reopened_matches_acknowledged"]):
             result["errors"].append("state differs from acknowledged operations")
         result["ok"] = result["ok"] and not result["errors"]

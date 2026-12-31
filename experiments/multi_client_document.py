@@ -52,6 +52,23 @@ def canonical(doc, prefix=None):
     return json.dumps(doc, sort_keys=True)
 
 
+def lane_canonical(doc, prefix=None):
+    """`canonical` under the lane's own comparison rule, for a database that does not keep the text it was given: absent equals
+    null, an integer and a float of one value are equal, and floats agree to 1e-9 relative (`document_data.same`), here as
+    ten significant digits."""
+
+    def whole(value):
+        if isinstance(value, dict):
+            return {k: whole(v) for k, v in value.items()}
+        if isinstance(value, list):
+            return [whole(v) for v in value]
+        if not isinstance(value, float):
+            return value
+        return int(value) if value.is_integer() else float(f"{value:.10g}")
+
+    return canonical(whole(data.norm(doc)), prefix)
+
+
 def writes(cell, mode, works, absent, clients):
     keys = list(works)
     if cell == "D04b":
@@ -87,8 +104,8 @@ def writes(cell, mode, works, absent, clients):
     return streams, expected
 
 
-def plans(works, absent, clients):
-    initial = {key: canonical(doc) for key, doc in works.items()}
+def plans(works, absent, clients, form=canonical):
+    initial = {key: form(doc) for key, doc in works.items()}
     reads = [
         [(key, initial[key]) for key in random.Random(data.SEED + i).sample(list(works), 16)] for i in range(clients)
     ]
@@ -100,7 +117,7 @@ def plans(works, absent, clients):
             if cell == "D05" and mode == "hot":
                 key = streams[0][0][0]
                 prefixes[key] = len(works[key]["keywords"])
-            final = {key: canonical(doc, prefixes.get(key)) for key, doc in expected.items()}
+            final = {key: form(doc, prefixes.get(key)) for key, doc in expected.items()}
             yield cell, mode, initial, streams, final, prefixes
 
 
@@ -124,7 +141,9 @@ class Session:
 class EngineSession:
     """A lane engine's operations on one handle. They send each statement once."""
 
-    def __init__(self, engine, workload, prefixes, scans, scan):
+    def __init__(self, engine, workload, prefixes, scans, scan, form=canonical, write_forms=None):
+        self.form = form
+        self.write_forms = write_forms or {}
         self.engine = engine
         self.workload = workload
         self.prefixes = prefixes
@@ -137,26 +156,27 @@ class EngineSession:
         # before any document is decoded.
         self.scans.append(count)
         for key, doc in rows:
-            yield key, canonical(doc, self.prefixes.get(key))
+            yield key, self.form(doc, self.prefixes.get(key))
 
     def read(self, key):
-        return canonical(self.engine.read(key))
+        return self.form(self.engine.read(key))
 
     def update(self, key, op):
-        cells.call(self.engine, self.workload.lower(), self.workload, op)
+        name = self.write_forms.get(self.workload, self.workload.lower())
+        cells.call(self.engine, name, self.workload, op)
 
 
-def acknowledged(workload, mode, works, streams, trace, prefixes):
+def acknowledged(workload, mode, works, streams, trace, prefixes, form=canonical):
     def apply(rows, key, op):
         rows[key] = data.apply_op(workload, op, rows[key]) if key in rows else data.new_work_for_d06(op)
 
     rows = driver.acknowledged(mode, works, streams, trace, apply)
     if rows is None:
         return None
-    return {key: canonical(doc, prefixes.get(key)) for key, doc in rows.items()}
+    return {key: form(doc, prefixes.get(key)) for key, doc in rows.items()}
 
 
-def engine_trial(plan, works, cell, *, open_store, scan, conflict, shared_handle=False):
+def engine_trial(plan, works, cell, *, open_store, scan, conflict, shared_handle=False, form=canonical):
     """One case on a lane engine's store, then the same comparison after a clean reopen or restart.
 
     `open_store(session, create=...)` yields a connection factory and the verified settings. `scan(engine)` returns the
@@ -166,12 +186,14 @@ def engine_trial(plan, works, cell, *, open_store, scan, conflict, shared_handle
     trace = []
     scans = []
     result = None
+    write_forms = {}  # a store whose database refuses a lane's first write form names the one to use
 
     def session(engine):
-        return EngineSession(engine, workload, prefixes, scans, scan)
+        return EngineSession(engine, workload, prefixes, scans, scan, form, write_forms)
 
     try:
         with open_store(session, create=True) as (connect, settings):
+            write_forms.update(settings.get("write_forms", {}))
             with cell.cpu_window() as cpu:
                 result = driver.run_trial(
                     connect,
@@ -184,7 +206,7 @@ def engine_trial(plan, works, cell, *, open_store, scan, conflict, shared_handle
                     conflict=conflict,
                 )
             result.update(shared_cpu=cpu, settings=settings)
-            target = acknowledged(workload, mode, works, streams, trace, prefixes)
+            target = acknowledged(workload, mode, works, streams, trace, prefixes, form)
             matches = partial(driver.matches, target=target)
             result["observer_matches_acknowledged"] = driver.observe(connect, matches, result["errors"])
         with open_store(session, create=False) as (reopen, _):
@@ -212,11 +234,11 @@ def engine_trial(plan, works, cell, *, open_store, scan, conflict, shared_handle
     )
 
 
-def engine_pilot(clients, cell, trial):
+def engine_pilot(clients, cell, trial, form=canonical):
     """Every case of the document fixture on its own fresh store. `trial(root, plan, works)` gives one result."""
     with tempfile.TemporaryDirectory(dir="/tmp") as temp:
         works, absent = fixture(Path(temp) / "data")
-        for plan in plans(works, absent, clients):
+        for plan in plans(works, absent, clients, form):
             with tempfile.TemporaryDirectory(dir=cell.store_dir or "/tmp") as work:
                 result = trial(Path(work), plan, works)
             yield result

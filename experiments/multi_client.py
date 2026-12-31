@@ -66,6 +66,17 @@ WORKLOADS = {
 }
 COUNTS = (1, 2, 4)
 TPCC_PILOT = ("sqlite", "humemdb", "duckdb", "surrealdb_embedded")
+ARCADE_DOCUMENTS = ("arcadedb_embedded", "arcadedb_embedded_native", "arcadedb_server", "arcadedb_server_native")
+DOCUMENT_PILOT = (
+    "humemdb",
+    "sqlite",
+    "surrealdb",
+    "surrealdb_embedded",
+    "postgresql",
+    "mongodb",
+    "arangodb",
+    *ARCADE_DOCUMENTS,
+)
 DEADLINE = time_limits.QUERY_LIMIT_S  # one request: server time limits and lock waits
 CLIENT_WAIT = time_limits.CLIENT_WAIT_S  # a served client's wait for one reply, above the limit
 PILOT = ("sqlite", "humemdb", "humemdb_http", "redis", "postgresql", "surrealdb_embedded")
@@ -173,12 +184,8 @@ def matrix():
                     reads = "exact L2 search (synthetic)" if backend == "qdrant" else "indexed L2 search (synthetic)"
                     writes = "disjoint add, replace, delete"
                     missing = "visibility during writes"
-                document = lane == "document" and suite == "OLAP" and backend in ("humemdb", "sqlite")
-                document_oltp = (
-                    lane == "document"
-                    and suite == "OLTP"
-                    and backend in ("humemdb", "sqlite", "surrealdb", "surrealdb_embedded", "postgresql", "mongodb")
-                )
+                document = lane == "document" and suite == "OLAP" and backend in DOCUMENT_PILOT
+                document_oltp = lane == "document" and suite == "OLTP" and backend in DOCUMENT_PILOT
                 if document:
                     reads, missing = "D08-D19 (synthetic)", ""
                 interactive = lane == "graph_snb" and backend in ("humemdb", "ladybugdb")
@@ -265,7 +272,7 @@ def matrix():
                     "missing_concurrent_path": missing,
                     "inapplicable": "writes" if suite in READ_ONLY or view_repeat else "",
                     "client_model": "threads, shared handle"
-                    if (arcade_ts and backend in ARCADE_TS)
+                    if ((arcade_ts or document or document_oltp) and backend in ARCADE_TS)
                     or (lane in ("graph_lsqb", "graph_snb", "graph_snb_bi") and backend.startswith("arcadedb_embedded"))
                     or (
                         (document_oltp or graph or text or lane in ("graph_lsqb", "graph_snb", "graph_snb_bi"))
@@ -838,9 +845,13 @@ def postgres_server(
                 # One host approval channel. Release it before any queries or client barriers.
                 with approval:
                     cell.check(pid, connection=cx.info.backend_pid)
-            for name, value in {**settings, "statement_timeout": f"{DEADLINE}s"}.items():
+            for name, value in settings.items():
                 if cx.execute(f"SHOW {name}").fetchone()[0] != value:
                     raise RuntimeError(f"unexpected PostgreSQL {name}")
+            # SHOW rewrites a duration in its largest unit (300 s reads "5min"), so compare the milliseconds.
+            query = "SELECT setting::int FROM pg_settings WHERE name = 'statement_timeout'"
+            if cx.execute(query).fetchone()[0] != DEADLINE * 1000:
+                raise RuntimeError("unexpected PostgreSQL statement_timeout")
             yield cx, cx.info.backend_pid
 
     if os.getuid() == 0:

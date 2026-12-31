@@ -130,12 +130,16 @@ class ArcadeServerEngine(tl.Engine):
         return tuple(v for k, v in d.items() if not k.startswith("@"))
 
     # ------------------------------------------------------------ the container
-    def _start(self, volume):
-        cname = f"tl-adb-{uuid.uuid4().hex[:10]}"
-        opts = (
+    def java_opts(self):
+        """The heap, the root password and the durability class of every server of this lane."""
+        return (
             f"-Xmx{vendor_memory.jvm_heap(self.mem_gb)} -Darcadedb.server.rootPassword={PASSWORD} "
             f"-Darcadedb.txWalFlush={self.CLASS_SETTINGS[self.durability]['txWalFlush']}"
         )
+
+    def _start(self, volume):
+        cname = f"tl-adb-{uuid.uuid4().hex[:10]}"
+        opts = self.java_opts()
         args = [
             "docker",
             "run",
@@ -253,8 +257,9 @@ class ArcadeServerEngine(tl.Engine):
             sql, params = positional_to_named(sql, params)
         return [self._row(d) for d in self.run(sql, params or None)]
 
-    def begin(self):
-        _, got = self._http(f"/api/v1/begin/{self.DB}", None, want_headers=True)
+    def begin(self, isolation=None):
+        body = {"isolationLevel": isolation} if isolation else None
+        _, got = self._http(f"/api/v1/begin/{self.DB}", body, want_headers=True)
         self.sid = got.get("arcadedb-session-id")
         if not self.sid:
             raise HttpError("the server answered no session id to begin")

@@ -620,3 +620,51 @@ def test_a_row_with_extra_trailing_columns_passes_the_point_read():
     assert cells.run_oltp(eng, {"workload": "point_read"}, ws, {})["answer_ok"] is True
     short = _Orders({1: (1, 7, "O")})
     assert cells.run_oltp(short, {"workload": "point_read"}, ws, {})["answer_ok"] is False
+
+
+class _Record:
+    """An ArcadeDB handle that records the calls and answers the rewrite's read."""
+
+    def __init__(self):
+        self.calls = []
+
+    def _rec(self, *call):
+        self.calls.append(call)
+        return _Rows([{"id": "W1", "authorships": [{}], "keywords": [], "cited_by_count": 0}])
+
+    def query(self, language, sql, *p):
+        return self._rec("read", sql.split()[0])
+
+    def command(self, language, sql, *p):
+        return self._rec("command", sql if language == "sqlscript" else sql.split(" SET ")[0])
+
+    def begin(self, isolation=None):
+        self.calls.append(("begin", isolation))
+
+    def commit(self):
+        self.calls.append(("commit",))
+
+
+def _arcadedb_engines():
+    import document_engine_arcadedb_server as das
+
+    for engine in (de.DocArcade(cpus="0", mem_gb=1), das.DocArcadeServer(cpus="0", mem_gb=1)):
+        engine.db = _Record()
+        yield engine
+
+
+def test_the_arcadedb_d04b_rewrite_reads_and_writes_in_one_repeatable_read_transaction():
+    begins = (("command", "BEGIN ISOLATION REPEATABLE_READ"), ("begin", "REPEATABLE_READ"))
+    for engine, begin in zip(_arcadedb_engines(), begins):
+        engine.d04b_rewrite("W1", 0, True)
+        assert engine.db.calls[0] == begin and engine.db.calls[1][0] == "read"
+        assert engine.db.calls[2:] == [("command", "UPDATE Work"), ("commit",)]
+
+
+@pytest.mark.parametrize("form,args", [("d05_rewrite", ({"id": "k"},)), ("d06_rewrite", (1, "book"))])
+def test_an_arcadedb_rewrite_with_no_client_code_is_one_script(form, args):
+    for engine in _arcadedb_engines():
+        getattr(engine, form)("W1", *args)
+        ((kind, script),) = engine.db.calls
+        assert kind == "command" and script.startswith("BEGIN ISOLATION REPEATABLE_READ;")
+        assert script.endswith("COMMIT;") and "RETRY" not in script

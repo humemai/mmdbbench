@@ -17,6 +17,7 @@ import os
 import shutil
 import sys
 import time
+from contextlib import contextmanager
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TL = os.path.join(os.path.dirname(HERE), "table_lanes")
@@ -573,6 +574,17 @@ class DocPostgres(DocBase, tl.PostgresEngine):
 # ---------------------------------------------------------------- ArcadeDB embedded (document type)
 
 
+# The bodies of the D05 and D06 rewrites, run by `DocArcade._script`.
+D05_SCRIPT = """LET w = SELECT keywords, cited_by_count FROM Work WHERE id = :k;
+UPDATE Work SET keywords = $w[0].keywords || :kw, cited_by_count = ifnull($w[0].cited_by_count, 0) + 1 WHERE id = :k;"""
+D06_SCRIPT = """LET w = SELECT id FROM Work WHERE id = :k;
+IF ($w.size() > 0) {
+UPDATE Work SET cited_by_count = :c, type = :t WHERE id = :k;
+} ELSE {
+INSERT INTO Work CONTENT :d;
+}"""
+
+
 class DocArcade(DocBase, arc.ArcadeEngine):
     name = "arcadedb_embedded"
     OWN_JOB = True  # an adapter smoke job of its own (adapter_ci.served_engines)
@@ -611,8 +623,20 @@ class DocArcade(DocBase, arc.ArcadeEngine):
         path = os.path.join(store, "db")
         shutil.rmtree(path, ignore_errors=True)
         db = arcadedb.create_database(path, **self._kw())
-        t0, n = time.time(), 0
+        t0 = time.time()
         memory_peak.stage("data")
+        n = self.load_documents(db, (d for _, d, _ in data.iter_docs(self.load_files(data_dir))))
+        db.close()
+        return {
+            "build_s": time.time() - t0,
+            "rows": {"works": n},
+            "indexes": self.index_plan(),
+            "ingest_path": f"`insert_many(parallel=True)` batches of 2,000 (the engine's batch insert API), `txWalFlush={self.CLASS_SETTINGS[self.durability]['txWalFlush']}` (class `{self.durability}`) set explicitly",
+        }
+
+    def load_documents(self, db, works):
+        """The type, the works and the indexes in an open database. Return the number of works."""
+        n = 0
         db.command("sql", "CREATE DOCUMENT TYPE Work")
         for prop, kind in (
             ("id", "STRING"),
@@ -623,7 +647,7 @@ class DocArcade(DocBase, arc.ArcadeEngine):
         ):
             db.command("sql", f"CREATE PROPERTY Work.{prop} {kind}")
         batch = []
-        for _, d, _ in data.iter_docs(self.load_files(data_dir)):
+        for d in works:
             batch.append(d)
             n += 1
             if len(batch) >= 2000:
@@ -638,13 +662,7 @@ class DocArcade(DocBase, arc.ArcadeEngine):
             raise SystemExit(f"stored {stored} of {n} works, the load lost records")
         memory_peak.stage("index")
         self.create_indexes(lambda sql: db.command("sql", sql))
-        db.close()
-        return {
-            "build_s": time.time() - t0,
-            "rows": {"works": n},
-            "indexes": self.index_plan(),
-            "ingest_path": f"`insert_many(parallel=True)` batches of 2,000 (the engine's batch insert API), `txWalFlush={self.CLASS_SETTINGS[self.durability]['txWalFlush']}` (class `{self.durability}`) set explicitly",
-        }
+        return n
 
     def present_ids(self, ids):
         out = []
@@ -659,17 +677,33 @@ class DocArcade(DocBase, arc.ArcadeEngine):
     def _rows(self, sql, *p):
         return self.db.query("sql", sql, *p).to_list()
 
+    def _run(self, sql, *p):
+        r = self.db.command("sql", sql, *p)
+        return r.to_list() if hasattr(r, "to_list") else []
+
+    def _begin(self, isolation):
+        self.db.command("sql", f"BEGIN ISOLATION {isolation}")
+
+    @contextmanager
+    def _txn(self, isolation=None):
+        if isolation:
+            self._begin(isolation)
+        else:
+            self.db.begin()
+        try:
+            yield
+            self.db.commit()
+        except Exception as exc:
+            try:
+                self.db.rollback()
+            except Exception as cleanup:  # the first error names the outcome (a conflict, a timeout)
+                exc.add_note(f"the abort failed too: {cleanup}")
+            raise
+
     def _cmd(self, sql, *p):
         """One statement in its own transaction (a command needs one); returns the result rows."""
-        self.db.begin()
-        try:
-            r = self.db.command("sql", sql, *p)
-            rows = r.to_list() if hasattr(r, "to_list") else []
-            self.db.commit()
-            return rows
-        except Exception:
-            self.db.rollback()
-            raise
+        with self._txn():
+            return self._run(sql, *p)
 
     def d01(self, key):
         r = self._rows("SELECT FROM Work WHERE id = ?", key)
@@ -793,33 +827,40 @@ class DocArcade(DocBase, arc.ArcadeEngine):
     def d04b(self, key, i, value):
         self._cmd(f"UPDATE Work SET authorships[{int(i)}].is_corresponding = ? WHERE id = ?", value, key)
 
+    # A rewrite reads and writes in one transaction (`_txn` around `_run`, never `_cmd`, which opens its own). At the default
+    # isolation, READ_COMMITTED, the update loads the record afresh and overwrites a commit made after the read. At
+    # REPEATABLE_READ the page stays as it was read, so the commit fails with a ConcurrentModificationException.
     def d04b_rewrite(self, key, i, value):
-        a = self.d01(key)["authorships"]
-        a[int(i)]["is_corresponding"] = value
-        self._cmd("UPDATE Work SET authorships = ? WHERE id = ?", a, key)
+        with self._txn("REPEATABLE_READ"):
+            a = self.d01(key)["authorships"]
+            a[int(i)]["is_corresponding"] = value
+            self._run("UPDATE Work SET authorships = ? WHERE id = ?", a, key)
 
     def d05(self, key, keyword):
         self._cmd(
             "UPDATE Work SET cited_by_count = cited_by_count + 1, keywords = keywords + ? WHERE id = ?", [keyword], key
         )
 
+    def _script(self, body, params):
+        """A rewrite that needs no client code between its read and its write: one request, one REPEATABLE_READ transaction."""
+        try:
+            self.db.command("sqlscript", f"BEGIN ISOLATION REPEATABLE_READ;\n{body}\nCOMMIT;", params)
+        except Exception as exc:
+            try:
+                self.db.rollback()  # the embedded package keeps a failed script's transaction open
+            except Exception as cleanup:
+                exc.add_note(f"the abort failed too: {cleanup}")
+            raise
+
     def d05_rewrite(self, key, keyword):
-        d = self.d01(key)
-        self._cmd(
-            "UPDATE Work SET keywords = ?, cited_by_count = ? WHERE id = ?",
-            d["keywords"] + [keyword],
-            (d.get("cited_by_count") or 0) + 1,
-            key,
-        )
+        self._script(D05_SCRIPT, {"k": key, "kw": [keyword]})
 
     def d06(self, key, cbc, t):
         self._cmd("UPDATE Work SET cited_by_count = ?, type = ? UPSERT WHERE id = ?", cbc, t, key)
 
     def d06_rewrite(self, key, cbc, t):
-        if self._rows("SELECT id FROM Work WHERE id = ?", key):
-            self._cmd("UPDATE Work SET cited_by_count = ?, type = ? WHERE id = ?", cbc, t, key)
-        else:
-            self._cmd("INSERT INTO Work CONTENT :d", {"d": {"id": key, "cited_by_count": cbc, "type": t}})
+        doc = {"id": key, "cited_by_count": cbc, "type": t}
+        self._script(D06_SCRIPT, {"k": key, "c": cbc, "t": t, "d": doc})
 
     def d07a(self, y, t, c):
         r = self._cmd("DELETE FROM Work WHERE publication_year = ? AND type = ? AND cited_by_count >= ?", y, t, c)

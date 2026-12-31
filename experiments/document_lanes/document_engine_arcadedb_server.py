@@ -65,8 +65,8 @@ class HttpDb:
     def command(self, language, sql, *params):
         return self._call(language, sql, params)
 
-    def begin(self):
-        self.s.begin()
+    def begin(self, isolation=None):
+        self.s.begin(isolation)
 
     def commit(self):
         self.s.commit()
@@ -110,6 +110,9 @@ class DocArcadeServer(tas.ArcadeServerEngine, de.DocArcade):
         transaction); the embedded class's `begin`, `command`, `commit` would be three requests (humemai/mmdbbench#880)."""
         return self.db.command("sql", sql, *p).to_list()
 
+    def _begin(self, isolation):
+        self.db.begin(isolation)  # an HTTP transaction is the session of the begin endpoint, not a `BEGIN` statement
+
     def d03(self, docs):
         """The batch as one request with the documents bound as data, `INSERT INTO Work CONTENT :rows` in one transaction, the form of this class's own load. The client encodes the
         documents here, inside the clock, as the clients of the other engines encode inside their call."""
@@ -130,38 +133,11 @@ class DocArcadeServer(tas.ArcadeServerEngine, de.DocArcade):
         os.makedirs(store, exist_ok=True)
         vol = f"tl_adb_golden_{uuid.uuid4().hex[:8]}"
         tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, vol)
-        t0, n, ok = time.time(), 0, False
+        t0, ok = time.time(), False
         memory_peak.stage("data")
         try:
             self._start(vol)
-            self.server_command(f"create database {self.DB}")
-            self.run("CREATE DOCUMENT TYPE Work")
-            for prop, kind in (
-                ("id", "STRING"),
-                ("type", "STRING"),
-                ("publication_year", "LONG"),
-                ("cited_by_count", "LONG"),
-                ("publication_date", "STRING"),
-            ):
-                self.run(f"CREATE PROPERTY Work.{prop} {kind}")
-            batch = []
-
-            def flush(docs):
-                self.run(INSERT_ROWS, {"rows": docs}, language="sqlscript")
-
-            for _, d, _ in data.iter_docs(self.load_files(data_dir)):
-                batch.append(d)
-                n += 1
-                if len(batch) >= BATCH:
-                    flush(batch)
-                    batch = []
-            if batch:
-                flush(batch)
-            stored = int(memory_peak.aside("check", lambda: self.run("SELECT count(*) AS n FROM Work"))[0]["n"])
-            if stored != n:
-                raise SystemExit(f"stored {stored} of {n} works, the load lost records")
-            memory_peak.stage("index")
-            self.create_indexes(self.run)
+            n = self.load_documents(d for _, d, _ in data.iter_docs(self.load_files(data_dir)))
             memory_peak.stage("check")
             version = str(self._http("/api/v1/server?mode=basic", None, "GET").get("version", ""))
             self._stop_container()
@@ -181,6 +157,38 @@ class DocArcadeServer(tas.ArcadeServerEngine, de.DocArcade):
             "server_version": version,
             "ingest_path": f"`{' '.join(INSERT_ROWS.split())}` over HTTP, {BATCH} documents bound as data per request, one transaction each, indexes after the load; `arcadedb.txWalFlush={flush_class}` (class `{self.durability}`) at process start",
         }
+
+    def load_documents(self, works):
+        """The database, the type, the works and the indexes on a started server. Return the number of works."""
+        self.server_command(f"create database {self.DB}")
+        self.run("CREATE DOCUMENT TYPE Work")
+        for prop, kind in (
+            ("id", "STRING"),
+            ("type", "STRING"),
+            ("publication_year", "LONG"),
+            ("cited_by_count", "LONG"),
+            ("publication_date", "STRING"),
+        ):
+            self.run(f"CREATE PROPERTY Work.{prop} {kind}")
+        n, batch = 0, []
+
+        def flush(docs):
+            self.run(INSERT_ROWS, {"rows": docs}, language="sqlscript")
+
+        for d in works:
+            batch.append(d)
+            n += 1
+            if len(batch) >= BATCH:
+                flush(batch)
+                batch = []
+        if batch:
+            flush(batch)
+        stored = int(memory_peak.aside("check", lambda: self.run("SELECT count(*) AS n FROM Work"))[0]["n"])
+        if stored != n:
+            raise SystemExit(f"stored {stored} of {n} works, the load lost records")
+        memory_peak.stage("index")
+        self.create_indexes(self.run)
+        return n
 
 
 de.ENGINES["arcadedb_server"] = DocArcadeServer

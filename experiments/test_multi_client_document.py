@@ -103,3 +103,10 @@ def test_wrong_release_fails_before_requests(monkeypatch, backend):
     row = next(doc.pilot(1, backend))
     assert not row["ok"] and not row["attempted"]
     assert "unexpected" in row["errors"][0]
+
+
+def test_the_lane_comparison_keeps_the_lanes_float_tolerance():
+    same = doc.lane_canonical
+    assert same({"score": 0.1}) == same({"score": 0.10000000000000002})
+    assert same({"score": 0.1}) != same({"score": 0.100001})
+    assert same({"n": 1234567890123.0}) == same({"n": 1234567890123})

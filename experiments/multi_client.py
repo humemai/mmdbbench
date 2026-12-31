@@ -1051,8 +1051,13 @@ def run_trial(
                     if not shared_handle and ident in identities:
                         raise ValueError("clients share a connection")
                     identities.add(ident)
-                if snapshot(session) != initial:
-                    raise ValueError("initial snapshot mismatch")
+                seen = snapshot(session)
+                if seen != initial:
+                    differ = sum(k in seen and seen[k] != v for k, v in initial.items())
+                    raise ValueError(
+                        f"initial snapshot mismatch: {len(seen)} rows for {len(initial)}, "
+                        f"{len(initial.keys() - seen.keys())} missing, {differ} different"
+                    )
                 barrier.wait()
                 for position, (key, fields) in enumerate(streams[index]):
                     # The gate is never held across a database call.

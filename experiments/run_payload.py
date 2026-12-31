@@ -532,6 +532,7 @@ def not_measured(lane, overview, tables):
         page_build.keep_under(table, reason)
 
 
+CLIENT_COLUMN = "client model"  # processes or threads, on the rows of a several-client cell (docs/multi-client.md)
 FLAG_COLUMN = "durability flag"  # the mark on the write rows of design 3.0: a column, because the database labels are keys elsewhere
 
 
@@ -897,6 +898,8 @@ def kit_tables(kit, verdict, source, *, one_client=False):
 
                 def row(row_label, group):
                     stats = {} if word else figure_stats(lane, cid, cell)
+                    if not word and cell.get("client_mode"):
+                        stats = {CLIENT_COLUMN: {"text": cell["client_mode"]}, **stats}
                     if lane == "text_search" and not word:
                         cls = text_search_cells.split_workload(c["workload"])[0]
                         scored_cell = cls in SCORED_CLASSES and client_runner.split(c["workload"])[1] == 1
@@ -927,7 +930,7 @@ def kit_tables(kit, verdict, source, *, one_client=False):
         title = f"{_title(slug)}: {workload_label(lane, workload)}"
         table_id = f"{slug}-{workload}".replace(".", "-").lower()
         lane_data["details"].append(
-            table_of(table_id, title, cells[0][1]["scale"], source, main, [FLAG_COLUMN, *columns])
+            table_of(table_id, title, cells[0][1]["scale"], source, main, [FLAG_COLUMN, CLIENT_COLUMN, *columns])
         )
     out = {}
     for slug, data in per_slug.items():

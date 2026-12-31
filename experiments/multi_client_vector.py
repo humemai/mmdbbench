@@ -1,4 +1,4 @@
-"""Untimed indexed L2 reads on a fixed synthetic snapshot."""
+"""Untimed indexed L2 reads and write visibility on synthetic snapshots."""
 
 import argparse
 from contextlib import ExitStack, contextmanager
@@ -14,7 +14,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import humemdb_pin  # noqa: E402
 import multi_client as driver  # noqa: E402
-from vector_lane import containers, engines, scoring, vec1_ext  # noqa: E402
+from vector_lane import changes, containers, engines, scoring, vec1_ext  # noqa: E402
 
 REQUESTS = 16
 SEED = 3
@@ -74,7 +74,7 @@ def build(engine, cfg, base):
         builder.close()
 
 
-def store(cfg, base, queries, truth, hits):
+def store(cfg, base):
     import humemdb
 
     if humemdb.__version__ != humemdb_pin.VERSION:
@@ -89,7 +89,7 @@ def store(cfg, base, queries, truth, hits):
             engine.cx.execute(f"PRAGMA busy_timeout={driver.DEADLINE * 1000}")
             if engine.cx.execute("PRAGMA busy_timeout").fetchone()[0] != driver.DEADLINE * 1000:
                 raise RuntimeError("unexpected busy timeout")
-            yield Session(engine, len(base), queries, truth, hits), engine.cx
+            yield engine
         finally:
             # The lane's close checkpoints the WAL, which requires exclusive access.
             engine.cx.close()
@@ -97,7 +97,7 @@ def store(cfg, base, queries, truth, hits):
     return connect
 
 
-def vec1_store(stack, cfg, clients, base, queries, truth, hits):
+def vec1_store(stack, cfg, clients, base):
     import apsw
 
     if apsw.apswversion() != vec1_ext.APSW_VERSION:
@@ -115,10 +115,17 @@ def vec1_store(stack, cfg, clients, base, queries, truth, hits):
 
     @contextmanager
     def connect():
-        engine = pool.get_nowait()
-        yield Session(engine, len(base), queries, truth, hits), engine.cx
+        yield pool.get_nowait()
 
     return connect
+
+
+def setup(backend, stack, cfg, clients, base):
+    if backend == "sqlite_vec1":
+        return vec1_store(stack, cfg, clients, base), vec1_ext.SQLITE_VERSION, 1.0
+    if backend == "humemdb":
+        return store(cfg, base), humemdb_pin.VERSION, scoring.TARGET
+    raise ValueError(f"unknown vector pilot backend {backend}")
 
 
 def pilot(clients, backend="humemdb", cache=None):
@@ -128,14 +135,13 @@ def pilot(clients, backend="humemdb", cache=None):
     hits = [0] * len(truth)
     with tempfile.TemporaryDirectory(dir="/tmp") as temp, ExitStack() as stack:
         cfg = engines.Config(base.shape[1], "l2", 1, mem_gib=1, workdir=cache or temp, path=str(Path(temp) / "vec.db"))
-        if backend == "sqlite_vec1":
-            connect = vec1_store(stack, cfg, clients, base, queries, truth, hits)
-            version, target = vec1_ext.SQLITE_VERSION, 1.0
-        elif backend == "humemdb":
-            connect = store(cfg, base, queries, truth, hits)
-            version, target = humemdb_pin.VERSION, scoring.TARGET
-        else:
-            raise ValueError(f"unknown vector pilot backend {backend}")
+        factory, version, target = setup(backend, stack, cfg, clients, base)
+
+        @contextmanager
+        def connect():
+            with factory() as engine:
+                yield Session(engine, len(base), queries, truth, hits), engine.cx
+
         result = driver.run_trial(connect, "read", initial, streams, initial)
     recall = sum(hits) / (result["planned"] * scoring.K) if result["ok"] else None
     return {
@@ -155,18 +161,137 @@ def pilot(clients, backend="humemdb", cache=None):
     }
 
 
+OPERATIONS = ("add", "replace", "delete")
+
+
+def verify_index(engine, rows, probes, target):
+    """Probe every changed ID from the same committed snapshot, including its old location."""
+    keys = np.array(list(rows))
+    base = np.stack([np.frombuffer(blob, dtype=np.float32) for blob in rows.values()])
+    hits = 0
+    for key, query in probes:
+        scores = scoring.exact_scores_matrix("l2", base, query)
+        cutoff = np.partition(scores, scoring.K - 1)[scoring.K - 1]
+        truth = set(keys[scores <= cutoff])
+        ids = engine.search(query, scoring.K)
+        if len(ids) != scoring.K or len(set(ids)) != scoring.K or not set(ids) <= rows.keys():
+            raise ValueError(f"invalid live top-{scoring.K} for {key}: {ids}")
+        if rows.get(key) == query.tobytes() and ids[0] != key:
+            raise ValueError(f"missing self match for {key}: {ids}")
+        if key is not None and key not in truth and ids[0] == key:
+            raise ValueError(f"unexpected first neighbor at old location for {key}")
+        hits += len(truth.intersection(ids))
+    recall = hits / (scoring.K * len(probes))
+    if recall < target:
+        raise ValueError(f"visibility recall {recall} below {target}")
+    return recall
+
+
+class Writer:
+    def __init__(self, engine, backend, operation, initial, expected, probes, target, recalls):
+        self.engine = engine
+        self.writer = changes.FORMS[backend](engine)
+        self.writer.prepare()
+        self.operation = operation
+        self.rows = initial
+        self.expected = expected
+        self.probes = probes
+        self.target = target
+        self.recalls = recalls
+
+    def all_rows(self):
+        recall = verify_index(self.engine, self.rows, self.probes, self.target)
+        if self.rows is self.expected:
+            self.recalls.append(recall)
+        return self.engine.cx.execute("SELECT id, embedding FROM vec").fetchall()
+
+    def update(self, key, value):
+        if self.operation == "delete":
+            self.writer.delete(key)
+        else:
+            getattr(self.writer, self.operation)(key, value)
+        self.rows = self.expected
+
+
+def visibility(clients, backend, operation, cache=None):
+    if operation not in OPERATIONS:
+        raise ValueError(operation)
+    base, queries, _, _ = plans(clients)
+    initial = {i: row.tobytes() for i, row in enumerate(base)}
+    expected = initial.copy()
+    probes, streams, recalls = [], [], []
+    for i in range(clients):
+        key = len(base) + i if operation == "add" else i
+        if key in initial:
+            probes.append((key, base[key]))
+        if operation == "delete":
+            del expected[key]
+        else:
+            probes.append((key, queries[i]))
+            expected[key] = queries[i].tobytes()
+        streams.append([(key, queries[i])])
+    # Keep the recall denominator fixed across client counts and operations.
+    probes.extend((None, query) for query in queries[len(probes) : REQUESTS])
+
+    with tempfile.TemporaryDirectory(dir="/tmp") as temp:
+        cfg = engines.Config(base.shape[1], "l2", 1, mem_gib=1, workdir=cache or temp, path=str(Path(temp) / "vec.db"))
+        with ExitStack() as stack:
+            factory, version, target = setup(backend, stack, cfg, clients, base)
+
+            @contextmanager
+            def connect():
+                with factory() as engine:
+                    yield Writer(engine, backend, operation, initial, expected, probes, target, recalls), engine.cx
+
+            result = driver.run_trial(connect, operation, initial, streams, expected)
+
+        reopened = verified = None
+        if result["successful"] == result["planned"]:
+            verified = False
+            try:
+                engine = (engines.SqliteVec1 if backend == "sqlite_vec1" else engines.HumemDB)(cfg)
+                engine.open(existing=True)
+                try:
+                    reopened = verify_index(engine, expected, probes, target)
+                    rows = engine.cx.execute("SELECT id, embedding FROM vec").fetchall()
+                    if len(rows) != len(expected) or dict(rows) != expected:
+                        raise ValueError("reopened snapshot mismatch")
+                finally:
+                    engine.cx.close()
+                verified = True
+            except Exception as exc:
+                result["errors"].append(f"reopen: {exc}")
+                result["ok"] = False
+    return {
+        "backend": backend,
+        "version": version,
+        "lane": "vector",
+        "metric": "l2",
+        "seed": SEED,
+        "deadline_s": driver.DEADLINE,
+        "probes_per_snapshot": len(probes),
+        "final_recall10": sorted(recalls),
+        "recall_target": target,
+        "reopened_recall10": reopened,
+        "reopened_verified": verified,
+        **result,
+    }
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--backend", choices=("humemdb", "sqlite_vec1"), default="humemdb")
     parser.add_argument("--clients", type=int, nargs="+", choices=driver.COUNTS, default=driver.COUNTS)
+    parser.add_argument("--changes", action="store_true", help="check disjoint writes instead of static reads")
     args = parser.parse_args()
     containers.install_term_handlers()
     ok = True
     with tempfile.TemporaryDirectory() as cache:
         for count in args.clients:
-            result = pilot(count, args.backend, cache)
-            print(json.dumps(result), flush=True)
-            ok &= result["ok"]
+            for op in OPERATIONS if args.changes else (None,):
+                result = visibility(count, args.backend, op, cache) if op else pilot(count, args.backend, cache)
+                print(json.dumps(result), flush=True)
+                ok &= result["ok"]
     return 0 if ok else 1
 
 

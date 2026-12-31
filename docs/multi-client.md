@@ -192,6 +192,12 @@ Add `--suite lsqb` to either graph command to run LSQB Q1 through Q9 in rotating
 
 The vector check builds an L2 index over 128 synthetic vectors. Each client issues 16 distinct queries. The pilot checks IDs against exhaustive distances and rejects any result with more hits for another query than for the intended one. HumemDB uses the static lane’s mean recall@10 target of 0.95. SQLite vec1 uses its flat index and must return every exact neighbor. The [streaming study](streaming-vector.md) has its own protocol.
 
+### Vector visibility after writes
+
+Append `--changes` to either vector command above. Each operation starts with a fresh index. Each client adds, replaces, or deletes one distinct ID. Every connection searches all affected locations before writes and again after all clients finish. A fresh connection repeats the final check after the others close.
+
+The check compares IDs and vector bytes with the planned snapshot and recomputes exact neighbors at each checkpoint. It rejects short, duplicate, or non-live results, missing first-place self matches, and a replaced ID ranked first at its old location when outside the exact top ten. Each connection uses the same recall targets on 16 probes per snapshot, filling the remaining slots with independent queries. An incomplete write plan skips the reopen check (`null`). These probes test visibility after acknowledgment. They do not measure visibility while writes are in flight.
+
 The vec1 command downloads and verifies the pinned SQLite source and needs a C compiler. It opens connections one at a time to avoid competing WAL setup calls. Each thread then searches through its own connection after the shared start signal.
 
 ### SNB Interactive reads

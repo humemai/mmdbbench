@@ -148,8 +148,8 @@ def matrix():
                 linked = lane == "cross_model" and backend == "humemdb"
                 if linked:
                     reads = "CM01-CM04, CM11 and CM12 (smoke)"
-                    writes = "linked CM08, CM06 and CM09"
-                    missing = "CM07 updates and CM10 atomicity trials"
+                    writes = "linked CM06-CM10 (smoke)"
+                    missing = ""
                 read_pilot = analytics or graph or lsqb or vector or document or interactive or bi or linked
                 time_series = lane == "ts" and backend in ("humemdb", "sqlite")
                 if time_series:

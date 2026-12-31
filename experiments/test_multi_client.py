@@ -72,7 +72,7 @@ def test_matrix_matches_kit_deployments():
         ("graph_snb", "SNB interactive", "ladybugdb"): "IC1-IC14 and IS1-IS7 (micro)",
         ("graph_snb_bi", "SNB BI", "humemdb"): "BI1-BI20 except BI15, BI19, BI20 (micro)",
         ("graph_snb_bi", "SNB BI", "ladybugdb"): "BI1-BI20 except BI15 (micro)",
-        ("cross_model", "linked", "humemdb"): "CM01-CM04, CM11 and CM12 (smoke), linked CM08, CM06 and CM09",
+        ("cross_model", "linked", "humemdb"): "CM01-CM04, CM11 and CM12 (smoke), linked CM06-CM10 (smoke)",
         ("text", "search", "sqlite"): "aligned T01-T07 (synthetic), disjoint T09-T11",
         ("text", "search", "humemdb"): "aligned T01-T07 (synthetic), disjoint T09-T11",
         (
@@ -102,8 +102,8 @@ def test_matrix_matches_kit_deployments():
             assert r["restriction"]
             assert not r["concurrent_writes"]
         if r["lane"] == "cross_model" and r["backend"] == "humemdb":
-            assert r["concurrent_writes"] == "linked CM08, CM06 and CM09"
-            assert r["missing_concurrent_path"] == "CM07 updates and CM10 atomicity trials"
+            assert r["concurrent_writes"] == "linked CM06-CM10 (smoke)"
+            assert r["missing_concurrent_path"] == ""
             assert r["client_model"] == "threads, independent sessions"
         if r["lane"] == "vector" and r["backend"] in {"sqlite_vec1", "humemdb"}:
             assert r["concurrent_writes"] == "disjoint add, replace, delete"

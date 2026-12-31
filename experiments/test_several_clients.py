@@ -439,3 +439,18 @@ def test_the_page_names_the_client_model_of_a_client_cell():
     shown = {e["metrics"][rp.CLIENT_COLUMN]["text"] for e in table["entries"]}
     assert "processes" in shown and shown <= {"processes", "not measured"}  # an engine the kit leaves out has no model
     assert rp.CLIENT_COLUMN not in tables["table-oltp-insert"]["columns"]
+
+
+def test_a_sqlite_client_of_the_hybrid_store_loads_the_vector_extension(monkeypatch):
+    import table_engines
+    import text_search_engines as tse
+
+    loaded = []
+    monkeypatch.setattr(table_engines.SQLiteEngine, "client_connect", lambda self, writes: None)
+    monkeypatch.setattr(tse.TextSQLite, "reopen_vectors", lambda self: loaded.append(self))
+    eng = object.__new__(tse.TextSQLite)
+    eng.client_connect(False)
+    assert not loaded  # a store without vectors needs none
+    eng._vec_dim = 4
+    eng.client_connect(False)
+    assert loaded == [eng]

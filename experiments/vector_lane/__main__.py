@@ -172,6 +172,9 @@ def _record_killed(a, slot, slot_path):
         row = json.load(open(slot_path + ".partial"))
     except (OSError, ValueError):
         row = cellmod.base_row(a.arm, a.dataset, a.rep, a.mode, {})
+    if row.get("invalid_reason") == sq.DRIVER_BUDGET:
+        containers.sweep_dead_owners()
+        return _append_over_cap(a, row)
     if hit and hit[0] == core.CELL_SLOT:
         scope, cap = "cell", hit[1]
         why = f"the cell passed its limit of {cap:g} s; the run was stopped from outside"
@@ -279,7 +282,7 @@ def _cell_once(a):
 
 def _check_cell_limit(guard, spec, row):
     """A run back after the deadline of its cell but inside the grace period is over its limit as well, and not a figure."""
-    if guard.passed():
+    if guard.passed() and row.get("invalid_reason") != sq.DRIVER_BUDGET:
         row.update(
             {
                 "outcome": "over cap",

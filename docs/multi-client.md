@@ -121,7 +121,7 @@ Each row counts deployments in one suite of the [small study](../research/studie
 | `document` | OLAP | 11 | 2 | 2 |
 | `kv` | YCSB | 10 | 10 | 6 |
 | `lifecycle` | steady state | 10 | 3 | 3 |
-| `ts` | time series | 11 | 2 | 2 |
+| `ts` | time series | 11 | 3 | 3 |
 | `text` | search | 10 | 10 | 2 |
 | `graph` | OLTP | 11 | 2 | 2 |
 | `graph` | OLAP | 11 | 2 | 2 |
@@ -130,7 +130,7 @@ Each row counts deployments in one suite of the [small study](../research/studie
 | `graph_snb_bi` | SNB BI | 10 | 2 | 2 |
 | `cross_model` | linked | 10 | 1 | 1 |
 | `vector` | vector | 11 | 2 | 2 |
-| Total | | 151 | 62 | 38 |
+| Total | | 151 | 63 | 39 |
 
 The table analytics row counts the [stand-in and SF1 checks](#concurrent-table-analytics) for SQLite, PostgreSQL, HumemDB embedded, and DuckDB. The separate HumemDB HTTP checks and the PostgreSQL key-value pilot fall outside this roster.
 
@@ -255,14 +255,15 @@ MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with 'psy
 
 ### Time-series queries and appends
 
-Each trial opens one connection per client to the same embedded store. For reads, clients start at different positions in the query list and check every answer against the generated reference. For writes, clients divide the append steps among themselves. Each step adds a disjoint batch. If every call succeeds, all connections check the final table digests and a fresh connection checks them again after reopening. The `reopened_verified` field is `null` when the trial stops short and `false` when the reopen check fails.
+SQLite and HumemDB use separate connections to the same store. DuckDB uses one cursor per thread in a single process, with a shared worker pool and the lane’s memory setting for a 2 GiB cell. The pilot closes the database before reopening the file to check the final state. For reads, clients start at different positions in the query list and check every answer against the generated reference. For writes, clients divide the append steps among themselves. Each step adds a disjoint batch. If every call succeeds, all connections check the final table digests and a fresh connection checks them again after reopening. The `reopened_verified` field is `null` if the trial stops short or the database fails to close. It is `false` if the reopen check runs and fails.
 
 ```sh
 uv run --no-project --with sqlean.py==3.55.0 python -I experiments/multi_client_ts.py --backend sqlite --clients 1 2 4
 uv run --no-project --with humemdb==0.10.0 python -I experiments/multi_client_ts.py --backend humemdb --clients 1 2 4
+MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with duckdb==2.0.1 python -I experiments/multi_client_ts.py --backend duckdb --clients 1 2 4
 ```
 
-The default append check allows out-of-order commits. Add `--ordered` to either command to run the ordered check alone. At each timestamp one client appends a batch and the writer rotates. The other clients each read all table counts in one SQL statement. The counts must match either the previous or the new state (`before` or `after` in the trace). Once the requests finish, every client checks all table digests against the committed data up to that timestamp before the next batch can start. The trace marks each successful check with `checkpoint_verified`.
+The default append check allows out-of-order commits. Add `--ordered` to any command to run the ordered check alone. At each timestamp one client appends a batch and the writer rotates. The other clients each read all table counts in one SQL statement. The counts must match either the previous or the new state (`before` or `after` in the trace). Once the requests finish, every client checks all table digests against the committed data up to that timestamp before the next batch can start. The trace marks each successful check with `checkpoint_verified`.
 
 Use `--windows` instead of `--ordered` to run the query suite as each batch arrives. The queries keep the seeded hosts and metrics and move each window to include the new timestamp. Each reader runs all query types in order. A statement may see the previous state or the new one. Once an answer uniquely identifies the new state, later statements must also match it. The trace labels an answer that matches both states as `same`.
 

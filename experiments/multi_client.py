@@ -153,7 +153,7 @@ def matrix():
                     writes = "linked CM06-CM10 (smoke)"
                     missing = ""
                 read_pilot = analytics or graph or lsqb or vector or document or interactive or bi or linked
-                time_series = lane == "ts" and backend in ("humemdb", "sqlite")
+                time_series = lane == "ts" and backend in ("humemdb", "sqlite", "duckdb")
                 if time_series:
                     reads = "time windows on fixed and changing data (stand-in)"
                     writes = "disjoint and ordered append steps"

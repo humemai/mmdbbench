@@ -98,6 +98,11 @@ def test_matrix_matches_kit_deployments():
         (
             "ts",
             "time series",
+            "duckdb",
+        ): "time windows on fixed and changing data (stand-in), disjoint and ordered append steps",
+        (
+            "ts",
+            "time series",
             "humemdb",
         ): "time windows on fixed and changing data (stand-in), disjoint and ordered append steps",
     }
@@ -137,6 +142,10 @@ def test_matrix_matches_kit_deployments():
             assert r["client_model"] == "processes for T02, threads for synthetic pilots, independent sessions"
             assert r["concurrent_writes"] == "disjoint T09-T11"
             assert r["missing_concurrent_path"] == "visibility during writes"
+        if r["lane"] == "ts" and r["backend"] == "duckdb":
+            assert r["restriction"] == "one writer process"
+            assert r["client_model"] == "threads, independent cursors"
+            assert r["missing_concurrent_path"] == "continuous ingestion without barriers"
         if r["lane"] == "ts" and r["backend"] in {"sqlite", "humemdb"}:
             assert r["adapter"] == "path present" and r["concurrent_reads"] and r["concurrent_writes"]
             assert r["client_model"] == "threads, independent sessions"

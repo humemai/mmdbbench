@@ -651,3 +651,21 @@ The embedded adapter uses the file API. [HTTP qualification](https://github.com/
 ## Comparing deployments under one budget (2026-12-29)
 
 The separate quotas in the earlier [thread audit](#two-cores-of-cpu-time-per-worker-for-the-small-mixed-pass-2026-12-27) let a server and driver together consume more than an embedded test. Summing usage cannot prevent that. For [equal-budget results](methodology.md#memory-and-cores), require one verified ceiling across the entire deployment ([#1112](https://github.com/humemai/mmdbbench/issues/1112)). Keep the original runs under their original limits.
+
+## How a multi-client trial is timed (2026-12-31)
+
+For [#1065](https://github.com/humemai/mmdbbench/issues/1065). Each trial with 1, 2, or 4 clients has a warm-up of at least 10 s (and at least one pass over each client's operations), then 60 s of measurement, and is run three times. This is the same for every database and every test, with the same total CPU and memory at every client count. It replaces the 10 s window and the 8 clients of the earlier table, document, and text search registrations. The code still measures the old way until the change for #1065 is merged, and no multi-client figure is timed for publication before that.
+
+There is no common standard for these lengths. We follow one peer-reviewed precedent for a comparison of databases, Gaffney et al., [SQLite: Past, Present, and Future](https://www.vldb.org/pvldb/vol15/p3535-gaffney.pdf) (PVLDB 15, 2022), which compares SQLite with DuckDB: "Each experimental trial consists of a 10 second warmup period followed by a 60 second evaluation period." It also reports the mean of three trials. The [sample configurations of BenchBase](https://github.com/cmu-db/benchbase/blob/main/config/postgres/sample_tpcc_config.xml) use 60 s too. Others differ, and a reader should know it:
+
+| Source | Measured time |
+|---|---|
+| [TPC-C 5.11](https://www.tpc.org/TPC_Documents_Current_Versions/pdf/tpc-c_v5.11.0.pdf) | at least 120 minutes, in steady state |
+| [LDBC SNB Interactive](https://arxiv.org/pdf/2001.02299) | 2 hours, after 30 to 35 minutes of warm-up |
+| [pgbench documentation](https://www.postgresql.org/docs/current/pgbench.html) | "at least a few minutes" |
+| [VectorDBBench](https://github.com/zilliztech/VectorDBBench/blob/main/vectordb_bench/__init__.py) | 30 s per client count by default |
+| [sysbench](https://github.com/akopytov/sysbench/blob/master/README.md) | 10 s by default |
+
+A 60 s window can miss work that a database does rarely, such as a checkpoint or a compaction, above all while it takes writes. The figures describe the measured minute, not a steady state over hours.
+
+**Write conflicts.** There is no shared standard either: pgbench does not retry a serialization or deadlock error by default, and [BenchBase](https://github.com/cmu-db/benchbase/blob/main/src/main/java/com/oltpbenchmark/DBWorkload.java) retries 3 times. This harness sends a refused write again inside the clock, at most 200 times, and counts the retries on the row. ArangoDB does not wait for a document that another transaction holds: it refuses the second write at once, also with a longer `--rocksdb.transaction-lock-timeout`, and its message says "timeout waiting to lock key". That is a write conflict, not one of the limits of this benchmark.

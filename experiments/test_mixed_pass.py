@@ -1251,17 +1251,17 @@ def test_a_client_count_is_accepted_when_the_server_and_the_clients_share_one_bu
 
 def test_smoke_runs_a_client_count_beside_a_server_that_has_not_moved(monkeypatch):
     monkeypatch.setattr(core, "is_client_cell", lambda cid: True)
-    monkeypatch.setattr(driver, "CLI", "key_value_cli.py")
+    monkeypatch.setattr(driver, "CLI", "graph_cli.py")
     cell = {
-        "backend": "redis",
-        "lane": "key_value",
+        "backend": "neo4j",
+        "lane": "graph",
         "scale": "s",
         "workload": "a.4clients",
         "durability_class": "bounded",
     }
-    driver.refuse_clients_beside_server({"served_backends": ["redis"], "run_name": "smoke"}, [cell])
+    driver.refuse_clients_beside_server({"served_backends": ["neo4j"], "run_name": "smoke"}, [cell])
     with pytest.raises(sq.QueueError, match="#1112"):
-        driver.refuse_clients_beside_server({"served_backends": ["redis"], "run_name": "pass"}, [cell])
+        driver.refuse_clients_beside_server({"served_backends": ["neo4j"], "run_name": "pass"}, [cell])
 
 
 @pytest.mark.parametrize("step", ["parallel", "solo"])

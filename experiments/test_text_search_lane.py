@@ -1517,18 +1517,23 @@ def test_postgres_text_says_what_it_cannot_express():
 # ---------------------------------------------------------------- Elasticsearch (no docker here: the requests and settings; the running engine is the adapter smoke's)
 
 
-def test_elasticsearch_launcher_leaves_initial_heap_unset(monkeypatch):
+def test_elasticsearch_launcher_leaves_initial_heap_unset(monkeypatch, tmp_path):
     from types import SimpleNamespace
+
+    import elastic_server
 
     monkeypatch.setitem(sys.modules, "elasticsearch", SimpleNamespace(Elasticsearch=object))
 
-    def inspect_run(args, **kwargs):
-        assert [v for v in args if v.startswith("ES_JAVA_OPTS=")] == ["ES_JAVA_OPTS=-Xmx12g"]
-        raise RuntimeError("checked docker arguments")
+    def inspect_popen(args, **kwargs):
+        assert kwargs["env"]["ES_JAVA_OPTS"] == "-Xmx12g" and "-Epath.data=data-folder" in args
+        raise RuntimeError("checked the launch")
 
-    monkeypatch.setattr(te.tl.subprocess, "run", inspect_run)
-    with pytest.raises(RuntimeError, match="checked docker arguments"):
-        te.TextElasticsearch(cpus="0", mem_gb=24)._start("test-volume")
+    monkeypatch.setattr(elastic_server.one_container, "inside", lambda: True)
+    monkeypatch.setattr(elastic_server.shutil, "copytree", lambda *a, **k: None)
+    monkeypatch.setattr(elastic_server.tempfile, "mkdtemp", lambda **k: str(tmp_path))
+    monkeypatch.setattr(elastic_server.subprocess, "Popen", inspect_popen)
+    with pytest.raises(RuntimeError, match="checked the launch"):
+        te.TextElasticsearch(cpus="0", mem_gb=24)._start("data-folder")
 
 
 def test_elasticsearch_text_class_is_real_and_not_a_stub():

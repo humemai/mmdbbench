@@ -133,14 +133,18 @@ def test_the_image_is_the_pin_of_the_other_lanes():
     assert f"sha256:{digest[:8]}" in TEXT("COMPARATORS.md")
 
 
-def test_elasticsearch_launcher_leaves_initial_heap_unset(monkeypatch):
-    def inspect_run(args, **kwargs):
-        assert [v for v in args if v.startswith("ES_JAVA_OPTS=")] == ["ES_JAVA_OPTS=-Xmx12g"]
-        raise RuntimeError("checked docker arguments")
+def test_elasticsearch_launcher_leaves_initial_heap_unset(monkeypatch, tmp_path):
 
-    monkeypatch.setattr(ees.subprocess, "run", inspect_run)
-    with pytest.raises(RuntimeError, match="checked docker arguments"):
-        ees.DocElasticsearch(cpus="0", mem_gb=24)._start("test-volume")
+    def inspect_popen(args, **kwargs):
+        assert kwargs["env"]["ES_JAVA_OPTS"] == "-Xmx12g" and "-Epath.data=data-folder" in args
+        raise RuntimeError("checked the launch")
+
+    monkeypatch.setattr(ees.elastic_server.one_container, "inside", lambda: True)
+    monkeypatch.setattr(ees.elastic_server.shutil, "copytree", lambda *a, **k: None)
+    monkeypatch.setattr(ees.elastic_server.tempfile, "mkdtemp", lambda **k: str(tmp_path))
+    monkeypatch.setattr(ees.elastic_server.subprocess, "Popen", inspect_popen)
+    with pytest.raises(RuntimeError, match="checked the launch"):
+        ees.DocElasticsearch(cpus="0", mem_gb=24)._start("data-folder")
 
 
 def test_the_heap_uses_the_common_ceiling():

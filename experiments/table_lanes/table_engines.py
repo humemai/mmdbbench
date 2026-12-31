@@ -702,7 +702,7 @@ def check_store_image(store, expected):
     if not recorded or not _same_image(recorded, expected):
         raise RuntimeError(
             f"the store {store} was loaded on {recorded or 'an image it does not record'}, the pin is {expected}: "
-            "reload the store (a PostgreSQL volume is not opened by another image)"
+            "reload the store (a data directory is not opened by another image)"
         )
     return meta
 
@@ -835,16 +835,81 @@ class VolumeStore:
             _sh("docker", "volume", "rm", "-f", self.run_vol, check=False)
 
 
-class PostgresEngine(Engine):
+class ChildServer:
+    """A served database whose server is a child of the driver, inside the test's one container (`one_container`, #1112): one budget, no container of its own.
+    Its data is a directory of the store folder (or of the run folder), not a Docker volume. A class starts its server as `self.server` and lists this base
+    before `Engine`. A class whose server still runs in a container of its own overrides all of it with `VolumeStore`."""
+
+    server_in_scope = True
+    NO_DROP_HELPER = True  # its data is a directory, which this process drops itself (`pagecache.helper_problem`)
+    server = server_member = None
+    DATA_DIR = PG_DATA  # the name, or the prefix of the name, of the data directory
+    STOP_SIGNAL = signal.SIGTERM
+
+    def store_image(self):
+        return getattr(self, "IMAGE", None) or PG_IMAGE
+
+    def new_golden(self, store, prefix):
+        """The empty data directory (or volume) a load fills. A new one each time: the earlier store stands until `save_store` names this one."""
+        os.makedirs(store, exist_ok=True)
+        return tempfile.mkdtemp(prefix=self.DATA_DIR + "-", dir=os.path.abspath(store))
+
+    def new_run(self, run_dir, prefix):
+        path = self._run_path(run_dir)
+        os.makedirs(path, mode=0o700)
+        return path
+
+    def _run_path(self, run_dir):
+        """The data directory of one run. What an earlier start in the same folder left (it was ended at a cap) goes: its server went with it."""
+        path = os.path.join(os.path.abspath(run_dir), self.DATA_DIR)
+        if os.path.exists(path):
+            shutil.rmtree(path)
+        return path
+
+    def save_store(self, store, golden, image, name="store.json"):
+        """Name the loaded data directory in the store's mark, in one step, then remove the directories of earlier and failed loads."""
+        kept = os.path.basename(golden)
+        mark = os.path.join(store, name)
+        with open(mark + ".tmp", "w") as fh:
+            json.dump({"data": kept, "image": image}, fh)
+        os.replace(mark + ".tmp", mark)
+        for entry in os.listdir(store):
+            if entry.startswith(self.DATA_DIR + "-") and entry != kept:
+                shutil.rmtree(os.path.join(store, entry))
+
+    def golden_info(self, golden):
+        return {}  # the data is in the store folder, so its bytes are counted there
+
+    def clone_store(self, store, run_dir):
+        """A copy of the loaded data directory for one run, out of the page cache before the server starts on it (T6)."""
+        meta = check_store_image(store, self.store_image())
+        if "data" not in meta:
+            raise RuntimeError(f"the store {store} is a Docker volume of an earlier harness: reload the store")
+        run = self.run_vol = self._run_path(run_dir)  # named before the copy: a failed one is still removed
+        pagecache.copytree(os.path.join(store, meta["data"]), run)
+        return run
+
+    def stop_server(self):
+        """A clean stop (`STOP_SIGNAL`): a killed server loses what it has not flushed."""
+        server, self.server = self.server, None
+        if server and not one_container.stop_server(server, self.STOP_SIGNAL):
+            raise RuntimeError(f"{self.name} did not stop: it was killed")
+
+    def close_server(self):
+        try:
+            self.stop_server()
+        finally:
+            if getattr(self, "run_vol", None) and not self.keep_store:
+                shutil.rmtree(self.run_vol, ignore_errors=True)
+
+
+class PostgresEngine(ChildServer, Engine):
     name = "postgresql"
     TPCC = True
     DBNAME = DB
     klass = "served"
     ph = "%s"
-    # The server is a child of the driver, inside the test's one container (`one_container`, #1112): one budget, no container of its own.
-    server_in_scope = True
-    NO_DROP_HELPER = True  # its data is a directory, which this process drops itself (`pagecache.helper_problem`)
-    server = server_member = None
+    STOP_SIGNAL = signal.SIGINT  # PostgreSQL's fast shutdown
     STORED_TYPES = "money `DECIMAL(15,2)` (TPC-C rates `DECIMAL(6,4)`), dates `DATE`, time stamps `TIMESTAMP`"
     VALUES = {**tpch.EXACT, "date": str}  # money `Decimal`; the driver casts an update file's ISO date
     TYPES = {
@@ -871,48 +936,6 @@ class PostgresEngine(Engine):
 
     def memory_flags(self):
         return pg_memory_flags(self.mem_gb)
-
-    # Where a data directory lives. A class whose server still runs in a container of its own overrides these with volumes (`VolumeStore`).
-    def new_golden(self, store, prefix):
-        """The empty data directory (or volume) a load fills. A new one each time: the earlier store stands until `save_store` names this one."""
-        os.makedirs(store, exist_ok=True)
-        return tempfile.mkdtemp(prefix=PG_DATA + "-", dir=os.path.abspath(store))
-
-    def new_run(self, run_dir, prefix):
-        path = self._run_path(run_dir)
-        os.makedirs(path, mode=0o700)
-        return path
-
-    @staticmethod
-    def _run_path(run_dir):
-        """The data directory of one run. What an earlier start in the same folder left (it was ended at a cap) goes: its server went with it."""
-        path = os.path.join(os.path.abspath(run_dir), PG_DATA)
-        if os.path.exists(path):
-            shutil.rmtree(path)
-        return path
-
-    def save_store(self, store, golden, image, name="store.json"):
-        """Name the loaded data directory in the store's mark, in one step, then remove the directories of earlier and failed loads."""
-        kept = os.path.basename(golden)
-        mark = os.path.join(store, name)
-        with open(mark + ".tmp", "w") as fh:
-            json.dump({"data": kept, "image": image}, fh)
-        os.replace(mark + ".tmp", mark)
-        for entry in os.listdir(store):
-            if entry.startswith(PG_DATA + "-") and entry != kept:
-                shutil.rmtree(os.path.join(store, entry))
-
-    def golden_info(self, golden):
-        return {}  # the data is in the store folder, so its bytes are counted there
-
-    def clone_store(self, store, run_dir):
-        """A copy of the loaded data directory for one run, out of the page cache before the server starts on it (T6)."""
-        meta = check_store_image(store, getattr(self, "IMAGE", None) or PG_IMAGE)
-        if "data" not in meta:
-            raise RuntimeError(f"the store {store} is a Docker volume of an earlier harness: reload the store")
-        run = self._run_path(run_dir)
-        pagecache.copytree(os.path.join(store, meta["data"]), run)
-        return run
 
     def _start(self, data, data_dir=None, flags=()):
         """Start `postgres` on the data directory `data` as a child of this process, and return a connection to its `postgres` database. The image's own entry
@@ -958,12 +981,6 @@ class PostgresEngine(Engine):
         self.port = PG_PORT
         self.server_member = cell_budget.scoped_pair(self.server.pid)["server"]
         return cx
-
-    def stop_server(self):
-        """A clean stop (SIGINT, PostgreSQL's fast shutdown): a killed server loses the commits it has not flushed."""
-        server, self.server = self.server, None
-        if server and not one_container.stop_server(server, signal.SIGINT):
-            raise RuntimeError("postgres did not stop: it was killed")
 
     @staticmethod
     def finish_load(cx):
@@ -1101,13 +1118,6 @@ class PostgresEngine(Engine):
         finally:
             self.cx = None
             self.close_server()
-
-    def close_server(self):
-        try:
-            self.stop_server()
-        finally:
-            if getattr(self, "run_vol", None) and not self.keep_store:
-                shutil.rmtree(self.run_vol, ignore_errors=True)
 
     def version(self):
         return (

@@ -49,7 +49,7 @@ def jvm_heap(mem_gb):
     return f"{mib}m" if mib % 1024 else f"{mib // 1024}g"
 
 
-def elasticsearch_heap(es, container, heap):
+def elasticsearch_heap(es, log_path, heap):
     """Check only the heap arguments and retain the startup evidence, outside the query loop."""
     (node,) = es.nodes.info(node_id="_local", metric="jvm")["nodes"].values()
     jvm = node["jvm"]
@@ -57,9 +57,9 @@ def elasticsearch_heap(es, container, heap):
     if flags != [f"-Xmx{heap}"]:
         raise RuntimeError(f"Elasticsearch heap flags {flags!r}, expected only -Xmx{heap}")
     try:
-        log = subprocess.run(["docker", "logs", "--tail", "300", container], capture_output=True, timeout=10)
-        warned = b"initial heap size [" in (log.stdout + log.stderr) if log.returncode == 0 else None
-    except (OSError, subprocess.TimeoutExpired):
+        with open(log_path, "rb") as log:
+            warned = b"initial heap size [" in log.read()
+    except OSError:
         warned = None
     return {
         "jvm_heap_flags": flags,

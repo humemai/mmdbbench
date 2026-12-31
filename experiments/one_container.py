@@ -7,6 +7,7 @@ The pilots (`shared_pilot.py`) take their flags and mounts from here too.
 The container shares the host's PID and cgroup namespaces: a process has one PID inside and outside (the foreign-load covariates and the driver's process walks keep
 working), and `cell_budget.check_driver` reads the container's own scope as it reads an embedded test's."""
 
+import importlib
 import json
 import os
 from pathlib import Path
@@ -25,6 +26,10 @@ ID_FILE_ENV = "MMDB_CONTAINER_ID_FILE"  # set in the container: the file `docker
 FORWARDED = re.compile(r"^(MMDB_|HUMEMOPS_JOB$|HUMEMDB|TABLELANES_|[A-Z]*LANE[A-Z]*_|KV_|PYTHON|OMP_|OPENBLAS_|MKL_)")
 # The lane CLIs whose PostgreSQL tests run in one container. They share `table_engines.PostgresEngine`.
 KILL_TIMEOUT_S = 30
+ELASTIC_CLIS = {
+    "document_cli.py": "document_engines",
+    "text_search_cli.py": "text_search_engines",
+}  # each has its own image override
 POSTGRES_CLIS = ("table_cli.py", "document_cli.py", "time_series_cli.py", "text_search_cli.py")
 
 
@@ -34,6 +39,9 @@ def image_for(cli, backend):
         import table_engines
 
         return table_engines.PG_IMAGE
+    if backend == "elasticsearch" and os.path.basename(cli or "") in ELASTIC_CLIS:
+        engines = importlib.import_module(ELASTIC_CLIS[os.path.basename(cli)])
+        return engines.ENGINES[backend].IMAGE
     return None
 
 
@@ -45,6 +53,30 @@ def bind(source, target, *, writable=False):
         destination = '"' + destination.replace('"', '""') + '"'
     mode = "" if writable else ",readonly"
     return ["--mount", f'type=bind,"src={escaped}",{destination}{mode}']
+
+
+def mounted_form(arg):
+    """`arg`, a word of the command or a value of its environment, with every path that has a `..` collapsed as the mounts collapse it (`os.path.abspath`): in the
+    container only the folders of the collapsed paths exist, so a `..` through a folder that is not mounted cannot be followed. Takes a path, `--flag=path`,
+    `KEY=path`, and JSON (the cell, a pending check) with paths among its strings."""
+
+    def walk(v):
+        if isinstance(v, dict):
+            return {k: walk(x) for k, x in v.items()}
+        return [walk(x) for x in v] if isinstance(v, list) else mounted_form(v) if isinstance(v, str) else v
+
+    if arg.startswith(("{", "[")):
+        try:
+            value = json.loads(arg)
+        except ValueError:
+            pass
+        else:
+            changed = walk(value)
+            return arg if changed == value else json.dumps(changed)
+    flag, sep, path = arg.partition("=")
+    if not sep or os.sep in flag:
+        flag, sep, path = "", "", arg
+    return flag + sep + os.path.abspath(path) if ".." in path.split(os.sep) else arg
 
 
 def confinement(cpus, *, cores=None):
@@ -99,8 +131,8 @@ def command(argv, *, image, cidfile, cpus, memory_mib, cores, python, env, rw, r
     kept after it ends (its `State.OOMKilled` is evidence): the caller removes it."""
     import row_provenance
 
-    mounts = []
-    readable = [HERE, *ro, *(t for f in ro for t in linked_folders(f)), *python_paths(python)]
+    mounts, cidfile = [], mounted_form(cidfile)
+    readable = [HERE, *ro, *(t for f in ro for t in linked_folders(os.path.abspath(f))), *python_paths(python)]
     writable = [os.path.abspath(p) for p in rw]
     for p in dict.fromkeys(os.path.abspath(p) for p in readable):
         if p not in writable:
@@ -109,7 +141,7 @@ def command(argv, *, image, cidfile, cpus, memory_mib, cores, python, env, rw, r
         mounts += bind(os.path.realpath(PUBLISHED_MANIFEST), PUBLISHED_MANIFEST)
     for p in dict.fromkeys(writable):
         mounts += bind(os.path.realpath(p), p, writable=True)
-    inner = {k: v for k, v in env.items() if FORWARDED.match(k)}
+    inner = {k: mounted_form(v) for k, v in env.items() if FORWARDED.match(k)}
     inner.update(
         {
             "HOME": "/tmp",
@@ -144,9 +176,9 @@ def command(argv, *, image, cidfile, cpus, memory_mib, cores, python, env, rw, r
         *(x for k, v in inner.items() for x in ("--env", f"{k}={v}")),
         *mounts,
         "--entrypoint",
-        argv[0],
+        mounted_form(argv[0]),
         image,
-        *argv[1:],
+        *map(mounted_form, argv[1:]),
     ]
 
 

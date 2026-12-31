@@ -219,8 +219,8 @@ def elastic_opener(root, docs, queries, terms, forms, cell):
                                     raise RuntimeError(f"Elasticsearch did not start: {exc}: {tail}") from exc
                                 time.sleep(0.5)
                         cell.check(child.pid)
-                        # The lane's heap check. There is no Docker in the container, so it reads no server log.
-                        heap_settings.update(vendor_memory.elasticsearch_heap(owner.es, "", heap))
+                        # The lane's heap check.
+                        heap_settings.update(vendor_memory.elasticsearch_heap(owner.es, root / "server.log", heap))
                         if create:
                             body, mappings = owner._index_body(refresh=False)
                             owner.es.indices.create(index="docs", settings=body, mappings=mappings)

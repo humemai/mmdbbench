@@ -73,7 +73,10 @@ class TextArcadeServer(te.ArcadeTextSql, te.TextMixin, tas.ArcadeServerEngine):
             body["limit"] = LIMIT
         # a read goes to the endpoint for statements that only read, which opens no transaction
         read = language == "sql" and sql.lstrip().upper().startswith("SELECT")
-        return self._http(f"/api/v1/{'query' if read else 'command'}/{TEXT_DB}", body).get("result", [])
+        out = self._http(f"/api/v1/{'query' if read else 'command'}/{TEXT_DB}", body)
+        if out.get("truncated"):
+            raise tas.HttpError(f"the server cut the answer at {out.get('limit')} rows (`truncated`)")
+        return out.get("result", [])
 
     def _rows(self, sql, *params):
         if params:

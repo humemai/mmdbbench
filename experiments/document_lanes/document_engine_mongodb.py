@@ -77,6 +77,7 @@ import memory_peak  # noqa: E402
 import document_indexes as idx  # noqa: E402
 import table_engines as tl  # noqa: E402
 import hostjob  # noqa: E402
+import time_limits  # noqa: E402
 
 # mongo:9.0.9 by digest: the tag can move, the digest cannot (COMPARATORS.md).
 MONGO_IMAGE = os.environ.get(
@@ -189,6 +190,7 @@ class DocMongoDB(de.DocBase, tl.Engine):
             str(JOURNAL_INTERVAL_MS),
             "--oplogSize",
             str(OPLOG_MB),
+            *time_limits.MONGO_SERVER_ARGS,
         ]
 
     def _start(self, volume):

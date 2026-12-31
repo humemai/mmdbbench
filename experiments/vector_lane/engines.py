@@ -1071,7 +1071,10 @@ class ArcadeServer(ServedEngine):
 
     def _sql(self, sql, params=None, language="sql", query=False):
         body = {"language": language, "command": sql, "params": params or {}}
-        return self._http(f"/api/v1/{'query' if query else 'command'}/{self.DB}", body).get("result", [])
+        out = self._http(f"/api/v1/{'query' if query else 'command'}/{self.DB}", body)
+        if out.get("truncated"):
+            raise RuntimeError(f"the server cut the answer at {out.get('limit')} rows (`truncated`)")
+        return out.get("result", [])
 
     def open(self, existing=False):
         if existing:

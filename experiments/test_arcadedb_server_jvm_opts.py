@@ -62,7 +62,8 @@ def test_the_shared_definition_clears_the_collector_on_the_jvm_image():
     """The one place the shared flags come from: the JVM image gets the empty collector option and the same JAVA_OPTS, the native image (no JAVA_OPTS) none of them."""
     import arcadedb_build as ab
 
-    assert ab.env_args("jvm", "-Xmx512m") == ["-e", "JAVA_OPTS=-Xmx512m", "-e", "ARCADEDB_OPTS_GC="]
+    opts = ab.with_limits("-Xmx512m")
+    assert ab.env_args("jvm", "-Xmx512m") == ["-e", f"JAVA_OPTS={opts}", "-e", "ARCADEDB_OPTS_GC="]
     assert ab.env_args("native", "-Xmx512m") == []
     tree = ast.parse((HERE / "arcadedb_build.py").read_text())
     assert "ARCADEDB_OPTS_GC=" in [t for _, t in _strings(tree)]

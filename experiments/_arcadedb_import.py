@@ -37,6 +37,8 @@ import importlib
 import importlib.metadata
 import os
 
+import time_limits
+
 # Import names, in order. The first one that is the real package wins.
 MODULES = ("arcadedb", "arcadedb_embedded")
 # Distribution names for the version stamp, same order idea: new first.
@@ -90,7 +92,7 @@ def load():
             continue
         if _is_engine(mod):
             _loaded = mod
-            _wrap_native(mod)
+            _wrap(mod)
             return mod
         errors.append(f"{name}: imported but is not the ArcadeDB package ({getattr(mod, '__file__', None)})")
     raise ImportError(
@@ -161,7 +163,7 @@ def apply_native(jvm_kwargs=None, environ=None):
 
     When the lane sets a maximum, use only its heap settings. Otherwise keep inherited options.
     Existing system properties still win and duplicate arguments in `jvm_kwargs` keep the first.
-    Meaningful only before the isolate exists; see `_wrap_native`.
+    Meaningful only before the isolate exists; see `_wrap`.
     """
     env = os.environ if environ is None else environ
     kw = jvm_kwargs or {}
@@ -186,25 +188,35 @@ def effective_native_args():
     return os.environ.get(NATIVE_ENV, "") if _loaded is not None and backend() == "native" else None
 
 
-def _wrap_native(mod):
-    """On the native build, make `mod.create_database` / `mod.open_database` apply their `jvm_kwargs` as isolate arguments (see NATIVE_ENV)."""
-    if (getattr(mod, "__backend__", None) or getattr(mod, "_DISTRIBUTION_BACKEND", None) or "jvm") != "native":
-        return
+def with_limits(jvm_kwargs=None):
+    """`jvm_kwargs` with the query limit as every server-side timeout (`time_limits.ARCADE_SETTINGS`); a setting the caller gave is kept."""
+    kw = dict(jvm_kwargs or {})
+    args = kw.get("jvm_args") or []
+    args = args.split() if isinstance(args, str) else list(args)
+    given = {_arg_key(t) for t in args}
+    kw["jvm_args"] = " ".join(args + [t for t in time_limits.ARCADE_OPTS.split() if _arg_key(t) not in given])
+    return kw
+
+
+def _wrap(mod):
+    """Make `mod.create_database` / `mod.open_database` start the engine with the limits, and on the native build apply their `jvm_kwargs` as isolate arguments (see NATIVE_ENV)."""
+    native = (getattr(mod, "__backend__", None) or getattr(mod, "_DISTRIBUTION_BACKEND", None) or "jvm") == "native"
     for name in ("create_database", "open_database"):
         fn = getattr(mod, name, None)
-        if fn is None or getattr(fn, "_bench_native_wrapped", False):
+        if fn is None or getattr(fn, "_bench_wrapped", False):
             continue
 
         def wrapped(*a, __fn=fn, **kw):
             global _isolate_created
+            kw["jvm_kwargs"] = with_limits(kw.get("jvm_kwargs"))
             if (
-                not _isolate_created
+                native and not _isolate_created
             ):  # the isolate takes its arguments once; a later call cannot change them (the JVM cannot restart either)
-                apply_native(kw.get("jvm_kwargs"))
+                apply_native(kw["jvm_kwargs"])
                 _isolate_created = True
             return __fn(*a, **kw)
 
-        wrapped._bench_native_wrapped = True
+        wrapped._bench_wrapped = True
         wrapped.__name__ = getattr(fn, "__name__", name)
         wrapped.__doc__ = getattr(fn, "__doc__", None)
         setattr(mod, name, wrapped)

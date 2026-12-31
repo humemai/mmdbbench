@@ -1383,6 +1383,7 @@ class MongoLife(ServedLife):
                 str(cls.JOURNAL_MS),
                 "--oplogSize",
                 "128",
+                *time_limits.MONGO_SERVER_ARGS,
             ],
         }
 
@@ -2615,7 +2616,7 @@ class ArcadeLife(_ArcadeOps, ServedLife):
             "image": cls.IMAGE,
             "port": 2480,
             "mount": ARCADE_DATABASES,
-            "env": {"JAVA_OPTS": opts, "ARCADEDB_OPTS_GC": ""} if cls.ARCADEDB_BUILD == "jvm" else {},
+            "env": {"JAVA_OPTS": ab.with_limits(opts), "ARCADEDB_OPTS_GC": ""} if cls.ARCADEDB_BUILD == "jvm" else {},
             "args": ab.command_args(
                 cls.ARCADEDB_BUILD, opts
             ),  # the native executable takes the same -Xmx and -D tokens as its command, not JAVA_OPTS
@@ -2660,6 +2661,10 @@ class ArcadeLife(_ArcadeOps, ServedLife):
         if text == self.INSERT_ROWS:
             request["limit"] = 1  # rows of the answer; without it the server returns every inserted record
         body, _ = self._http(f"/api/v1/{endpoint}/{self.DB}", request, session=session)
+        if (
+            body.get("truncated") and "limit" not in request
+        ):  # a `limit` of the request's own is a cut that was asked for
+            raise RuntimeError(f"the server cut the answer at {body.get('limit')} rows (`truncated`)")
         return body["result"]
 
     def _server(self, command):

@@ -28,6 +28,8 @@ How a setting reaches the engine (the same meaning in the four, read back from t
 
 import os
 
+import time_limits
+
 RELEASE = "26.12.1"  # the engine: the images, their digests and every row's `arcadedb_release`
 # The two wheels at the release of the bindings that carries this engine: 26.12.1.post1 (2026-12-20) holds the 26.12.1 engine jars (the Python
 # glue changed, the JDK AOT cache is on by default in the JVM wheel as shipped), so a row says `arcadedb_release` 26.12.1 and, in
@@ -124,6 +126,11 @@ def variant(cls, name, build, **attrs):
 # ------------------------------------------------------------ the server's launch line
 
 
+def with_limits(opts):
+    """`opts` with the query limit as every server-side timeout (`time_limits.ARCADE_SETTINGS`)."""
+    return f"{opts} {time_limits.ARCADE_OPTS}"
+
+
 def native_tokens(opts):
     """([kept], [dropped]) of the tokens of a JVM `JAVA_OPTS` string for the native executable: `-Xmx` and `-D` stay (the first of a setting; the JVM takes the last, so the
     string is read from the end). The dropped list holds the `-XX:` flags only, the one kind of token the native executable cannot take: nothing else of the string (a password in a
@@ -145,12 +152,12 @@ def native_tokens(opts):
 
 def env_args(build, opts):
     """The `docker run` environment flags that carry the settings: JAVA_OPTS and an empty GC option for the JVM image, nothing for the native one."""
-    return ["-e", f"JAVA_OPTS={opts}", "-e", "ARCADEDB_OPTS_GC="] if build == "jvm" else []
+    return ["-e", f"JAVA_OPTS={with_limits(opts)}", "-e", "ARCADEDB_OPTS_GC="] if build == "jvm" else []
 
 
 def command_args(build, opts):
     """The container command (after the image) that carries the settings: nothing for the JVM image, the kept tokens for the native one."""
-    return native_tokens(opts)[0] if build == "native" else []
+    return native_tokens(with_limits(opts))[0] if build == "native" else []
 
 
 def dropped_flags(build, opts):

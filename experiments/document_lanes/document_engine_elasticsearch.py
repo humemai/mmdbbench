@@ -275,6 +275,7 @@ class DocElasticsearch(de.DocBase, tl.Engine):
             *tl.memory_flags(tl.docker_memory(self.mem_gb)),
             "-e",
             "discovery.type=single-node",
+            *(a for k, v in time_limits.ELASTIC_SERVER_ENV.items() for a in ("-e", f"{k}={v}")),
             "-e",
             "xpack.security.enabled=false",
             "-e",

@@ -23,7 +23,8 @@ def test_the_native_server_gets_the_tokens_it_can_take_and_the_rest_are_named():
     ]  # the JVM keeps the last of a setting, the native executable the first: the last wins here
     assert dropped == ["-XX:+UseG1GC"]
     assert ab.env_args("native", "-Xmx3g") == [] and ab.command_args("jvm", "-Xmx3g") == []
-    assert ab.env_args("jvm", "-Xmx3g")[1] == "JAVA_OPTS=-Xmx3g" and ab.command_args("native", "-Xmx3g") == ["-Xmx3g"]
+    assert ab.env_args("jvm", "-Xmx3g")[1] == "JAVA_OPTS=" + ab.with_limits("-Xmx3g")
+    assert ab.command_args("native", "-Xmx3g") == ab.with_limits("-Xmx3g").split()
     assert ab.identity("server", "native", "-Xmx1g -XX:MaxRAMPercentage=75")["arcadedb_dropped_flags"] == [
         "-XX:MaxRAMPercentage=75"
     ]

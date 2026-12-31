@@ -50,7 +50,6 @@ def cell_list(backends, scale, tpcc_warehouses=0):
             cells.append({"backend": b, "lane": LANE_OLAP, "scale": scale, "workload": w, "durability_class": "-"})
         for w in OLTP_READ:
             one = {"backend": b, "lane": LANE_OLTP, "scale": scale, "workload": w, "durability_class": "-"}
-            cells.append(one)
             cells += [{**one, "workload": client_runner.with_clients(w, n)} for n in client_runner.CLIENT_COUNTS]
         for w in OLTP_WRITE:
             one = {
@@ -60,16 +59,17 @@ def cell_list(backends, scale, tpcc_warehouses=0):
                 "workload": w,
                 "durability_class": engines.CLASS_BOUNDED,
             }
-            cells.append(one)
-            if w == CHECK_WORKLOAD:
-                cells += [{**one, "workload": client_runner.with_clients(w, n)} for n in client_runner.CLIENT_COUNTS]
-            if w == CHECK_WORKLOAD and has_check_cell(b, scale):
+            if w != CHECK_WORKLOAD:
+                cells.append(one)
+                continue
+            cells += [{**one, "workload": client_runner.with_clients(w, n)} for n in client_runner.CLIENT_COUNTS]
+            if has_check_cell(b, scale):  # beside its one-client `bounded` twin
                 cells.append(
                     {
                         "backend": b,
                         "lane": LANE_OLTP,
                         "scale": scale,
-                        "workload": w,
+                        "workload": client_runner.with_clients(w, 1),
                         "durability_class": engines.CLASS_STRICT,
                     }
                 )
@@ -698,29 +698,28 @@ def run_oltp(eng, cell, ws, row):
         )
         return row
     w, clients = client_runner.split(w)
+    counted = client_runner.counted(
+        cell["workload"]
+    )  # reads and read-modify-write: through `client_runner`, at 1 client too
     warm, timed = ws[w]
 
     expected_rows = ws.get("point_read_rows")  # key -> the row of `orders.tbl`, drawn with the work set
-    read_rows = []  # (key, rows) of every point read
+    read_rows = []  # (key, rows) of the point reads
 
     def op(x):
-        if w == "point_read":
-            r = eng.fetch(f"SELECT * FROM orders WHERE o_orderkey = {ph}", (x,))
-            read_rows.append((x, r))  # compared after the clock: a comparison here would be timed with the read
-            return len(r) == 1
         if w == "insert":
             eng.exec(eng.insert_sql("orders"), eng.adapt_row("orders", x))
         elif w == "update":
             eng.exec(f"UPDATE customer SET c_acctbal = c_acctbal + 1 WHERE c_custkey = {ph}", (x,))
         elif w == "delete":
             eng.exec(f"DELETE FROM orders WHERE o_orderkey = {ph}", (x,))
-        elif w == "read_modify_write":
-            read_modify_write(eng, x)
+        else:
+            raise ValueError(f"{cell['workload']}: this workload runs with a number of clients in its id")
         return True
 
     all_ok = True
     many = None
-    if clients > 1:
+    if counted:
         row.update(clients=clients, client_mode=eng.client_mode(w == "read_modify_write"))
         mode, many = table_clients.run(eng, w, warm, timed, clients)
         if w == "point_read":

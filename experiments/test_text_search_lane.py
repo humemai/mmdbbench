@@ -205,7 +205,7 @@ def test_nq_runs_the_types_without_judgments_in_the_aligned_configuration_only()
     cells = [c for c in tc.cell_list(["sqlite"], "beir_nq_small") if c["lane"] == tc.LANE_QUERY]
     got = sorted(c["workload"] for c in cells)
     one = [f"T{i:02d}.aligned" for i in range(1, 9)] + ["T02.vendor", "T08.vendor"]
-    assert got == sorted(one + [f"{w}.{n}clients" for w in one for n in (2, 4)])
+    assert got == sorted(one + [f"{w}.{n}clients" for w in one for n in (1, 2, 4)])
 
 
 def test_configurations_are_the_designs():

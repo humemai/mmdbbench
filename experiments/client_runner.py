@@ -25,9 +25,9 @@ from multiprocessing import connection
 
 import memory_peak
 
-# The several-client cells of the table, document and text lanes run at these counts, beside the one-client cell of the same workload (#1065); the count ends
-# their workload id (`point_read.4clients`). The CPU and memory of a test do not grow with the count.
-CLIENT_COUNTS = (2, 4)
+# The throughput cells of the table, document and text lanes run at these counts through this module, one client included, so that they are like for like
+# (#1065); the count ends their workload id (`point_read.1clients`). The CPU and memory of a test do not grow with the count.
+CLIENT_COUNTS = (1, 2, 4)
 _SUFFIX = re.compile(r"\.(\d+)clients$")
 MODES = ("processes", "threads")
 # A write that keeps being refused is an error of the cell, not a longer wait. The back-off doubles from 1 ms up to 100 ms.
@@ -51,6 +51,11 @@ SERVED_CORES_NOTE = "the clients run on the same cpus as the server; the client 
 def with_clients(workload, clients):
     """The workload id of the cell of `workload` with that many clients."""
     return f"{workload}.{clients}clients"
+
+
+def counted(workload):
+    """Whether the workload id names a number of clients: such a cell runs through `run`, at 1 client as at 4."""
+    return bool(_SUFFIX.search(workload))
 
 
 def split(workload):
@@ -241,7 +246,9 @@ def _one(session, x):
         delay = min(delay * 2, BACKOFF_MAX_S)
 
 
-def _client(t, opener, warm, timed, start, go, release, failed, out, cap, run_s, variants, interrupted=None):
+def _client(
+    t, opener, warm, timed, start, go, release, failed, out, cap, run_s, variants, keep_all, one_pass, interrupted=None
+):
     session = None
     try:
         if cap:
@@ -255,6 +262,7 @@ def _client(t, opener, warm, timed, start, go, release, failed, out, cap, run_s,
         wait_at(start, failed)  # every session is open
         # the warm-up: one pass of the client's share, then round again until `WARMUP_S` has passed (`run_s=0`, a fixed list of transactions: one pass)
         warmed, warm_other, warm_ops = [], [], 0
+        every, warm_every = [], []  # `keep_all`: [(position in the client's share, answer)] of every operation
         warm_end = time.monotonic() + min(WARMUP_S, run_s)
         while warm and (warm_ops < len(warm) or time.monotonic() < warm_end):
             if interrupted is not None and interrupted.is_set():
@@ -262,7 +270,9 @@ def _client(t, opener, warm, timed, start, go, release, failed, out, cap, run_s,
             k = warm_ops % len(warm)
             with guard(), _pilot_guard():
                 answer = _one(session, warm[k][0] if variants else warm[k])[0]
-            if warm_ops < len(warm):
+            if keep_all:
+                warm_every.append((k, answer))
+            elif warm_ops < len(warm):
                 warmed.append(answer)
             elif not _same(warmed[k], answer) and len(warm_other) < MAX_DISTINCT:
                 warm_other.append((k, answer))  # a later pass that answers differently is checked too
@@ -273,7 +283,7 @@ def _client(t, opener, warm, timed, start, go, release, failed, out, cap, run_s,
         t_first = time.monotonic()  # CLOCK_MONOTONIC is shared by the processes of one host
         deadline = t_first + run_s
         i, n = 0, len(timed)
-        while n and (i < n or time.monotonic() < deadline):
+        while n and ((one_pass and i < n) or i == 0 or time.monotonic() < deadline):
             if interrupted is not None and interrupted.is_set():
                 raise PeerFailed("driver interrupted")
             k = i % n
@@ -285,7 +295,9 @@ def _client(t, opener, warm, timed, start, go, release, failed, out, cap, run_s,
             lat.append(tm.seconds)
             retries += r
             # the distinct answers of an operation are kept, up to MAX_DISTINCT: enough to check them without holding millions of rows
-            if k not in first:
+            if keep_all:
+                every.append((k, answer))
+            elif k not in first:
                 first[k] = answer
             elif not _same(first[k], answer):
                 seen = other.setdefault(k, [])
@@ -303,6 +315,8 @@ def _client(t, opener, warm, timed, start, go, release, failed, out, cap, run_s,
             other = {k: [finish(v) for v in vs] for k, vs in other.items()}
             warmed = [finish(v) for v in warmed]
             warm_other = [(k, finish(v)) for k, v in warm_other]
+            every = [(k, finish(v)) for k, v in every]
+            warm_every = [(k, finish(v)) for k, v in warm_every]
         result = {
             "t_first": t_first,
             "t_last": t_last,
@@ -312,6 +326,8 @@ def _client(t, opener, warm, timed, start, go, release, failed, out, cap, run_s,
             "warmed": warmed,
             "warm_other": warm_other,
             "warm_ops": warm_ops,
+            "every": every,
+            "warm_every": warm_every,
         }
         out.put((t, {**result, "retries": retries}))
     except BaseException as e:
@@ -477,12 +493,26 @@ def form_opener(eng, module, form, workload, writes, call=None):
     return mode, (process_form_client, {**kwargs, "writes": writes, "form": form, "workload": workload, "call": call})
 
 
-def run(opener, warm, timed, mode="processes", cap=False, *, clients, run_s=None, variants=False):
+def run(
+    opener,
+    warm,
+    timed,
+    mode="processes",
+    cap=False,
+    *,
+    clients,
+    run_s=None,
+    variants=False,
+    keep_all=False,
+    one_pass=True,
+):
     """`warm` and `timed` are the lane's own operation lists; they are dealt to the clients in turn. Returns a dict: `ops`, `wall_s`, `ops_per_s`, `median_ms`,
     `p99_ms` (None under 1,000 operations), `retries`, `per_client`, `answers` ([(position in `timed`, answer)]: every operation that ran, once, and once more
     where a later run of it answered differently), `warm_answers` ([(position in `warm`, answer)]) and `runs` (how often each timed operation ran). With
     `variants`, an operation is a sequence of argument lists and each round of a client takes the next one, so that a repeated write changes the record again
-    (an identical update is a no-op in several engines); warm-up takes the first."""
+    (an identical update is a no-op in several engines); warm-up takes the first. With `keep_all`, `answers` and `warm_answers` hold the answer of every run of
+    every operation (a lane that counts what the database did). Without `one_pass`, the window ends at its time even where a client has not been through its
+    share (a share that is a long stream and not a list of cases that must all be answered)."""
     run_s = run_seconds() if run_s is None else run_s
     if mode not in MODES:
         raise ValueError(f"client mode {mode!r}: one of {', '.join(MODES)}")
@@ -495,7 +525,22 @@ def run(opener, warm, timed, mode="processes", cap=False, *, clients, run_s=None
         workers = [
             threading.Thread(
                 target=_client,
-                args=(t, opener, warm_parts[t], parts[t], start, go, release, failed, out, cap, run_s, variants),
+                args=(
+                    t,
+                    opener,
+                    warm_parts[t],
+                    parts[t],
+                    start,
+                    go,
+                    release,
+                    failed,
+                    out,
+                    cap,
+                    run_s,
+                    variants,
+                    keep_all,
+                    one_pass,
+                ),
                 kwargs={"interrupted": interrupted},
             )
             for t in range(clients)
@@ -522,6 +567,8 @@ def run(opener, warm, timed, mode="processes", cap=False, *, clients, run_s=None
                     cap,
                     run_s,
                     variants,
+                    keep_all,
+                    one_pass,
                 ),
                 daemon=True,
             )
@@ -555,6 +602,9 @@ def run(opener, warm, timed, mode="processes", cap=False, *, clients, run_s=None
     answers += [(t + k * clients, a) for t in range(clients) for k, vs in results[t]["other"].items() for a in vs]
     warm_answers = [(t + k * clients, a) for t in range(clients) for k, a in enumerate(results[t]["warmed"])]
     warm_answers += [(t + k * clients, a) for t in range(clients) for k, a in results[t]["warm_other"]]
+    if keep_all:
+        answers = [(t + k * clients, a) for t in range(clients) for k, a in results[t]["every"]]
+        warm_answers = [(t + k * clients, a) for t in range(clients) for k, a in results[t]["warm_every"]]
     runs = [0] * len(timed)
     for t in range(clients):
         done, size = len(results[t]["lat"]), len(parts[t])

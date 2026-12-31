@@ -54,7 +54,7 @@ def test_the_tpcc_cells_are_off_by_default():
     assert [(c["backend"], c["workload"]) for c in on] == [
         (backend, workload)
         for backend in ("sqlite", "mongodb")
-        for workload in ("tpcc", "tpcc.4clients", "tpcc.16clients")
+        for workload in ("tpcc", "tpcc.2clients", "tpcc.4clients")
     ]
     assert all(cells.is_write(c) and core.store_name(c) == f"{c['backend']}.tpcc_small" for c in on)
     assert {c["scale"] for c in on} == {"tpcc_small"} and core.size_of_scale(tpcc.scale_of(100)) == "large"
@@ -106,7 +106,8 @@ def _open(loaded, tag):
 def test_a_cell_runs_the_mix_and_the_conditions_hold(loaded, clients):
     eng = _open(loaded, f"cell-{clients}")
     try:
-        row = tpcc.run_cell(eng, {"workload": tpcc.workload_of(clients)}, {}, transactions=200, warm=20)
+        cell = {"workload": tpcc.workload_of(clients)}
+        row = tpcc.run_cell(eng, cell, {}, transactions=200, warm=20, pilot=True)  # the fixed stream, each run once
         row.update(tpcc.verdict(eng, row.pop("pending_check")))
     finally:
         eng.close()
@@ -115,6 +116,20 @@ def test_a_cell_runs_the_mix_and_the_conditions_hold(loaded, clients):
     assert all(row["transactions"][t]["count"] == n * 2 for t, n in tpcc.MIX.items())
     tails = [row, *row["transactions"].values()]  # 200 transactions: a p95, and no p99 of so few
     assert all(x["p95_ms"] > 0 and x["p99_ms"] is None for x in tails)
+
+
+@pytest.mark.parametrize("clients", [1, 4])
+def test_the_lane_cell_goes_round_the_stream_for_the_window_and_the_conditions_hold(loaded, clients, monkeypatch):
+    monkeypatch.setenv(tpcc.client_runner.RUN_ENV, "3")
+    eng = _open(loaded, f"window-{clients}")
+    try:
+        row = tpcc.run_cell(eng, {"workload": tpcc.workload_of(clients)}, {}, transactions=20, warm=4)
+        row.update(tpcc.verdict(eng, row.pop("pending_check")))
+    finally:
+        eng.close()
+    assert row["answer_ok"], row["answer_note"]  # the check counts every run of a repeated transaction
+    assert row["ops"] > 20 and row["run_limit_s"] == 3 and row["total_s"] >= 3
+    assert sum(t["count"] for t in row["transactions"].values()) == row["ops"]
 
 
 def test_the_customer_of_a_last_name_is_the_middle_one_in_byte_order(loaded):

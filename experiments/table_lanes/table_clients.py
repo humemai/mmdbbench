@@ -1,4 +1,4 @@
-"""The several-client cells of the table lane (mmdbbench#898, #1065): `point_read` and `read_modify_write` with `client_runner.CLIENT_COUNTS` clients, on the machinery of
+"""The several-client cells of the table lane (mmdbbench#898, #1065): `point_read` and `read_modify_write` with `client_runner.CLIENT_COUNTS` clients, one included, on the machinery of
 `client_runner`. A client is a process with its own connection where the engine lets several processes use one database, else a thread of the one application
 that holds it; each engine class says which (`client_mode`), from its own documentation:
 

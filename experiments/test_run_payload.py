@@ -348,7 +348,7 @@ def test_every_write_lane_has_the_settings_and_the_cost_of_strict(built):
 
 def test_every_write_row_carries_the_mark_of_its_engine(built):
     _, payload = built
-    _, rows = cells_of(payload, "table-oltp-read_modify_write")
+    _, rows = cells_of(payload, "table-oltp-read_modify_write-1clients")
     assert rows["DuckDB"]["durability flag"] == {"text": "stricter than the class"}
     assert rows["SQLite"]["durability flag"] == {"text": "none"}
     _, rows = cells_of(payload, "table-oltp-overview-embedded")

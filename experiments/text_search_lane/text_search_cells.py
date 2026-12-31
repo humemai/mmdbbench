@@ -238,7 +238,7 @@ def cell_list(backends, scale, configs=data.CONFIGS):
                     "durability_class": "-",
                 }
                 out.append(one)
-                out += [  # every search also runs with several clients (mmdbbench#1065)
+                out += [  # every search also runs for throughput, at each client count (#1065)
                     {**one, "workload": client_runner.with_clients(one["workload"], n)}
                     for n in client_runner.CLIENT_COUNTS
                 ]
@@ -449,7 +449,7 @@ def run_query(eng, cell, form, ds, row, on_cap, run_dir=None, runs_dir=None, cap
             return r, dt
 
     clients = client_runner.split(cell["workload"])[1]
-    if clients > 1:
+    if client_runner.counted(cell["workload"]):
         return run_query_clients(eng, cls, config, form, ds, binds, exp, clients, row, on_cap)
     prepare = getattr(eng, "before_timed", None)
     if prepare:

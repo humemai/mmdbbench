@@ -1,5 +1,6 @@
 """The 8-client cells of the table, document, and text lanes (mmdbbench#898): which cells there are, and the shared runner (`client_runner`)."""
 
+import array
 import gc
 import multiprocessing
 import multiprocessing.queues
@@ -9,6 +10,7 @@ import signal
 import struct
 import sys
 import threading
+import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 for d in ("", "table_lanes", "document_lanes", "text_search_lane"):
@@ -257,25 +259,31 @@ def ids(cells):
     return [(c["workload"], c["durability_class"]) for c in cells]
 
 
-def test_the_table_lane_has_the_two_cells():
+def test_the_table_lane_has_the_client_cells_and_no_other_path_for_their_figures():
     import table_cells
 
     got = ids(table_cells.cell_list(["sqlite"], "tpch_small"))
     assert [c for c in got if "clients" in c[0]] == [
+        ("point_read.1clients", "-"),
         ("point_read.2clients", "-"),
         ("point_read.4clients", "-"),
+        ("read_modify_write.1clients", "bounded"),
         ("read_modify_write.2clients", "bounded"),
         ("read_modify_write.4clients", "bounded"),
+        ("read_modify_write.1clients", "strict"),
     ]
+    assert not [c for c in got if c[0] in ("point_read", "read_modify_write")]
     assert table_cells.is_write({"lane": "table_oltp", "workload": "read_modify_write.4clients"})
 
 
-def test_the_document_lane_has_the_two_cells():
+def test_the_document_lane_has_the_client_cells():
     import document_cells
 
     got = ids(document_cells.cell_list(["sqlite"], "openalex_small"))
     reads = ["D01", *document_cells.OLAP]
-    assert [w for w, _ in got if "clients" in w] == [f"{w}.{n}clients" for w in [*reads, "D04a"] for n in (2, 4)]
+    assert [w for w, _ in got if "clients" in w] == [f"{w}.{n}clients" for w in [*reads, "D04a"] for n in (1, 2, 4)]
+    # the analytical queries also keep their cell of one query after another (cold time and latency); D01 and D04a have no second path
+    assert set(document_cells.OLAP) <= {w for w, _ in got} and not {"D01", "D04a"} & {w for w, _ in got}
 
 
 def test_every_text_search_runs_with_several_clients():
@@ -370,3 +378,64 @@ def test_a_client_killed_while_it_waits_does_not_block_the_parent():
     opener.join(10)
     clients[1].join(10)
     assert not opener.is_alive() and clients[1].exitcode == 0
+
+
+def test_reads_with_fewer_operations_than_clients_repeat_them_and_report_their_positions():
+    r = cr.run_reads((make, {}), [7, 8], "threads", 4)
+    assert r["clients"] == 4 and all(n > 0 for n in r["per_client"])
+    assert {i for i, _ in r["answers"]} == {i for i, _ in r["warm_answers"]} == {0, 1}
+    assert all(a == [70, 80][i] for i, a in r["answers"] + r["warm_answers"])
+
+
+def test_reads_with_enough_operations_are_not_repeated():
+    r = cr.run_reads((make, {}), list(range(8)), "threads", 2)
+    assert {i for i, _ in r["answers"]} == set(range(8))
+
+
+def test_the_warm_up_goes_round_until_its_time_and_counts_every_operation(monkeypatch):
+    monkeypatch.setattr(cr, "WARMUP_S", 0.3)
+    began = time.monotonic()
+    r = cr.run((make, {}), [1, 2], [3], "threads", clients=1, run_s=0.3)
+    assert time.monotonic() - began >= 0.6 and r["warm_ops"] > 2
+    assert sorted(set(r["warm_answers"])) == [(0, 10), (1, 20)]  # one answer per operation, not one per round
+
+
+def test_the_warm_up_is_never_longer_than_the_window_and_runs_once_at_least():
+    r = cr.run((make, {}), [1, 2, 3], [4], "threads", clients=1, run_s=0.0)
+    assert r["warm_ops"] == 3 and r["ops"] == 1
+
+
+def test_keep_all_holds_the_answer_of_every_run():
+    r = cr.run((make, {}), [1], [2, 3], "threads", clients=2, run_s=0.2, keep_all=True)
+    assert len(r["answers"]) == r["ops"] and len(r["warm_answers"]) == r["warm_ops"]
+
+
+def test_without_one_pass_the_window_ends_at_its_time():
+    class Slow(Echo):
+        def op(self, x):
+            time.sleep(0.05)
+            return x
+
+    r = cr.run((make, {"cls": Slow}), [], list(range(100)), "threads", clients=1, run_s=0.2, one_pass=False)
+    assert 0 < r["ops"] < 100 and sum(r["runs"]) == r["ops"]
+
+
+def test_the_latencies_of_all_clients_are_merged_sorted():
+    got = cr._merged([array.array("d", [3.0, 1.0]), array.array("d"), array.array("d", [2.0, 0.5])])
+    assert list(got) == [0.5, 1.0, 2.0, 3.0] and isinstance(got, array.array)
+
+
+def test_the_page_names_the_client_model_of_a_client_cell():
+    import run_payload as rp
+    from test_run_payload import kit_verdict
+
+    verdict = kit_verdict("table")
+    ids_ = [i for i, c in rp.registered_cells("table").items() if c["workload"] == "point_read.1clients"]
+    for cid in ids_:
+        verdict["cells"][cid]["client_mode"] = "processes"
+    tables = {t["id"]: t for t in rp.kit_tables("table", verdict, "x")[0]["table-oltp"][0]}
+    table = tables["table-oltp-point_read-1clients"]
+    assert rp.CLIENT_COLUMN in table["columns"]
+    shown = {e["metrics"][rp.CLIENT_COLUMN]["text"] for e in table["entries"]}
+    assert "processes" in shown and shown <= {"processes", "not measured"}  # an engine the kit leaves out has no model
+    assert rp.CLIENT_COLUMN not in tables["table-oltp-insert"]["columns"]

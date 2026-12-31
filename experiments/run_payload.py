@@ -755,7 +755,8 @@ def workload_label(lane, workload):
     if lane == "text_search":
         cls, config = text_search_cells.split_workload(workload)
         clients = client_runner.split(workload)[1]
-        return f"{cls}, {config} configuration" + (f", {clients} clients" if clients > 1 else "")
+        count = f", {clients} client{'' if clients == 1 else 's'}" if client_runner.counted(workload) else ""
+        return f"{cls}, {config} configuration{count}"
     return workload
 
 
@@ -902,7 +903,7 @@ def kit_tables(kit, verdict, source, *, one_client=False):
                         stats = {CLIENT_COLUMN: {"text": cell["client_mode"]}, **stats}
                     if lane == "text_search" and not word:
                         cls = text_search_cells.split_workload(c["workload"])[0]
-                        scored_cell = cls in SCORED_CLASSES and client_runner.split(c["workload"])[1] == 1
+                        scored_cell = cls in SCORED_CLASSES and not client_runner.counted(c["workload"])
                         if not scored_cell and row_label != label:  # the all-versions table mixes the classes
                             stats.update(
                                 {col: {"text": "not scored"} for k in RELEVANCE_COLUMNS for col in relevance_columns(k)}

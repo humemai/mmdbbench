@@ -327,23 +327,25 @@ def cell_list(backends, scale):
     out = []
     for b in backends:
         for w in OLTP_READ + OLAP:
-            out.append({"backend": b, "lane": BY_ID[w]["lane"], "scale": scale, "workload": w, "durability_class": "-"})
+            one = {"backend": b, "lane": BY_ID[w]["lane"], "scale": scale, "workload": w, "durability_class": "-"}
+            if (
+                w in OLAP
+            ):  # the cold time and the latency of one query after another; the counts below give the throughput
+                out.append(one)
             if w in CLIENT_WORKLOADS:
-                one = out[-1]
                 out += [{**one, "workload": client_runner.with_clients(w, n)} for n in client_runner.CLIENT_COUNTS]
         for w in OLTP_WRITE:
-            out.append(
-                {
-                    "backend": b,
-                    "lane": LANE_OLTP,
-                    "scale": scale,
-                    "workload": w,
-                    "durability_class": tengines.CLASS_BOUNDED,
-                }
-            )
+            one = {
+                "backend": b,
+                "lane": LANE_OLTP,
+                "scale": scale,
+                "workload": w,
+                "durability_class": tengines.CLASS_BOUNDED,
+            }
             if w in CLIENT_WORKLOADS:
-                one = out[-1]
                 out += [{**one, "workload": client_runner.with_clients(w, n)} for n in client_runner.CLIENT_COUNTS]
+            else:
+                out.append(one)
             if w == CHECK_WORKLOAD and has_check_cell(b, scale):
                 out.append(
                     {
@@ -491,7 +493,7 @@ def run_oltp(eng, cell, form, params, golden, insert_files, profile, row, loaded
     # The inputs of every operation are converted before the clock; the timed part is the form's call, and the answers are normalised after it.
     warm_args = [prepared(eng, wl, x) for x in warm]
     timed_args = [prepared(eng, wl, x) for x in timed]
-    if clients > 1:
+    if client_runner.counted(cell["workload"]):
         return run_oltp_clients(eng, wl, form, params, golden, warm, timed, warm_args, timed_args, row, clients)
     lat, got_all = [], []
     for a in warm_args:
@@ -532,7 +534,7 @@ def run_oltp(eng, cell, form, params, golden, insert_files, profile, row, loaded
 
 
 def run_oltp_clients(eng, wl, form, params, golden, warm, timed, warm_args, timed_args, row, clients):
-    """D01 or D04a with several clients at the same time: the same operations, dealt to the clients, each going round its own part for the run time."""
+    """D01 or D04a with its number of clients at the same time: the same operations, dealt to the clients, each going round its own part for the run time."""
     writes = wl in WRITES
     mode, opener = client_runner.form_opener(eng, "document_engines", form, wl, writes)
     row.update(clients=clients, client_mode=mode)
@@ -577,7 +579,7 @@ def run_olap_clients(eng, wl, clients, form, params, row, on_cap):
 
 def run_olap(eng, cell, form, params, row, on_cap, cap_s=core.CAP_S, w=core.W_TIMED):
     wl, clients = client_runner.split(cell["workload"])
-    if clients > 1:
+    if client_runner.counted(cell["workload"]):
         return run_olap_clients(eng, wl, clients, form, params, row, on_cap)
     binds, exp = params[wl], params["expected"][wl]
     args = [prepared(eng, wl, b) for b in binds]  # converted before the clock

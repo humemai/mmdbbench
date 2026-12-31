@@ -34,7 +34,9 @@ import tpcc_data  # noqa: E402
 
 SEED = "20261207"  # the seed of the published data (datasets/manifest.json); the streams and C_RUN follow from it
 CLIENT_COUNTS = (1, 2, 4)  # #1065
-TRANSACTIONS, WARM = 10000, 500  # the timed and the untimed warm-up transactions of one cell, each run exactly once
+# The streams of one cell. Each client goes round its share of the timed stream for the window of `client_runner` (the database gives the order numbers, so a
+# transaction can be sent again); the warm-up stream is run at least once. A fresh pilot runs both exactly once.
+TRANSACTIONS, WARM = 10000, 500
 # Clause 5.2.3, minimum mix: Payment 43 %, Order-Status, Delivery and Stock-Level 4 % each; New-Order is the rest
 MIX = {"new_order": 45, "payment": 43, "order_status": 4, "delivery": 4, "stock_level": 4}
 READ_ONLY = ("order_status", "stock_level")
@@ -661,7 +663,7 @@ def _verified_stream(got, warm, timed, clients):
 
 
 def run_cell(eng, cell, row, transactions=TRANSACTIONS, warm=WARM, *, pilot=False, lane_retries=False):
-    """Run the mix once with the cell's number of clients. Fills `row`, and leaves in `row["pending_check"]` what the check of the database needs. The check is not
+    """Run the mix with the cell's number of clients, for the warm-up and the window of `client_runner` (a pilot: each stream once). Fills `row`, and leaves in `row["pending_check"]` what the check of the database needs. The check is not
     part of the cell: the driver runs it in a process of its own after the cell has ended (`check_store`), so it is in none of the cell's figures or limits."""
     clients = clients_of(cell["workload"])
     warehouses = warehouses_of(eng)
@@ -671,10 +673,19 @@ def run_cell(eng, cell, row, transactions=TRANSACTIONS, warm=WARM, *, pilot=Fals
         )
     warm_list, timed = stream(warehouses, warm, "warm"), stream(warehouses, transactions)
     mode = eng.client_mode(True)
-    # run_s=0: every transaction of the stream runs exactly once
     # Keep the original table lane's policy. Fresh pilots expose the first conflict by default.
     max_tries = 1 if pilot and not lane_retries else MAX_TRIES
-    got = client_runner.run(opener(eng, mode, max_tries), warm_list, timed, mode, cap=True, clients=clients, run_s=0)
+    got = client_runner.run(
+        opener(eng, mode, max_tries),
+        warm_list,
+        timed,
+        mode,
+        cap=True,
+        clients=clients,
+        run_s=0 if pilot else None,
+        keep_all=True,  # the check of the database counts what every transaction did
+        one_pass=pilot,
+    )
     if pilot:
         row["max_tries"] = max_tries
         row["warm_failed"] = sum(a[1] == "failed" for _, a in got["warm_answers"])
@@ -688,7 +699,7 @@ def run_cell(eng, cell, row, transactions=TRANSACTIONS, warm=WARM, *, pilot=Fals
     for a in everything:
         for key in a[4]:
             delivered[key] = delivered.get(key, 0) + 1
-    want = sum(bool(p.get("rollback")) for _, p in warm_list + timed)
+    want = sum(bool(p.get("rollback")) for _, p in _paired(got, warm_list, timed))
     rolled, failed = (sum(a[1] == s for a in everything) for s in ("rolled back", "failed"))
     lost = sum(a[1] == "failed" and bool(p.get("rollback")) for (i, a), p in _paired(got, warm_list, timed))
     if pilot:
@@ -719,7 +730,8 @@ def run_cell(eng, cell, row, transactions=TRANSACTIONS, warm=WARM, *, pilot=Fals
     row.update(
         {
             "ops": len(answers),
-            "warm_ops": len(warm_list),
+            "warm_ops": got["warm_ops"],
+            "run_limit_s": 0 if pilot else client_runner.run_seconds(),
             "clients": clients,
             "client_mode": mode,
             "total_s": got["wall_s"],

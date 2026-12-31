@@ -706,7 +706,8 @@ def sqlite_engine(tmp_path):
 
 
 @pytest.mark.parametrize(
-    "workload", ["point_read", "insert", "update", "delete", "read_modify_write", "tpch_rf1", "tpch_rf2"]
+    "workload",
+    ["point_read.1clients", "insert", "update", "delete", "read_modify_write.1clients", "tpch_rf1", "tpch_rf2"],
 )
 def test_every_oltp_cell_checks_its_own_state_on_sqlite(sqlite_engine, workload):
     eng, store, run = sqlite_engine
@@ -722,7 +723,9 @@ def test_every_oltp_cell_checks_its_own_state_on_sqlite(sqlite_engine, workload)
     eng.close()
     assert row["answer_ok"] is True, row
     assert row["metrics"]
-    if workload not in ("tpch_rf1", "tpch_rf2"):
+    if workload.endswith("clients"):  # through `client_runner`: the client goes round its operations for the window
+        assert row["ops_per_s"] > 0 and row["ops"] >= len(_ws()[workload.split(".")[0]][1]) and row["clients"] == 1
+    elif workload not in ("tpch_rf1", "tpch_rf2"):
         assert row["ops_per_s"] > 0 and row["ops"] == len(_ws()[workload][1])
 
 
@@ -1807,7 +1810,7 @@ def test_a_read_row_has_no_class_and_no_durability_fields(sqlite_engine):
         "backend": "sqlite",
         "lane": cells.LANE_OLTP,
         "scale": "t",
-        "workload": "point_read",
+        "workload": "point_read.1clients",
         "durability_class": "-",
     }
     got = []
@@ -1851,9 +1854,9 @@ def test_an_engine_with_no_relaxed_setting_is_flagged_stricter_and_has_one_cell(
     )
     assert not engines.DuckDBEngine.has_check_cell()
     cs = cells.cell_list(["duckdb"], "tpch_small")
-    assert {c["durability_class"] for c in cs if c["workload"] == "read_modify_write"} == {"bounded"} and len(
+    assert {c["durability_class"] for c in cs if c["workload"].startswith("read_modify_write")} == {"bounded"} and len(
         cs
-    ) == 22 + 1 + 6 + 2 * 2
+    ) == 22 + 5 + 3 * 2  # analytics, the other writes, and two workloads at 1, 2, and 4 clients
 
 
 def test_a_class_that_cannot_be_reached_is_flagged_and_has_one_cell():
@@ -1917,8 +1920,9 @@ def test_the_durability_command_exists_in_both_kits():
 def test_the_check_cell_is_read_modify_write_at_strict_for_engines_with_a_relaxed_setting_at_the_small_size_only():
     for b in ("sqlite", "postgresql"):
         cs = cells.cell_list([b], "tpch_small")
-        assert [c["durability_class"] for c in cs if c["workload"] == "read_modify_write"] == ["bounded", "strict"], b
-        assert [c["workload"] for c in cs if c["durability_class"] == "strict"] == ["read_modify_write"], b
+        one = "read_modify_write.1clients"  # the check cell is beside its one-client twin
+        assert [c["durability_class"] for c in cs if c["workload"] == one] == ["bounded", "strict"], b
+        assert [c["workload"] for c in cs if c["durability_class"] == "strict"] == [one], b
         assert core.is_check_cell(core.cell_id([c for c in cs if c["durability_class"] == "strict"][0]))
         assert len({core.cell_id(c) for c in cs}) == len(cs)
     assert [c["durability_class"] for c in cells.cell_list(["sqlite"], "tpch_sf0.01")] == [
@@ -1955,13 +1959,13 @@ def test_the_check_cell_is_scheduled_in_the_parallel_pass_like_the_others(tmp_pa
     ids = [f"{e}/table_oltp/tpch_small/w{i:02d}@bounded" for i, e in enumerate(("sqlite", "duckdb") * 8)] + [
         f"{e}/table_olap/tpch_small/q{i:02d}@-" for i, e in enumerate(("sqlite", "duckdb") * 10)
     ]
-    ids.append("sqlite/table_oltp/tpch_small/read_modify_write@strict")
+    ids.append("sqlite/table_oltp/tpch_small/read_modify_write.1clients@strict")
     for i, cid in enumerate(ids):
         core.append_row(str(tmp_path / "rows.jsonl"), _solo_row(cid, i))
     assert table_cli.cmd_plan(argparse.Namespace(work=str(tmp_path), allow_problems=True)) in (0, 1)
     sched = json.load(open(tmp_path / "schedule.json"))
     assert len(sched["classes"]) == len(ids) + 1  # every cell and the A/A copy
-    assert "sqlite/table_oltp/tpch_small/read_modify_write@strict" in sched["needed"]
+    assert "sqlite/table_oltp/tpch_small/read_modify_write.1clients@strict" in sched["needed"]
 
 
 def test_the_check_cell_runs_solo_three_times_and_the_other_cells_five(tmp_path, monkeypatch):
@@ -1982,12 +1986,14 @@ def test_the_check_cell_runs_solo_three_times_and_the_other_cells_five(tmp_path,
     monkeypatch.setattr(driver, "judge", lambda row, ctx: None)
     monkeypatch.setattr(driver, "record", lambda ctx, row, reason: row)
     cs = [
-        (c, True) for c in cells.cell_list(["sqlite"], "tpch_small") if c["workload"] in ("read_modify_write", "update")
+        (c, True)
+        for c in cells.cell_list(["sqlite"], "tpch_small")
+        if c["workload"] in ("read_modify_write.1clients", "update")
     ]
     driver.solo_pass({"solo_cpus": "0"}, cs, log=lambda *_: None, check_reps=core.CHECK_RUNS)
     assert {cid: runs.count(cid) for cid in set(runs)} == {
-        "sqlite/table_oltp/tpch_small/read_modify_write@strict": core.CHECK_RUNS,
-        "sqlite/table_oltp/tpch_small/read_modify_write@bounded": core.N_RUNS,
+        "sqlite/table_oltp/tpch_small/read_modify_write.1clients@strict": core.CHECK_RUNS,
+        "sqlite/table_oltp/tpch_small/read_modify_write.1clients@bounded": core.N_RUNS,
         "sqlite/table_oltp/tpch_small/update@bounded": core.N_RUNS,
     }
     assert core.CHECK_RUNS == 3
@@ -2253,8 +2259,10 @@ def test_every_statement_of_the_oltp_cells_has_a_native_operation():
     ws["insert"] = ([], [order])
     ws["tpch_rf1"] = [(order, [line])]
     ws["tpch_rf2"] = [1, 2]
-    for w in ("point_read", "insert", "update", "delete", "read_modify_write", "tpch_rf1", "tpch_rf2"):
+    for w in ("insert", "update", "delete", "tpch_rf1", "tpch_rf2"):
         cells.run_oltp(Fake(), {"workload": w}, ws, {})
+    for w in cells.table_clients.WORKLOADS:  # these two run in a client's session
+        cells.table_clients.Session(Fake(), w).op(1)
     kinds = {c[0] for c in calls}
     assert kinds == {"insert", "get", "inc", "delete", "count_in", "agg"}, kinds
     with pytest.raises(nat.CannotExpress):

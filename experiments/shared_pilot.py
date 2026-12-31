@@ -22,8 +22,9 @@ import multi_client  # noqa: E402
 import pagecache  # noqa: E402
 
 BASE = "python@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016"
-TIME_SERIES = ("timescaledb", "surrealdb_server")
-RESTART = (*multi_client.CONTAINER_KV, "surrealdb_server")
+ARCADE_TS = multi_client.ARCADE_TS_SERVER
+TIME_SERIES = ("timescaledb", "surrealdb_server", *ARCADE_TS)
+RESTART = (*multi_client.CONTAINER_KV, "surrealdb_server", *ARCADE_TS)
 SERVED = {"redis", "postgresql", "humemdb_http", *TIME_SERIES, *multi_client.CONTAINER_KV}
 MEMORY_MIB = 2048
 
@@ -52,7 +53,7 @@ class Cell:
 
     @staticmethod
     @contextmanager
-    def process(root, command, errors, *, log=None, extra_env=None):
+    def process(root, command, errors, *, log=None, extra_env=None, stop_codes=(0,)):
         pg = command[0] == "postgres"
         env = os.environ.copy()
         env.update(extra_env or {})
@@ -80,7 +81,7 @@ class Cell:
                     except subprocess.TimeoutExpired:
                         child.kill()
                         errors.append("shutdown timed out")
-                if child.wait():
+                if child.wait() not in stop_codes:
                     errors.append(f"server exit {child.returncode}")
                 if log is not None and (errors or sys.exc_info()[0] is not None):
                     end = os.fstat(log.fileno()).st_size
@@ -161,8 +162,8 @@ def inside(args):
 
 def create_command(args, engines, mask, store=None, *, libraries=None):
     image = {"redis": engines.KVRedis.IMAGE, "postgresql": engines.KVPostgres.IMAGE}.get(args.backend, BASE)
-    if args.backend == "timescaledb":
-        image = multi_client.small_pass.registry("time_series")["timescaledb"].IMAGE
+    if args.backend in ("timescaledb", *ARCADE_TS):
+        image = multi_client.small_pass.registry("time_series")[args.backend].IMAGE
     elif args.backend in ("surrealdb", "surrealdb_server"):
         image = engines.SURREAL_IMAGE
     elif args.backend == "arangodb":
@@ -182,6 +183,8 @@ def create_command(args, engines, mask, store=None, *, libraries=None):
         "surrealdb": "surrealdb",
         "surrealdb_server": "surrealdb",
         "arangodb": "python-arango",
+        "arcadedb_server": "requests",
+        "arcadedb_server_native": "requests",
     }.get(args.backend, "humemdb")
     packages = Path(distribution(wheel).locate_file("")).resolve()
     if (
@@ -235,7 +238,7 @@ def create_command(args, engines, mask, store=None, *, libraries=None):
     python = f"/runtime/bin/{version}"
     entry = python
     prefix = []
-    if args.backend in ("arangodb", "timescaledb"):
+    if args.backend in ("arangodb", "timescaledb", *ARCADE_TS):
         # The server image uses musl. Give only the Python driver the pinned glibc loader.
         if libraries is None:
             raise ValueError(f"{args.backend} needs the Python base libraries")
@@ -433,7 +436,7 @@ def launch(args, engines, mask):
         raise ValueError("the time-series pilot requires the pinned SurrealDB image")
     if args.backend == "timescaledb" and "TSLANE_TIMESCALE_IMAGE" in os.environ:
         raise ValueError("the time-series pilot requires the pinned TimescaleDB image")
-    if args.backend not in ("arangodb", "timescaledb"):
+    if args.backend not in ("arangodb", "timescaledb", *ARCADE_TS):
         return _launch(args, engines, mask)
     with tempfile.TemporaryDirectory(prefix="mmdb-python-") as temp:
         libraries = Path(temp).resolve() / "libs"
@@ -517,9 +520,7 @@ def main():
     parser.add_argument("--clients", type=int, choices=multi_client.COUNTS, nargs="+", default=multi_client.COUNTS)
     parser.add_argument("--inside", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--bind-store", action="store_true", help=argparse.SUPPRESS)
-    parser.add_argument(
-        "--store-parent", type=Path, help="place a private table, ArangoDB or SurrealDB store under this host directory"
-    )
+    parser.add_argument("--store-parent", type=Path, help="place a private store under this host directory")
     parser.add_argument(
         "--cold-query", type=int, choices=range(1, 23), metavar="N", help="check one cold query from the first stream"
     )
@@ -527,7 +528,7 @@ def main():
     group.add_argument(
         "--time-series",
         choices=("read", "append", "ordered", "windows"),
-        help="check TimescaleDB, ArangoDB or served SurrealDB",
+        help="check TimescaleDB, ArangoDB, served ArcadeDB or served SurrealDB",
     )
     group.add_argument("--lifecycle", choices=("steady", "writers"), help="check PostgreSQL lifecycle changes")
     group.add_argument("--tpcc-warehouses", type=int, choices=(1, 2), help="check the PostgreSQL transaction mix")
@@ -546,9 +547,9 @@ def main():
     if (args.tpcc_full or args.lane_retries) and not args.tpcc_warehouses:
         parser.error("--tpcc-full and --lane-retries require --tpcc-warehouses")
     if args.backend != "arangodb" and bool(args.time_series) != (args.backend in TIME_SERIES):
-        parser.error(
-            "--time-series requires timescaledb, arangodb or surrealdb_server. Only arangodb also supports key-value checks"
-        )
+        parser.error("--time-series requires TimescaleDB, ArangoDB, served ArcadeDB or served SurrealDB")
+    if args.backend in ARCADE_TS and args.time_series not in ("read", "append"):
+        parser.error("ArcadeDB commits each measurement separately, use read or append")
     if args.lifecycle and args.backend != "postgresql":
         parser.error("--lifecycle requires postgresql")
     if args.tpcc_warehouses and args.backend != "postgresql":
@@ -565,7 +566,7 @@ def main():
     if args.store_parent is not None and (
         args.inside or not (args.tpch_dir or args.tpch_streams or args.tpcc_warehouses or args.backend in RESTART)
     ):
-        parser.error("--store-parent requires a host table, ArangoDB or SurrealDB pilot")
+        parser.error("--store-parent requires a host table or a supported restart pilot")
     if args.tpch_dir is not None or args.tpch_streams is not None:
         allowed = {"sqlite", "humemdb", "humemdb_http"}
         if args.tpch_streams:

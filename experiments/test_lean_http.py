@@ -410,6 +410,14 @@ def test_a_read_that_dies_on_a_reused_connection_is_retried_once(server, path, m
     assert server.counts[path] == 2
 
 
+def test_pilot_can_disable_replay_on_a_reused_connection(server):
+    lean = LH.LeanSession(retry_reused=False)
+    assert lean.get(server.base + "/ok", timeout=5).status_code == 200
+    with pytest.raises(LH.ConnectionError):
+        lean.post(server.base + "/query/drop-once", json={}, timeout=5)
+    assert server.counts["/query/drop-once"] == 1
+
+
 @pytest.mark.parametrize("path", ["/drop-once-write", "/command/drop-once"])
 def test_a_write_that_dies_after_it_was_sent_is_never_retried(server, path):
     lean, _ = both(server)

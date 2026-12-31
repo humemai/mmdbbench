@@ -409,8 +409,139 @@ def served_sessions(root, schema, queries, cell, backend):
         yield connect, reopen, {"version": server, "packages": {package: sdk}, **settings}
 
 
+ARCADE_SERVED = driver.ARCADE_TS_SERVER
+
+
+def verify_arcade_server(engine, db_dir, argv):
+    settings = engine.settings()
+    # With one CPU HotSpot can report a smaller usable heap. Verify the actual launch option as well.
+    heap = [
+        a
+        for a in argv
+        if a.startswith(("-Xmx", "-Xms", "-XX:MaxHeapSize=", "-XX:InitialHeapSize=", "-XX:MinHeapSize="))
+    ]
+    usable = settings["heap_max_bytes_read_back"]
+    if (
+        settings["txWalFlush"] != 0
+        or heap != ["-Xmx1g"]
+        or not usable
+        or not 0 < usable <= 2**30
+        or (engine.ARCADEDB_BUILD == "native" and usable != 2**30)
+    ):
+        raise ValueError(f"unexpected ArcadeDB server settings: {settings}, heap arguments {heap}")
+    if not db_dir.is_dir() or db_dir.is_symlink():
+        raise ValueError("ArcadeDB did not use the private store")
+    return dict(
+        settings, version=engine.version(), append_atomic=engine.APPEND_ATOMIC, retry_reused=False, heap_args=heap
+    )
+
+
+@contextmanager
+def arcade_process(cell, root, cmd, env):
+    errors = []
+    try:
+        # SIGTERM can produce a conventional exit code or signal termination after shutdown hooks.
+        with (
+            tempfile.TemporaryFile() as log,
+            cell.process(root, cmd, errors, log=log, extra_env=env, stop_codes=(0, 143, -15)) as child,
+        ):
+            yield child
+    except BaseException as exc:
+        for error in errors:
+            exc.add_note(error)
+        raise
+    if errors:
+        raise RuntimeError("; ".join(errors))
+
+
+@contextmanager
+def arcade_http(root, backend, schema, queries, cell):
+    import lean_http
+    import time
+    import time_series_engines as lane
+
+    engine = ENGINES[backend]
+    owner = engine(durability="bounded", mem_gb=2)
+    if "requests==" + version("requests") not in engine.EXTRA_DEPS:
+        raise ValueError("unexpected requests version")
+
+    class Client(lean_http.LeanSession):
+        def request(self, method, url, *, timeout=None, **kwargs):
+            limit = driver.DEADLINE if timeout is None else min(timeout, driver.DEADLINE)
+            return super().request(method, url, timeout=limit, **kwargs)
+
+    url = "http://127.0.0.1:2480"
+    home = "/home/arcadedb"
+    db_root = root / "databases"
+    db_root.mkdir()
+    flags = owner.java_opts() + f" -Darcadedb.server.databaseDirectory={db_root}"
+    if owner.ARCADEDB_BUILD == "jvm":
+        cmd = [home + "/bin/server.sh"]
+        env = dict(JAVA_OPTS=flags, ARCADEDB_OPTS_GC="", ARCADEDB_PID=str(root / "db.pid"))
+    else:
+        cmd = [
+            home + "/bin/arcadedb",
+            "-Duser.home=" + home,
+            "-Dorg.jline.terminal.dumb=true",
+            "-Djava.util.logging.config.file=" + home + "/config/arcadedb-log.properties",
+            *flags.split(),
+        ]
+        env = {}
+
+    @contextmanager
+    def connect():
+        worker = engine(durability="bounded", mem_gb=2)
+        worker.url_ = url
+        worker.schema = schema
+        worker.http = Client(retry_reused=False)
+        worker.http.auth = (owner.USER, owner.PASSWORD)
+        try:
+            yield Session(worker, queries), id(worker.http)
+        finally:
+            worker.http.close()
+
+    @contextmanager
+    def opened(create):
+        with arcade_process(cell, root, cmd, env) as child:
+            end = time.monotonic() + 60
+            with connect() as (session, _):
+                e = session.engine
+                while child.poll() is None and time.monotonic() < end:
+                    try:
+                        response = e.http.get(url + "/api/v1/ready", timeout=1)
+                        if 200 <= response.status_code < 300:
+                            break
+                    except OSError:
+                        pass
+                    time.sleep(0.2)
+                else:
+                    raise RuntimeError(f"ArcadeDB did not become ready, exit status {child.poll()}")
+                cell.check(child.pid)
+                if create:
+                    e.server_command("create database " + lane.ARCADE_DB)
+                    e.create_schema(schema, with_indexes=False)
+                    e.ingest(data.prepare_batches(data.files_of(root), 10_000))
+                argv = Path(f"/proc/{child.pid}/cmdline").read_bytes().decode(errors="replace").split("\0")
+                actual = verify_arcade_server(e, db_root / lane.ARCADE_DB, argv)
+            yield actual
+
+    @contextmanager
+    def reopen():
+        with opened(False) as observed, connect() as check:
+            if observed != settings:
+                raise RuntimeError(f"settings changed {observed}")
+            yield check
+
+    with opened(True) as settings:
+        yield connect, reopen, settings
+
+
 def served_pilot(backend, clients, *, cell, mode):
-    if backend not in (SERVED, ARANGO) or clients not in driver.COUNTS or mode not in (*PROFILES, "ordered", "windows"):
+    if (
+        backend not in (SERVED, ARANGO, *ARCADE_SERVED)
+        or clients not in driver.COUNTS
+        or mode not in (*PROFILES, "ordered", "windows")
+    ):
         raise ValueError("unsupported served time-series trial")
     with tempfile.TemporaryDirectory(dir=cell.store_dir or "/tmp") as work:
         result = trial(Path(work) / "fixture", backend, mode, clients, cell=cell)
@@ -581,7 +712,7 @@ def digest_diff(expected, actual):
 
 
 def trial(root, backend, mode, clients, *, cell=None, open_pg=None):
-    if backend in driver.ARCADE_TS and mode not in PROFILES:
+    if backend in (*driver.ARCADE_TS, *ARCADE_SERVED) and mode not in PROFILES:
         raise ValueError("ArcadeDB time-series appends are not atomic across measurements")
     root.mkdir()
     profile = PROFILES["append" if mode in ("ordered", "windows") else mode]
@@ -609,6 +740,8 @@ def trial(root, backend, mode, clients, *, cell=None, open_pg=None):
     try:
         if backend == "timescaledb":
             sessions = timescale_store(root, schema, initial, queries, cell, open_pg)
+        elif backend in ARCADE_SERVED:
+            sessions = arcade_http(root, backend, schema, queries, cell)
         elif backend in (SERVED, ARANGO):
             sessions = served_sessions(root, schema, queries, cell, backend)
         else:
@@ -651,7 +784,9 @@ def trial(root, backend, mode, clients, *, cell=None, open_pg=None):
     result["ok"] = result["ok"] and reopened is True and result["final_snapshots_verified"] == clients
     return {
         "backend": backend,
-        "version": settings["version"] if backend in ("timescaledb", *SHARED, SERVED, ARANGO) else VERSIONS[backend],
+        "version": settings["version"]
+        if backend in ("timescaledb", *SHARED, SERVED, ARANGO, *ARCADE_SERVED)
+        else VERSIONS[backend],
         **({"settings": settings} if settings else {}),
         "lane": "time_series",
         "cell": mode,

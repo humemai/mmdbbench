@@ -165,6 +165,8 @@ def test_restart_checks_host_identities_before_approval(monkeypatch, streams, ch
         ("arangodb", None),
         ("surrealdb_server", "windows"),
         ("arangodb", "ordered"),
+        ("arcadedb_server", "append"),
+        ("arcadedb_server_native", "read"),
     ],
 )
 def test_restart_requires_second_approval(monkeypatch, capsys, backend, ts):
@@ -183,7 +185,7 @@ def test_restart_requires_second_approval(monkeypatch, capsys, backend, ts):
     assert run() == "ok\n" * (2 if ts else 6)
     rows = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
     assert all([c["servers"][0]["pid"] for c in r["budget_checks"]] == [3, 4] for r in rows)
-    if backend in ("surrealdb", "arangodb", "surrealdb_server"):
+    if backend in pilot.RESTART:
         messages[2]["restart_verified"] = False
         with pytest.raises(ValueError, match="restart snapshot"):
             run()

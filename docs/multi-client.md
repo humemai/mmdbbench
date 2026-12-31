@@ -121,7 +121,7 @@ Each row counts deployments in one suite of the [small study](../research/studie
 | `document` | OLAP | 11 | 2 | 2 |
 | `kv` | YCSB | 10 | 10 | 6 |
 | `lifecycle` | steady state | 10 | 3 | 3 |
-| `ts` | time series | 11 | 9 | 9 |
+| `ts` | time series | 11 | 11 | 11 |
 | `text` | search | 10 | 10 | 2 |
 | `graph` | OLTP | 11 | 2 | 2 |
 | `graph` | OLAP | 11 | 2 | 2 |
@@ -130,7 +130,7 @@ Each row counts deployments in one suite of the [small study](../research/studie
 | `graph_snb_bi` | SNB BI | 10 | 2 | 2 |
 | `cross_model` | linked | 10 | 1 | 1 |
 | `vector` | vector | 11 | 2 | 2 |
-| Total | | 151 | 69 | 45 |
+| Total | | 151 | 71 | 47 |
 
 The table analytics row counts the [stand-in and SF1 checks](#concurrent-table-analytics) for SQLite, PostgreSQL, HumemDB embedded, and DuckDB. The separate HumemDB HTTP checks and the PostgreSQL key-value pilot fall outside this roster.
 
@@ -271,6 +271,13 @@ Embedded ArcadeDB runs each build in its own process. Client threads share one d
 ```sh
 MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with arcadedb-jvm==26.12.1.post1 --with numpy==2.5.5 python -I experiments/multi_client_ts.py --backend arcadedb_embedded --clients 1 2 4
 MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with arcadedb==26.12.1.post1 --with numpy==2.5.5 python -I experiments/multi_client_ts.py --backend arcadedb_embedded_native --clients 1 2 4
+```
+
+Served ArcadeDB uses one persistent HTTP session per client without replaying requests on a dropped connection. Each client reads fixed windows or appends disjoint timestamps using the line protocol. The driver and server share one Docker budget. The pilot checks the heap arguments, `txWalFlush`, and the private database directory before and after restart. It also records the reported heap ceiling, which can be below `-Xmx` on a one-CPU JVM. As with the embedded builds, use `read` or `append` only.
+
+```sh
+MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with requests==2.34.2 python -I experiments/shared_pilot.py arcadedb_server --time-series read --clients 1 2 4
+MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with requests==2.34.2 python -I experiments/shared_pilot.py arcadedb_server_native --time-series append --clients 1 2 4
 ```
 
 The default append check allows out-of-order commits. For engines with atomic steps, add `--ordered` to run the ordered check alone. At each timestamp one client appends a batch and the writer rotates. The other clients each read all table counts in one statement. The counts must match either the previous or the new state (`before` or `after` in the trace). Once the requests finish, every client checks all table digests against the committed data up to that timestamp before the next batch can start. The trace marks each successful check with `checkpoint_verified`. If a table digest differs, `checkpoint_mismatch` records the expected and observed row count and hash for each affected table. The mismatch fails the trial even if a separate check after reopening succeeds.

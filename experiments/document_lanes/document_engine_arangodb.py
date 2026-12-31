@@ -539,8 +539,11 @@ class DocArango(de.DocBase, tl.Engine):
         try:
             yield txn.collection(COLLECTION)
             txn.commit_transaction()
-        except Exception:
-            txn.abort_transaction()
+        except Exception as exc:
+            try:
+                txn.abort_transaction()
+            except Exception as cleanup:  # the first error names the outcome (a conflict, a timeout)
+                exc.add_note(f"the abort failed too: {cleanup}")
             raise
 
     def d04b_rewrite(self, k, i, value):

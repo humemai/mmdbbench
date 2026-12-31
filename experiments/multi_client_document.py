@@ -54,14 +54,17 @@ def canonical(doc, prefix=None):
 
 def lane_canonical(doc, prefix=None):
     """`canonical` under the lane's own comparison rule, for a database that does not keep the text it was given: absent equals
-    null, and an integer and a float of one value are equal (`document_data.same`)."""
+    null, an integer and a float of one value are equal, and floats agree to 1e-9 relative (`document_data.same`), here as
+    ten significant digits."""
 
     def whole(value):
         if isinstance(value, dict):
             return {k: whole(v) for k, v in value.items()}
         if isinstance(value, list):
             return [whole(v) for v in value]
-        return int(value) if isinstance(value, float) and value.is_integer() else value
+        if not isinstance(value, float):
+            return value
+        return int(value) if value.is_integer() else float(f"{value:.10g}")
 
     return canonical(whole(data.norm(doc)), prefix)
 

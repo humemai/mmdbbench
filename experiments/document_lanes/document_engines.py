@@ -682,8 +682,11 @@ class DocArcade(DocBase, arc.ArcadeEngine):
         try:
             yield
             self.db.commit()
-        except Exception:
-            self.db.rollback()
+        except Exception as exc:
+            try:
+                self.db.rollback()
+            except Exception as cleanup:  # the first error names the outcome (a conflict, a timeout)
+                exc.add_note(f"the abort failed too: {cleanup}")
             raise
 
     def _cmd(self, sql, *p):

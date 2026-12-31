@@ -256,3 +256,21 @@ def test_a_rewrite_reads_and_writes_in_one_stream_transaction(form, args):
     with pytest.raises((TypeError, AttributeError)):  # no such work
         getattr(e, form)("W9", *args)
     assert ended == ["commit", "abort"]
+
+
+def test_a_failed_abort_keeps_the_first_error():
+    class Txn:
+        def collection(self, name):
+            return FakeCol()
+
+        def commit_transaction(self):
+            raise TimeoutError("no reply to the commit")
+
+        def abort_transaction(self):
+            raise RuntimeError("transaction not found")
+
+    e = engine_with(None)
+    e.db = type("Db", (), {"begin_transaction": lambda self, write: Txn()})()
+    with pytest.raises(TimeoutError) as err, e._txn():
+        pass
+    assert "transaction not found" in err.value.__notes__[0]

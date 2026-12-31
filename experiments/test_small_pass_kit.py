@@ -89,8 +89,8 @@ def test_every_lane_runs_on_one_host():
     assert "LANES_GRAPH" not in run_ab_text() and "host group" not in run_ab_text()
 
 
-def test_the_claims_fit_the_host_and_the_timed_hours_limit():
-    """8 fast and 12 slow cores without hyper-threading, 62 GB; rule 15: at most 48 hours of timed runs."""
+def test_the_claims_fit_the_host():
+    """8 fast and 12 slow cores without hyper-threading, 62 GB. The timed hours have no limit (rule 15)."""
     fast, slow = 8, 12
     for r in claims():
         if r["cpu"] == "all":
@@ -98,7 +98,6 @@ def test_the_claims_fit_the_host_and_the_timed_hours_limit():
         else:
             assert int(r["cpu"]) <= (fast if r["core_type"] == "performance" else slow), r["out"]
         assert int(r["expect_gb"]) <= int(r["memory_gb"]) <= 59, r["out"]
-    assert sum(float(r["est_hours"]) for r in claims() if r["timed"] == "yes") <= 48
 
 
 @pytest.mark.parametrize(

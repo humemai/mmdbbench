@@ -163,6 +163,8 @@ def matrix():
                     checked = "TPC-C mix (fixture)"
                     if backend == "sqlite":
                         checked = f"point_read, disjoint and hot read_modify_write, {checked}"
+                elif (lane, suite, backend) == ("table", "OLTP", "postgresql"):
+                    checked = "TPC-C mix (shared PostgreSQL fixture)"
                 elif text:
                     writes = "disjoint T09-T11"
                     missing = "visibility during writes"
@@ -184,6 +186,8 @@ def matrix():
                         "threads, independent cursors" if backend == "duckdb" else "threads, independent sessions"
                     )
                     if read_pilot or time_series
+                    else "processes by default, threads for the TPC-C pilot, independent sessions"
+                    if (lane, suite, backend) == ("table", "OLTP", "postgresql")
                     else "processes for T02, threads for synthetic pilots, independent sessions"
                     if text
                     else client_model(lane, cls)

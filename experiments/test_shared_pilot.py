@@ -62,12 +62,42 @@ def test_cold_postgres_needs_the_query_connection_before_approval(monkeypatch):
     assert child.stdin.getvalue() == "ok\n"
 
 
-def test_small_postgres_shared_memory_stops_before_load(monkeypatch):
-    args = Namespace(backend="postgresql", clients=[1], tpch_streams=["t", "a"], cold_query=15)
+@pytest.mark.parametrize("transactions", [True, False])
+def test_small_postgres_shared_memory_stops_before_load(monkeypatch, transactions):
+    args = Namespace(
+        backend="postgresql",
+        clients=[1],
+        tpch_streams=None if transactions else ["t", "a"],
+        tpcc_warehouses=1 if transactions else None,
+        cold_query=None if transactions else 15,
+    )
     monkeypatch.setattr(pilot.os, "nice", lambda *_: None)
     monkeypatch.setattr(pilot.os, "statvfs", lambda *_: Namespace(f_frsize=4096, f_blocks=16384))
     with pytest.raises(RuntimeError, match="/dev/shm capacity"):
         pilot.inside(args)
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        ["sqlite", "--tpcc-warehouses", "1"],
+        ["postgresql", "--tpcc-full"],
+        ["postgresql", "--tpcc-warehouses", "2", "--cold-query", "1"],
+        ["postgresql", "--tpcc-warehouses", "1", "--tpch-dir", "/data"],
+    ],
+)
+def test_reject_incompatible_transaction_options(monkeypatch, arguments):
+    monkeypatch.setattr(sys, "argv", ["shared_pilot.py", *arguments])
+    with pytest.raises(SystemExit) as exc:
+        pilot.main()
+    assert exc.value.code == 2
+
+
+def test_transaction_pilot_refuses_image_override(monkeypatch):
+    monkeypatch.setenv("TABLELANES_PG_IMAGE", "other")
+    args = Namespace(backend="postgresql", tpcc_warehouses=1)
+    with pytest.raises(ValueError, match="pinned PostgreSQL"):
+        pilot.launch(args, None, "0,1")
 
 
 @pytest.mark.parametrize("streams", [None, ["data", "bundle"]])
@@ -301,12 +331,14 @@ def test_http_stream_needs_budget_checks_for_load_and_reopen(monkeypatch, capsys
     assert [c["servers"][0]["pid"] for c in row["budget_checks"]] == [3, 4]
 
 
-def test_postgres_stream_checks_each_process_on_one_postmaster(monkeypatch, capsys):
-    args = Namespace(backend="postgresql", clients=[1, 4], tpch_streams=["tables", "refs"])
+@pytest.mark.parametrize("mode", ["tpch", "tpcc"])
+def test_postgres_stream_checks_each_process_on_one_postmaster(monkeypatch, capsys, mode):
+    kwargs = {"tpch_streams": ["tables", "refs"]} if mode == "tpch" else {"tpcc_warehouses": 1}
+    args = Namespace(backend="postgresql", clients=[1, 4], **kwargs)
     messages = []
     for count in args.clients:
         messages.extend({"driver": 2, "server": 3, "connection": 10 + i} for i in range(count + 2))
-        messages.append({"backend": args.backend, "clients": count, "mode": "tpch", "ok": True})
+        messages.append({"backend": args.backend, "clients": count, "mode": mode, "ok": True})
 
     def check(cid, backend, mask, request):
         result = verified(cid, backend, mask, request)

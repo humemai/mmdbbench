@@ -37,6 +37,27 @@ class CountCheck:
         raise ValueError(f"unexpected counts during append: {tuple(row)}")
 
 
+@dataclass(frozen=True)
+class WindowCheck:
+    answers: dict
+    committed: bool
+
+    def run(self, engine):
+        # Autocommit statements can cross the commit once. An unchanged answer says nothing about when it ran.
+        require_new = self.committed
+        seen = {}
+        for qid, (binding, before, after) in self.answers.items():
+            spec = data.QUERIES[qid]
+            actual = cells.call(engine, cells.forms_of(engine, qid)[0], qid, binding)
+            old = data.equal(actual, before, spec["compare"], spec["key"])
+            new = data.equal(actual, after, spec["compare"], spec["key"])
+            if not new and (require_new or not old):
+                raise ValueError(f"wrong or stale answer for {qid}")
+            require_new |= new and not old
+            seen[qid] = "same" if old and new else "after" if new else "before"
+        return {"committed": self.committed, "answers": seen}
+
+
 class Session:
     def __init__(self, engine, queries):
         self.engine = engine
@@ -55,7 +76,7 @@ class Session:
         return True
 
     def update(self, key, step):
-        if isinstance(step, CountCheck):
+        if isinstance(step, (CountCheck, WindowCheck)):
             return step.run(self.engine)
         self.engine.append_step(step)
         return "append"
@@ -124,6 +145,40 @@ def ordered_plan(files, streams, expected):
     return ordered, checkpoints
 
 
+def window_plan(root, schema, profile, streams, checkpoints):
+    """Move each query's upper bound to include the new timestamp. Derive answers from the input files."""
+    series, (start, end) = data.load_cpu(data.files_of(root) + data.files_of(root, "append"))
+    fields = [name for name, _ in schema.m["cpu"][1]]
+    stride = data.parse_interval(data.PROFILES[profile]["interval"])
+    times = list(range(start, end + stride, stride))
+    if any(t != times for t, _ in series.values()):
+        raise ValueError("missing or duplicate cpu timestamp")
+
+    def prefix(stop):
+        return {
+            host: (ts[:stop], {name: col[:stop] for name, col in cols.items()}) for host, (ts, cols) in series.items()
+        }
+
+    frames = []
+    rounds = [[] for _ in streams]
+    for i, index in enumerate(range(len(times) - len(checkpoints), len(times))):
+        old, new = prefix(index), prefix(index + 1)
+        frame = {}
+        for qid, spec in data.QUERIES.items():
+            (binding,) = data.draw_bindings(qid, 1, len(series), start, times[index], stride, fields)
+            if "end" in binding:
+                binding["end"] = times[index] + stride
+            if "start" in binding:
+                binding["start"] = binding["end"] - spec["hours"] * data.HOUR
+            frame[qid] = (binding, data.oracle(qid, binding, old, fields), data.oracle(qid, binding, new, fields))
+        frames.append(frame)
+        for stream, output in zip(streams, rounds, strict=True):
+            key, task = stream[i]
+            output.append((key, WindowCheck(frame, False) if isinstance(task, CountCheck) else task))
+            output.append((key, WindowCheck(frame, True)))
+    return rounds, [state for state in checkpoints for _ in range(2)], data.answers_sha256(frames)
+
+
 def store(root, backend, mode, schema, initial, queries):
     engine = ENGINES[backend]
     directory = root / "store"
@@ -143,7 +198,7 @@ def store(root, backend, mode, schema, initial, queries):
         client.path = str(directory / client.FILE)
         client.BUSY_TIMEOUT_S = driver.DEADLINE
         try:
-            client.client_connect(mode in ("append", "ordered"))
+            client.client_connect(mode != "read")
             settings = client.settings()
             timeout = client.query("PRAGMA busy_timeout")[0][0]
             if (
@@ -162,7 +217,7 @@ def store(root, backend, mode, schema, initial, queries):
 
 def trial(root, backend, mode, clients):
     root.mkdir()
-    profile = PROFILES["append" if mode == "ordered" else mode]
+    profile = PROFILES["append" if mode in ("ordered", "windows") else mode]
     settings = data.PROFILES[profile]
     manifest = data.generate(root, settings["scale"], interval=settings["interval"], standin=True)
     files = data.files_of(root)
@@ -176,9 +231,11 @@ def trial(root, backend, mode, clients):
         expected = initial
     else:
         streams, expected = append_plan(root, manifest, schema, profile, clients)
-        if mode == "ordered":
-            streams, checkpoints = ordered_plan(files, streams, expected)
         queries = answer_hash = None
+        if mode in ("ordered", "windows"):
+            streams, checkpoints = ordered_plan(files, streams, expected)
+        if mode == "windows":
+            streams, checkpoints, answer_hash = window_plan(root, schema, profile, streams, checkpoints)
 
     connect = store(root, backend, mode, schema, initial, queries)
     trace = []
@@ -190,6 +247,8 @@ def trial(root, backend, mode, clients):
         try:
             with connect() as (session, _):
                 observed = driver.snapshot(session)
+                if mode == "windows":
+                    streams[0][-1][1].run(session.engine)
         except Exception as exc:
             result["errors"].append(f"reopen check: {type(exc).__name__}: {exc}")
         else:
@@ -216,12 +275,15 @@ def trial(root, backend, mode, clients):
     }
 
 
-def pilot(clients, backend="sqlite", *, ordered=False):
+def pilot(clients, backend="sqlite", *, ordered=False, windows=False):
     if clients not in driver.COUNTS:
         raise ValueError(f"client count must be one of {driver.COUNTS}")
     if backend not in VERSIONS:
         raise ValueError(f"unknown time-series pilot backend {backend}")
-    for mode in ("ordered",) if ordered else PROFILES:
+    if ordered and windows:
+        raise ValueError("choose one ordered check")
+    modes = ("windows",) if windows else ("ordered",) if ordered else PROFILES
+    for mode in modes:
         with tempfile.TemporaryDirectory(dir="/tmp") as temp:
             result = trial(Path(temp) / "data", backend, mode, clients)
         yield result
@@ -231,12 +293,14 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--backend", choices=VERSIONS, default="sqlite")
     parser.add_argument("--clients", type=int, choices=driver.COUNTS, nargs="+", default=driver.COUNTS)
-    parser.add_argument("--ordered", action="store_true", help="Run only the ordered append and visibility check.")
+    checks = parser.add_mutually_exclusive_group()
+    checks.add_argument("--ordered", action="store_true", help="Run only the ordered append and count check.")
+    checks.add_argument("--windows", action="store_true", help="Check moving query windows during ordered appends.")
     args = parser.parse_args()
     table_engines.install_term_handlers()
     ok = True
     for count in args.clients:
-        for result in pilot(count, args.backend, ordered=args.ordered):
+        for result in pilot(count, args.backend, ordered=args.ordered, windows=args.windows):
             print(json.dumps(result), flush=True)
             ok &= result["ok"]
     return 0 if ok else 1

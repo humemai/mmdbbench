@@ -305,7 +305,10 @@ def arm_query(key, form, eng=None, tried=(), cap_s=None, deadline=True):
 
 
 def resources_of(eng, attrs=RESOURCE_ATTRS):
-    return {k: getattr(eng, k, None) for k in attrs} if eng is not None else {}
+    out = {k: getattr(eng, k, None) for k in attrs} if eng is not None else {}
+    if "run_vol" in out and not out["run_vol"] and getattr(eng, "own_volume", False):
+        out["run_vol"] = getattr(eng, "volume", None)  # a per-run copy that the adapter keeps under `volume`
+    return out
 
 
 def track_resources(eng, every_s=2.0, begin_load=True):
@@ -1030,6 +1033,8 @@ def open_loaded(eng, open_it, work, name, mark=None, into=None, key=None, scale=
     if mark:
         opened.set()
         watch.join()
+        # the server stays named after the open: a child that is ended before its first query still has one to remove
+        publish_cap_row({"key": "open", **resources_of(eng, RUN_ATTRS)}, ".extra")
         os.remove(mark)
     return result
 

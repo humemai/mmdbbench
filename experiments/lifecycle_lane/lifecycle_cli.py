@@ -412,7 +412,9 @@ def cmd_smoke(a):
         for c in lc.cell_list([b], a.profile):
             sub.cell_json = json.dumps(c)
             try:
-                _cell_body(sub)
+                rc = cmd_cell(sub)
+                if rc:  # the child printed its traceback
+                    smoke_check.note(errors, f"{b} {c['workload']} {c['durability_class']}: the cell exited {rc}")
             except Exception as e:
                 smoke_check.note(
                     errors, f"{b} {c['workload']} {c['durability_class']}: {type(e).__name__}: {str(e)[:300]}"

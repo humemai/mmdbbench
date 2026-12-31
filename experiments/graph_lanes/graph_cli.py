@@ -33,6 +33,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import threading
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -628,6 +629,33 @@ def _release_killed(a):
     os.remove(rpath)
 
 
+def _open_held(a, eng, run_dir):
+    """A writable open of the loaded store, with the names of its server written as they appear: the parent removes them when it ends the child in the open."""
+    opened = threading.Event()
+
+    def note():
+        held = {
+            k: getattr(eng, k)
+            for k in ("cname", "volume", "run_vol", "own_volume")
+            if getattr(eng, k, None) is not None
+        }
+        if held:
+            _write_json(_resources_path(a), held)
+
+    def watch():
+        while not opened.wait(0.2):
+            note()
+
+    watcher = threading.Thread(target=watch, daemon=True)
+    watcher.start()
+    try:
+        eng.open(p(a.work, "store", a.backend), run_dir, True)
+    finally:
+        opened.set()
+        watcher.join()
+    note()
+
+
 def _qualify_once(a):
     cap_s = getattr(a, "cap_s", None) or core.CAP_S
     params = read_json(p(a.work, "params.json"))
@@ -744,14 +772,7 @@ def _qualify_snb(a, params, forms, fpath, ppath, partial):
         )
 
     try:
-        eng.open(p(a.work, "store", a.backend), p(a.work, "run", f"qualify-{a.backend}-replay"), True)
-        held = {
-            k: getattr(eng, k)
-            for k in ("cname", "volume", "run_vol", "own_volume")
-            if getattr(eng, k, None) is not None
-        }
-        if held:
-            _write_json(_resources_path(a), held)
+        _open_held(a, eng, p(a.work, "run", f"qualify-{a.backend}-replay"))
         forms.update(snb.replay(eng, params["ops_root"], eng.is_syntax_error, set(forms), track))
     finally:
         eng.close()
@@ -788,14 +809,7 @@ def _qualify_writes(a, params, golden, forms, fpath, ppath, partial, cap_s):
 
             try:  # the copy and the start of the engine are not the operations: outside the cap, as for the read cells
                 core.arm_kills()
-                eng.open(p(a.work, "store", a.backend), p(a.work, "run", f"qualify-{a.backend}-{q}"), True)
-                held = {
-                    k: getattr(eng, k)
-                    for k in ("cname", "volume", "run_vol", "own_volume")
-                    if getattr(eng, k, None) is not None
-                }
-                if held:
-                    _write_json(_resources_path(a), held)
+                _open_held(a, eng, p(a.work, "run", f"qualify-{a.backend}-{q}"))
                 before = core.arm_kills([getattr(eng, "cname", None)])
                 _write_json(
                     _running_path(a),

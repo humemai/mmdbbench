@@ -199,6 +199,37 @@ def test_an_untimed_step_past_its_limit_is_reported_by_the_adapter_job(tmp_path,
     assert adapter_ci.steps_over_limit(str(tmp_path), "duckdb") == []
 
 
+def test_a_server_that_hangs_before_the_first_query_is_removed_with_its_own_copy(tmp_path, monkeypatch):
+    limit_of(monkeypatch, 1)
+    removed = removed_servers(monkeypatch)
+
+    class Opens(Eng):
+        volume, own_volume = None, False
+
+        def open(self, *a):
+            self.cname, self.volume, self.own_volume = "c1", "copy1", True
+
+    def body():
+        eng = Opens()
+        core.open_loaded(eng, eng.open, str(tmp_path), "e")
+        hang()  # the settings check, say
+
+    assert core.qualify_supervised(str(tmp_path), "e", str(tmp_path / "forms_e.json"), body) == 0
+    assert removed == [("c1", "copy1")]
+
+
+def test_the_adapter_job_reports_a_check_that_stopped_partway(tmp_path, monkeypatch):
+    import adapter_ci
+
+    limit_of(monkeypatch, 1)
+    removed_servers(monkeypatch)
+    fpath, body = answering(tmp_path, ["q1"], then=hang)
+    core.qualify_supervised(str(tmp_path), "e", fpath, body)
+    assert adapter_ci.steps_over_limit(str(tmp_path), "e") == [
+        "qualify passed the limit of 1 s with no new query on file; the run was stopped"
+    ]
+
+
 # ---------------------------------------------------------------- every command of every lane
 # Each command of a lane CLI is in one of these lists. A new command fails the test until it is in one, and a command in LIMITED fails unless it hands its work to a
 # supervisor before it does anything with a database.

@@ -26,21 +26,21 @@ def engine(backend):
     return eng
 
 
-def run_mix(eng, warehouses, clients, full):
+def run_mix(eng, warehouses, clients, full, lane_retries):
     transactions, warm = (tpcc.TRANSACTIONS, tpcc.WARM) if full else SHORT
     settings_ok, bad = eng.settings_ok()
     if not settings_ok:
         raise ValueError(f"unexpected settings: {bad}")
     info = {"version": eng.version(), "settings": eng.settings(), "durability": eng.durability_fields()}
     cell = {"workload": tpcc.workload_of(clients), "tpcc_warehouses": warehouses}
-    return tpcc.run_cell(eng, cell, info, transactions=transactions, warm=warm, pilot=True)
+    return tpcc.run_cell(eng, cell, info, transactions=transactions, warm=warm, pilot=True, lane_retries=lane_retries)
 
 
-def trial(backend, store, work, warehouses, clients, full):
+def trial(backend, store, work, warehouses, clients, full, lane_retries):
     eng = engine(backend)
     try:
         eng.open(str(store), str(work), True)
-        row = run_mix(eng, warehouses, clients, full)
+        row = run_mix(eng, warehouses, clients, full, lane_retries)
     finally:
         eng.close()
 
@@ -64,7 +64,12 @@ def summarize(backend, row, verdict):
         "clients": row["clients"],
         "warehouses": row["tpcc_warehouses"],
         "transactions": counts,
-        "max_tries": tpcc.MAX_TRIES,
+        "max_tries": row["max_tries"],
+        "conflicts": row["retries"] + row["failed_transactions"],
+        "warm_failed": row["warm_failed"],
+        "warm_retries": row["warm_retries"],
+        "planned_rollbacks": row["planned_rollbacks"],
+        "failed_before_rollback": row["failed_before_rollback"],
         "rollbacks_due": pending["rollbacks_due"],
         "rolled_back": pending["rolled_back"],
         "ok": row["stream_verified"] and row["failed_transactions"] == 0 and verdict["answer_ok"],
@@ -93,7 +98,7 @@ def load_counts(files):
     return {t: manifest["files"][t + ".tbl"]["rows"] for t in tpcc.TABLES}
 
 
-def pilot(backend, counts, *, warehouses=1, full=False):
+def pilot(backend, counts, *, warehouses=1, full=False, lane_retries=False):
     if backend not in BACKENDS or warehouses not in (1, 2) or not counts or any(n not in driver.COUNTS for n in counts):
         raise ValueError("invalid pilot configuration")
     with tempfile.TemporaryDirectory() as temp:
@@ -109,7 +114,7 @@ def pilot(backend, counts, *, warehouses=1, full=False):
             raise ValueError("incorrect load counts")
         for clients in counts:
             with tempfile.TemporaryDirectory(dir=root) as work:
-                row = trial(backend, store, work, warehouses, clients, full)
+                row = trial(backend, store, work, warehouses, clients, full, lane_retries)
             yield row
 
 
@@ -119,10 +124,15 @@ def main():
     parser.add_argument("--clients", type=int, choices=driver.COUNTS, nargs="+", default=driver.COUNTS)
     parser.add_argument("--warehouses", type=int, choices=(1, 2), default=1)
     parser.add_argument("--full", action="store_true", help="Use the normal transaction count on this fixture.")
+    parser.add_argument(
+        "--lane-retries", action="store_true", help="Separate diagnostic with the table lane's conflict retries."
+    )
     args = parser.parse_args()
     table_engines.install_term_handlers()
     ok = True
-    for row in pilot(args.backend, args.clients, warehouses=args.warehouses, full=args.full):
+    for row in pilot(
+        args.backend, args.clients, warehouses=args.warehouses, full=args.full, lane_retries=args.lane_retries
+    ):
         print(json.dumps(row), flush=True)
         ok &= row["ok"]
     return 0 if ok else 1

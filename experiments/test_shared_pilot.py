@@ -82,6 +82,7 @@ def test_small_postgres_shared_memory_stops_before_load(monkeypatch, transaction
     [
         ["sqlite", "--tpcc-warehouses", "1"],
         ["postgresql", "--tpcc-full"],
+        ["postgresql", "--lane-retries"],
         ["postgresql", "--tpcc-warehouses", "2", "--cold-query", "1"],
         ["postgresql", "--tpcc-warehouses", "1", "--tpch-dir", "/data"],
     ],
@@ -347,14 +348,24 @@ def test_postgres_stream_checks_each_process_on_one_postmaster(monkeypatch, caps
 
     monkeypatch.setattr(pilot, "verify", check)
 
-    def run(rows):
-        child = Namespace(stdout=map(json.dumps, rows), stdin=io.StringIO(), wait=lambda: 0)
+    def run(rows, code=0):
+        child = Namespace(stdout=map(json.dumps, rows), stdin=io.StringIO(), wait=lambda: code)
         pilot.relay(child, CID, args, "0-3")
         return child.stdin.getvalue()
 
     assert run(messages) == "ok\n" * 9
     rows = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
     assert [len(row["budget_checks"]) for row in rows] == [3, 6]
+    if mode == "tpcc":
+        conflict = [*messages[:3], dict(messages[3], ok=False), *messages[4:]]
+        with pytest.raises(SystemExit) as exc:
+            run(conflict, code=1)
+        assert exc.value.code == 1
+        assert [json.loads(line)["ok"] for line in capsys.readouterr().out.splitlines()] == [False, True]
+        with pytest.raises(ValueError, match="budget checks"):
+            run(conflict[1:], code=1)
+        with pytest.raises(RuntimeError, match="incomplete"):
+            run(conflict[:4], code=1)
     for change, reason in [
         ({"server_start": 21}, "postmaster changed"),
         ({"connection": 10}, "repeated PostgreSQL connection"),

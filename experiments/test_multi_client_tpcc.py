@@ -17,6 +17,7 @@ def test_fresh_copies_and_reopened_checks():
     assert len({r["tpcc_stream_sha256"] for r in rows}) == 1
     for r in rows:
         assert r["ok"] and r["answer_ok"] and r["stream_verified"]
+        assert r["max_tries"] == 1 and r["conflicts"] == r["retries"] == 0
         assert r["durability"]["durability_class"] == "bounded" and r["settings"]["journal_mode"] == "WAL"
         assert r["client_mode"] == "processes"
         assert (r["client_windows_overlap"] is None) == (r["clients"] == 1)
@@ -43,3 +44,59 @@ def test_check_transaction_positions_and_outcomes():
     assert not verified(answers=answers[:1] * 2)
     assert not verified(warm_answers=[(0, answers[1][1]), (1, answers[0][1])])
     assert not verified(answers=[answers[0], (1, ("new_order", "failed"))])
+
+
+@pytest.mark.parametrize("lane_retries", [False, True])
+@pytest.mark.parametrize("mode", ["threads", "processes"])
+def test_pilot_policy_reaches_both_client_factories(monkeypatch, lane_retries, mode):
+    class Refused:
+        name = "sqlite"
+        cpus, mem_gb, durability = "0", 2, "bounded"
+
+        def client_mode(self, writes):
+            return mode
+
+        def client_thread_copy(self):
+            return self
+
+        def client_state(self):
+            return {}
+
+        def client_connect(self, writes):
+            pass
+
+        def begin(self):
+            raise RuntimeError("conflict")
+
+        def rollback(self):
+            pass
+
+        def is_conflict(self, exc):
+            return str(exc) == "conflict"
+
+    def run(opener, warm, timed, *args, **kwargs):
+        factory, params = opener
+        client = factory(**params)
+        return {
+            "runs": [1],
+            "per_client": [1],
+            "client_windows_overlap": None,
+            "wall_s": 1,
+            "answers": [(0, client.op(timed[0]))],
+            "warm_answers": [(0, client.op(warm[0]))],
+        }
+
+    t = pilot.tpcc
+    monkeypatch.setitem(pilot.table_engines.ENGINES, "sqlite", lambda **kwargs: Refused())
+    monkeypatch.setattr(t, "warehouses_of", lambda eng: 1)
+    monkeypatch.setattr(t, "stream", lambda *args: [("new_order", {"rollback": True})])
+    monkeypatch.setattr(t.time, "sleep", lambda _: None)
+    monkeypatch.setattr(t.client_runner, "run", run)
+    limit = t.MAX_TRIES if lane_retries else 1
+    row = t.run_cell(Refused(), {"workload": "tpcc"}, {}, transactions=1, warm=1, pilot=True, lane_retries=lane_retries)
+    assert row["max_tries"] == limit and row["retries"] == 2 * (limit - 1)
+    assert row["failed_transactions"] == 2 and row["warm_failed"] == 1 and row["warm_retries"] == limit - 1
+    assert row["planned_rollbacks"] == row["failed_before_rollback"] == 2
+    assert row["pending_check"]["rollbacks_due"] == 0 and not row["stream_verified"]
+    legacy = t.run_cell(Refused(), {"workload": "tpcc"}, {}, transactions=1, warm=1)
+    assert legacy["retries"] == 2 * (t.MAX_TRIES - 1) and "max_tries" not in legacy

@@ -90,11 +90,14 @@ SPEED_METRICS = ("p50_ms", "qps")
 RECALL_FLOOR = 0.95  # a run whose measured recall is under this gives no speed, whatever breadth it ran at (#881)
 
 
+def speed_rejected(row):
+    return row.get("outcome") in ("not reached", "wrong") or (
+        row.get("recall10") is not None and row["recall10"] < RECALL_FLOOR
+    )
+
+
 def metric_value(row, name):
-    if name in SPEED_METRICS and (
-        row.get("outcome") in ("not reached", "wrong")
-        or (row.get("recall10") is not None and row["recall10"] < RECALL_FLOOR)
-    ):
+    if name in SPEED_METRICS and speed_rejected(row):
         return None  # a speed at a recall under 0.95 is not a speed: the run is kept, its load time is not enough for a figure
     if name == "load_s":
         if row.get("store_phase") == "measure":
@@ -140,8 +143,9 @@ def _outside(lo, hi, b):
     return lo > math.log(1.0 + b) or hi < math.log(1.0 / (1.0 + b))
 
 
-# the resources a row may hold, carried into the verdict as they are (#901): owned peak memory, CPU seconds of the timed parts, disk of a built vector store
-RESOURCES = ("mem_owned_mib", "cpu_window_s", "disk_bytes")
+# the unranked figures a row may hold, carried into the verdict as they are: owned peak memory, CPU seconds of the timed parts, disk of a built vector
+# store (#901), and the cold latency, the first run of each query after the restart (#799)
+RESOURCES = ("mem_owned_mib", "cpu_window_s", "disk_bytes", "cold_ms")
 
 
 def over_runs(values):
@@ -150,9 +154,12 @@ def over_runs(values):
     return {"median": statistics.median(v), "min": min(v), "max": max(v), "n": len(v)} if v else None
 
 
-def resource_figures(rows):
-    """{name: over_runs} of the resources the counted runs hold."""
+def resource_figures(rows, speedless=None):
+    """{name: over_runs} of the resources the counted runs hold. A run for which `speedless` is true gives no cold latency,
+    which is a speed like the warm one."""
     found = {name: over_runs(r.get(name) for r in rows) for name in RESOURCES}
+    if speedless:
+        found["cold_ms"] = over_runs(r.get("cold_ms") for r in rows if not speedless(r))
     return {name: x for name, x in found.items() if x}
 
 

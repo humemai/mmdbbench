@@ -136,6 +136,7 @@ METRICS = {
     "load_s": ("load and index s", "down"),
 }
 VECTOR_METRICS = ("p50_ms", "qps", "load_s")
+COLD_COLUMN = "cold ms"  # shown beside the warm figure and never ranked: it has no direction, so no cell of it is bold
 # relevance score of a verdict cell -> column; only the scored classes of the text lane have them (#857)
 RELEVANCE_COLUMNS = {"ndcg_cut_10": "nDCG@10", "recall_100": "recall@100"}
 SCORED_CLASSES = ("T02", "T08")
@@ -342,6 +343,9 @@ def figure_stats(lane, cid, cell):
             stats[median] = {"median": value["median"], "min": value["min"], "max": value["max"], "n": cell.get("n")}
             stats[low] = {"median": value["min"]}
             stats[high] = {"median": value["max"]}
+    cold = (cell.get("resources") or {}).get("cold_ms")
+    if cold and stats:
+        stats[COLD_COLUMN] = median_stat(cold)
     for key in RELEVANCE_COLUMNS:
         value = cell.get("relevance", {}).get(key)
         if value:
@@ -865,6 +869,7 @@ def kit_tables(kit, verdict, source, *, one_client=False):
     versions = verdict.get("engine_versions", {})
     order = engines_of(lane)
     columns = [name for key in METRICS for name in column_names(key)]
+    columns += [COLD_COLUMN]
     columns += [name for key in RELEVANCE_COLUMNS for name in relevance_columns(key)]
     # the flag is a property of the engine: one record per engine and lane, from all its writes, marks every write row
     writes_of = {}
@@ -1135,7 +1140,8 @@ def vector_tables(verdict, versions, source, *, scale="small", legacy=False):
         for name, _, _ in order
         if any(schedule.cell_id(name, d) in found for d in with_changes)
     }
-    main_columns = [name for key in VECTOR_METRICS for name in column_names(key)] + [RECALL_MIN, RECALL_MEDIAN]
+    main_columns = [name for key in VECTOR_METRICS for name in column_names(key)]
+    main_columns += [COLD_COLUMN, RECALL_MIN, RECALL_MEDIAN]
     change_columns = [
         column
         for s in CHANGE_SPEEDS
@@ -1172,8 +1178,8 @@ def vector_tables(verdict, versions, source, *, scale="small", legacy=False):
                     stats = {k: v for k, v in figure_stats("vector", cid, cell).items() if k.startswith("recall")}
                 elif speed_word != word:
                     # Only the search metrics depend on recall. Preserve load time and its ranking.
-                    for metric in ("p50_ms", "qps"):
-                        for column in column_names(metric):
+                    for column in [c for metric in ("p50_ms", "qps") for c in column_names(metric)] + [COLD_COLUMN]:
+                        if column != COLD_COLUMN or column in stats:
                             stats[column] = {"text": speed_word}
                 e = entry(label, name, deployment, cid, versions, group, stats, row_label=row_label)
                 e["runs"] = runs_stat(cell)

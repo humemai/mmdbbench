@@ -195,3 +195,60 @@ def test_stale_index_result_after_reopen_fails(monkeypatch, method):
     (row,) = linked.pilot(1, changes=True)
     assert row["successful"] == row["planned"] and not row["ok"]
     assert not row["reopened_verified"] and any("stale or invalid" in e for e in row["errors"])
+
+
+@pytest.mark.parametrize("op", ["CM07", "CM10"])
+@pytest.mark.parametrize("clients", linked.driver.COUNTS)
+def test_linked_transactions(op, clients):
+    pytest.importorskip("humemdb")
+    (row,) = linked.pilot(clients, operation=op)
+    assert row["ok"] and row["reopened_verified"], row["errors"]
+    assert row["mode"] == op and row["connections"] == row["final_snapshots_verified"] == clients
+    assert row["planned"] == row["successful"] == clients * (3 if op == "CM07" else 1)
+    if op == "CM07":
+        for c, obs in enumerate(row["observations"]):
+            assert [v["binding"] for v in obs] == [(c + i) % 3 for i in range(3)]
+            assert all(len(set(v["seeds"])) == 10 for v in obs)
+            assert linked.effort.judge([v["recall"] for v in obs])[1] == row["mean_recall"][c]
+    else:
+        controls = []
+        for (one,) in row["observations"]:
+            assert one["rollbacks"] == 40 and one["torn"] == 0
+            controls.append(one["control"])
+        assert controls == [controls[0] + 41 * c for c in range(clients)]
+    json.dumps(row)
+
+
+def test_lost_cm07_increment_fails(monkeypatch):
+    pytest.importorskip("humemdb")
+    update = linked.ENGINE.cm07
+
+    def lose_increment(self, binding):
+        value = update(self, binding)
+        self.exec("UPDATE records SET views=views-1 WHERE id=?", [value["seeds"][0]])
+        return value
+
+    monkeypatch.setattr(linked.ENGINE, "cm07", lose_increment)
+    (row,) = linked.pilot(1, operation="CM07")
+    assert not row["ok"] and not row["reopened_verified"]
+    assert any("final snapshot mismatch" in e for e in row["errors"])
+
+
+@pytest.mark.parametrize("fault", ["torn", "missing_control"])
+def test_cm10_requires_both_rollback_and_control(monkeypatch, fault):
+    pytest.importorskip("humemdb")
+    run = linked.ENGINE.trial_atomicity
+
+    def broken(self, n, start, dim):
+        if fault == "missing_control":
+            return 0
+        run(self, n, start, dim)
+        return 1
+
+    monkeypatch.setattr(linked.ENGINE, "trial_atomicity", broken)
+    (row,) = linked.pilot(1, operation="CM10")
+    assert not row["ok"]
+    if fault == "torn":
+        assert row["reopened_verified"] and row["observations"][0][0]["torn"] == 1
+    else:
+        assert not row["reopened_verified"] and row["successful"] == 1

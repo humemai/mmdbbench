@@ -404,7 +404,16 @@ The [lane grader](../experiments/cross_model_lane/cross_model_cells.py) checks t
 
 Add `--changes` to the cross-model command to check the write path separately. Each client inserts two papers with vectors and citations (CM08). The second cites the first. The client reads the first paper and its references, increments its view count, and changes its validity flag from zero to one (CM06). It then deletes the first paper before the second to expose dangling incoming citations (CM09). The pilot draws from successive generator seeds when it needs more than the three inserts in the smoke fixture.
 
-In the first trial all clients write to their own IDs. With two or four clients, another trial rotates the writer while the other connections check their own unchanged IDs. After each round every connection compares all three tables with the expected state before anyone continues. After reopening, CM01 and CM03 look for stale IDs using the deleted vectors as queries. These checks cover committed states and reads of other IDs during writes. CM07 and the CM10 rollback test remain separate.
+In the first trial all clients write to their own IDs. With two or four clients, another trial rotates the writer while the other connections check their own unchanged IDs. After each round every connection compares all three tables with the expected state before anyone continues. After reopening, CM01 and CM03 look for stale IDs using the deleted vectors as queries. These checks cover committed states and reads of other IDs during writes.
+
+### Overlapping updates and rollbacks
+
+Run the [cross-model command](#cross-model-reads) with either flag on a fresh fixture.
+
+- `--operation CM07` runs each binding on every connection. Each transaction increments the view counts of the hits and their cited papers. The driver checks recall per client and uses the returned IDs and the fixture’s edges to compute the expected increments, including overlaps.
+- `--operation CM10` runs the lane’s rollback test once per client on disjoint IDs. Each call injects 40 failures between the record and vector writes, then commits one complete pair as a control. The request deadline covers the entire call. This checks transaction rollback, not recovery after a crash.
+
+After the calls finish, every connection checks all three tables. A fresh connection repeats the check on reopen.
 
 ### Document analytics
 

@@ -7,6 +7,7 @@ from pathlib import Path
 import struct
 import sys
 import tempfile
+import threading
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import humemdb_pin  # noqa: E402
@@ -299,9 +300,113 @@ def change_trial(root, clients, rotating):
     }
 
 
-def pilot(clients, changes=False):
+def transaction_plan(params, clients, op, initial):
+    expected = initial.copy()
+    streams = []
+    if op == "CM07":
+        count = data.PROFILES[PROFILE]["ops"]
+        if len(params[op]) != count:
+            raise ValueError("wrong CM07 binding count")
+        for c in range(clients):
+            streams.append([((c, (c + i) % count), None) for i in range(count)])
+    else:
+        n = params[op]["trials"]
+        for c in range(clients):
+            start = params[op]["id0"] + c * (n + 1)
+            streams.append([((c, start), n)])
+            # The lane deliberately commits one complete record and vector after its rollbacks.
+            expected["records", start + n] = ["control", 2000, "scotus", 0, 0, 1]
+            expected["vectors", start + n] = bytes(params["dim"] * 4)
+    return streams, expected
+
+
+def transaction_trial(root, clients, op):
+    params, golden, initial, store = fixture(root)
+    streams, expected = transaction_plan(params, clients, op, initial)
+    oracle = data.open_corpus(root)
+    observations = [[] for _ in range(clients)]
+    gate = threading.Lock()
+
+    class TransactionSession(StoreSession):
+        def __init__(self, db):
+            super().__init__(db)
+            self.grader = cells.Grader(root, params, golden)
+            if len(self.grader.corpus.rec) != params["n"]:
+                raise ValueError("unexpected record count in the reference corpus")
+
+        def update(self, key, trials):
+            c, i = key
+            if op == "CM10":
+                torn = self.db.trial_atomicity(trials, i, params["dim"])
+                observations[c].append({"rollbacks": trials, "control": i + trials, "torn": torn})
+                if torn:
+                    raise ValueError(f"CM10: {torn} torn writes")
+                return
+
+            seeds = list(self.db.cm07(params[op][i])["seeds"])
+            valid, recall, note = self.grader.seeds_ok(op, i, seeds)
+            observations[c].append({"binding": i, "seeds": seeds, "recall": recall})
+            if not valid:
+                raise ValueError(f"CM07 binding {i}: {note}")
+            # Only view counters change. Increments commute. Use the actual seed set and
+            # the fixture's edges, not a second approximate search or a database readback.
+            # The driver compares this expectation only after all clients drain.
+            with gate:
+                oracle.apply_cm07(seeds)
+                for rid in oracle.touched_cm07(seeds):
+                    expected["records", rid] = list(oracle.rec[rid])
+
+    @contextmanager
+    def connect():
+        with connection(store, params, writes=True) as db:
+            yield TransactionSession(db), db.cx
+
+    trace = []
+    result = driver.run_trial(connect, op, initial, streams, expected, trace=trace)
+    means = []
+    if op == "CM07":
+        for c, obs in enumerate(observations):
+            ok, mean, _, note = effort.judge([v["recall"] for v in obs])
+            means.append(mean)
+            if not ok:
+                result["errors"].append(f"client {c}: CM07: {note}")
+    reopened = False
+    try:
+        with connect() as (session, _):
+            reopened = driver.snapshot(session) == expected
+    except Exception as exc:
+        result["errors"].append(f"reopen check: {type(exc).__name__}: {exc}")
+    else:
+        if not reopened:
+            result["errors"].append("reopened snapshot mismatch")
+    result["ok"] = result["ok"] and not result["errors"] and reopened and result["final_snapshots_verified"] == clients
+    return {
+        "backend": "humemdb",
+        "version": humemdb_pin.VERSION,
+        "lane": "cross_model",
+        "cell": "linked",
+        "profile": PROFILE,
+        "generator_kind": "standin",
+        "client_model": "one thread per connection",
+        "deadline_s": driver.DEADLINE,
+        "observations": observations,
+        "reopened_verified": reopened,
+        "trace": trace,
+        **({"mean_recall": means, "recall_floor": data.RECALL_FLOOR, "recall_k": data.K} if op == "CM07" else {}),
+        **result,
+    }
+
+
+def pilot(clients, changes=False, operation=None):
     if clients not in driver.COUNTS:
         raise ValueError(f"client count must be one of {driver.COUNTS}")
+    if operation is not None:
+        if changes or operation not in ("CM07", "CM10"):
+            raise ValueError("choose either changes or one transaction operation")
+        with tempfile.TemporaryDirectory(dir="/tmp") as temp:
+            result = transaction_trial(Path(temp), clients, operation)
+        yield result
+        return
     if not changes:
         with tempfile.TemporaryDirectory(dir="/tmp") as temp:
             result = trial(Path(temp), clients)
@@ -316,14 +421,18 @@ def pilot(clients, changes=False):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--clients", type=int, choices=driver.COUNTS, nargs="+", default=driver.COUNTS)
-    parser.add_argument(
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument(
+        "--operation", choices=("CM07", "CM10"), help="check overlapping increments or rollback controls"
+    )
+    group.add_argument(
         "--changes", action="store_true", help="check linked inserts, updates, and deletes instead of fixed reads"
     )
     args = parser.parse_args()
     table_engines.install_term_handlers()
     ok = True
     for count in args.clients:
-        for result in pilot(count, args.changes):
+        for result in pilot(count, args.changes, args.operation):
             print(json.dumps(result), flush=True)
             ok &= result["ok"]
     return 0 if ok else 1

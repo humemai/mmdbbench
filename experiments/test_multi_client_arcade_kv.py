@@ -79,3 +79,31 @@ def test_no_hidden_conflict_retries(retry, http):
     with nullcontext() if retry else pytest.raises(RuntimeError, match="ConcurrentModificationException"):
         session.update("k", {"v": "new"})
     assert len(calls) == (2 if retry else 1)
+
+
+@pytest.mark.parametrize("written", [True, False])
+def test_lost_reply_is_indeterminate(tmp_path, monkeypatch, written):
+    rows = {"k": {"v": 0}}
+
+    def update(key, fields):
+        if written:
+            rows[key].update(fields)
+        raise TimeoutError("no response")
+
+    @contextmanager
+    def connect():
+        yield SimpleNamespace(update=update, all_rows=rows.items), 1
+
+    @contextmanager
+    def store(*args, create):
+        yield connect, {}
+
+    monkeypatch.setattr(kv, "embedded", store)
+    plan = "hot", {"k": {"v": 0}}, [[("k", {"v": 1})]], {"k": {"v": 1}}
+    result = kv.trial(tmp_path, "arcadedb", plan, SimpleNamespace(cpu_window=nullcontext))
+    assert not result["ok"] and result["timeouts"] == 1
+    assert result["conflicts"] == 0
+    assert result["observer_matches_acknowledged"] is None
+    assert result["reopened_matches_acknowledged"] is None
+    assert len(result["errors"]) == 1
+    assert "no response" in result["errors"][0]

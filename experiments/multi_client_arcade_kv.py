@@ -39,6 +39,7 @@ def embedded(root, backend, initial, cell, *, create):
 def acknowledged(mode, initial, streams, trace):
     """Clients update disjoint fields even on the hot key. Replay each thread's acknowledged prefix."""
     rows = {key: values.copy() for key, values in initial.items()}
+    certain = True
     offsets = [0] * len(streams)
     stopped = set()
     for request in trace:
@@ -50,14 +51,23 @@ def acknowledged(mode, initial, streams, trace):
         if request["key"] != key:
             raise ValueError("request out of order")
         if request["outcome"] not in ("success", "deadline"):
+            # A timeout or lost reply can follow a commit. Keep the failed trial without inferring data loss.
+            if mode != "read" and request["outcome"] != "conflict":
+                certain = False
             stopped.add(client)
         elif mode != "read":
             rows[key].update(fields)
-    return rows
+    return rows if certain else None
+
+
+def matches(observer, target):
+    actual = driver.snapshot(observer)
+    return actual == target if target is not None else None
 
 
 def trial(root, backend, plan, cell):
     mode, initial, streams, expected = plan
+    _, engines = driver.kv_modules()
     shared = backend in driver.ARCADE_KV
     if shared:
         store = embedded
@@ -77,17 +87,17 @@ def trial(root, backend, plan, cell):
                     expected,
                     shared_handle=shared,
                     trace=trace,
-                    conflict=lambda exc: "ConcurrentModificationException" in str(exc),
+                    conflict=lambda exc: engines.is_conflict(str(exc)),
                 )
             result.update(shared_cpu=cpu, settings=settings)
             target = acknowledged(mode, initial, streams, trace)
             with connect() as (observer, _):
-                result["observer_matches_acknowledged"] = driver.snapshot(observer) == target
+                result["observer_matches_acknowledged"] = matches(observer, target)
         with store(root, backend, initial, cell, create=False) as (reopen, after), reopen() as (observer, _):
             if after != settings:
                 raise RuntimeError("ArcadeDB settings changed on reopen")
-            result["reopened_matches_acknowledged"] = driver.snapshot(observer) == target
-        if not (result["observer_matches_acknowledged"] and result["reopened_matches_acknowledged"]):
+            result["reopened_matches_acknowledged"] = matches(observer, target)
+        if False in (result["observer_matches_acknowledged"], result["reopened_matches_acknowledged"]):
             result["errors"].append("state differs from acknowledged operations")
             result["ok"] = False
     except Exception as exc:

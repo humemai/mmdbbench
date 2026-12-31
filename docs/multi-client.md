@@ -96,7 +96,7 @@ MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with requ
 MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with requests==2.34.2 python -I experiments/shared_pilot.py arcadedb_server_native
 ```
 
-A client stops at its first error. A conflict fails that trial and the command exits nonzero after the remaining fresh stores. Each client writes a different field even when targeting the same key. This lets the pilot check the state implied by acknowledged writes both before and after reopening the database or restarting the server. A matching snapshot after a conflict does not turn it into a pass. Keep `conflicts`, `unfinished`, and the two snapshot checks with the trace.
+A client stops at its first error. A conflict fails that trial and the command exits nonzero after the remaining fresh stores. Each client writes a different field even when targeting the same key. This lets the pilot check the state implied by acknowledged writes both before and after reopening the database or restarting the server. A matching snapshot after a conflict does not turn it into a pass. For a write with an unknown outcome, such as a lost reply, both snapshot comparisons are indeterminate (`null`). Keep `conflicts`, `unfinished`, and the two snapshot checks with the trace.
 
 ## One budget for the whole test
 

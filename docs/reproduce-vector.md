@@ -59,6 +59,8 @@ Two more cells per arm use the Cohere files. The `-tenant` test searches within 
 
 If an operation raises an exception, `ops_run` counts prior successful calls. The error row gives the one-based `failed_op`, its `failed_kind`, and either the write’s `failed_id` or the zero-based `failed_query` in the held-out set. A failed reply does not establish whether the write committed. The harness stops the stream and reports no recall for it.
 
+A call that fails after the per-operation deadline counts as `over cap`, even during the supervisor’s grace period. This suppresses speed figures for the change stream. The stream’s time limit is separate. It stops the next call from starting and allows scoring of the completed prefix.
+
 After the unfiltered Cohere cell writes its row, one client adds, replaces, and deletes vectors between searches on the same store. The test cycles through the 4,000 held-out queries and scores against the live rows after each change. The `changing_top10` row goes to `changes_rows.jsonl` beside `rows.jsonl` (`smoke_changes_rows.jsonl` in a smoke).
 
 ## Smoke: 10,000 vectors, seconds

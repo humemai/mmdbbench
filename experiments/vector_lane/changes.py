@@ -286,8 +286,8 @@ def execute(engine, writer, ops, vectors, queries, cap_s, k=scoring.K, *, failur
             if time.perf_counter() - start >= cap_s:
                 break
             core.arm_cap(core.CAP_S)
+            t0 = time.perf_counter()
             try:
-                t0 = time.perf_counter()
                 if kind == "search":
                     answers.append(engine.search(queries[ref], k))
                 elif kind == "delete":
@@ -296,7 +296,8 @@ def execute(engine, writer, ops, vectors, queries, cap_s, k=scoring.K, *, failur
                     getattr(writer, kind)(ident, vectors[ref])
                 dt = time.perf_counter() - t0
                 core.exit_if_late()
-            except Exception:
+            except Exception as exc:
+                late = time.perf_counter() - t0 > core.CAP_S
                 # The call did not return successfully. A failed reply cannot tell us whether a write committed.
                 if failure_row is not None:
                     failure_row.update(ops_run=done, failed_op=done + 1, failed_kind=kind)
@@ -304,6 +305,10 @@ def execute(engine, writer, ops, vectors, queries, cap_s, k=scoring.K, *, failur
                         failure_row["failed_query"] = ref
                     else:
                         failure_row["failed_id"] = ident
+                if late:
+                    raise limits.OverCap(
+                        f"one operation failed past the cap of {core.CAP_S} s ({type(exc).__name__}: {exc})"
+                    ) from exc
                 raise
             finally:
                 core.disarm_cap()

@@ -4,6 +4,7 @@ import collections
 import dataclasses
 import json
 import struct
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -251,6 +252,34 @@ def test_failed_operation_reports_only_the_completed_prefix(tmp_path, monkeypatc
     assert summary["failed_kind"] == kind and summary["failed_id"] == ops[index][1]
     assert summary["failed_query"] == (ops[index][2] if kind == "search" else None)
     assert summary["recall10"] is None
+
+
+@pytest.mark.parametrize("extra,expected", [(-1, "error"), (0, "error"), (1, "over cap")])
+def test_change_failure_over_the_operation_limit_suppresses_speed(tmp_path, monkeypatch, extra, expected):
+    cap = changes.limits.core.CAP_S
+
+    class Broken(FakeWriter):
+        def prepare(self):
+            self.clock = 0
+            clock = SimpleNamespace(
+                perf_counter=lambda: self.clock, time=changes.time.time, monotonic=changes.time.monotonic
+            )
+            monkeypatch.setattr(changes, "time", clock)
+
+        def add(self, ident, vec):
+            self.clock += cap + extra
+            raise RuntimeError("late write")
+
+    first, second = run(tmp_path, monkeypatch, writer=Broken, dataset="cohere1m")
+    assert first["outcome"] == "reached" and second["outcome"] == expected
+    assert "RuntimeError: late write" in second["error"]
+    assert second["failed_kind"] == "add" and second["ops_run"] == second["failed_op"] - 1
+    fig = verdict.changes_figure([_second(), second])
+    if expected == "over cap":
+        assert second["cap_s"] == cap and fig["outcome"] == "over cap"
+        assert not set(verdict.CHANGE_SPEEDS) & (set(fig) | set(fig["range"]))
+    else:
+        assert "cap_s" not in second and fig["outcome"] == "reached"
 
 
 def test_every_arm_of_the_lane_has_a_documented_write_form():

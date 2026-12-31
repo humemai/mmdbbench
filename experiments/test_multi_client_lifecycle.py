@@ -48,6 +48,40 @@ def test_busy_wait_and_fixture_location(backend, monkeypatch):
     assert checked and not Path(checked[0]).exists()
 
 
+@pytest.mark.parametrize("backend", life.VERSIONS)
+@pytest.mark.parametrize("clients", life.driver.COUNTS)
+def test_all_writers(backend, clients):
+    pytest.importorskip("sqlean" if backend == "sqlite" else backend)
+    result = life.pilot(backend, clients, writers=True)
+    assert result["ok"], result["errors"]
+    assert result["mode"] == "writers" and result["reopened_verified"]
+    assert result["connections"] == result["final_snapshots_verified"] == clients
+    ops = life.data.generate(life.data.params_of("smoke")).step_ops(2)
+    assert result["rounds"] * clients == result["successful"] == len(result["trace"]) == len(ops)
+    calls = sorted(result["trace"], key=lambda r: r["key"])
+    for pos, (op, call) in enumerate(zip(ops, calls, strict=True)):
+        assert (call["key"], call["action"], call["client"]) == (op["n"], op["k"], pos % clients)
+        assert call["checkpoint_verified"]
+        if pos >= clients:
+            last = (pos // clients) * clients
+            assert max(x["end"] for x in calls[last - clients : last]) < call["start"]
+
+
+def test_reject_writer_round_with_dependent_cases():
+    schedule = life.data.generate(life.data.params_of("smoke", steps=2))
+    first, second = schedule.step_ops(2)[:2]
+    second.update(k="update", id=first["lo"], ver=1)
+    with pytest.raises(ValueError, match="distinct case IDs"):
+        life.writer_plan(schedule, 2)
+
+
+def test_reject_partial_writer_round():
+    schedule = life.data.generate(life.data.params_of("smoke", steps=2))
+    schedule.ops.remove(schedule.step_ops(2)[-1])
+    with pytest.raises(ValueError, match="complete writer rounds"):
+        life.writer_plan(schedule, 4)
+
+
 def test_wrong_point_read(monkeypatch):
     pytest.importorskip("sqlean")
     monkeypatch.setattr(life.ENGINES["sqlite"], "point_get", lambda self, i: ("unknown",))
@@ -56,7 +90,8 @@ def test_wrong_point_read(monkeypatch):
     assert any("unexpected point read" in e for e in result["errors"])
 
 
-def test_missing_transfer_with_correct_total(monkeypatch):
+@pytest.mark.parametrize("writers", [False, True])
+def test_missing_transfer_with_correct_total(monkeypatch, writers):
     pytest.importorskip("sqlean")
     cls = life.ENGINES["sqlite"]
     transfer = cls._transfer
@@ -69,7 +104,7 @@ def test_missing_transfer_with_correct_total(monkeypatch):
             transfer(self)
 
     monkeypatch.setattr(cls, "_transfer", stop_after_setup)
-    result = life.pilot("sqlite", 2)
+    result = life.pilot("sqlite", 2, writers=writers)
     assert not result["ok"] and result["unfinished"]
     assert any("snapshot mismatch after round 0" in e for e in result["errors"])
 

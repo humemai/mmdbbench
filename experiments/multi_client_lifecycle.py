@@ -1,4 +1,4 @@
-"""Untimed checks of lifecycle point reads during the second step of the smoke schedule."""
+"""Untimed checks of lifecycle point reads and competing writers during the second step of the smoke schedule."""
 
 import argparse
 from contextlib import contextmanager
@@ -50,6 +50,30 @@ def plan(schedule, clients):
     return initial, streams, checkpoints
 
 
+def writer_plan(schedule, clients):
+    """The writes in one round commute on cases and increment the same ledger."""
+    model = data.Model(schedule)
+    initial = expected(model, len(schedule.step_ops(1)))
+    ops = schedule.step_ops(2)
+    if not ops or len(ops) % clients:
+        raise ValueError("expected complete writer rounds")
+    streams = [[] for _ in range(clients)]
+    checkpoints = []
+    for pos in range(0, len(ops), clients):
+        touched = set()
+        group = ops[pos : pos + clients]
+        for stream, op in zip(streams, group, strict=True):
+            if op["k"] not in ("insert", "update", "delete"):
+                raise ValueError("unexpected step in writer round")
+            ids = model.effect(op["n"])
+            if not ids or not touched.isdisjoint(ids):
+                raise ValueError("expected distinct case IDs within a writer round")
+            touched.update(ids)
+            stream.append((op["n"], op))
+        checkpoints.append(expected(model, group[-1]["n"] + 1))
+    return initial, streams, checkpoints
+
+
 class Session:
     def __init__(self, engine):
         self.engine = engine
@@ -69,12 +93,13 @@ class Session:
         return "read"
 
 
-def pilot(backend, clients):
+def pilot(backend, clients, *, writers=False):
     if clients not in driver.COUNTS or backend not in VERSIONS:
         raise ValueError("unsupported deployment or client count")
     p = data.params_of("smoke")
     schedule = data.generate(p)
-    initial, streams, checkpoints = plan(schedule, clients)
+    make_plan = writer_plan if writers else plan
+    initial, streams, checkpoints = make_plan(schedule, clients)
     trace = []
     with tempfile.TemporaryDirectory(dir="/tmp") as root:
 
@@ -99,7 +124,13 @@ def pilot(backend, clients):
             for op in schedule.step_ops(1):
                 session.update(op["n"], op)
         result = driver.run_trial(
-            connect, "steady", initial, streams, checkpoints[-1], trace=trace, checkpoints=checkpoints
+            connect,
+            "writers" if writers else "steady",
+            initial,
+            streams,
+            checkpoints[-1],
+            trace=trace,
+            checkpoints=checkpoints,
         )
         reopened = False
         if result["ok"]:
@@ -128,11 +159,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--backend", choices=VERSIONS, required=True)
     parser.add_argument("--clients", type=int, choices=driver.COUNTS, nargs="+", default=driver.COUNTS)
+    parser.add_argument("--writers", action="store_true", help="give each client one write per round")
     args = parser.parse_args()
     table_engines.install_term_handlers()
     ok = True
     for count in args.clients:
-        result = pilot(args.backend, count)
+        result = pilot(args.backend, count, writers=args.writers)
         print(json.dumps(result), flush=True)
         ok &= result["ok"]
     return 0 if ok else 1

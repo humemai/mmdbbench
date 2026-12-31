@@ -433,7 +433,6 @@ def relay(child, cid, args, mask):
     transactions = getattr(args, "tpcc_warehouses", None)
     lifecycle = getattr(args, "lifecycle", None)
     ts = getattr(args, "time_series", None)
-    arcade_kv = not ts and args.backend in (*multi_client.ARCADE_KV, *ARCADE_TS)
     document = getattr(args, "document", False)
     graph = getattr(args, "graph", False)
     text = getattr(args, "text", False)

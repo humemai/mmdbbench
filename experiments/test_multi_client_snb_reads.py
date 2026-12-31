@@ -127,6 +127,46 @@ def test_bi_clients(backend, clients):
         assert [r["key"] for r in row["trace"] if r["client"] == client] == keys[client:] + keys[:client]
 
 
+@pytest.mark.parametrize("backend", reads.VERSIONS)
+@pytest.mark.parametrize("clients", reads.driver.COUNTS)
+def test_nonempty_controls(backend, clients):
+    pytest.importorskip("sqlean")
+    pytest.importorskip("ladybug" if backend == "ladybugdb" else backend)
+    (row,) = reads.pilot(clients, backend, "bi-positive")
+    assert row["ok"] and row["suite"] == "bi-positive", row
+    expected = {"BI16": [2], "BI17": [1]}
+    if backend == "ladybugdb":
+        expected["BI20"] = [1]
+    assert row["reference_rows"] == expected
+    assert row["excluded_queries"] == (["BI20"] if backend == "humemdb" else [])
+    assert row["planned"] == row["successful"] == clients * len(expected)
+    assert row["reopened_verified"] and row["final_snapshots_verified"] == clients
+    for client in range(clients):
+        assert {r["key"] for r in row["trace"] if r["client"] == client} == {(q, 0) for q in expected}
+
+
+def test_missing_positive_answer_fails(monkeypatch):
+    pytest.importorskip("sqlean")
+    pytest.importorskip("humemdb")
+    monkeypatch.setattr(reads.bi.ENGINES["humemdb"], "sql", lambda self, q, p: [])
+    (row,) = reads.pilot(1, "humemdb", "bi-positive")
+    assert not row["ok"] and row["failed"] == 1
+    assert "wrong answer for ('BI16', 0)" in row["errors"][0]
+
+
+def test_empty_positive_reference_stops_setup(monkeypatch, tmp_path):
+    pytest.importorskip("sqlean")
+    reads.snb.add_reference(reads.graph_engines.GraphSQLite)
+    source = tmp_path / "source"
+    source.mkdir()
+    reads.bi.generate(source, "micro")
+    reads.bi.add_reference(reads.graph_engines.GraphSQLite)
+    monkeypatch.setattr(reads.bi, "positive_bindings", lambda *a, **kw: {"BI16": {}})
+    monkeypatch.setattr(reads.bi.ENGINES["sqlite"], "sql", lambda self, q, p: [])
+    with pytest.raises(ValueError, match="empty positive reference for BI16"):
+        reads.positive_plan(source, tmp_path, "humemdb")
+
+
 def test_bi_unexpected_refusal_fails(monkeypatch):
     pytest.importorskip("sqlean")
     pytest.importorskip("humemdb")

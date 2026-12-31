@@ -220,6 +220,13 @@ HumemDB runs `BI1`, `BI4`, `BI13`, and `BI16` in SQL. LadybugDB prepares weight 
 
 The `reference_rows` field gives the expected row count for each binding. On this fixture all answers are empty for `BI16`, `BI17`, and LadybugDB’s `BI20`. Those checks can catch unexpected rows but cannot detect missing rows.
 
+Run `--suite bi-positive` separately to check for missing rows. It reuses the graph fixture and picks a tag and day with matching messages for `BI16`, a tag with a match at zero delta for `BI17`, and a reachable employee for LadybugDB’s `BI20`. Setup fails if any selected reference answer is empty. These extra bindings stay outside the standard draw and its counts.
+
+```sh
+MMDB_CELL_CORES=2 uv run --no-project --with sqlean.py==3.55.0 --with humemdb==0.10.0 python -I experiments/multi_client_snb_reads.py --suite bi-positive --backend humemdb --clients 1 2 4
+MMDB_CELL_CORES=2 uv run --no-project --with sqlean.py==3.55.0 --with ladybug==0.24.1 python -I experiments/multi_client_snb_reads.py --suite bi-positive --backend ladybugdb --clients 1 2 4
+```
+
 ### Time-series queries and appends
 
 Each trial opens one connection per client to the same embedded store. For reads, clients start at different positions in the query list and check every answer against the generated reference. For writes, clients divide the append steps among themselves. Each step adds a disjoint batch. If every call succeeds, all connections check the final table digests and a fresh connection checks them again after reopening. The `reopened_verified` field is `null` when the trial stops short and `false` when the reopen check fails.

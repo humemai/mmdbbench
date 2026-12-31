@@ -71,22 +71,9 @@ def test_the_reference_answers_the_stand_in(root, tmp_path):
 
 
 def _with_rows(sqlite):
-    """Parameters of BI16 and BI17 that give rows on the loaded data: the drawn ones of a small stand-in can all answer nothing, which would compare nothing."""
-    q = sqlite.cx.execute
-    name, day = q(
-        "SELECT t.name, m.creationDate / 86400000, count(*) n FROM Tag t JOIN Message_hasTag_Tag mt ON mt.TagId = t.id JOIN Message m USING (MessageId) "
-        "GROUP BY 1, 2 ORDER BY n DESC, 1, 2"
-    ).fetchone()[:2]
-    ms = day * bi.DAY
-    both = {"tagA": name, "dateA": ms, "tagB": name, "dateB": ms, "maxKnowsLimit": 1000}
-    assert sqlite.sql("BI16", both), both
-    yield "BI16", {**both, "maxKnowsLimit": 4}
-    yield "BI16", both
-    for (tag,) in q("SELECT name FROM Tag ORDER BY name").fetchall():
-        if sqlite.sql("BI17", {"tag": tag, "delta": 0}):
-            yield "BI17", {"tag": tag, "delta": 0}
-            return
-    raise AssertionError("no tag gives BI17 a row")
+    cases = bi.positive_bindings(sqlite)
+    yield "BI16", {**cases["BI16"], "maxKnowsLimit": 4}
+    yield from cases.items()
 
 
 def test_mongodb_answers_as_the_reference(tmp_path):

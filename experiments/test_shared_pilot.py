@@ -573,3 +573,20 @@ def test_failed_trial_that_claims_a_restart_needs_both_budget_checks(monkeypatch
     child = Namespace(stdout=map(json.dumps, [{"driver": 2, "server": 3}, row]), stdin=io.StringIO(), wait=lambda: 1)
     with pytest.raises(ValueError, match="budget checks"):
         pilot.relay(child, CID, Namespace(backend="arangodb", clients=[2], text=True), "0-3")
+
+
+@pytest.mark.parametrize("flags", [["--document"], ["--document", "--analytics"], ["--graph", "--graph-suite", "snb"]])
+@pytest.mark.parametrize("backend", ["arcadedb_embedded", "arcadedb_embedded_native"])
+def test_embedded_arcadedb_runs_are_accepted(monkeypatch, backend, flags):
+    """The document and the graph checks share these names, so neither one's argument check may reject the other's run."""
+
+    class Accepted(Exception):
+        pass
+
+    def stop():
+        raise Accepted
+
+    monkeypatch.setattr(pilot.multi_client, "kv_modules", stop)
+    monkeypatch.setattr(sys, "argv", ["shared_pilot.py", backend, *flags])
+    with pytest.raises(Accepted):
+        pilot.main()

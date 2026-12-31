@@ -1,7 +1,7 @@
 """The LSQB and SNB read trials on embedded SurrealDB, and that a failing or wrong query cannot pass."""
 
 from argparse import Namespace
-from contextlib import nullcontext
+from contextlib import contextmanager, nullcontext
 from datetime import date
 import io
 import json
@@ -146,3 +146,38 @@ def test_a_database_that_cannot_load_is_recorded(surrealdb, monkeypatch):
     (row,) = queries.container_pilot(BACKEND, 1, cell=fake_cell(), suite="lsqb")
     assert not row["ok"] and row["successful"] == 0
     assert "RuntimeError: cannot load" in row["errors"]
+
+
+def test_open_sessions_hold_different_bi15_names():
+    @contextmanager
+    def connect():
+        yield SimpleNamespace(client=SimpleNamespace()), 0
+
+    named = queries.own_bi15_names(connect, *queries.BI15_NAMES["arangodb"])
+    with named() as (first, _), named() as (second, _):
+        assert (first.client.WEIGHT15, second.client.WEIGHT15) == ("weight15", "weight15_1")
+    # A client that runs alone keeps the lane's name.
+    with named() as (alone, _):
+        assert alone.client.WEIGHT15 == "weight15"
+    assert set(queries.SCRATCH["arangodb", "snb-bi"]) == {"weight15", "weight15_1", "weight15_2", "weight15_3"}
+
+
+@pytest.mark.parametrize("message, retried", [("ConcurrentModificationException: Please retry", 2), ("no", 0)])
+def test_only_a_conflict_is_rerun_and_counted(message, retried):
+    calls = []
+
+    def writing_rows(text, params):
+        calls.append(text)
+        if len(calls) <= 2:
+            raise RuntimeError(message)
+        return [(1,)]
+
+    client = SimpleNamespace(writing_rows=writing_rows)
+    retries = []
+    queries.retry_writes(client, retries)
+    if retried:
+        assert client.writing_rows("q", {}) == [(1,)]
+    else:
+        with pytest.raises(RuntimeError, match="no"):
+            client.writing_rows("q", {})
+    assert len(retries) == retried and len(calls) == retried + 1

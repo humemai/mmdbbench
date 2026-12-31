@@ -85,6 +85,7 @@ def aql_file(name):
 class BiArango(bi.Bi, arangodb.GraphArangoDB):
     QUERY_FORM = "aql"
     PORT = "arangodb"
+    WEIGHT15 = "weight15"  # the collection BI15 writes its weights to; concurrent clients need one each
     BULK_PATH = (
         "`POST /_api/import` through `import_bulk`, batches of 5,000, `waitForSync=false`, one document collection per node label (posts and comments in one), "
         "then the indexes, then the weighted graphs of BI19 and BI20 by AQL"
@@ -185,6 +186,7 @@ class BiArango(bi.Bi, arangodb.GraphArangoDB):
     def bi_rows(self, q, params):
         rows = []
         for text in aql_file(f"bi-{q[2:]}")[0]:  # the answer is the last statement's
+            text = text.replace("weight15", self.WEIGHT15)
             used = set(re.findall(r"@(\w+)", re.sub(r"//.*", "", text)))
             rows = list(
                 self.db.aql.execute(text, bind_vars={k: v for k, v in params.items() if k in used}, batch_size=10000)

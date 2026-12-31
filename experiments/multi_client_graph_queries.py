@@ -8,11 +8,13 @@ concurrent part runs the other queries. No failed request is sent again.
 from contextlib import contextmanager
 import hashlib
 from importlib.metadata import version
+import itertools
 import json
 import os
 from pathlib import Path
 import re
 import tempfile
+import threading
 import time
 import traceback
 from types import SimpleNamespace
@@ -44,9 +46,13 @@ EMBEDDED = (*ARCADE_EMBEDDED, "surrealdb_embedded")
 BACKENDS = (*EMBEDDED, *ARCADE_SERVER, "arangodb", "surrealdb_server", "neo4j")
 ARCADE_URL = "http://127.0.0.1:2480"
 ARANGO_SDK = "8.4.0"
-# The lane's ArangoDB BI15 writes the weights of its dates into this collection and leaves them there: it is that query's working
-# space, not the graph. Two clients share it, so the answers, which are checked, are where one client's weights would show up.
-SCRATCH = {("arangodb", "snb-bi"): ("weight15",)}
+# BI15 keeps working state under a fixed name: ArangoDB a collection that it fills and leaves, Neo4j a GDS graph. Concurrent clients
+# cannot share either, so each gets its own name; the first keeps the lane's. The collections are working space, not the graph.
+BI15_NAMES = {
+    backend: (attribute, [name, *(f"{name}_{n}" for n in range(1, max(driver.COUNTS)))])
+    for backend, attribute, name in (("arangodb", "WEIGHT15", "weight15"), ("neo4j", "GRAPH15", "bi15"))
+}
+SCRATCH = {("arangodb", "snb-bi"): tuple(BI15_NAMES["arangodb"][1])}
 
 
 def backends(suite):
@@ -145,13 +151,53 @@ class Session:
             yield name, digest(rows)
 
 
+def own_bi15_names(connect, attribute, names):
+    """`connect` whose open sessions each hold a different BI15 name; a single open session holds the first, the lane's own."""
+    held = set()
+    gate = threading.Lock()
+
+    @contextmanager
+    def named():
+        with connect() as (session, ident):
+            with gate:
+                slot = next(n for n in itertools.count() if n not in held)
+                held.add(slot)
+            try:
+                setattr(session.client, attribute, names[slot])
+                yield session, ident
+            finally:
+                with gate:
+                    held.remove(slot)
+
+    return named
+
+
+def retry_writes(client, retries):
+    """Embedded ArcadeDB fails a transaction that conflicts with another client's and leaves the rerun to the caller, which the
+    server does itself for an HTTP request. Only BI15 writes among these reads: rerun its transaction, bounded, and note each rerun."""
+    once = client.writing_rows
+    retry_conflict = driver.kv_modules()[1].retry_conflict
+
+    def writing_rows(text, params):
+        attempts = itertools.count()
+
+        def attempt():
+            if next(attempts):
+                retries.append(1)
+            return once(text, params)
+
+        return retry_conflict(attempt)
+
+    client.writing_rows = writing_rows
+
+
 def check_lsqb_counts(client, source, counts):
     """The lane's own count check, which its Neo4j class states for LSQB."""
     lsqb.LsqbNeo4j.check_counts(client, counts, lsqb.stream_data(str(source)))
 
 
 @contextmanager
-def arcade_embedded(root, source, backend, suite, queries, cell, *, create):
+def arcade_embedded(root, source, backend, suite, queries, cell, *, create, retries=None):
     owner = engine(backend, suite, cell)
     wheel = "arcadedb-jvm" if owner.ARCADEDB_BUILD == "jvm" else "arcadedb"
     if version(wheel) != arcadedb_build.WHEEL_RELEASE:
@@ -162,6 +208,8 @@ def arcade_embedded(root, source, backend, suite, queries, cell, *, create):
         client = engine(backend, suite, cell)
         client.db = client.cx = owner.db
         client.ai = owner.ai
+        if suite == "snb-bi":
+            retry_writes(client, [] if retries is None else retries)
         yield Session(client, queries, arcade_records), id(owner.db)
 
     try:
@@ -266,12 +314,16 @@ def arango(root, source, backend, suite, queries, cell, *, create):
                 if create:
                     owner.client, owner.db = cx, db
                     owner.fill(db, owner.read_input(str(source)))
+                    if suite == "snb-bi":
+                        # The other clients' BI15 collections, made as the load made the first, before any request.
+                        for name in BI15_NAMES["arangodb"][1][1:]:
+                            db.create_collection(name, edge=True, sync=False)
                     if suite == "lsqb":
                         check_lsqb_counts(owner, source, owner.stored_counts(db))
                     elif suite == "snb-bi":
                         snb.check_counts("arangodb load", owner.stored_counts(db), snb.manifest_counts(str(source)))
             yield (
-                connect,
+                own_bi15_names(connect, *BI15_NAMES["arangodb"]),
                 {
                     "version": release,
                     "server_env": pinned.server_env(driver.hostjob.cell_cores(), cell.memory_mib / 1024),
@@ -396,7 +448,7 @@ def neo4j(root, source, backend, suite, queries, cell, *, create):
         opened=opened,
         wrap=wrap,
     ) as (connect, settings):
-        yield connect, dict(settings, version=graph.VERSIONS["neo4j"])
+        yield own_bi15_names(connect, *BI15_NAMES["neo4j"]), dict(settings, version=graph.VERSIONS["neo4j"])
 
 
 def open_store(backend):
@@ -451,8 +503,10 @@ def trial(root, backend, suite, clients, cell):
     trace = []
     result = None
     settings, failures, streams = {}, {}, []
+    retries = []
+    counted = {"retries": retries} if backend in ARCADE_EMBEDDED else {}
     try:
-        with opener(root, source, backend, suite, queries, cell, create=True) as (connect, settings):
+        with opener(root, source, backend, suite, queries, cell, create=True, **counted) as (connect, settings):
             with connect() as (first, _):
                 initial = driver.snapshot(first)
             qualify(connect, queries, failures)
@@ -515,6 +569,8 @@ def trial(root, backend, suite, clients, cell):
         first_requests=[list(stream[0][0]) for stream in streams if stream],
         trace=trace,
         conflicts=sum(t["outcome"] == "conflict" for t in trace),
+        # Transactions the harness ran again after a conflict. null: the harness reruns none (a server's own reruns are not seen).
+        conflict_retries=len(retries) if counted else None,
         client_model="threads sharing one handle" if shared else "one thread per connection",
         deadline_s=driver.DEADLINE,
         **({} if shared else {"restart_verified": reopened and result["ok"]}),

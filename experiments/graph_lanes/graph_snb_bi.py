@@ -686,6 +686,8 @@ def _iso(name, ms):
 
 
 class BiNeo4j(Bi, snb.SnbNeo4j):
+    GRAPH15 = "bi15"  # the name BI15's official text gives its GDS graph; concurrent clients need one each
+
     def rewrite_of(self, q):
         return None  # the official texts, unchanged
 
@@ -757,7 +759,8 @@ class BiNeo4j(Bi, snb.SnbNeo4j):
         return {k: instant(v) if k in TEMPORAL_PARAMS else v for k, v in params.items()}
 
     def bi_rows(self, q, params):
-        return self.run(cypher_text(q)[0], self.native(params))
+        text = cypher_text(q)[0].replace("'bi15'", f"'{self.GRAPH15}'")
+        return self.run(text, self.native(params))
 
     def cypher(self, q, params):
         return self.answer(q, params)

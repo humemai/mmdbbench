@@ -147,9 +147,9 @@ def matrix():
                 read_pilot = analytics or graph or lsqb or vector or document or interactive or bi
                 time_series = lane == "ts" and backend in ("humemdb", "sqlite")
                 if time_series:
-                    reads = "time windows (stand-in)"
+                    reads = "time windows on fixed and changing data (stand-in)"
                     writes = "disjoint and ordered append steps"
-                    missing = "window queries during appends"
+                    missing = "continuous ingestion without barriers"
                 candidate = bool(reads or writes)
                 view_repeat = lane == "graph" and backend.endswith("_nogav") and suite == "OLTP"
                 if view_repeat:

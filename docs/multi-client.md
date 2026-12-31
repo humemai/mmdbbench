@@ -244,7 +244,9 @@ uv run --no-project --with humemdb==0.10.0 python -I experiments/multi_client_ts
 
 The default append check allows out-of-order commits. Add `--ordered` to either command to run the ordered check alone. At each timestamp one client appends a batch and the writer rotates. The other clients each read all table counts in one SQL statement. The counts must match either the previous or the new state (`before` or `after` in the trace). Once the requests finish, every client checks all table digests against the committed data up to that timestamp before the next batch can start. The trace marks each successful check with `checkpoint_verified`.
 
-The clients start each round together. This does not guarantee overlap inside the engine. A single client checks its own writes. The pilot does not run window queries during appends or measure visibility delay.
+Use `--windows` instead of `--ordered` to run the query suite as each batch arrives. The queries keep the seeded hosts and metrics and move each window to include the new timestamp. Each reader runs all query types in order. A statement may see the previous state or the new one. Once an answer uniquely identifies the new state, later statements must also match it. The trace labels an answer that matches both states as `same`.
+
+After each commit, every connection checks the queries against the new state. A fresh connection repeats the final check. The trace counts one suite as one request and reports each query's result inside it. The clients start each round together. This does not guarantee overlap inside the engine. A single client checks its own writes. Neither check measures visibility delay under continuous ingestion.
 
 ### Concurrent table analytics
 

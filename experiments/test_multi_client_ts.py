@@ -61,6 +61,46 @@ def test_ordered_visibility(backend, clients):
             assert min(r["start"] for r in requests) > max(r["end"] for r in trace if r["key"] == step - 1)
 
 
+@pytest.mark.parametrize("backend", ts.VERSIONS)
+@pytest.mark.parametrize("clients", ts.driver.COUNTS)
+def test_moving_windows(backend, clients):
+    pytest.importorskip("sqlean" if backend == "sqlite" else "humemdb")
+    (row,) = ts.pilot(clients, backend, windows=True)
+    assert row["ok"] and row["mode"] == "windows" and row["reopened_verified"], row
+    assert row["connections"] == row["final_snapshots_verified"] == clients
+    assert row["planned"] == row["successful"] == 2 * 12 * clients
+    assert row["answers_sha256"]
+    for client in range(clients):
+        requests = [r for r in row["trace"] if r["client"] == client]
+        for i, request in enumerate(requests):
+            step, committed = divmod(i, 2)
+            assert request["checkpoint_verified"] and request["key"] == step
+            action = request["action"]
+            if not committed and client == step % clients:
+                assert action == "append"
+            else:
+                assert action["committed"] == bool(committed)
+                assert list(action["answers"]) == ts.data.QUERY_IDS
+                assert action["answers"]["lastpoint"] != "same"
+                if committed:
+                    assert "before" not in action["answers"].values()
+
+
+def test_window_reader_cannot_go_back_or_return_a_partial_answer(monkeypatch):
+    answers = {q: ({}, [(0,)], [(1,)]) for q in ts.data.QUERY_IDS[:3]}
+    monkeypatch.setattr(ts.cells, "forms_of", lambda *_: ["sql"])
+    monkeypatch.setattr(ts.cells, "call", lambda *_: [(next(values),)])
+    check = ts.WindowCheck(answers, False)
+    values = iter([0, 1, 1])
+    assert list(check.run(None)["answers"].values()) == ["before", "after", "after"]
+    for values in (iter([1, 0, 1]), iter([0, 2, 1])):
+        with pytest.raises(ValueError, match="stale answer"):
+            check.run(None)
+    values = iter([0, 0, 0])
+    with pytest.raises(ValueError, match="stale answer"):
+        ts.WindowCheck(answers, True).run(None)
+
+
 def test_count_check_requires_one_consistent_snapshot():
     check = ts.CountCheck("one statement", (1, 2), (3, 4))
 

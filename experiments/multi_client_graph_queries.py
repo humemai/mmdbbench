@@ -1,5 +1,8 @@
 """Untimed LSQB, SNB Interactive and SNB BI reads with concurrent clients, in the shared container of `shared_pilot.py`.
 
+The ArcadeDB deployments and ArangoDB also run the graph lane's own G01-G09 here (suite `base`), with the cells and client streams of
+`multi_client_graph`, which runs the other deployments.
+
 The stores are loaded by the graph lane's own adapters and the answers are checked against the lane's reference (LSQB's oracle, or the lane's SQLite
 texts). Each query is first sent by one client. A query that fails there is a result of the database: it is recorded, the trial fails, and the
 concurrent part runs the other queries. No failed request is sent again.
@@ -23,6 +26,7 @@ import arcade_pilot
 import arcadedb_build
 import multi_client as driver
 import multi_client_graph as graph
+import pilot_limit
 import multi_client_snb_reads as snb_reads
 import multi_client_surreal_document
 
@@ -39,11 +43,21 @@ SUITES = {
     "lsqb": {"lane": "graph_lsqb", "module": lsqb, "cell": "LSQB1-LSQB9", "profile": "smoke"},
     "snb": {"lane": "graph_snb", "module": snb, "cell": "IC1-IC14, IS1-IS7", "profile": "micro"},
     "snb-bi": {"lane": "graph_snb_bi", "module": bi, "cell": "BI1-BI20", "profile": "micro"},
+    # One trial per cell of `BASE_CELLS`, each on a fresh store.
+    "base": {
+        "lane": "graph",
+        "module": SimpleNamespace(ENGINES=graph.ENGINES),
+        "cell": "G01-G09",
+        "profile": "micro",
+    },
 }
+BASE_CELLS = (*graph.CELLS, graph.ANALYTICS)
 ARCADE_EMBEDDED = ("arcadedb_embedded", "arcadedb_embedded_native", "arcadedb_embedded_nogav")
 ARCADE_SERVER = ("arcadedb_server", "arcadedb_server_native")
 EMBEDDED = (*ARCADE_EMBEDDED, "surrealdb_embedded")
 BACKENDS = (*EMBEDDED, *ARCADE_SERVER, "arangodb", "surrealdb_server", "neo4j")
+# The deployments whose G01-G09 run here. `multi_client_graph` runs the others.
+BASE_BACKENDS = (*ARCADE_EMBEDDED, *ARCADE_SERVER, "arangodb")
 ARCADE_URL = "http://127.0.0.1:2480"
 ARANGO_SDK = "8.4.0"
 # BI15 keeps working state under a fixed name: ArangoDB a collection that it fills and leaves, Neo4j a GDS graph. Concurrent clients
@@ -57,6 +71,8 @@ SCRATCH = {("arangodb", "snb-bi"): tuple(BI15_NAMES["arangodb"][1])}
 
 def backends(suite):
     """The views-off arm has no SNB class: an SNB root builds no view."""
+    if suite == "base":
+        return BASE_BACKENDS
     return tuple(name for name in BACKENDS if suite == "lsqb" or not name.endswith("_nogav"))
 
 
@@ -80,6 +96,23 @@ def fixture(root, suite):
         return source, lsqb.IDS, params, golden
     params, golden = lane.draw_params(str(source), str(root))
     return source, snb.sd.READS if lane is snb else bi.IDS, params, golden
+
+
+def base_plan(root, name, clients):
+    """One G cell on the lane's micro data. Return the source directory, the queries by key, and each client's stream of keys."""
+    source = root / "source"
+    graph.data.generate(source, "micro")
+    plans = graph.streams(graph.data.Graph(graph.data.read_tables(source)), name, clients)
+    queries, streams = {}, []
+    for client, plan in enumerate(plans):
+        streams.append([])
+        for first, answer in plan:
+            # A point cell's stream holds (binding, answer), with another binding per client. The analytics hold (query, answer).
+            analytic = name == graph.ANALYTICS
+            key = (first, 0) if analytic else (name, client)
+            queries[key] = ((), answer) if analytic else (first, answer)
+            streams[client].append((key, True))
+    return source, queries, streams
 
 
 def engine(backend, suite, cell):
@@ -326,7 +359,13 @@ def arango(root, source, backend, suite, queries, cell, *, create):
                         # The other clients' BI15 collections, made as the load made the first, before any request.
                         for name in BI15_NAMES["arangodb"][1][1:]:
                             db.create_collection(name, edge=True, sync=False)
-                    if suite == "lsqb":
+                    if suite == "base":
+                        snb.check_counts(
+                            "arangodb load",
+                            owner.stored_counts(db),
+                            {name: len(rows) for name, rows in owner.read_input(str(source)).items()},
+                        )
+                    elif suite == "lsqb":
                         check_lsqb_counts(owner, source, owner.stored_counts(db))
                     elif suite == "snb-bi":
                         snb.check_counts("arangodb load", owner.stored_counts(db), snb.manifest_counts(str(source)))
@@ -494,7 +533,8 @@ def qualify(connect, queries, failures):
                     continue
                 started = time.monotonic()
                 try:
-                    session.read(key)
+                    with pilot_limit.limit(query=key[0], clients=1):
+                        session.read(key)
                     if time.monotonic() - started > driver.DEADLINE:
                         raise TimeoutError(f"over the {driver.DEADLINE} s limit")
                 except Exception as exc:
@@ -503,9 +543,16 @@ def qualify(connect, queries, failures):
                     break
 
 
-def trial(root, backend, suite, clients, cell):
-    source, ids, params, golden = fixture(root, suite)
-    queries, _ = snb_reads.read_plan(params, golden, clients, ids)
+def trial(root, backend, suite, clients, cell, name=None):
+    """One trial. `name` is the G cell of the suite `base`, which takes no other."""
+    if suite == "base":
+        source, queries, planned = base_plan(root, name, clients)
+        ids = tuple(dict.fromkeys(q for q, _ in queries))
+        params = {q: [queries[key][0] for key in queries if key[0] == q] for q in ids}
+        golden = {q: [queries[key][1] for key in queries if key[0] == q] for q in ids}
+    else:
+        source, ids, params, golden = fixture(root, suite)
+        queries, _ = snb_reads.read_plan(params, golden, clients, ids)
     opener = open_store(backend)
     shared = backend in EMBEDDED
     trace = []
@@ -519,7 +566,10 @@ def trial(root, backend, suite, clients, cell):
                 initial = driver.snapshot(first)
             qualify(connect, queries, failures)
             kept = [q for q in ids if q not in failures]
-            _, streams = snb_reads.read_plan(params, golden, clients, kept)
+            if suite == "base":
+                streams = [[request for request in stream if request[0][0] in kept] for stream in planned]
+            else:
+                _, streams = snb_reads.read_plan(params, golden, clients, kept)
             with cell.cpu_window() as cpu:
                 result = driver.run_trial(
                     connect,
@@ -564,7 +614,7 @@ def trial(root, backend, suite, clients, cell):
         backend=backend,
         lane=SUITES[suite]["lane"],
         suite=suite,
-        cell=cell_name(suite),
+        cell=name or cell_name(suite),
         profile=SUITES[suite]["profile"],
         generator_kind="standin",
         settings=settings,
@@ -589,6 +639,7 @@ def trial(root, backend, suite, clients, cell):
 def container_pilot(backend, clients, *, cell, suite):
     if suite not in SUITES or backend not in backends(suite) or clients not in driver.COUNTS:
         raise ValueError("unsupported graph query trial")
-    with tempfile.TemporaryDirectory(dir=cell.store_dir or "/tmp") as work:
-        result = trial(Path(work), backend, suite, clients, cell)
-    yield result
+    for name in BASE_CELLS if suite == "base" else (None,):
+        with tempfile.TemporaryDirectory(dir=cell.store_dir or "/tmp") as work:
+            result = trial(Path(work), backend, suite, clients, cell, name)
+        yield result

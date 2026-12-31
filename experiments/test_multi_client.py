@@ -52,6 +52,7 @@ def test_matrix_matches_kit_deployments():
         "arcadedb_server_native",
         "arcadedb_embedded_nogav",
         "sqlite_vec1",
+        "arcadedb_native",
         "pgvector",
         "qdrant",
     }
@@ -113,6 +114,17 @@ def test_matrix_matches_kit_deployments():
         ("graph", "OLAP", "surrealdb_embedded"): "G06-G09 (micro)",
         ("graph", "OLTP", "surrealdb_server"): "G01-G05 (micro)",
         ("graph", "OLAP", "surrealdb_server"): "G06-G09 (micro)",
+        **{
+            ("graph", suite, backend): reads
+            for suite, reads in (("OLTP", "G01-G05 (micro)"), ("OLAP", "G06-G09 (micro)"))
+            for backend in pilot.GRAPH_QUERIES
+            if backend == "arangodb" or backend.startswith("arcadedb")
+        },
+        **{
+            ("vector", "vector", backend): f"{'exact' if backend == 'arangodb' else 'indexed'} L2 search (synthetic), "
+            "disjoint add, replace, delete"
+            for backend in pilot.VECTOR_NATIVE_ARMS
+        },
         ("graph_lsqb", "LSQB", "humemdb"): "LSQB Q1-Q9 (smoke)",
         ("graph_lsqb", "LSQB", "ladybugdb"): "LSQB Q1-Q9 (smoke)",
         **{
@@ -256,7 +268,19 @@ def test_matrix_matches_kit_deployments():
         if r["suite"] == "OLAP":
             pilots = {
                 "table": {"sqlite", "humemdb", "duckdb", "postgresql", "arangodb", "surrealdb", "surrealdb_embedded"},
-                "graph": {"humemdb", "ladybugdb", "neo4j", "surrealdb_embedded", "surrealdb_server"},
+                "graph": {
+                    "humemdb",
+                    "ladybugdb",
+                    "neo4j",
+                    "surrealdb_embedded",
+                    "surrealdb_server",
+                    "arangodb",
+                    "arcadedb_embedded",
+                    "arcadedb_embedded_native",
+                    "arcadedb_embedded_nogav",
+                    "arcadedb_server",
+                    "arcadedb_server_native",
+                },
                 "document": set(pilot.DOCUMENT_PILOT),
             }
             if r["backend"] in pilots[r["lane"]]:
@@ -267,6 +291,7 @@ def test_matrix_matches_kit_deployments():
                     "surrealdb_embedded": "threads, shared handle",
                     "arcadedb_embedded": "threads, shared handle",
                     "arcadedb_embedded_native": "threads, shared handle",
+                    "arcadedb_embedded_nogav": "threads, shared handle",
                 }.get(r["backend"], "threads, independent sessions")
             else:
                 assert r["adapter"] == "missing"
@@ -291,7 +316,7 @@ def test_matrix_matches_kit_deployments():
     }
     assert all(r["restriction"] == "one writer at a time" for r in writers)
     repeat = [r for r in rows if r["backend"].endswith("_nogav") and r["suite"] == "OLTP"]
-    assert repeat and all(r["inapplicable"] == "writes" and "G10" not in r["missing_concurrent_path"] for r in repeat)
+    assert repeat and all(r["inapplicable"] == "writes" and not r["missing_concurrent_path"] for r in repeat)
 
 
 @pytest.mark.parametrize("backend", ["sqlite", "humemdb", "humemdb_http", "surrealdb_embedded"])

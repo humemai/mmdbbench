@@ -9,6 +9,7 @@ import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import multi_client as driver  # noqa: E402
+import pilot_limit  # noqa: E402
 
 ENGINES = driver.small_pass.registry("table")
 import table_engines  # noqa: E402
@@ -40,13 +41,19 @@ def trial(backend, store, work, warehouses, clients, full, lane_retries):
     eng = engine(backend)
     try:
         eng.open(str(store), str(work), True)
-        row = run_mix(eng, warehouses, clients, full, lane_retries)
+        # The clients are threads or processes of this one: the limit of their operations ends all of them.
+        os.environ[pilot_limit.ROOT_ENV] = str(os.getpid())
+        try:
+            row = run_mix(eng, warehouses, clients, full, lane_retries)
+        finally:
+            del os.environ[pilot_limit.ROOT_ENV]
     finally:
         eng.close()
 
     pending = row["pending_check"]
     # Read the actual post-transaction store. Reopening the original load would miss every write.
-    verdict = tpcc.check_store(engine(backend), dict(pending, run_dir=str(work), run_vol=None))
+    with pilot_limit.limit(query="store check", clients=clients):
+        verdict = tpcc.check_store(engine(backend), dict(pending, run_dir=str(work), run_vol=None))
     return summarize(backend, row, verdict)
 
 

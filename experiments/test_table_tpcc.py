@@ -120,15 +120,20 @@ def test_a_cell_runs_the_mix_and_the_conditions_hold(loaded, clients):
 
 @pytest.mark.parametrize("clients", [1, 4])
 def test_the_lane_cell_goes_round_the_stream_for_the_window_and_the_conditions_hold(loaded, clients, monkeypatch):
-    monkeypatch.setenv(tpcc.client_runner.RUN_ENV, "3")
+    monkeypatch.setenv(tpcc.client_runner.RUN_ENV, "5")
+    # few deliveries: the small store of the test must not run out of new orders in a district while the short stream goes round
+    monkeypatch.setattr(
+        tpcc, "MIX", {"new_order": 86, "payment": 4, "order_status": 4, "delivery": 2, "stock_level": 4}
+    )
     eng = _open(loaded, f"window-{clients}")
     try:
-        row = tpcc.run_cell(eng, {"workload": tpcc.workload_of(clients)}, {}, transactions=20, warm=4)
+        # one deck of 100 has the exact mix, so every round of it repeats the same orders and deliveries
+        row = tpcc.run_cell(eng, {"workload": tpcc.workload_of(clients)}, {}, transactions=100, warm=4)
         row.update(tpcc.verdict(eng, row.pop("pending_check")))
     finally:
         eng.close()
     assert row["answer_ok"], row["answer_note"]  # the check counts every run of a repeated transaction
-    assert row["ops"] > 20 and row["run_limit_s"] == 3 and row["total_s"] >= 3
+    assert row["ops"] > 100 and row["run_limit_s"] == 5 and row["total_s"] >= 5
     assert sum(t["count"] for t in row["transactions"].values()) == row["ops"]
 
 

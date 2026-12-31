@@ -63,6 +63,7 @@ WORKLOADS = {
     "lifecycle": [("steady state", "", "", "read, insert, update and delete")],
 }
 COUNTS = (1, 2, 4)
+TPCC_PILOT = ("sqlite", "humemdb", "duckdb", "surrealdb_embedded")
 DEADLINE = 5
 PILOT = ("sqlite", "humemdb", "humemdb_http", "redis", "postgresql", "surrealdb_embedded")
 CONTAINER_KV = ("surrealdb", "arangodb")
@@ -158,8 +159,10 @@ def matrix():
                 checked = f"{reads}, {writes}" if time_series or vector else "unverified"
                 if lane == "kv" and backend in (*PILOT, *CONTAINER_KV):
                     checked = "read, disjoint update, hot row update"
-                elif (lane, suite, backend) == ("table", "OLTP", "sqlite"):
-                    checked = "point_read, disjoint and hot read_modify_write"
+                elif (lane, suite) == ("table", "OLTP") and backend in TPCC_PILOT:
+                    checked = "TPC-C mix (fixture)"
+                    if backend == "sqlite":
+                        checked = f"point_read, disjoint and hot read_modify_write, {checked}"
                 elif text:
                     writes = "disjoint T09-T11"
                     missing = "visibility during writes"

@@ -48,7 +48,10 @@ def test_matrix_matches_kit_deployments():
         for r in rows
         if r["lane"] != "kv" and r["pilot"] != "unverified"
     } == {
-        ("table", "OLTP", "sqlite"): "point_read, disjoint and hot read_modify_write",
+        ("table", "OLTP", "sqlite"): "point_read, disjoint and hot read_modify_write, TPC-C mix (fixture)",
+        ("table", "OLTP", "humemdb"): "TPC-C mix (fixture)",
+        ("table", "OLTP", "duckdb"): "TPC-C mix (fixture)",
+        ("table", "OLTP", "surrealdb_embedded"): "TPC-C mix (fixture)",
         ("document", "OLTP", "sqlite"): "D01, disjoint D04a and D06, disjoint and hot D04b and D05",
         ("table", "OLAP", "sqlite"): "TPC-H Q1-Q22 (stand-in and SF1)",
         ("table", "OLAP", "duckdb"): "TPC-H Q1-Q22 (stand-in and SF1)",

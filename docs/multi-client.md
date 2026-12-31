@@ -130,20 +130,20 @@ Each row counts deployments in one suite of the [small study](../research/studie
 | --- | --- | ---: | ---: | ---: |
 | `table` | OLTP | 7 | 7 | 5 |
 | `table` | OLAP | 7 | 7 | 7 |
-| `document` | OLTP | 11 | 11 | 4 |
+| `document` | OLTP | 11 | 11 | 6 |
 | `document` | OLAP | 11 | 2 | 2 |
 | `kv` | YCSB | 10 | 10 | 10 |
 | `lifecycle` | steady state | 10 | 3 | 3 |
 | `ts` | time series | 11 | 11 | 11 |
-| `text` | search | 10 | 10 | 2 |
+| `text` | search | 10 | 10 | 5 |
 | `graph` | OLTP | 11 | 5 | 5 |
 | `graph` | OLAP | 11 | 5 | 5 |
 | `graph_lsqb` | LSQB | 11 | 2 | 2 |
 | `graph_snb` | SNB interactive | 10 | 2 | 2 |
 | `graph_snb_bi` | SNB BI | 10 | 2 | 2 |
 | `cross_model` | linked | 10 | 1 | 1 |
-| `vector` | vector | 11 | 2 | 2 |
-| Total | | 151 | 74 | 57 |
+| `vector` | vector | 11 | 4 | 4 |
+| Total | | 151 | 82 | 70 |
 
 The table analytics row counts the [stand-in and SF1 checks](#concurrent-table-analytics) for SQLite, PostgreSQL, HumemDB embedded, and DuckDB, and the [stand-in checks](#native-table-requests) for ArangoDB and both SurrealDB deployments. The separate HumemDB HTTP checks and the PostgreSQL key-value pilot fall outside this roster.
 

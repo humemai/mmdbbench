@@ -1,7 +1,8 @@
 """Untimed indexed L2 reads and write visibility on synthetic snapshots."""
 
 import argparse
-from contextlib import ExitStack, contextmanager
+from contextlib import ExitStack, contextmanager, nullcontext
+from functools import partial
 from importlib.metadata import version as package_version
 import json
 from pathlib import Path
@@ -17,6 +18,7 @@ import hostjob  # noqa: E402
 import humemdb_pin  # noqa: E402
 import time_limits  # noqa: E402
 import multi_client as driver  # noqa: E402
+import pilot_limit  # noqa: E402
 from vector_lane import changes, containers, engines, scoring, vec1_ext  # noqa: E402
 
 REQUESTS = 16
@@ -62,6 +64,10 @@ def stored_rows(engine):
         if more is not None:
             raise ValueError("more points than one page")
         return [(point.id, np.array(point.vector, dtype=np.float32).tobytes()) for point in points]
+    if arm not in (None, "humemdb", "sqlite_vec1"):
+        import multi_client_vector_native
+
+        return multi_client_vector_native.stored_rows(engine)
     return engine.cx.execute("SELECT id, embedding FROM vec").fetchall()
 
 
@@ -189,7 +195,7 @@ def pilot(clients, backend="humemdb", cache=None):
 OPERATIONS = ("add", "replace", "delete")
 
 
-def verify_index(engine, rows, probes, target):
+def verify_index(engine, rows, probes, target, limit=nullcontext):
     """Probe every changed ID from the same committed snapshot, including its old location."""
     keys = np.array(list(rows))
     base = np.stack([np.frombuffer(blob, dtype=np.float32) for blob in rows.values()])
@@ -198,7 +204,8 @@ def verify_index(engine, rows, probes, target):
         scores = scoring.exact_scores_matrix("l2", base, query)
         cutoff = np.partition(scores, scoring.K - 1)[scoring.K - 1]
         truth = set(keys[scores <= cutoff])
-        ids = engine.search(query, scoring.K)
+        with limit():
+            ids = engine.search(query, scoring.K)
         if len(ids) != scoring.K or len(set(ids)) != scoring.K or not set(ids) <= rows.keys():
             raise ValueError(f"invalid live top-{scoring.K} for {key}: {ids}")
         if rows.get(key) == query.tobytes() and ids[0] != key:
@@ -213,9 +220,11 @@ def verify_index(engine, rows, probes, target):
 
 
 class Writer:
-    def __init__(self, engine, backend, operation, initial, expected, probes, target, recalls):
+    limits_its_checks = True  # its state check is a scan and one search per probe, each with its own query limit
+
+    def __init__(self, engine, backend, operation, initial, expected, probes, target, recalls, forms=None):
         self.engine = engine
-        self.writer = changes.FORMS[backend](engine)
+        self.writer = (forms or changes.FORMS)[backend](engine)
         self.writer.prepare()
         self.operation = operation
         self.rows = initial
@@ -225,10 +234,12 @@ class Writer:
         self.recalls = recalls
 
     def all_rows(self):
-        recall = verify_index(self.engine, self.rows, self.probes, self.target)
+        limit = partial(pilot_limit.limit, query="state check")
+        recall = verify_index(self.engine, self.rows, self.probes, self.target, limit)
         if self.rows is self.expected:
             self.recalls.append(recall)
-        return stored_rows(self.engine)
+        with limit():
+            return stored_rows(self.engine)
 
     def update(self, key, value):
         if self.operation == "delete":
@@ -264,15 +275,16 @@ def changed_plan(clients, operation):
     return base, initial, expected, probes, streams
 
 
-def verify_rows(engine, expected):
-    rows = stored_rows(engine)
+def verify_rows(engine, expected, limit=nullcontext):
+    with limit():
+        rows = stored_rows(engine)
     if len(rows) != len(expected) or dict(rows) != expected:
         raise ValueError("reopened snapshot mismatch")
 
 
-def verify_reopened(engine, expected, probes, target):
-    recall = verify_index(engine, expected, probes, target)
-    verify_rows(engine, expected)
+def verify_reopened(engine, expected, probes, target, limit=nullcontext):
+    recall = verify_index(engine, expected, probes, target, limit)
+    verify_rows(engine, expected, limit)
     return recall
 
 
@@ -298,7 +310,8 @@ def visibility(clients, backend, operation, cache=None):
                 engine = (engines.SqliteVec1 if backend == "sqlite_vec1" else engines.HumemDB)(cfg)
                 engine.open(existing=True)
                 try:
-                    reopened = verify_reopened(engine, expected, probes, target)
+                    limit = partial(pilot_limit.limit, query="reopen check", mode=operation, clients=clients)
+                    reopened = verify_reopened(engine, expected, probes, target, limit)
                 finally:
                     engine.cx.close()
                 verified = True
@@ -473,7 +486,14 @@ def served_trial(clients, backend, mode, cell):
     else:
         base, initial, expected, probes, streams = changed_plan(clients, mode)
     target = scoring.TARGET
-    store = {"pgvector": pgvector_store, "qdrant": qdrant_store}[backend]
+    # ArcadeDB, SurrealDB and ArangoDB: their stores, the write forms of their lane arm, and their write conflicts.
+    native, arm, forms, conflict = None, backend, None, None
+    if backend not in SERVED:
+        import multi_client_vector_native as native
+
+        arm, forms, conflict = native.ARMS[backend], native.FORMS, native.conflict_of(backend)
+    store = native.store(backend) if native else {"pgvector": pgvector_store, "qdrant": qdrant_store}[backend]
+    shared = native is not None and backend in native.EMBEDDED
     errors, sockets = [], []
 
     with tempfile.TemporaryDirectory(dir=cell.store_dir or "/tmp") as temp:
@@ -486,7 +506,7 @@ def served_trial(clients, backend, mode, cell):
                     if mode == "read":
                         session = Session(engine, len(base), queries, truth, hits)
                     else:
-                        session = Writer(engine, backend, mode, initial, expected, probes, target, recalls)
+                        session = Writer(engine, arm, mode, initial, expected, probes, target, recalls, forms)
                     if backend == "qdrant":
                         rows = session.all_rows
 
@@ -497,26 +517,32 @@ def served_trial(clients, backend, mode, cell):
                         session.all_rows = all_rows
                     yield session, ident
 
+            trace = []
             with cell.cpu_window() as cpu:
-                result = driver.run_trial(connect, mode, initial, streams, expected)
+                result = driver.run_trial(
+                    connect, mode, initial, streams, expected, shared_handle=shared, trace=trace, conflict=conflict
+                )
+            result["conflicts"] = sum(t["outcome"] == "conflict" for t in trace)
 
         reopened = verified = None
         if result["successful"] == result["planned"]:
             verified = False
             try:
+                limit = partial(pilot_limit.limit, query="restart check", mode=mode, clients=clients)
                 with store(root, cell, errors, None) as (factory, _), factory() as (engine, _):
                     if mode == "read":
-                        verify_rows(engine, expected)
+                        verify_rows(engine, expected, limit)
                         # Every planned query again, under the same rules as before the restart.
                         again = [0] * len(truth)
                         session = Session(engine, len(base), queries, truth, again)
                         for key in range(len(truth)):
-                            session.read(key)
+                            with limit():
+                                session.read(key)
                         reopened = sum(again) / (len(truth) * scoring.K)
                         if reopened < target:
                             raise ValueError(f"reopened read recall {reopened} below {target}")
                     else:
-                        reopened = verify_reopened(engine, expected, probes, target)
+                        reopened = verify_reopened(engine, expected, probes, target, limit)
                 verified = True
             except Exception as exc:
                 reopened = None
@@ -525,7 +551,7 @@ def served_trial(clients, backend, mode, cell):
     row = {
         "backend": backend,
         "lane": "vector",
-        "client_model": "one thread per connection",
+        "client_model": "threads sharing one handle" if shared else "one thread per connection",
         "metric": "l2",
         "seed": SEED,
         "rows": len(base),
@@ -537,8 +563,8 @@ def served_trial(clients, backend, mode, cell):
         **result,
         "reopened_recall10": reopened,
         "reopened_verified": verified,
-        # A shutdown that timed out or failed was not a clean restart, whatever the data says.
-        "restart_verified": verified is True and not errors,
+        # A shutdown that timed out or failed was not a clean restart, whatever the data says. An embedded store is only reopened.
+        **({} if shared else {"restart_verified": verified is True and not errors}),
         "shared_cpu": cpu,
     }
     if mode == "read":
@@ -558,7 +584,9 @@ def served_trial(clients, backend, mode, cell):
 
 
 def served_pilot(backend, clients, *, cell=None):
-    if backend not in SERVED or cell is None:
+    import multi_client_vector_native
+
+    if backend not in (*SERVED, *multi_client_vector_native.ARMS) or cell is None:
         raise ValueError("a served vector pilot needs shared_pilot.py and its verified budget")
     for mode in ("read", *OPERATIONS):
         yield served_trial(clients, backend, mode, cell)

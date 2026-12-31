@@ -54,7 +54,7 @@ def test_only_a_trial_that_sent_nothing_may_lack_a_budget_receipt(capsys, ok, pl
         assert json.loads(capsys.readouterr().out)["budget_checks"] == []
 
 
-@pytest.mark.parametrize("suite", queries.SUITES)
+@pytest.mark.parametrize("suite", [s for s in queries.SUITES if s != "base"])  # no SurrealDB base here
 def test_clients(surrealdb, suite):
     checks = []
     (row,) = queries.container_pilot(BACKEND, 2, cell=fake_cell(checks), suite=suite)

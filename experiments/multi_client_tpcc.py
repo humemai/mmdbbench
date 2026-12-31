@@ -9,6 +9,7 @@ import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import multi_client as driver  # noqa: E402
+import pilot_limit  # noqa: E402
 
 ENGINES = driver.small_pass.registry("table")
 import table_engines  # noqa: E402
@@ -33,7 +34,14 @@ def run_mix(eng, warehouses, clients, full, lane_retries):
         raise ValueError(f"unexpected settings: {bad}")
     info = {"version": eng.version(), "settings": eng.settings(), "durability": eng.durability_fields()}
     cell = {"workload": tpcc.workload_of(clients), "tpcc_warehouses": warehouses}
-    return tpcc.run_cell(eng, cell, info, transactions=transactions, warm=warm, pilot=True, lane_retries=lane_retries)
+    # The clients are threads or processes of this one: the limit of their operations ends all of them.
+    os.environ[pilot_limit.ROOT_ENV] = str(os.getpid())
+    try:
+        return tpcc.run_cell(
+            eng, cell, info, transactions=transactions, warm=warm, pilot=True, lane_retries=lane_retries
+        )
+    finally:
+        del os.environ[pilot_limit.ROOT_ENV]
 
 
 def trial(backend, store, work, warehouses, clients, full, lane_retries):
@@ -46,7 +54,8 @@ def trial(backend, store, work, warehouses, clients, full, lane_retries):
 
     pending = row["pending_check"]
     # Read the actual post-transaction store. Reopening the original load would miss every write.
-    verdict = tpcc.check_store(engine(backend), dict(pending, run_dir=str(work), run_vol=None))
+    with pilot_limit.limit(query="store check", clients=clients):
+        verdict = tpcc.check_store(engine(backend), dict(pending, run_dir=str(work), run_vol=None))
     return summarize(backend, row, verdict)
 
 

@@ -25,6 +25,15 @@ BASE = "python@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6e
 ARCADE_TS = multi_client.ARCADE_TS_SERVER
 TIME_SERIES = ("timescaledb", "surrealdb_server", *ARCADE_TS)
 VECTOR = ("pgvector", "qdrant")
+# The databases whose vector pilot needs `--vector`: the others of the same names run other checks without it.
+VECTOR_NATIVE = (
+    "arcadedb_embedded",
+    "arcadedb_embedded_native",
+    *multi_client.ARCADE_TS_SERVER,
+    "surrealdb_embedded",
+    "surrealdb_server",
+    "arangodb",
+)
 VECTOR_MODES = ("read", "add", "replace", "delete")
 RESTART = (*multi_client.CONTAINER_KV, "surrealdb_server", "neo4j", *ARCADE_TS, *VECTOR)
 SERVED = {
@@ -113,12 +122,16 @@ def store_mounted(mountinfo="/proc/self/mountinfo"):
         return any(line.split()[4] == "/store" for line in mounts)
 
 
+def is_vector(args):
+    return args.backend in VECTOR or getattr(args, "vector", False)
+
+
 def fresh_store(args):
     """Whether every trial has its own store. A failed one still needs its budget checks, and the others still run."""
     arcade_kv = not getattr(args, "time_series", None) and args.backend in (*multi_client.ARCADE_KV, *ARCADE_TS)
     return bool(
         arcade_kv
-        or args.backend in VECTOR
+        or is_vector(args)
         or getattr(args, "document", False)
         or getattr(args, "graph", False)
         or getattr(args, "text", False)
@@ -156,9 +169,13 @@ def inside(args):
         kwargs["suite"] = args.graph_suite
     elif graph:
         import multi_client_graph
+        import multi_client_graph_queries
 
         pilot = multi_client_graph.container_pilot
-    elif args.backend in VECTOR:
+        if args.backend in multi_client_graph_queries.BASE_BACKENDS:
+            pilot = multi_client_graph_queries.container_pilot
+            kwargs["suite"] = "base"
+    elif is_vector(args):
         import multi_client_vector
 
         pilot = multi_client_vector.served_pilot
@@ -305,7 +322,9 @@ def create_command(args, engines, mask, store=None, *, libraries=None):
 
     mounts = []
     flags = []
-    if args.backend == "pgvector":
+    if getattr(args, "vector", False):
+        flags = ["--vector"]
+    elif args.backend == "pgvector":
         # The lane's server asks for this shared memory at a 1 GiB setting. It counts against the cell's limit.
         mounts = ["--shm-size", "1g"]
     elif args.backend == "qdrant":
@@ -473,7 +492,7 @@ def relay(child, cid, args, mask):
             import multi_client_graph
 
             return tuple((name, "read") for name in (*multi_client_graph.CELLS, multi_client_graph.ANALYTICS))
-        if args.backend in VECTOR:
+        if is_vector(args):
             return VECTOR_MODES
         if document:
             return (("analytics", "read"),) if getattr(args, "analytics", False) else multi_client.DOCUMENT_CASES
@@ -506,6 +525,12 @@ def relay(child, cid, args, mask):
         # A PostgreSQL stream trial also opens a loader and a final snapshot connection.
         checks = current[0] + 2 if stream_pg else (2 if restart or cold_pg else 1)
         row = json.loads(line)
+        if row.get("over_limit"):
+            # The watcher of `pilot_limit` ended the driver: keep the record, the other trials of this container are not run.
+            # The record's own facts name the stalled request; `trial` names the scheduled trial that it was part of.
+            trial = {"clients": current[0], "mode": current[1]}
+            print(json.dumps({**row, "backend": args.backend, "trial": trial, "budget_checks": evidence}), flush=True)
+            raise SystemExit(1)
         if "driver" in row:
             if len(evidence) >= checks:
                 raise ValueError("extra budget checks")
@@ -537,7 +562,7 @@ def relay(child, cid, args, mask):
         if (row["ok"] or transactions or row.get("restart_verified")) and len(evidence) != checks:
             raise ValueError("missing or extra budget checks")
         # A graph query trial whose database failed to load or start sent nothing, so it may have no receipt.
-        unstarted = bool(getattr(args, "graph_suite", None)) and not row["ok"] and row.get("planned") == 0
+        unstarted = graph and not row["ok"] and row.get("planned") == 0
         if fresh_store(args) and not evidence and not unstarted:
             raise ValueError("missing or extra budget checks")
         restarts = args.backend in RESTART or (document and args.backend in DOCUMENT_SERVERS)
@@ -593,7 +618,11 @@ def launch(args, engines, mask):
         "GRAPHLANES_NEO4J_IMAGE" in os.environ or "DOCLANES_SURREALDB_IMAGE" in os.environ
     ):
         raise ValueError("the graph pilot requires the pinned images")
-    if getattr(args, "graph_suite", None) and any(
+    if (
+        getattr(args, "graph_suite", None)
+        or getattr(args, "vector", False)
+        or (getattr(args, "graph", False) and args.backend == "arangodb")
+    ) and any(
         name in os.environ
         for name in (
             "KV_ARCADEDB_IMAGE",
@@ -603,7 +632,7 @@ def launch(args, engines, mask):
             "TABLELANES_SURREALDB_IMAGE",
         )
     ):
-        raise ValueError("the graph query pilot requires the pinned images")
+        raise ValueError("the graph and vector pilots require the pinned images")
     if getattr(args, "document", False) and (
         (args.backend == "postgresql" and "TABLELANES_PG_IMAGE" in os.environ)
         or (args.backend == "mongodb" and "DOCLANES_MONGO_IMAGE" in os.environ)
@@ -741,6 +770,7 @@ def main():
         "--graph-suite", choices=("lsqb", "snb", "snb-bi"), help="with --graph, check the reads of this suite"
     )
     group.add_argument("--document", action="store_true", help="check document reads and writes")
+    group.add_argument("--vector", action="store_true", help="check ArcadeDB, SurrealDB or ArangoDB vector search")
     parser.add_argument("--analytics", action="store_true", help="with --document, check the D08-D19 reads instead")
     group.add_argument("--text", action="store_true", help="check SurrealDB or ArangoDB text searches and writes")
     group.add_argument(
@@ -767,10 +797,12 @@ def main():
     args = parser.parse_args()
     if args.document and args.backend not in DOCUMENT_PILOTS:
         parser.error(f"--document requires one of {', '.join(DOCUMENT_PILOTS)}")
+    if args.vector and args.backend not in VECTOR_NATIVE:
+        parser.error(f"--vector requires one of {', '.join(VECTOR_NATIVE)}")
     if args.analytics and not args.document:
         parser.error("--analytics requires --document")
-    if args.backend in ARCADE_DOCUMENTS and not (args.document or args.graph_suite):
-        parser.error(f"{args.backend} requires --document or --graph-suite")
+    if args.backend in ARCADE_DOCUMENTS and not (args.document or args.graph or args.vector):
+        parser.error(f"{args.backend} requires --document, --graph or --vector")
     if args.backend == "mongodb" and not args.document:
         parser.error("mongodb requires --document")
     if args.graph_suite:
@@ -778,10 +810,21 @@ def main():
 
         if not args.graph or args.backend not in multi_client_graph_queries.backends(args.graph_suite):
             parser.error("--graph-suite requires --graph and a database of that suite")
-    elif args.graph and args.backend not in ("neo4j", "surrealdb_embedded", "surrealdb_server"):
-        parser.error("--graph requires neo4j, surrealdb_embedded or surrealdb_server")
-    if args.backend == "arcadedb_embedded_nogav" and not args.graph_suite:
-        parser.error("arcadedb_embedded_nogav requires --graph-suite")
+    elif args.graph and args.backend not in (
+        "neo4j",
+        "surrealdb_embedded",
+        "surrealdb_server",
+        "arangodb",
+        *GRAPH_ARCADE_EMBEDDED,
+        *ARCADE_TS,
+    ):
+        parser.error("--graph requires a graph database that this pilot starts")
+    if (
+        args.backend in GRAPH_ARCADE_EMBEDDED
+        and not args.graph
+        and not ((args.document or args.vector) and args.backend in ARCADE_DOCUMENTS)
+    ):
+        parser.error("the embedded ArcadeDB graph arms require --graph")
     if args.backend == "neo4j" and not args.graph:
         parser.error("neo4j requires --graph")
     if args.text and args.backend not in ("surrealdb", "surrealdb_embedded", "arangodb"):
@@ -792,7 +835,7 @@ def main():
     if native != (args.native_draws is not None):
         parser.error("--native-draws goes with --tpch-streams on ArangoDB or SurrealDB, and only there")
     if (
-        not (args.graph or args.text)
+        not (args.graph or args.text or args.vector)
         and args.backend not in ("arangodb", *ARCADE_TS)
         and bool(args.time_series) != (args.backend in TIME_SERIES)
     ):
@@ -819,6 +862,7 @@ def main():
             or args.tpch_streams
             or args.tpcc_warehouses
             or args.document
+            or args.vector
             or args.graph
             or args.text
             or args.backend in (*RESTART, *multi_client.ARCADE_KV)

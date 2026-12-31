@@ -52,6 +52,7 @@ def test_matrix_matches_kit_deployments():
         ("table", "OLTP", "humemdb"): "TPC-C mix (fixture)",
         ("table", "OLTP", "duckdb"): "TPC-C mix (fixture)",
         ("table", "OLTP", "surrealdb_embedded"): "TPC-C mix (fixture)",
+        ("table", "OLTP", "postgresql"): "TPC-C mix (shared PostgreSQL fixture)",
         ("document", "OLTP", "sqlite"): "D01, disjoint D04a and D06, disjoint and hot D04b and D05",
         ("table", "OLAP", "sqlite"): "TPC-H Q1-Q22 (stand-in and SF1)",
         ("table", "OLAP", "duckdb"): "TPC-H Q1-Q22 (stand-in and SF1)",
@@ -85,6 +86,8 @@ def test_matrix_matches_kit_deployments():
         ): "time windows on fixed and changing data (stand-in), disjoint and ordered append steps",
     }
     for r in rows:
+        if (r["lane"], r["suite"], r["backend"]) == ("table", "OLTP", "postgresql"):
+            assert r["client_model"] == "processes by default, threads for the TPC-C pilot, independent sessions"
         if (r["lane"], r["suite"], r["backend"]) in {
             ("graph", "OLTP", "humemdb"),
             ("graph", "OLTP", "ladybugdb"),

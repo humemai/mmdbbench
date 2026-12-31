@@ -115,7 +115,7 @@ Each row counts deployments in one suite of the [small study](../research/studie
 
 | Lane | Suite | Deployments | Any concurrent path | Pilot |
 | --- | --- | ---: | ---: | ---: |
-| `table` | OLTP | 7 | 7 | 4 |
+| `table` | OLTP | 7 | 7 | 5 |
 | `table` | OLAP | 7 | 4 | 4 |
 | `document` | OLTP | 11 | 11 | 1 |
 | `document` | OLAP | 11 | 2 | 2 |
@@ -130,7 +130,7 @@ Each row counts deployments in one suite of the [small study](../research/studie
 | `graph_snb_bi` | SNB BI | 10 | 2 | 2 |
 | `cross_model` | linked | 10 | 0 | 0 |
 | `vector` | vector | 11 | 2 | 2 |
-| Total | | 151 | 58 | 33 |
+| Total | | 151 | 58 | 34 |
 
 The table analytics row counts the [stand-in and SF1 checks](#concurrent-table-analytics) for SQLite, PostgreSQL, HumemDB embedded, and DuckDB. The separate HumemDB HTTP checks and the PostgreSQL key-value pilot fall outside this roster.
 
@@ -355,7 +355,7 @@ The table pilot uses the same driver and the table lane’s `point_read` and `re
 
 Each transaction takes the writer lock with `BEGIN IMMEDIATE`, looks up the customer by order key, adds one to the order price, and subtracts one from the customer balance. The driver compares every order and customer against the expected state after all requests succeed. Separate tests hold the writer lock to check that each blocked client stops at its first busy response and reject the second update to check rollback of the first. The small fixture covers these two table operations.
 
-### Embedded transaction mix
+### Transaction mix
 
 The [transaction pilot](../experiments/multi_client_tpcc.py) runs the table lane’s five TPC-C-derived transactions at one, two, and four clients. SQLite and HumemDB use separate processes. DuckDB threads use separate cursors. SurrealDB threads share an embedded handle.
 
@@ -366,6 +366,14 @@ MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --with sqlean.py==3.55.0 --w
 Replace `sqlean.py==3.55.0` and `sqlite` with `humemdb==0.10.0` and `humemdb`, `duckdb==2.0.1` and `duckdb`, or `'surrealdb[embedded]==3.0.0'` and `surrealdb_embedded`. Each count gets a fresh copy of the same load. The [smoke test](../experiments/test_table_tpcc.py) uses one warehouse, 20 warm-up transactions, and 200 more. Add `--warehouses 2 --full` for cross-warehouse requests and the [lane’s full stream](../experiments/table_lanes/table_tpcc.py) of 500 warm-up and 10,000 main transactions. Both fixtures are untimed and smaller than the study sizes.
 
 The driver checks every position and expected rollback, then reopens the store to check consistency. Recognized conflicts allow up to 50 attempts per transaction. Overall retries and failures include warm-up. Counts by type cover the main stream. Any failed transaction fails the trial. Overlap describes client intervals including waits. It does not establish parallel execution inside the engine.
+
+For PostgreSQL, the [shared pilot](../experiments/shared_pilot.py) loads the same generated tables into a fresh private server for each client count. Each client thread has its own Unix socket connection and runs serializable transactions. The host checks the driver, server, loader connection, every client backend, and the final verification connection against one CPU and memory limit. A new connection checks committed state on the same server. This does not test recovery after a restart.
+
+```sh
+MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with 'psycopg[binary]==3.3.11' python -I experiments/shared_pilot.py postgresql --tpcc-warehouses 1 --store-parent "$HOME/build-scratch"
+```
+
+Use the [single-container setup](#single-container-key-value-pilot) and follow the [non-root and libpq requirements](#untimed-correctness-pilot). The default transaction count matches the embedded smoke test. Use `--tpcc-warehouses 2 --tpcc-full` for the longer check. The private server pilot’s five-second statement timeout applies to clients and verification. The bulk loader disables it for setup.
 
 ### Text search
 

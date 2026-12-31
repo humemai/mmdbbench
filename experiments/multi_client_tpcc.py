@@ -1,4 +1,4 @@
-"""Untimed TPC-C-derived transactions against fresh copies of the same embedded store."""
+"""Untimed TPC-C-derived transactions against fresh stores."""
 
 import argparse
 import json
@@ -26,36 +26,43 @@ def engine(backend):
     return eng
 
 
-def trial(backend, store, work, warehouses, clients, full):
+def run_mix(eng, warehouses, clients, full):
     transactions, warm = (tpcc.TRANSACTIONS, tpcc.WARM) if full else SHORT
+    settings_ok, bad = eng.settings_ok()
+    if not settings_ok:
+        raise ValueError(f"unexpected settings: {bad}")
+    info = {"version": eng.version(), "settings": eng.settings(), "durability": eng.durability_fields()}
+    cell = {"workload": tpcc.workload_of(clients), "tpcc_warehouses": warehouses}
+    return tpcc.run_cell(eng, cell, info, transactions=transactions, warm=warm, pilot=True)
+
+
+def trial(backend, store, work, warehouses, clients, full):
     eng = engine(backend)
     try:
         eng.open(str(store), str(work), True)
-        settings_ok, bad = eng.settings_ok()
-        if not settings_ok:
-            raise ValueError(f"unexpected settings: {bad}")
-        version = eng.version()
-        settings = eng.settings()
-        durability = eng.durability_fields()
-        cell = {"workload": tpcc.workload_of(clients), "tpcc_warehouses": warehouses}
-        row = tpcc.run_cell(eng, cell, {}, transactions=transactions, warm=warm, pilot=True)
+        row = run_mix(eng, warehouses, clients, full)
     finally:
         eng.close()
 
     pending = row["pending_check"]
     # Read the actual post-transaction store. Reopening the original load would miss every write.
     verdict = tpcc.check_store(engine(backend), dict(pending, run_dir=str(work), run_vol=None))
+    return summarize(backend, row, verdict)
+
+
+def summarize(backend, row, verdict):
+    pending = row["pending_check"]
     counts = {
         kind: {k: values[k] for k in ("count", "committed", "rolled_back", "failed", "retries")}
         for kind, values in row["transactions"].items()
     }
     return {
         "backend": backend,
-        "version": version,
-        "settings": settings,
-        "durability": durability,
-        "clients": clients,
-        "warehouses": warehouses,
+        "version": row["version"],
+        "settings": row["settings"],
+        "durability": row["durability"],
+        "clients": row["clients"],
+        "warehouses": row["tpcc_warehouses"],
         "transactions": counts,
         "max_tries": tpcc.MAX_TRIES,
         "rollbacks_due": pending["rollbacks_due"],
@@ -81,20 +88,24 @@ def trial(backend, store, work, warehouses, clients, full):
     }
 
 
+def load_counts(files):
+    manifest = json.loads((files / "tpcc.json").read_text())
+    return {t: manifest["files"][t + ".tbl"]["rows"] for t in tpcc.TABLES}
+
+
 def pilot(backend, counts, *, warehouses=1, full=False):
     if backend not in BACKENDS or warehouses not in (1, 2) or not counts or any(n not in driver.COUNTS for n in counts):
         raise ValueError("invalid pilot configuration")
     with tempfile.TemporaryDirectory() as temp:
         root = Path(temp)
         files = Path(tpcc.data_dir(temp, warehouses))
-        manifest = json.loads((files / "tpcc.json").read_text())
         store = root / "store"
         loader = engine(backend)
         try:
             loaded = loader.load(str(files), str(store))
         finally:
             loader.close()
-        if loaded["rows"] != {t: manifest["files"][t + ".tbl"]["rows"] for t in tpcc.TABLES}:
+        if loaded["rows"] != load_counts(files):
             raise ValueError("incorrect load counts")
         for clients in counts:
             with tempfile.TemporaryDirectory(dir=root) as work:

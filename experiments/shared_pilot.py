@@ -104,7 +104,7 @@ def inside(args):
     pilot = multi_client.pilot
     kwargs = {}
     shm_bytes = None
-    if args.tpch_streams:
+    if args.tpch_streams or getattr(args, "tpcc_warehouses", None):
         import tpch_streams
 
         if args.backend == "postgresql":
@@ -112,14 +112,20 @@ def inside(args):
             shm_bytes = shm.f_frsize * shm.f_blocks
             if shm_bytes != tpch_streams.tc.engines.PG_TABLE_SHM_BYTES:
                 raise RuntimeError(f"unexpected PostgreSQL /dev/shm capacity: {shm_bytes}")
-        pilot = tpch_streams.pilot
-        if args.cold_query:
-            import tpch_cold
+        if args.tpch_streams:
+            pilot = tpch_streams.pilot
+            if args.cold_query:
+                import tpch_cold
 
-            pilot = tpch_cold.pilot
-            kwargs["number"] = args.cold_query
-            kwargs["shm_bytes"] = shm_bytes
-        kwargs["inputs"] = args.tpch_streams
+                pilot = tpch_cold.pilot
+                kwargs["number"] = args.cold_query
+                kwargs["shm_bytes"] = shm_bytes
+            kwargs["inputs"] = args.tpch_streams
+        else:
+            import tpcc_postgres
+
+            pilot = tpcc_postgres.pilot
+            kwargs.update(warehouses=args.tpcc_warehouses, full=args.tpcc_full)
     elif args.tpch_dir:
         import multi_client_tpch
 
@@ -171,7 +177,13 @@ def create_command(args, engines, mask, store=None, *, libraries=None):
 
     mounts = []
     flags = []
-    if getattr(args, "tpch_streams", None):
+    if getattr(args, "tpcc_warehouses", None):
+        mounts = bind(Path(args.tpcc_data).resolve(strict=True), "/data")
+        mounts += ["--shm-size", str(engines.tl.PG_TABLE_SHM_BYTES)]
+        flags = ["--tpcc-warehouses", str(args.tpcc_warehouses)]
+        if args.tpcc_full:
+            flags.append("--tpcc-full")
+    elif getattr(args, "tpch_streams", None):
         data, bundle = args.tpch_streams
         target = "/data" if args.backend == "postgresql" else "/tables"
         mounts = bind(Path(data).resolve(strict=True), target) + bind(
@@ -282,17 +294,20 @@ def verify(cid, backend, mask, request, proc=Path("/proc"), root=Path("/sys/fs/c
 def relay(child, cid, args, mask):
     evidence = []
     streams = getattr(args, "tpch_streams", None)
+    transactions = getattr(args, "tpcc_warehouses", None)
     table = bool(getattr(args, "tpch_dir", None) or streams)
     cold = getattr(args, "cold_query", None)
 
     def modes(count):
+        if transactions:
+            return ("tpcc",)
         if streams:
             return ("tpch_cold",) if cold else ("tpch",)
         return ("q15", "q17") if table else (plan[0] for plan in multi_client.plans(count))
 
     restart = args.backend in ("humemdb_http", *multi_client.CONTAINER_KV) and (not table or bool(streams))
     cold_pg = bool(cold and args.backend == "postgresql")
-    stream_pg = bool(streams and not cold and args.backend == "postgresql")
+    stream_pg = bool((streams or transactions) and not cold and args.backend == "postgresql")
 
     def identity(check, role, index=0):
         member = check[role][index]
@@ -346,6 +361,14 @@ def relay(child, cid, args, mask):
 
 
 def launch(args, engines, mask):
+    if getattr(args, "tpcc_warehouses", None):
+        import multi_client_tpcc as mix
+
+        if "TABLELANES_PG_IMAGE" in os.environ:
+            raise ValueError("the transaction pilot requires the pinned PostgreSQL image")
+        with tempfile.TemporaryDirectory(dir=args.store_parent) as tmp:
+            data = mix.tpcc.data_dir(tmp, args.tpcc_warehouses)
+            return _launch(argparse.Namespace(**vars(args), tpcc_data=data), engines, mask)
     if args.backend != "arangodb":
         return _launch(args, engines, mask)
     with tempfile.TemporaryDirectory(prefix="mmdb-python-") as temp:
@@ -437,6 +460,8 @@ def main():
         "--cold-query", type=int, choices=range(1, 23), metavar="N", help="check one cold query from the first stream"
     )
     group = parser.add_mutually_exclusive_group()
+    group.add_argument("--tpcc-warehouses", type=int, choices=(1, 2), help="check the PostgreSQL transaction mix")
+    parser.add_argument("--tpcc-full", action="store_true", help="use the full transaction count on this fixture")
     group.add_argument("--tpch-dir", help="run table analytics using the directory of TPC-H validation queries")
     group.add_argument(
         "--tpch-streams",
@@ -445,6 +470,10 @@ def main():
         help="use checked TPC-H inputs (stand-in or SF1)",
     )
     args = parser.parse_args()
+    if args.tpcc_full and not args.tpcc_warehouses:
+        parser.error("--tpcc-full requires --tpcc-warehouses")
+    if args.tpcc_warehouses and args.backend != "postgresql":
+        parser.error("--tpcc-warehouses requires postgresql")
     if args.cold_query and (
         not args.tpch_streams
         or args.clients != [1]
@@ -455,7 +484,8 @@ def main():
     if args.bind_store and not args.inside:
         parser.error("--bind-store is internal")
     if args.store_parent is not None and (
-        args.inside or not (args.tpch_dir or args.tpch_streams or args.backend in multi_client.CONTAINER_KV)
+        args.inside
+        or not (args.tpch_dir or args.tpch_streams or args.tpcc_warehouses or args.backend in multi_client.CONTAINER_KV)
     ):
         parser.error("--store-parent requires a host table, ArangoDB or SurrealDB pilot")
     if args.tpch_dir is not None or args.tpch_streams is not None:

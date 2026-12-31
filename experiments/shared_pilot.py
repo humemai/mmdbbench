@@ -405,9 +405,10 @@ def relay(child, cid, args, mask):
             raise ValueError("unexpected cold query")
         if row["backend"] != args.backend or (row["clients"], row["mode"]) != current:
             raise ValueError("unexpected trial")
-        if (row["ok"] or transactions or arcade_kv) and len(evidence) != checks:
-            if arcade_kv and not row["ok"]:
-                print(json.dumps({**row, "budget_checks": evidence}), flush=True)
+        # A failed shutdown can prevent the second check. Keep its failure and the original budget receipt.
+        if (row["ok"] or transactions) and len(evidence) != checks:
+            raise ValueError("missing or extra budget checks")
+        if arcade_kv and not evidence:
             raise ValueError("missing or extra budget checks")
         if row["ok"] and args.backend in RESTART and row.get("restart_verified") is not True:
             raise ValueError(f"missing {args.backend} restart snapshot")

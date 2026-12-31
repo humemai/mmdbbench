@@ -432,3 +432,32 @@ def test_postgres_stream_checks_each_process_on_one_postmaster(monkeypatch, caps
         run(messages[1:])
     with pytest.raises(ValueError, match="extra budget checks"):
         run([*messages[:3], messages[0], *messages[3:]])
+
+
+def test_arcade_failed_before_restart_preserves_remaining_trials(monkeypatch, capsys):
+    args = Namespace(backend="arcadedb_server", clients=[1])
+    messages = []
+    for mode in ("read", "disjoint", "hot"):
+        ok = mode != "read"
+        messages.append({"driver": 2, "server": 3})
+        if ok:
+            messages.append({"driver": 2, "server": 4})
+        messages.append(
+            dict(
+                backend=args.backend,
+                clients=1,
+                mode=mode,
+                ok=ok,
+                restart_verified=ok,
+                errors=[] if ok else ["shutdown timed out"],
+            )
+        )
+    monkeypatch.setattr(pilot, "verify", verified)
+    child = Namespace(stdout=map(json.dumps, messages), stdin=io.StringIO(), wait=lambda: 1)
+    with pytest.raises(SystemExit) as exc:
+        pilot.relay(child, CID, args, "0-3")
+    assert exc.value.code == 1
+    rows = list(map(json.loads, capsys.readouterr().out.splitlines()))
+    assert [len(row["budget_checks"]) for row in rows] == [1, 2, 2]
+    assert rows[0]["errors"] == ["shutdown timed out"]
+    assert child.stdin.getvalue() == "ok\n" * 5

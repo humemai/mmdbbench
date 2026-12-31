@@ -103,6 +103,8 @@ def trial(root, backend, plan, cell):
     except Exception as exc:
         if result is None:
             raise
+        result.setdefault("observer_matches_acknowledged", None)
+        result.setdefault("reopened_matches_acknowledged", None)
         result["errors"].extend([f"{type(exc).__name__}: {exc}", *getattr(exc, "__notes__", ())])
         result["ok"] = False
     return dict(

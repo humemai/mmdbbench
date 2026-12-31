@@ -24,6 +24,8 @@ class Session:
 
     def read(self, key):
         if key == "stall":
+            # The other client finishes its one request first: once the GIL is held below it could not, and its request would be the one out longest.
+            time.sleep(1)
             # PyDLL keeps the GIL through the call, as a stalled engine can: no thread of this process runs again.
             ctypes.{library}(None).sleep(600)
         return 1
@@ -36,7 +38,7 @@ def connect():
 
 
 print("started", flush=True)
-multi_client.run_trial(connect, "read", {{"a": 1}}, [[("a", 1), ("stall", 1)], [("a", 1)]], {{"a": 1}}, deadline_s=0.5)
+multi_client.run_trial(connect, "read", {{"a": 1}}, [[("a", 1), ("stall", 1)], [("a", 1)]], {{"a": 1}}, deadline_s=2)
 print("returned")
 """
 
@@ -49,7 +51,7 @@ def test_a_stalled_query_ends_the_pilot_and_is_recorded(library):
     started, line = done.stdout.splitlines()
     record = json.loads(line)
     assert started == "started"
-    assert record["over_limit"] is True and record["ok"] is False and record["limit_s"] == 0.5
+    assert record["over_limit"] is True and record["ok"] is False and record["limit_s"] == 2
     assert (record["clients"], record["client"], record["key"]) == (2, 0, "stall")
 
 

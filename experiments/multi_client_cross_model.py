@@ -96,7 +96,11 @@ def trial(root, clients):
             ):
                 raise ValueError(f"unexpected {db.version()} settings: {settings}")
             db.check_plan()
-            yield Session(db, cells.Grader(root, params, golden), observations), db.cx
+            grader = cells.Grader(root, params, golden)
+            # Load the oracle before the start barrier, outside the first request's deadline.
+            if len(grader.corpus.rec) != params["n"]:
+                raise ValueError("unexpected record count in the reference corpus")
+            yield Session(db, grader, observations), db.cx
         finally:
             db.close()
 
@@ -151,7 +155,7 @@ def trial(root, clients):
 def pilot(clients):
     if clients not in driver.COUNTS:
         raise ValueError(f"client count must be one of {driver.COUNTS}")
-    with tempfile.TemporaryDirectory() as temp:
+    with tempfile.TemporaryDirectory(dir="/tmp") as temp:
         result = trial(Path(temp), clients)
     yield result
 

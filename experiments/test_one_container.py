@@ -444,12 +444,28 @@ def test_the_scope_is_read_before_the_server_stops(monkeypatch, tmp_path):
 
     class Engine:
         klass, name = "in-process", "fake"
-        open = lambda self, *a: None
-        version = lambda self: "0"
-        settings = run_stats = lambda self: {}
-        settings_ok = lambda self: (True, {})
-        declares_durability = is_syntax_error = lambda self, *a: False
-        close = lambda self: closed.append(1)
+
+        def open(self, *a):
+            pass
+
+        def version(self):
+            return "0"
+
+        def settings(self):
+            return {}
+
+        run_stats = settings
+
+        def settings_ok(self):
+            return True, {}
+
+        def declares_durability(self, *a):
+            return False
+
+        is_syntax_error = declares_durability
+
+        def close(self):
+            closed.append(1)
 
     monkeypatch.setattr(table_cells.memory_peak, "own_scope_use", lambda: {"scope_cpu_s": 2.0 if closed else 1.0})
     cell = {"backend": "x", "lane": "t", "scale": "s", "workload": "w", "durability_class": "bounded"}

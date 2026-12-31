@@ -47,8 +47,14 @@ def solo_stats(rows):
             return statistics.median(v) if v else default
 
         wall = med("wall_s", 1.0)
-        io = med("io_blocks") * 512 / 1048576 + med("server_io_read_mib") + med("server_io_write_mib")
-        cpu = med("cpu_s") + med("server_cpu_s")
+        # a server inside the driver's scope (`scoped_server`, #1112) has no `server_*` figures and `cpu_s` and `io_blocks` are the driver's alone: the
+        # scope's own figures cover both
+        if any(r.get("scoped_server") and r.get("scope_cpu_s") is not None for r in rs):
+            io = med("scope_io_read_mib") + med("scope_io_write_mib")
+            cpu = med("scope_cpu_s")
+        else:
+            io = med("io_blocks") * 512 / 1048576 + med("server_io_read_mib") + med("server_io_write_mib")
+            cpu = med("cpu_s") + med("server_cpu_s")
         heat = (
             (med("temp_max_c", None) or 0) - (med("temp_start_c", None) or 0)
             if any(r.get("temp_max_c") is not None for r in rs)

@@ -147,7 +147,9 @@ class Run:
         os.makedirs(os.path.join(ctx["work"], "logs"), exist_ok=True)
         self.out = os.path.join(ctx["work"], "logs", self.run_id + ".out")
         self.err = os.path.join(ctx["work"], "logs", self.run_id + ".err")
-        cmd = ["taskset", "-c", cpus]
+        self.image = one_container.image_for(CLI, cell.get("backend"))
+        # a container is placed by its own cpuset, and not every database's image has `taskset` (#1112)
+        cmd = [] if self.image else ["taskset", "-c", cpus]
         if ctx.get("nice") is not None:
             cmd = ["nice", "-n", str(ctx["nice"])] + cmd
         need = self.extra.get("need_mb")
@@ -155,7 +157,6 @@ class Run:
         limit = sq.cell_limit_mb(need, ceiling) if need else None
         self.limit_mb = limit if self.extra.get("cgroup") else None
         # A test whose database has moved into one container always has its limit: the same one as an embedded test's scope, else the cap (#1112).
-        self.image = one_container.image_for(CLI, cell.get("backend"))
         self.cidfile = None
         if self.image:
             self.limit_mb = limit = int(limit or ceiling)
@@ -268,7 +269,7 @@ class Run:
         row = self._printed(self.out, "ROW")
         if not row or row.get("outcome") != "not checked" or not row.get("pending_check"):
             return
-        cmd = ["taskset", "-c", self.cpus]
+        cmd = [] if self.image else ["taskset", "-c", self.cpus]
         if self.ctx.get("nice") is not None:
             cmd = ["nice", "-n", str(self.ctx["nice"])] + cmd
         if self.image:

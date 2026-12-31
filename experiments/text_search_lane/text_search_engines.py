@@ -48,8 +48,8 @@ import text_search_data as data  # noqa: E402
 import table_engines as tl  # noqa: E402
 import arcadedb_build as ab  # noqa: E402
 import arcadedb_embedded as arc  # noqa: E402  (after `table_engines`, which puts experiments/ on the path)
-import hostjob  # noqa: E402
 import time_limits  # noqa: E402
+import elastic_server  # noqa: E402
 import client_runner  # noqa: E402
 import table_engine_surrealdb as ts  # noqa: E402
 import graph_engine_bolt as gb  # noqa: E402
@@ -1017,12 +1017,11 @@ ES_IMAGE = os.environ.get(
     "docker.elastic.co/elasticsearch/elasticsearch@sha256:ff159fe107068d95a96c377267b193194875e855fd488df289be80da1e8a2d3b",
 )
 ES_INDEX = "docs"
-ES_DATA = "/usr/share/elasticsearch/data"
 ES_BULK_CHUNK, ES_BULK_BYTES, ES_BULK_THREADS = 2000, 15 * 1024 * 1024, 4
 
 
-class TextElasticsearch(TextMixin, tl.Engine):
-    """Elasticsearch: a served engine (a container of the pinned image, the Python client over HTTP), one index of one shard and no replica, BM25 (Lucene).
+class TextElasticsearch(elastic_server.ElasticServer, TextMixin, tl.Engine):
+    """Elasticsearch: a served engine (a child of the driver in the test's one container, the pinned image; the Python client over HTTP), one index of one shard and no replica, BM25 (Lucene).
     Aligned: a custom analyzer, the `pattern` tokenizer splitting on every run of characters that are not letters or digits, then `lowercase` (no stop words, no stemming),
     one field, and the BM25 parameters set to k1 1.2 and b 0.75 on the index. Vendor: the built-in `english` analyzer on two fields `title` and `text`, the default similarity.
     The index is near real time: a document is searchable after the next refresh (1 s by default), which T09 measures; `settle` refreshes outside the clock for the checks
@@ -1032,6 +1031,7 @@ class TextElasticsearch(TextMixin, tl.Engine):
     name = "elasticsearch"
     klass = "served"
     DESIGN_ROW = "elasticsearch"
+    IMAGE = ES_IMAGE
     CLASS_SETTINGS = {
         tl.CLASS_BOUNDED: {"index.translog.durability": "async", "index.translog.sync_interval": "1s"},
         tl.CLASS_STRICT: {"index.translog.durability": "request"},
@@ -1082,64 +1082,13 @@ class TextElasticsearch(TextMixin, tl.Engine):
             props["title"] = props["text"] = {"type": "text", "analyzer": "english"}
         return settings, {"dynamic": False, "properties": props}
 
-    # the container ------------------------------------------------------
-    def _start(self, volume):
+    # the server ----------------------------------------------------------
+    @staticmethod
+    def _client(port):
         from elasticsearch import Elasticsearch
-        import vendor_memory
 
-        cname = f"tl-es-{tl.uuid.uuid4().hex[:10]}"
-        heap = vendor_memory.jvm_heap(self.mem_gb)
-        args = [
-            "docker",
-            "run",
-            *tl.JOB_LABEL,
-            "-d",
-            "--name",
-            cname,
-            "--label",
-            tl.LABEL,
-            "--label",
-            tl.RUN_LABEL,
-            *hostjob.container_cpu_flags(self.cpus),
-            *tl.memory_flags(tl.docker_memory(self.mem_gb)),
-            "-e",
-            "discovery.type=single-node",
-            *(a for k, v in time_limits.ELASTIC_SERVER_ENV.items() for a in ("-e", f"{k}={v}")),
-            "-e",
-            "xpack.security.enabled=false",
-            "-e",
-            "ingest.geoip.downloader.enabled=false",
-            "-e",
-            f"ES_JAVA_OPTS=-Xmx{heap}",
-            "-v",
-            f"{volume}:{ES_DATA}",
-            "-p",
-            "127.0.0.1::9200",
-            ES_IMAGE,
-        ]
-        r = tl.subprocess.run(args, capture_output=True, text=True)
-        if r.returncode:
-            raise RuntimeError("docker run failed: " + r.stderr.strip()[:300])
-        self.cname = cname
-        port = int(tl._sh("docker", "port", cname, "9200/tcp").stdout.split(":")[-1].strip())
-        es = Elasticsearch(
-            f"http://127.0.0.1:{port}", request_timeout=600, max_retries=0, retry_on_timeout=False
-        )  # no retry: a retried request would hide a failure
-        deadline = time.time() + 600
-        while True:
-            try:
-                es.cluster.health(wait_for_status="yellow", timeout="5s")
-                break
-            except Exception:
-                if time.time() > deadline:
-                    raise RuntimeError(
-                        "elasticsearch did not start: "
-                        + tl._sh("docker", "logs", "--tail", "5", cname, check=False).stderr[-300:]
-                    )
-                time.sleep(1)
-        self.port, self.es, self.cx = port, es, es
-        self.jvm_settings = vendor_memory.elasticsearch_heap(es, cname, heap)
-        return es
+        # no retry: a retried request would hide a failure
+        return Elasticsearch(f"http://127.0.0.1:{port}", request_timeout=600, max_retries=0, retry_on_timeout=False)
 
     def client_connect(self, writes):
         from elasticsearch import Elasticsearch
@@ -1155,20 +1104,15 @@ class TextElasticsearch(TextMixin, tl.Engine):
         if self.fresh:
             os.makedirs(run_dir, exist_ok=True)
             self.store_dir = run_dir
-            self.golden_vol = f"tl_es_golden_{tl.uuid.uuid4().hex[:8]}"
-            tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, self.golden_vol)
-            es = self._start(self.golden_vol)
+            self.golden = self.new_golden(run_dir, "tl_es_golden")
+            es = self._start(self.golden)
             settings, mappings = self._index_body(refresh=False)
             es.indices.create(index=ES_INDEX, settings=settings, mappings=mappings)
             # the index is created at the load's class; a fresh engine of another class (the durability step) is set to its own and read back
             if self.durability != bc.BOUNDED:
                 es.indices.put_settings(index=ES_INDEX, settings=dict(self.CLASS_SETTINGS[self.durability]))
             return
-        vol = json.load(open(os.path.join(store, "store.json")))["volume"]
-        self.run_vol = f"tl_es_run_{tl.uuid.uuid4().hex[:10]}"
-        tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, self.run_vol)
-        r = tl.copy_volume(vol, self.run_vol, ES_IMAGE, self.mem_gb, user="root")
-        self.clone_checked(r)
+        self.run_vol = self.clone_store(store, run_dir)
         es = self._start(self.run_vol)
         health = es.options(request_timeout=time_limits.INDEX_WAIT_S + 30).cluster.health(
             index=ES_INDEX, wait_for_status="green", timeout=f"{time_limits.INDEX_WAIT_S}s"
@@ -1186,23 +1130,14 @@ class TextElasticsearch(TextMixin, tl.Engine):
             if self.fresh and self._loaded and self.es is not None:
                 self.es.close()
                 self.es = None
-                tl._sh("docker", "stop", "-t", "120", self.cname)
-                with open(os.path.join(self.store_dir, "store.json"), "w") as fh:
-                    json.dump({"volume": self.golden_vol, "image": ES_IMAGE}, fh)
+                self.stop_server()
+                self.save_store(self.store_dir, self.golden, ES_IMAGE)
                 self._loaded = False
             if self.es is not None:
                 self.es.close()
         finally:
             self.es = self.cx = None
-            if getattr(self, "cname", None):
-                tl.remove_container(self.cname, check=False)
-            if self.run_vol:
-                tl._sh("docker", "volume", "rm", "-f", self.run_vol, check=False)
-
-    run_stats_container = tl.PostgresEngine.run_stats
-
-    def run_stats(self):
-        return {**self.run_stats_container(), **TextMixin.run_stats(self)}
+            self.close_server()
 
     def version(self):
         return "elasticsearch " + self.es.info()["version"]["number"] + " image " + ES_IMAGE.split("@")[-1][:19]

@@ -366,3 +366,42 @@ def test_a_server_in_the_drivers_scope_is_counted_in_the_solo_peak():
             m.setattr(table_analyze, "by_cell", lambda _: groups)
             m.setattr(table_analyze, "valid", lambda r, mode: r)
             assert table_analyze.solo_stats([rows])[0]["rss"] == peak
+
+
+def test_elasticsearch_runs_in_one_container_in_the_two_lanes_that_start_it(monkeypatch):
+    for lane, engines in (("document_lanes", "document_engines"), ("text_search_lane", "text_search_engines")):
+        monkeypatch.syspath_prepend(os.path.join(os.path.dirname(os.path.abspath(__file__)), lane))
+        module = __import__(engines)
+        cli = engines.replace("engines", "cli.py")
+        cls = module.ENGINES["elasticsearch"]
+        assert one_container.image_for(f"/x/{cli}", "elasticsearch") == cls.IMAGE
+        assert cls.server_in_scope and cls.NO_DROP_HELPER
+    assert one_container.image_for("vector_cli.py", "elasticsearch") is None
+
+
+def test_a_scoped_server_s_cpu_and_disk_come_from_the_scope(tmp_path):
+    import table_analyze
+    import memory_peak
+
+    (tmp_path / "proc" / "self").mkdir(parents=True)
+    (tmp_path / "proc" / "self" / "cgroup").write_text("0::/s\n")
+    (tmp_path / "s").mkdir()
+    (tmp_path / "s" / "cpu.stat").write_text("usage_usec 4000000\nuser_usec 1\n")
+    (tmp_path / "s" / "io.stat").write_text("8:0 rbytes=1048576 wbytes=2097152 rios=1\n8:1 rbytes=1048576 wbytes=0\n")
+    use = memory_peak.own_scope_use(str(tmp_path / "proc"), str(tmp_path))
+    assert use == {"scope_cpu_s": 4.0, "scope_io_read_mib": 2.0, "scope_io_write_mib": 2.0}
+    row = {
+        "mode": "solo",
+        "valid": True,
+        "lane": "l",
+        "backend": "b",
+        "workload": "w",
+        "scale": "s",
+        "wall_s": 2.0,
+        "cpu_s": 0.5,
+        "scoped_server": {"pid": 1},
+        "outcome": "answered",
+        "metrics": {"m": 1},
+    }
+    (got,) = table_analyze.solo_stats([{**row, **use}])
+    assert got["cores"] == 2.0 and got["io_rate"] == 2.0

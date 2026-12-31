@@ -71,6 +71,24 @@ def own_peak_mib(proc_root="/proc", cgroup_root=CGROUP_ROOT):
     return _mib(_read(f"{cgroup_root}{cg}/memory.peak")) if cg else None
 
 
+def own_scope_use(proc_root="/proc", cgroup_root=CGROUP_ROOT):
+    """CPU seconds and MiB read and written by every process of the cgroup this one is in, since the cgroup was made. For a test whose database is a child of
+    the driver (#1112), this is what the driver's own `getrusage` misses. {} when it cannot be read."""
+    cg = _cgroup_of("self", proc_root)
+    if not cg:
+        return {}
+    out = {}
+    for ln in (_read(f"{cgroup_root}{cg}/cpu.stat") or "").splitlines():
+        if ln.startswith("usage_usec"):
+            out["scope_cpu_s"] = int(ln.split()[1]) / 1e6
+    io = _read(f"{cgroup_root}{cg}/io.stat")
+    if io is not None:
+        pairs = [kv.partition("=") for ln in io.splitlines() for kv in ln.split()[1:]]
+        out["scope_io_read_mib"] = sum(int(v) for k, _, v in pairs if k == "rbytes") / MIB
+        out["scope_io_write_mib"] = sum(int(v) for k, _, v in pairs if k == "wbytes") / MIB
+    return out
+
+
 SPLIT_KEYS = ("anon", "file", "shmem")
 
 

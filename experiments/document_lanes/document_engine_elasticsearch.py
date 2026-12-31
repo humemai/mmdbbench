@@ -1,11 +1,11 @@
-"""Elasticsearch in the document lanes (D01 to D21 over OpenAlex works). A served engine: a container of the pinned image, one container per run,
+"""Elasticsearch in the document lanes (D01 to D21 over OpenAlex works). A served engine: the server is a child of the driver in the test's one container, which is the pinned image (`elastic_server`, #1112),
 the Python client `elasticsearch` over HTTP. Registered in `document_engines.py` (`ENGINES`, after `DocBase`: import `document_engines`, not this file); this file is the whole class.
 
 What the class does, and why (the same text is in COMPARATORS.md, "Elasticsearch in the document lanes"):
 
   image       the pinned image `docker.elastic.co/elasticsearch/elasticsearch@sha256:ff159fe1...` (server 9.6.0, the pin of the other lanes and of the durability audit),
               single node (`discovery.type=single-node`), `xpack.security.enabled=false` and the GeoIP downloader off (harness plumbing, as in PROTOCOL.md section 7).
-  memory      `--memory` = `--memory-swap` = the cell's cap. Set only the common maximum heap (`vendor_memory.jvm_heap`).
+  memory      one ceiling for the driver and the server: `--memory` = `--memory-swap` = the test's limit. Set only the common maximum heap (`vendor_memory.jvm_heap`).
               Single-node Elasticsearch warns about possible resize pauses. See docs/methodology.md.
   index       one index `works`, one primary shard, no replica (a one-node cluster can place none), `dynamic: false` and an explicit mapping of the fields the
               queries use: `id`, `type`, `ids.doi`, `open_access.oa_status`, `topics.id` as `keyword`; `publication_year` as `integer`; `cited_by_count` as `long`.
@@ -14,7 +14,7 @@ What the class does, and why (the same text is in COMPARATORS.md, "Elasticsearch
               registered predicates": Elasticsearch indexes by mapping, and an unmapped field is not searchable.
   load        the bulk API through the client's `parallel_bulk` helper (Elastic's documented bulk-load path), 2,000 works or 15 MiB per request, 4 threads, the
               documents sent as the parse of each published record (the server refuses a repeated key: the last value wins); refresh off during the load (`refresh_interval: -1`, the documented bulk-load setting), then one refresh,
-              one force-merge into one segment and one flush before the container is stopped. The force-merge is the settle step this harness gives Elasticsearch
+              one force-merge into one segment and one flush before the server is stopped. The force-merge is the settle step this harness gives Elasticsearch
               on every lane (FAIRNESS.md, vendor settle steps); Elastic advises it for an index that is no longer written, and the timed cells write only a few
               thousand works onto the merged index.
   forms       one native form per workload, found in the Query DSL and the document APIs:
@@ -42,10 +42,8 @@ import json
 import os
 
 import re
-import subprocess
 import sys
 import time
-import uuid
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path:
@@ -55,8 +53,8 @@ import document_data as data  # noqa: E402
 import document_engines as de  # noqa: E402  (a partly loaded module here: `document_engines` imports this file after it defines DocBase)
 import memory_peak  # noqa: E402
 import table_engines as tl  # noqa: E402
-import hostjob  # noqa: E402  (after `table_engines`, which puts experiments/ on the path)
 import vendor_memory  # noqa: E402
+import elastic_server  # noqa: E402
 import time_limits  # noqa: E402
 
 # server 9.6.0 by digest, the pin of the sparse and dense lanes (COMPARATORS.md)
@@ -67,7 +65,6 @@ ES_IMAGE = os.environ.get(
 INDEX_WAIT_S = time_limits.INDEX_WAIT_S
 INDEX = "works"
 LOOKUP = "works_lookup_d16"
-DATA_PATH = "/usr/share/elasticsearch/data"
 BULK_CHUNK, BULK_BYTES, BULK_THREADS = 2000, 15 * 1024 * 1024, 4
 
 MAPPING = {
@@ -220,7 +217,7 @@ def heap_of(mem_gb):
     return vendor_memory.jvm_heap(mem_gb)
 
 
-class DocElasticsearch(de.DocBase, tl.Engine):
+class DocElasticsearch(elastic_server.ElasticServer, de.DocBase, tl.Engine):
     name = "elasticsearch"
     klass = "served"
     has_txn = False
@@ -233,7 +230,7 @@ class DocElasticsearch(de.DocBase, tl.Engine):
         tl.CLASS_BOUNDED: {"index.translog.durability": "async", "index.translog.sync_interval": "1s"},
         tl.CLASS_STRICT: {"index.translog.durability": "request"},
     }
-    run_stats = tl.PostgresEngine.run_stats  # the container's cgroup counters (reads `self.cname`)
+    IMAGE = ES_IMAGE
 
     def index_plan(self):
         return [
@@ -257,77 +254,17 @@ class DocElasticsearch(de.DocBase, tl.Engine):
         # no retries: a retried request would hide a failure inside the clock
         return Elasticsearch(f"http://127.0.0.1:{port}", request_timeout=600, max_retries=0, retry_on_timeout=False)
 
-    def _start(self, volume):
-        cname = f"tl-es-{uuid.uuid4().hex[:10]}"
-        heap = self.heap()
-        args = [
-            "docker",
-            "run",
-            *tl.JOB_LABEL,
-            "-d",
-            "--name",
-            cname,
-            "--label",
-            tl.LABEL,
-            "--label",
-            tl.RUN_LABEL,
-            *hostjob.container_cpu_flags(self.cpus),
-            *tl.memory_flags(tl.docker_memory(self.mem_gb)),
-            "-e",
-            "discovery.type=single-node",
-            *(a for k, v in time_limits.ELASTIC_SERVER_ENV.items() for a in ("-e", f"{k}={v}")),
-            "-e",
-            "xpack.security.enabled=false",
-            "-e",
-            "ingest.geoip.downloader.enabled=false",
-            "-e",
-            f"ES_JAVA_OPTS=-Xmx{heap}",
-            "-v",
-            f"{volume}:{DATA_PATH}",
-            "-p",
-            "127.0.0.1::9200",
-            ES_IMAGE,
-        ]
-        r = subprocess.run(args, capture_output=True, text=True)
-        if r.returncode:
-            raise RuntimeError("docker run failed: " + r.stderr.strip()[:300])
-        self.cname = cname
-        port = int(tl._sh("docker", "port", cname, "9200/tcp").stdout.split(":")[-1].strip())
-        es = self._client(port)
-        deadline = time.time() + 600
-        while True:
-            try:
-                es.cluster.health(wait_for_status="yellow", timeout="5s")
-                break
-            except Exception:
-                if time.time() > deadline:
-                    raise RuntimeError(
-                        "elasticsearch did not start: "
-                        + tl._sh("docker", "logs", "--tail", "5", cname, check=False).stderr[-300:]
-                    )
-                time.sleep(1)
-        self.port, self.es, self.cx = port, es, es
-        self.jvm_settings = vendor_memory.elasticsearch_heap(es, cname, heap)
-        return es
-
-    def _stop_container(self):
-        """A clean stop (the engine flushes), then removal; harmless when no container was started."""
-        if getattr(self, "cname", None):
-            tl._sh("docker", "stop", "-t", "120", self.cname, check=False)
-            tl.remove_container(self.cname, check=False)
-
     # ------------------------------------------------------------ load and open
     def load(self, data_dir, store):
         from elasticsearch import helpers
 
         os.makedirs(store, exist_ok=True)
-        vol = f"tl_es_golden_{uuid.uuid4().hex[:8]}"
-        tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, vol)
+        golden = self.new_golden(store, "tl_es_golden")
         t0 = time.time()
         memory_peak.stage("data")
         es = None
         try:
-            es = self._start(vol)
+            es = self._start(golden)
             es.indices.create(index=INDEX, settings=LOAD_SETTINGS, mappings=MAPPING)
             n = 0
 
@@ -387,30 +324,25 @@ class DocElasticsearch(de.DocBase, tl.Engine):
                     "size_in_bytes"
                 ]
             )
-        finally:  # a failed load must not leave its container running
+        finally:  # a failed load must not leave its server running
             self.es = None
             try:
                 if es is not None:
                     es.close()
             finally:
-                self._stop_container()
-        with open(os.path.join(store, "store.json"), "w") as fh:
-            json.dump({"volume": vol, "image": ES_IMAGE}, fh)
+                self.stop_server()
+        self.save_store(store, golden, ES_IMAGE)
         return {
             "build_s": time.time() - t0,
             "rows": {"works": n},
-            "volume": vol,
+            **self.golden_info(golden),
             "store_apparent_bytes": size,
             "indexes": self.index_plan(),
             "ingest_path": f"`parallel_bulk` helper (the `_bulk` API), {BULK_THREADS} threads, {BULK_CHUNK} works or 15 MiB per request, refresh off during the load, then refresh, force-merge to one segment and flush",
         }
 
     def open(self, store, run_dir, writable):
-        vol = json.load(open(os.path.join(store, "store.json")))["volume"]
-        self.run_vol = f"tl_es_run_{uuid.uuid4().hex[:10]}"
-        tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, self.run_vol)
-        r = tl.copy_volume(vol, self.run_vol, ES_IMAGE, self.mem_gb, user="root")
-        self.clone_checked(r)
+        self.run_vol = self.clone_store(store, run_dir)
         es = self._start(self.run_vol)
         health = es.options(request_timeout=time_limits.INDEX_WAIT_S + 30).cluster.health(
             index=f"{INDEX},{LOOKUP}", wait_for_status="green", timeout=f"{time_limits.INDEX_WAIT_S}s"
@@ -437,10 +369,7 @@ class DocElasticsearch(de.DocBase, tl.Engine):
                 self.es.close()
         finally:
             self.es = self.cx = None
-            if getattr(self, "cname", None):
-                tl.remove_container(self.cname, check=False)
-            if getattr(self, "run_vol", None):
-                tl._sh("docker", "volume", "rm", "-f", self.run_vol, check=False)
+            self.close_server()
 
     def version(self):
         return "elasticsearch " + self.es.info()["version"]["number"] + " image " + ES_IMAGE.split("@")[-1][:19]

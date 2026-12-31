@@ -7,6 +7,7 @@ The pilots (`shared_pilot.py`) take their flags and mounts from here too.
 The container shares the host's PID and cgroup namespaces: a process has one PID inside and outside (the foreign-load covariates and the driver's process walks keep
 working), and `cell_budget.check_driver` reads the container's own scope as it reads an embedded test's."""
 
+import importlib
 import json
 import os
 from pathlib import Path
@@ -25,6 +26,10 @@ ID_FILE_ENV = "MMDB_CONTAINER_ID_FILE"  # set in the container: the file `docker
 FORWARDED = re.compile(r"^(MMDB_|HUMEMOPS_JOB$|HUMEMDB|TABLELANES_|[A-Z]*LANE[A-Z]*_|KV_|PYTHON|OMP_|OPENBLAS_|MKL_)")
 # The lane CLIs whose PostgreSQL tests run in one container. They share `table_engines.PostgresEngine`.
 KILL_TIMEOUT_S = 30
+ELASTIC_CLIS = {
+    "document_cli.py": "document_engines",
+    "text_search_cli.py": "text_search_engines",
+}  # each has its own image override
 POSTGRES_CLIS = ("table_cli.py", "document_cli.py", "time_series_cli.py", "text_search_cli.py")
 
 
@@ -34,6 +39,9 @@ def image_for(cli, backend):
         import table_engines
 
         return table_engines.PG_IMAGE
+    if backend == "elasticsearch" and os.path.basename(cli or "") in ELASTIC_CLIS:
+        engines = importlib.import_module(ELASTIC_CLIS[os.path.basename(cli)])
+        return engines.ENGINES[backend].IMAGE
     return None
 
 

@@ -1064,6 +1064,8 @@ def run_envelope(
             "claim_cpus": claim_cpus,
         }
     )
+    if row.get("scoped_server"):  # the server is in no figure of this process: take the whole scope's
+        row.update(memory_peak.own_scope_use())
     row.setdefault("valid", True)
     emit(row, hard=False)
     return row

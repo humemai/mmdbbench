@@ -284,13 +284,16 @@ def test_every_embedded_arcadedb_start_gets_the_query_limit(build, monkeypatch):
         )
 
 
-def test_every_elasticsearch_server_the_harness_starts_fails_a_partial_answer():
+def test_every_elasticsearch_server_the_harness_starts_fails_a_partial_answer(monkeypatch):
     """Elasticsearch's own default answers with a part of the result when a shard fails."""
+    monkeypatch.syspath_prepend(os.path.join(os.path.dirname(os.path.abspath(__file__)), "table_lanes"))
     assert time_limits.ELASTIC_SERVER_ENV == {"search.default_allow_partial_results": "false"}
     found = {name for name, text in STARTS.items() if '"discovery.type=single-node"' in text}
-    assert found == {"document_lanes/document_engine_elasticsearch.py", "text_search_lane/text_search_engines.py"}
-    for name in found:
-        assert "time_limits.ELASTIC_SERVER_ENV.items()" in STARTS[name], name
+    # the one server of the two lanes (`elastic_server`) takes them into its `-E` options
+    assert found == set()
+    import elastic_server
+
+    assert "-Esearch.default_allow_partial_results=false" in elastic_server.command("/d", "1g", "/l")
 
 
 def test_a_cut_arcadedb_answer_is_never_taken_for_the_answer():

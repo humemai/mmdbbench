@@ -367,11 +367,10 @@ class DocPostgres(DocBase, tl.PostgresEngine):
 
     def load(self, data_dir, store):
         os.makedirs(store, exist_ok=True)
-        vol = f"tl_pg_golden_{tl.uuid.uuid4().hex[:8]}"
-        tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, vol)
+        golden = self.new_golden(store, "tl_pg_golden")
         t0 = time.time()
         memory_peak.stage("data")
-        cx = self._start(vol, None)
+        cx = self._start(golden, None)
         cx.execute(f"CREATE DATABASE {self.DBNAME}")
         cx.close()
         cx = self.psycopg.connect(
@@ -380,14 +379,13 @@ class DocPostgres(DocBase, tl.PostgresEngine):
         n = self.load_rows(cx, ((i, raw.decode("utf-8")) for i, _, raw in data.iter_docs(self.load_files(data_dir))))
         memory_peak.stage("check")
         cx.close()
-        tl._sh("docker", "stop", "-t", "120", self.cname)
-        tl.remove_container(self.cname, check=True)
+        self.stop_server()
         with open(os.path.join(store, "store.json"), "w") as fh:
-            json.dump({"volume": vol, "image": tl.PG_IMAGE}, fh)
+            json.dump({**self.golden_meta(golden), "image": tl.PG_IMAGE}, fh)
         return {
             "build_s": time.time() - t0,
             "rows": {"works": n},
-            "volume": vol,
+            **self.golden_info(golden),
             "indexes": self.index_plan(),
             "ingest_path": "`COPY FROM STDIN` (PostgreSQL's documented bulk-load path), then `VACUUM (ANALYZE)` inside the load time",
         }

@@ -15,8 +15,10 @@ import copy
 import os
 from pathlib import Path
 import signal
+import shutil
 import subprocess
 import sys
+import tempfile
 import time
 import uuid
 
@@ -28,8 +30,10 @@ if EXPERIMENTS not in sys.path:
     sys.path.insert(0, EXPERIMENTS)
 
 import bounded_class as bc  # noqa: E402
+import cell_budget  # noqa: E402
 import client_runner  # noqa: E402
 import memory_peak  # noqa: E402
+import one_container  # noqa: E402
 import pagecache  # noqa: E402  the page-cache drop of the store a run starts from (T6)
 import hostjob  # noqa: E402
 import time_limits  # noqa: E402
@@ -42,6 +46,8 @@ PG_IMAGE = os.environ.get(
     "TABLELANES_PG_IMAGE", "postgres@sha256:3fb624f672a1cb628d0bdc0f533cffad31345421eedf16ab1f85ed1ea0d07d2e"
 )
 PG_TABLE_SHM_BYTES = 1 << 30
+PG_PORT = 5432  # the server's port inside the test's own network
+PG_DATA = "pgdata"  # the data directory's name in a store folder and in a run folder
 MEM_LIMIT_ENV = "TABLELANES_MEM_LIMIT_MB"
 
 
@@ -715,12 +721,61 @@ def pg_memory_flags(mem_gb):
     return ("-c", f"shared_buffers={pg_size(sb)}", "-c", f"effective_cache_size={pg_size(ec)}")
 
 
+class VolumeStore:
+    """For a PostgreSQL-based class whose server still runs in a container of its own (`_start` runs `docker run` and sets `cname`): its data is in Docker volumes."""
+
+    server_in_scope = False
+
+    def new_golden(self, store, prefix):
+        return self._new_volume(prefix)
+
+    def new_run(self, run_dir, prefix):
+        return self._new_volume(prefix)
+
+    @staticmethod
+    def _new_volume(prefix):
+        vol = f"{prefix}_{uuid.uuid4().hex[:10]}"
+        _sh("docker", "volume", "create", "--label", RUN_LABEL, vol)
+        return vol
+
+    def golden_meta(self, golden):
+        return {"volume": golden}
+
+    def golden_info(self, golden):
+        return {"volume": golden}
+
+    def clone_store(self, store, run_dir):
+        image = getattr(self, "IMAGE", None) or PG_IMAGE
+        golden = check_store_image(store, image)["volume"]
+        self.run_vol = self._new_volume("tl_pg_run")
+        r = copy_volume(golden, self.run_vol, image, self.mem_gb)
+        self.clone_checked(r)
+        return self.run_vol
+
+    def stop_server(self):
+        if getattr(self, "cname", None):
+            _sh("docker", "stop", "-t", "120", self.cname)
+            remove_container(self.cname, check=True)
+            self.cname = None
+
+    def close_server(self):
+        if getattr(self, "cname", None):
+            if self.keep_store:  # a clean stop: a killed server loses the commits it has not flushed
+                _sh("docker", "stop", "-t", "600", self.cname, check=False)
+            remove_container(self.cname, check=False)
+        if getattr(self, "run_vol", None) and not self.keep_store:
+            _sh("docker", "volume", "rm", "-f", self.run_vol, check=False)
+
+
 class PostgresEngine(Engine):
     name = "postgresql"
     TPCC = True
     DBNAME = DB
     klass = "served"
     ph = "%s"
+    # The server is a child of the driver, inside the test's one container (`one_container`, #1112): one budget, no container of its own.
+    server_in_scope = True
+    server = server_member = None
     STORED_TYPES = "money `DECIMAL(15,2)` (TPC-C rates `DECIMAL(6,4)`), dates `DATE`, time stamps `TIMESTAMP`"
     VALUES = {**tpch.EXACT, "date": str}  # money `Decimal`; the driver casts an update file's ISO date
     TYPES = {
@@ -748,40 +803,54 @@ class PostgresEngine(Engine):
     def memory_flags(self):
         return pg_memory_flags(self.mem_gb)
 
-    def _start(self, volume, data_dir=None, flags=()):
-        cname = f"tl-pg-{uuid.uuid4().hex[:10]}"
-        args = [
-            "docker",
-            "run",
-            *JOB_LABEL,
-            "-d",
-            "--name",
-            cname,
-            "--label",
-            LABEL,
-            "--label",
-            RUN_LABEL,
-            *hostjob.container_cpu_flags(self.cpus),
-            *memory_flags(docker_memory(self.mem_gb)),
-            "--shm-size",
-            str(PG_TABLE_SHM_BYTES),
-            "-e",
-            "POSTGRES_PASSWORD=bench",
-            "-v",
-            f"{volume}:/var/lib/postgresql",
-            "-p",
-            "127.0.0.1::5432",
-        ]
-        if data_dir:
-            args += ["-v", f"{data_dir}:/data:ro"]
-        args += [PG_IMAGE, "postgres", *self.memory_flags(), *flags]
-        # the name is recorded before the container exists, so close() removes it however `docker run -d` ends
-        self.cname = cname
-        with term_deferred():
-            r = subprocess.run(args, capture_output=True, text=True)
-        if r.returncode:
-            raise RuntimeError("docker run failed: " + r.stderr.strip()[:300])
-        port = _sh("docker", "port", cname, "5432/tcp").stdout.split(":")[-1].strip()
+    # Where a data directory lives. A class whose server still runs in a container of its own overrides these with volumes (`VolumeStore`).
+    def new_golden(self, store, prefix):
+        """The empty data directory (or volume) a load fills, and the mark of it in `store.json`."""
+        return self._new_data(store)
+
+    def new_run(self, run_dir, prefix):
+        return self._new_data(run_dir)
+
+    @staticmethod
+    def _new_data(folder):
+        path = os.path.join(os.path.abspath(folder), PG_DATA)
+        os.makedirs(path, mode=0o700)
+        return path
+
+    def golden_meta(self, golden):
+        return {"data": PG_DATA}
+
+    def golden_info(self, golden):
+        return {}  # the data is in the store folder, so its bytes are counted there
+
+    def clone_store(self, store, run_dir):
+        """A copy of the loaded data directory for one run, out of the page cache before the server starts on it (T6)."""
+        meta = check_store_image(store, getattr(self, "IMAGE", None) or PG_IMAGE)
+        if "data" not in meta:
+            raise RuntimeError(f"the store {store} is a Docker volume of an earlier harness: reload the store")
+        run = os.path.join(os.path.abspath(run_dir), PG_DATA)
+        pagecache.copytree(os.path.join(store, meta["data"]), run)
+        return run
+
+    def _start(self, data, data_dir=None, flags=()):
+        """Start `postgres` on the data directory `data` as a child of this process, and return a connection to its `postgres` database. The image's own entry
+        point initializes an empty directory first. `data_dir` is where the input files are: the server reads them at that path."""
+        if not one_container.inside():
+            raise RuntimeError(
+                "a PostgreSQL server of this lane starts inside the test's one container (`one_container`)"
+            )
+        argv = ["docker-entrypoint.sh", "postgres", "-c", "listen_addresses=127.0.0.1", *self.memory_flags(), *flags]
+        self.server_log = os.path.join(
+            tempfile.gettempdir(), "postgres.log"
+        )  # the container's own /tmp, outside the store
+        with open(self.server_log, "ab") as log:
+            self.server = subprocess.Popen(
+                argv,
+                env=dict(os.environ, PGDATA=data, POSTGRES_PASSWORD="bench"),
+                stdin=subprocess.DEVNULL,
+                stdout=log,
+                stderr=log,
+            )
         import psycopg
 
         self.psycopg = psycopg
@@ -790,7 +859,7 @@ class PostgresEngine(Engine):
             try:
                 cx = psycopg.connect(
                     host="127.0.0.1",
-                    port=int(port),
+                    port=PG_PORT,
                     user="postgres",
                     password="bench",
                     dbname="postgres",
@@ -799,14 +868,20 @@ class PostgresEngine(Engine):
                 )
                 break
             except Exception:
-                if time.time() > deadline:
-                    raise RuntimeError(
-                        "postgres did not start: "
-                        + _sh("docker", "logs", "--tail", "5", cname, check=False).stderr[-300:]
-                    )
+                if self.server.poll() is not None or time.time() > deadline:
+                    with open(self.server_log, "rb") as fh:
+                        tail = fh.read()[-300:].decode(errors="replace")
+                    raise RuntimeError("postgres did not start: " + tail)
                 time.sleep(0.5)
-        self.port = int(port)
+        self.port = PG_PORT
+        self.server_member = cell_budget.scoped_pair(self.server.pid)["server"]
         return cx
+
+    def stop_server(self):
+        """A clean stop (SIGINT, PostgreSQL's fast shutdown): a killed server loses the commits it has not flushed."""
+        server, self.server = self.server, None
+        if server and not one_container.stop_server(server, signal.SIGINT):
+            raise RuntimeError("postgres did not stop: it was killed")
 
     @staticmethod
     def finish_load(cx):
@@ -820,11 +895,10 @@ class PostgresEngine(Engine):
 
     def load(self, data_dir, store):
         os.makedirs(store, exist_ok=True)
-        vol = f"tl_pg_golden_{uuid.uuid4().hex[:8]}"
-        _sh("docker", "volume", "create", "--label", RUN_LABEL, vol)
+        golden = self.new_golden(store, "tl_pg_golden")
         t0 = time.time()
         memory_peak.stage("data")
-        cx = self._start(vol, data_dir)
+        cx = self._start(golden, data_dir)
         cx.execute(f"CREATE DATABASE {self.DBNAME}")
         cx.close()
         import psycopg
@@ -832,31 +906,32 @@ class PostgresEngine(Engine):
         cx = psycopg.connect(
             host="127.0.0.1", port=self.port, user="postgres", password="bench", dbname=self.DBNAME, autocommit=True
         )
-        counts = self.load_tables(cx)
+        counts = self.load_tables(cx, data_dir)
         cx.close()
-        _sh("docker", "stop", "-t", "120", self.cname)
-        remove_container(self.cname, check=True)
+        self.stop_server()
         import json
 
         with open(os.path.join(store, "store.json"), "w") as fh:
-            json.dump({"volume": vol, "image": PG_IMAGE}, fh)
+            json.dump({**self.golden_meta(golden), "image": PG_IMAGE}, fh)
         return {
             "build_s": time.time() - t0,
             "rows": counts,
-            "volume": vol,
+            **self.golden_info(golden),
             "ingest_path": f"`{'COPY ... FROM PROGRAM' if self.schema is tpch else 'COPY ... FROM'}` (PostgreSQL's documented bulk-load path), server flags as shipped for the load",
         }
 
-    def load_tables(self, cx):
-        """Load the read-only /data mount into an empty database on an existing server."""
+    def load_tables(self, cx, data_dir="/data"):
+        """Load the input files of `data_dir`, as the server sees it, into an empty database on an existing server."""
         counts = {}
         for t in self.schema.LOAD_ORDER:
             cols = self.schema.TABLES[t]
             cx.execute(f"CREATE TABLE {t} ({', '.join(f'{c} {self.TYPES[k]}' for c, k in cols)})")
             if self.schema is tpch:
-                cx.execute(f"COPY {t} FROM PROGRAM $$sed 's/|$//' /data/{t}.tbl$$ WITH (FORMAT text, DELIMITER '|')")
+                cx.execute(
+                    f"COPY {t} FROM PROGRAM $$sed 's/|$//' '{data_dir}/{t}.tbl'$$ WITH (FORMAT text, DELIMITER '|')"
+                )
             else:  # TPC-C: no trailing delimiter, NULL is the empty field
-                cx.execute(f"COPY {t} FROM '/data/{t}.tbl' WITH (FORMAT text, DELIMITER '|', NULL '')")
+                cx.execute(f"COPY {t} FROM '{data_dir}/{t}.tbl' WITH (FORMAT text, DELIMITER '|', NULL '')")
             counts[t] = memory_peak.aside("check", lambda: cx.execute(f"SELECT count(*) FROM {t}").fetchone())[0]
         memory_peak.stage("index")
         for t, cols, uniq in self.schema.INDEXES:
@@ -869,11 +944,7 @@ class PostgresEngine(Engine):
         return counts
 
     def open(self, store, run_dir, writable):
-        vol = check_store_image(store, getattr(self, "IMAGE", None) or PG_IMAGE)["volume"]
-        self.run_vol = f"tl_pg_run_{uuid.uuid4().hex[:10]}"
-        _sh("docker", "volume", "create", "--label", RUN_LABEL, self.run_vol)
-        r = copy_volume(vol, self.run_vol, PG_IMAGE, self.mem_gb)
-        self.clone_checked(r)
+        self.run_vol = self.clone_store(store, run_dir)
         self._serve()
 
     def reopen(self, run_dir, run_vol):
@@ -907,7 +978,11 @@ class PostgresEngine(Engine):
         return isinstance(exc, (e.SerializationFailure, e.DeadlockDetected))
 
     def run_stats(self):
-        """Peak memory, CPU time and bytes moved of the server container, from its cgroup (best effort)."""
+        """Peak memory, CPU time and bytes moved of the server container, from its cgroup (best effort). A server inside the test's one container has no figures
+        of its own: the run's are the whole test's. Only a kernel out-of-memory kill in that container is reported."""
+        if getattr(self, "server_in_scope", False):
+            kills = memory_peak.oom_kill_count()
+            return {"server_oom_killed": kills > 0} if kills is not None else {}
         out = {}
         try:
             cid = _sh("docker", "inspect", "-f", "{{.Id}}", self.cname).stdout.strip()
@@ -945,12 +1020,14 @@ class PostgresEngine(Engine):
                 self.cx.close()
         finally:
             self.cx = None
-            if getattr(self, "cname", None):
-                if self.keep_store:  # a clean stop: a killed server loses the commits it has not flushed
-                    _sh("docker", "stop", "-t", "600", self.cname, check=False)
-                remove_container(self.cname, check=False)
+            self.close_server()
+
+    def close_server(self):
+        try:
+            self.stop_server()
+        finally:
             if getattr(self, "run_vol", None) and not self.keep_store:
-                _sh("docker", "volume", "rm", "-f", self.run_vol, check=False)
+                shutil.rmtree(self.run_vol, ignore_errors=True)
 
     def version(self):
         return (

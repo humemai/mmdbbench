@@ -446,7 +446,7 @@ class CmSQLite(CmBase, tl.SQLiteEngine):
 PGVECTOR_IMAGE = "pgvector/pgvector@sha256:c71e395d8274c161cbf7007138594676f3821bcab233632d51183cc996e63c40"  # 1.0.0-pg19, the image of the vector lane
 
 
-class CmPostgres(EffortMixin, CmBase, tl.PostgresEngine):
+class CmPostgres(EffortMixin, CmBase, tl.VolumeStore, tl.PostgresEngine):
     """PostgreSQL 19 with pgvector 1.0.0 in a container pinned by digest (the image of the vector lane), one database, three plain tables and an HNSW index on the vectors at the
     extension's defaults (`vector_ip_ops`, m 16, ef_construction 64; the search effort `hnsw.ef_search` is chosen per operation by `qualify`, cross_model_effort), through psycopg in autocommit with explicit transactions. The vector step is the documented
     index form, `ORDER BY v <#> q LIMIT 10`, so it is approximate and its recall is measured against the exact top-10; for the filtered cell the documented answer to a filter that

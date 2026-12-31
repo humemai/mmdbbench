@@ -22,6 +22,7 @@ import time
 sys.path.insert(
     0, os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 )  # experiments/: shared_queue.py (stdlib only)
+import one_container  # noqa: E402
 import memory_peak  # noqa: E402
 import pagecache  # noqa: E402
 import time_limits  # noqa: E402
@@ -555,7 +556,15 @@ def run_step(a, argv=None):
     """Run the command of a lane CLI (`a.f(a)`). Run as a script (`argv` None), an untimed step is started again inside its own scope with the limit `--mem-gb`,
     and `step_<command>_<engine>....json` in the work folder records the limit, whether it was enforced, the peak of the scope, and the outcome of a step that was
     killed. Where no scope can be created the step runs here, and the record says so."""
-    if argv is not None or a.cmd not in UNTIMED_STEPS:
+    if argv is not None:
+        return a.f(a)
+    # A database that has moved into one container runs every command that opens it there, at the step's limit (#1112).
+    image = one_container.image_for(sys.argv[0], getattr(a, "backend", None))
+    if image and not one_container.inside():
+        return _start_in_scope(a, int(a.mem_gb * 1024), image)
+    if one_container.inside():
+        one_container.adopt()
+    if a.cmd not in UNTIMED_STEPS:
         return a.f(a)
     if STEP_LIMIT_ENV not in os.environ:
         limit = int(a.mem_gb * 1024)
@@ -577,8 +586,48 @@ def _exit_code(code):
     return code if code >= 0 else 128 - code  # a shell's 128 + signal
 
 
-def _start_in_scope(a, limit):
-    """The outer process: start this command again in the step's scope, pass a stop on to it, wait, and write the record when the inner one could not."""
+def _step_container(a, limit, image, cidfile):
+    """The command and environment of a step as the one container of its test (`one_container`)."""
+    import table_engines as engines
+    from shared_queue import format_cpus
+
+    cpus = format_cpus(sorted(os.sched_getaffinity(0)))
+    env = {**os.environ, STEP_LIMIT_ENV: str(limit), "TABLELANES_MEM_LIMIT_MB": str(limit)}
+    ro = [p for p in (getattr(a, "data_root", None),) if p and os.path.isdir(p)]
+    if getattr(a, "manifest", None):
+        ro.append(os.path.dirname(os.path.abspath(a.manifest)))
+    os.makedirs(a.work, exist_ok=True)
+    cmd = one_container.command(
+        [sys.executable, *sys.orig_argv[1:]],
+        image=image,
+        cidfile=cidfile,
+        cpus=cpus,
+        cores=hostjob.cell_cores(),
+        memory_mib=limit,
+        python=sys.executable,
+        env=env,
+        rw=[a.work],
+        ro=ro,
+        labels=(engines.LABEL, engines.RUN_LABEL),
+        shm_bytes=engines.PG_TABLE_SHM_BYTES,
+    )
+    return cmd, env
+
+
+def _end_step_container(cidfile):
+    """Remove the step's container; True when the kernel had killed a process of it for memory."""
+    cid = one_container.container_id(cidfile)
+    if not cid:
+        return False
+    state = subprocess.run(["docker", "inspect", "-f", "{{.State.OOMKilled}}", cid], capture_output=True, text=True)
+    subprocess.run(["docker", "rm", "-f", "-v", cid], capture_output=True)
+    os.remove(cidfile)
+    return state.stdout.strip() == "true"
+
+
+def _start_in_scope(a, limit, image=None):
+    """The outer process: start this command again in the step's scope (or, with `image`, in the step's container), pass a stop on to it, wait, and write the
+    record when the inner one could not."""
     path = step_record_path(a)
     earlier = None
     # an earlier run's record is not this run's; the record of the start that this one goes on from is
@@ -587,20 +636,29 @@ def _start_in_scope(a, limit):
             with open(path) as f:
                 earlier = json.load(f)
         os.remove(path)
-    cmd = step_scope_prefix(limit, f"mmdb-step-{a.cmd}-{os.getpid()}-{time.time_ns()}")
+    if image:
+        cidfile = os.path.abspath(f"{path}.{os.getpid()}.cid")
+        cmd, env = _step_container(a, limit, image, cidfile)
+    else:
+        cmd = step_scope_prefix(limit, f"mmdb-step-{a.cmd}-{os.getpid()}-{time.time_ns()}")
+        cmd += [sys.executable, *sys.orig_argv[1:]]
+        env = {**os.environ, STEP_LIMIT_ENV: str(limit)}
     sys.stdout.flush()
-    proc = subprocess.Popen([*cmd, sys.executable, *sys.orig_argv[1:]], env={**os.environ, STEP_LIMIT_ENV: str(limit)})
+    proc = subprocess.Popen(cmd, env=env)
     old = {n: signal.signal(n, lambda signum, frame: proc.send_signal(signum)) for n in _stop_signals()}
     try:
         code = proc.wait()
     finally:
         for n, handler in old.items():
             signal.signal(n, handler)
-    if not os.path.exists(
+        oom = _end_step_container(cidfile) if image else False
+    if image and code == 128 + signal.SIGKILL:  # `docker run` reports a kill as a shell does
+        code = -signal.SIGKILL
+    if (a.cmd in UNTIMED_STEPS) and not os.path.exists(
         path
-    ):  # it died without writing: the scope is gone with its kill count, so a kill has no evidence
+    ):  # it died without writing: a scope is gone with its kill count, so only a container keeps evidence of a kill
         outcome = stopped_outcome(killed=False, fallback="killed") if code == -signal.SIGKILL else None
-        write_step_record(a, _exit_code(code), outcome, limit=limit)
+        write_step_record(a, _exit_code(code), "out of memory" if oom else outcome, limit=limit)
     if earlier:
         _keep_earlier_starts(path, earlier)
     return _exit_code(code)

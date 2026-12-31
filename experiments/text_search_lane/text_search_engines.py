@@ -815,10 +815,9 @@ class TextPostgres(TextMixin, tl.PostgresEngine):
             )  # clone of the loaded volume, started with the class's `synchronous_commit`
         os.makedirs(run_dir, exist_ok=True)
         self.store_dir = run_dir
-        self.golden_vol = f"tl_pg_golden_{tl.uuid.uuid4().hex[:8]}"
-        tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, self.golden_vol)
+        self.golden = self.new_golden(run_dir, "tl_pg_golden")
         cx = self._start(
-            self.golden_vol,
+            self.golden,
             None,
             ("-c", f"synchronous_commit={self.CLASS_SETTINGS[self.durability]['synchronous_commit']}"),
         )
@@ -869,9 +868,9 @@ class TextPostgres(TextMixin, tl.PostgresEngine):
         if self.fresh and self._loaded and self.cx is not None:
             self.cx.close()
             self.cx = None
-            tl._sh("docker", "stop", "-t", "120", self.cname)
+            self.stop_server()
             with open(os.path.join(self.store_dir, self.FILE), "w") as fh:
-                json.dump({"volume": self.golden_vol, "image": tl.PG_IMAGE}, fh)
+                json.dump({**self.golden_meta(self.golden), "image": tl.PG_IMAGE}, fh)
             self._loaded = False
         super().close()
 

@@ -29,11 +29,9 @@ _PROBE = textwrap.dedent("""
         raise SystemExit(143)
     tl.subprocess.run = run
     tl._sh = lambda *a, **k: types.SimpleNamespace(stdout="", stderr="")
-    try:
-        tl.PostgresEngine(cpus="0", mem_gb=1)._start("vol")
-    except SystemExit:
-        pass
-    out["postgres_start"] = seen[0]
+    import one_container
+    one_container.python_paths = lambda python: []
+    out["one_container"] = one_container.command(["python"], image="img", cidfile="/tmp/x.cid", cpus="0", memory_mib=64, cores=1, python="python", env={}, rw=["/tmp/x"])
 
     import lifecycle_served as served
     box = served.ServedContainer("postgresql", {"image": "img", "port": 5432, "mount": "/d", "env": {}, "args": []}, "/tmp/x", "0-3", 4)
@@ -67,7 +65,7 @@ def _has(argv, label):
 def test_under_a_host_job_every_container_the_lane_helpers_build_names_the_job():
     with_job, without = _probe(JOB), _probe(None)
     assert with_job["table_engines"] == LABEL and without["table_engines"] == []
-    for key in ("postgres_start", "lifecycle_served", "vector_start_container"):
+    for key in ("one_container", "lifecycle_served", "vector_start_container"):
         assert _has(with_job[key], LABEL), (key, with_job[key])
         assert not any("humemops.job" in str(a) for a in without[key]), (key, without[key])
         # the one label is the only difference: dropping it gives the argv of a run by hand (the name and the ports differ per call, so compare their shape)

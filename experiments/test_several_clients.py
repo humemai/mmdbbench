@@ -120,6 +120,43 @@ class Varies(Echo):
         return (x, self.seen[x] % 3)
 
 
+class Unbounded(Echo):
+    def op(self, x):
+        self.seen[x] = self.seen.get(x, 0) + 1
+        return (x, self.seen[x])
+
+
+def test_a_read_with_more_answers_than_are_kept_gives_no_figure():
+    with pytest.raises(cr.ClientError, match="could not be checked"):
+        cr.run((make, {"cls": Unbounded}), list(range(2)), [0, 1], "threads", clients=1, run_s=0.2, reads=True)
+    # a write lane checks the state, not the answers
+    cr.run((make, {"cls": Unbounded}), list(range(2)), [0, 1], "threads", clients=1, run_s=0.2)
+
+
+def test_a_repeated_warm_up_variant_takes_one_place(monkeypatch):
+    class Alternates(Echo):
+        """Each operation answers in turn with two orderings; a wrong answer comes once, late in the warm-up, for the last operation."""
+
+        def op(self, x):
+            self.seen[x] = n = self.seen.get(x, 0) + 1
+            return "wrong" if (x, n) == (1, 200) else n % 2
+
+    monkeypatch.setattr(cr, "WARMUP_S", 0.3)
+    r = cr.run((make, {"cls": Alternates}), [0, 1], [], "threads", clients=1, run_s=0.3, reads=True)
+    assert sorted(map(str, (a for i, a in r["warm_answers"] if i == 1))) == ["0", "1", "wrong"]
+
+
+def test_no_measured_read_starts_after_the_window():
+    class Slow(Echo):
+        def op(self, x):
+            time.sleep(0.02)
+            return x
+
+    r = cr.run_reads((make, {"cls": Slow}), list(range(30)), "threads", 1)
+    assert r["warm_ops"] == 30 and 0 < r["ops"] < 30
+    assert {i for i, _ in r["warm_answers"]} == set(range(30))  # the warm-up pass still covers every binding
+
+
 def test_every_distinct_answer_of_an_operation_is_kept():
     r = cr.run((make, {"cls": Varies}), [], list(range(8)), "threads", run_s=0.1, clients=8)
     assert sorted(a for i, a in r["answers"] if i == 2) == [(2, 0), (2, 1), (2, 2)]
@@ -298,7 +335,8 @@ def test_every_text_search_runs_with_several_clients():
 
 
 def test_a_mixed_pass_splits_into_the_one_client_cells_and_the_8_client_cells():
-    """The two parts of a pass (#898): the same cells and rules, the 8-client ones apart, every cell in exactly one part; the A/A control is a one-client cell."""
+    """The two parts of a pass (#898): the same cells and rules, the ones with a client count apart (1 included, one quota for every count), every cell in
+    exactly one part; the A/A control is a cell without a count."""
     import mixed_pass as mp
     import shared_queue as sq
     import table_core as core
@@ -309,6 +347,9 @@ def test_a_mixed_pass_splits_into_the_one_client_cells_and_the_8_client_cells():
     one, many = "a/table/s/point_read@-", "a/table/s/point_read.8clients@-"
     other, others = "b/table/s/point_read@-", "b/table/s/point_read.8clients@-"  # a part needs one cell per worker
     assert not core.is_client_cell(one) and core.is_client_cell(many) and core.is_client_cell(many + core.AA_SUFFIX)
+    for n in cr.CLIENT_COUNTS:
+        cid = f"a/table/s/{cr.with_clients('point_read', n)}@-"
+        assert mp.in_part(cid, "clients") and not mp.in_part(cid, "one"), cid
     assert core.aa_cell({one: {"wall": 9}, many: {"wall": 1}}, [one, many]) == one
 
     class FakeLane:
@@ -454,3 +495,31 @@ def test_a_sqlite_client_of_the_hybrid_store_loads_the_vector_extension(monkeypa
     eng._vec_dim = 4
     eng.client_connect(False)
     assert loaded == [eng]
+
+
+def test_the_hybrid_answers_of_the_clients_are_checked():
+    import text_search_cells as tsc
+
+    b = {"qid": "q1", "terms": ["solar", "panel"], "pool": 3, "k": 2, "rrf_k": 60}
+    bm, vt = ["a", "b"], ["b", "c", "d"]
+    good = {"ids": tsc.data.rrf([bm, vt], 60, 2), "bm25": bm, "vector": vt, "total": None}
+    assert tsc.check_hybrid(b, good) == []
+    for bad in (
+        {**good, "ids": []},
+        {**good, "ids": list(reversed(good["ids"]))},
+        {**good, "vector": [], "ids": tsc.data.rrf([bm, []], 60, 2)},
+        {**good, "bm25": [], "ids": tsc.data.rrf([[], vt], 60, 2)},
+        {**good, "vector": ["b", "b"]},
+    ):
+        assert tsc.check_hybrid(b, bad), bad
+
+    class Exact:
+        def vector_top(self, q, k):
+            raise AssertionError("the answers of the clients are checked, not this connection's")
+
+    import numpy as np
+
+    ids, matrix = ["a", "b"], np.array([[1.0, 0.0], [0.0, 1.0]], dtype=np.float32)
+    binds, qvecs = [{"qid": "q1", "qvec": 0, "pool": 1}], matrix[:1]
+    assert tsc.check_vectors(Exact(), binds, qvecs, ids, matrix, 1, answered={0: [["a"], ["a"]]}) == (True, "")
+    assert tsc.check_vectors(Exact(), binds, qvecs, ids, matrix, 1, answered={0: [["a"], ["b"]]})[0] is False

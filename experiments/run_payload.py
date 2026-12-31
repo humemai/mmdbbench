@@ -755,8 +755,15 @@ def workload_label(lane, workload):
     if lane == "text_search":
         cls, config = text_search_cells.split_workload(workload)
         clients = client_runner.split(workload)[1]
-        count = f", {clients} client{'' if clients == 1 else 's'}" if client_runner.counted(workload) else ""
-        return f"{cls}, {config} configuration{count}"
+        label = f"{cls}, {config} configuration"
+        if client_runner.counted(workload):
+            return f"{label}, {clients} client{'' if clients == 1 else 's'}, timed window"
+        return f"{label}, one query after another" if cls in text_search_cells.QUERY_CLASSES else label
+    if lane == "document":
+        wl, clients = client_runner.split(workload)
+        if client_runner.counted(workload):
+            return f"{wl}, {clients} client{'' if clients == 1 else 's'}, timed window"
+        return f"{wl}, one query after another" if wl in document_cells.OLAP else wl
     return workload
 
 
@@ -849,7 +856,7 @@ def kit_tables(kit, verdict, source, *, one_client=False):
         # The lane schedules also list other client counts. Their unrun verdicts
         # are outside this pass, so they must not suppress the one-client rankings.
         for cid in list(registered):
-            if table_core.is_client_cell(cid):
+            if client_runner.split(registered[cid]["workload"])[1] > 1:
                 cell = found.pop(cid, {})
                 if cell.get("n_valid") or cell.get("n_own_invalid") or cell.get("runs_used") or cell.get("wrong_run"):
                     raise PayloadError(f"{kit}: unexpected multi-client result in a one-client pass: {cid}")
@@ -899,7 +906,7 @@ def kit_tables(kit, verdict, source, *, one_client=False):
 
                 def row(row_label, group):
                     stats = {} if word else figure_stats(lane, cid, cell)
-                    if not word and cell.get("client_mode"):
+                    if cell.get("client_mode"):  # a wrong or over-cap attempt ran that way too
                         stats = {CLIENT_COLUMN: {"text": cell["client_mode"]}, **stats}
                     if lane == "text_search" and not word:
                         cls = text_search_cells.split_workload(c["workload"])[0]
@@ -952,7 +959,7 @@ def kit_tables(kit, verdict, source, *, one_client=False):
                     scale,
                     source,
                     data["arcade"],
-                    [FLAG_COLUMN, *columns],
+                    [FLAG_COLUMN, CLIENT_COLUMN, *columns],
                 ),
                 size_table(*figures, keep=is_arcadedb, table=four),
             ]

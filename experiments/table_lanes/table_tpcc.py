@@ -675,6 +675,7 @@ def run_cell(eng, cell, row, transactions=TRANSACTIONS, warm=WARM, *, pilot=Fals
     mode = eng.client_mode(True)
     # Keep the original table lane's policy. Fresh pilots expose the first conflict by default.
     max_tries = 1 if pilot and not lane_retries else MAX_TRIES
+    row.update(clients=clients, client_mode=mode)  # on the row of a run that ends over the cap or wrong too
     got = client_runner.run(
         opener(eng, mode, max_tries),
         warm_list,

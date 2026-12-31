@@ -57,7 +57,8 @@ def work_store(work, cell):
 PARTS = (
     "one",
     "clients",
-)  # the two parts of a pass (#898): every cell with one client, and the several-client cells, which run on bigger workers
+)  # the two parts of a pass (#898): the cells without a client count in their name (one operation after another), and the cells that name one, 1 included,
+# which run on bigger workers: the same CPU quota at every client count (#1065)
 
 
 def in_part(cid, part):
@@ -66,7 +67,7 @@ def in_part(cid, part):
 
 
 def part_tag(part):
-    """The suffix of the queue and result files of the several-client part, so that both parts keep their own in one `--work` (they share the peaks and the excluded cells)."""
+    """The suffix of the queue and result files of the client-count part, so that both parts keep their own in one `--work` (they share the peaks and the excluded cells)."""
     return "_clients" if part == "clients" else ""
 
 
@@ -575,11 +576,11 @@ def check_env(lanes):
 
 
 def refuse_mixed_parts(cells, cfg, part):
-    """A cell with several clients and its server may each use a full share, so beside other runs on one-client workers they would take their neighbours' CPUs."""
+    """A cell with a client count and its server may each use a full share, so beside other runs on the smaller workers they would take their neighbours' CPUs."""
     clients = [k for k in cells if core.is_client_cell(split_key(k)[1])]
     if part is None and cfg.n > 1 and clients:
         raise sq.QueueError(
-            f"{len(clients)} cells with several clients (first: {clients[0]}) need their own workers: run `--part one` and `--part clients`"
+            f"{len(clients)} cells with a client count (first: {clients[0]}) need their own workers: run `--part one` and `--part clients`"
         )
 
 
@@ -777,12 +778,12 @@ def over_share_report(rows_by_part):
 
 def rows_by_part(lanes, pass_id):
     """{part name: [(lane|cell, row)]} of the data rows of the pass."""
-    out = {"one-client rows": [], "several-client rows": []}
+    out = {"one-after-another rows": [], "client-count rows": []}
     for ln in lanes:
         ln.setup()
         for r in ln.resume_rows(pass_id):
             cid = f"{r['backend']}/{r['dataset']}" if isinstance(ln, VectorLane) else core.row_key(r)
-            part = "several-client rows" if core.is_client_cell(cid) else "one-client rows"
+            part = "client-count rows" if core.is_client_cell(cid) else "one-after-another rows"
             out[part].append((key(ln.name, cid), r))
     return out
 
@@ -1105,7 +1106,7 @@ def main(argv=None):
     ap.add_argument(
         "--part",
         choices=PARTS,
-        help="calibrate, plan, balance and parallel: only the one-client cells (two physical cores of quota each), or only the several-client cells (on bigger workers, worker_sets.py); default: every cell, on one-client workers, which refuses several-client cells",
+        help="calibrate, plan, balance and parallel: only the cells without a client count (two physical cores of quota each), or only the cells that name one, 1 included (on bigger workers, the same for every count, worker_sets.py); default: every cell, on one-core workers, which refuses cells with a client count",
     )
     a = ap.parse_args(argv)
     if a.fresh and a.cmd != "calibrate":
@@ -1144,8 +1145,8 @@ def main(argv=None):
             return 0
         cores = {
             "one": worker_sets.MIXED_ONE_CLIENT_CORES,
-            "clients": worker_sets.EIGHT_CLIENT_CORES,
-            None: worker_sets.ONE_CLIENT_CORES,
+            "clients": worker_sets.CLIENT_COUNT_CORES,
+            None: worker_sets.STANDALONE_CORES,
         }[a.part]
         cfg = worker_sets.queue_config(a.budget_gb, a.margin_mb, cores)
         lanes = [load_lane(s) for s in a.lane]

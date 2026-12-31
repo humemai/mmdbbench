@@ -290,7 +290,7 @@ def hybrid(eng, b):
     """Query class T08 in the client: BM25 top `pool` from the engine, vector top `pool` from the engine, fused by `data.rrf` (design 3.7, "Fusion")."""
     bm = eng.q_or({"op": "or", "terms": b["terms"], "k": b["pool"]})["ids"]
     vt = eng.vector_top(eng.qvecs[b["qvec"]], b["pool"])
-    return {"ids": data.rrf([bm, vt], b["rrf_k"], b["k"]), "total": None}
+    return {"ids": data.rrf([bm, vt], b["rrf_k"], b["k"]), "total": None, "bm25": bm, "vector": vt}
 
 
 def call_form(eng, form, b):
@@ -383,8 +383,23 @@ VECTOR_RECALL_FLOOR = 0.9  # an engine that searches an approximate index (`VECT
 VECTOR_CHECK_SAMPLE = 50  # the queries of that sample for an approximate engine: on 10, one or two hard queries decide the outcome (mmdbbench#928); an exact engine keeps the profile's sample
 
 
-def check_vectors(eng, binds, qvecs, ids, matrix, sample):
-    """The vector side equals brute force on a sample: exactly for an engine that scans, and by recall for one that searches an approximate index at its calibrated breadth (design 3.7)."""
+def check_hybrid(b, r):
+    """The problems of one T08 answer, from the answer alone: each side returned something (BM25 may not only for a query of stop words) and at most the
+    pool, without repeats, and the list is the fusion of the two."""
+    bm, vt = r["bm25"], r["vector"]
+    for side, got, may_be_empty in (("BM25", bm, data.only_stop_words(b["terms"])), ("vector", vt, False)):
+        if len(set(got)) != len(got) or len(got) > b["pool"] or not (got or may_be_empty):
+            return [
+                f"query {b['qid']}: the {side} side returned {len(got)} ids, {len(set(got))} distinct, pool {b['pool']}"
+            ]
+    if r["ids"] != data.rrf([bm, vt], b["rrf_k"], b["k"]):
+        return [f"query {b['qid']}: the returned list is not the fusion of its two sides"]
+    return []
+
+
+def check_vectors(eng, binds, qvecs, ids, matrix, sample, answered=None):
+    """The vector side equals brute force on a sample: exactly for an engine that scans, and by recall for one that searches an approximate index at its calibrated breadth (design 3.7).
+    `answered` is {position in `binds`: the vector lists the clients got}; without it, this connection is asked."""
     bad, hits, total = [], 0, 0
     approx = getattr(eng, "VECTOR_TARGET", None) is not None
     checked = binds[: VECTOR_CHECK_SAMPLE if approx else sample]
@@ -394,12 +409,13 @@ def check_vectors(eng, binds, qvecs, ids, matrix, sample):
         )
     else:
         wants = [data.cosine_top(qvecs[b["qvec"]], matrix, ids, b["pool"]) for b in checked]
-    for b, exact in zip(checked, wants):
+    for i, (b, exact) in enumerate(zip(checked, wants)):
         want = set(exact)
-        got = set(eng.vector_top(qvecs[b["qvec"]], b["pool"]))
-        hits, total = hits + len(want & got), total + len(want)
-        if not approx and got != want:
-            bad.append(f"query {b['qid']}: the vector top {b['pool']} differs from brute force")
+        for top in answered[i] if answered is not None else [eng.vector_top(qvecs[b["qvec"]], b["pool"])]:
+            got = set(top)
+            hits, total = hits + len(want & got), total + len(want)
+            if not approx and got != want:
+                bad.append(f"query {b['qid']}: the vector top {b['pool']} differs from brute force")
     if approx:
         eng.sample_recall = hits / total if total else None
         if eng.sample_recall is not None and eng.sample_recall < VECTOR_RECALL_FLOOR:
@@ -559,14 +575,19 @@ def run_query_clients(eng, cls, config, form, ds, binds, exp, clients, row, on_c
             on_cap(time.perf_counter())  # the lane's own over-cap row
         raise
     last = [None] * len(binds)
-    bad, extra = [], {}
+    bad, extra, vectors = [], {}, {}
     for i, r in many["answers"] + many["warm_answers"]:  # the cold answers of the clients are answers too
+        if cls == "T08":
+            bad += check_hybrid(binds[i], r)
+            vectors.setdefault(i, []).append(r["vector"])
+        elif last[i] is not None:
+            bad += check_results(config, [binds[i]], [r], exp[i : i + 1])
         if last[i] is None:
             last[i] = r
-        elif cls != "T08":
-            bad += check_results(config, [binds[i]], [r], exp[i : i + 1])
     if cls == "T08":
-        ok, note = check_vectors(eng, binds, eng.qvecs, eng.vec_ids, eng.vec_matrix, ds["profile_params"]["sample"])
+        ok, note = check_vectors(
+            eng, binds, eng.qvecs, eng.vec_ids, eng.vec_matrix, ds["profile_params"]["sample"], answered=vectors
+        )
     else:
         ok, note, extra = check_sets(eng, cls, config, binds, last, exp)
     if ok and bad:

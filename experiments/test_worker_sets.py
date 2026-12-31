@@ -87,7 +87,7 @@ def test_too_few_cores_and_unknown_cpus_are_refused_with_the_reason(monkeypatch,
 
 def test_queue_config_takes_the_sets_and_needs_budget_and_margin(monkeypatch, tmp_path, capsys):
     fake_host(monkeypatch, tmp_path, HYBRID, HYBRID_KINDS)
-    cfg = ws.queue_config(56, 256, ws.EIGHT_CLIENT_CORES)
+    cfg = ws.queue_config(56, 256, ws.CLIENT_COUNT_CORES)
     assert (cfg.n, cfg.share, cfg.placement) == (1, 6, "0-11") and cfg.budget_mb == 56 * 1024
     assert (
         "workers: 1 of 6 cpus each, all placed on cpus 0-11 (physical cores per worker: 3, performance cores); idle cpus: 12-19"

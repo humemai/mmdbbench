@@ -550,7 +550,7 @@ def run_oltp_clients(eng, wl, form, params, golden, warm, timed, warm_args, time
         last = [b if n % 2 == 0 else a for a, b, n in zip(timed, others, many["runs"])]
         ok, note = check_state(eng, wl, params, golden, warm + last, None, [])
     else:
-        many = client_runner.run(opener, warm_args, timed_args, mode, cap=True, clients=clients)
+        many = client_runner.run(opener, warm_args, timed_args, mode, cap=True, clients=clients, reads=True)
         got = [(warm[i], r) for i, r in many["warm_answers"]] + [(timed[i], r) for i, r in many["answers"]]
         bad = [k for k, r in got if not data.equal(r, golden[k])]
         ok, note = not bad, (f"{len(bad)} answers differ from the loaded record" if bad else "")

@@ -294,10 +294,16 @@ def test_the_native_arms_are_named_per_lane_and_lifecycle_has_all_four_arcadedb_
     assert int(c["SMOKE_TIMEOUT_S"]) > 0
 
 
-def test_dry_run_caps_old_key_value_rows_at_the_timed_limit(tmp_path, capsys):
+def test_dry_run_caps_old_key_value_rows_at_the_timed_limit(tmp_path, capsys, monkeypatch):
     import importlib.util
     import json
+    import re
 
+    sys.path.insert(0, os.path.join(HERE, "table_lanes"))
+    import table_core
+
+    # the kit runs at its own pinned harness, where a `.1clients` cell belongs to the part `one`
+    monkeypatch.setattr(table_core, "CLIENT_CELL_SUFFIX", re.compile(r"\.(?!1clients)\d+clients$"))
     spec = importlib.util.spec_from_file_location("kit_dry_run", os.path.join(KIT, "dry_run.py"))
     dr = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(dr)

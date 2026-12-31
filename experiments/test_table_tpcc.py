@@ -404,9 +404,7 @@ def test_a_damaged_data_folder_is_refused(tmp_path):
 
 def test_only_the_two_study_sizes_take_their_scale_names():
     assert [tpcc.scale_of(n) for n in (1, 10, 100, 1000)] == ["tpcc_1w", "tpcc_small", "tpcc_large", "tpcc_1000w"]
-    assert core.is_client_cell("a/table/s/tpcc.4clients@bounded") and not core.is_client_cell(
-        "a/key_value/s/C.1clients@-"
-    )
+    assert core.is_client_cell("a/table/s/tpcc.4clients@bounded") and core.is_client_cell("a/key_value/s/C.1clients@-")
 
 
 def test_a_database_with_exact_types_stores_money_and_dates_in_them(loaded):

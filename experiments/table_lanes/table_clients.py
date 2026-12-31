@@ -73,4 +73,13 @@ def opener(eng, workload, mode, clients):
 def run(eng, workload, warm, timed, clients):
     """(client mode, `client_runner.run`'s result) for one of the two workloads on the open engine."""
     mode = eng.client_mode(workload == "read_modify_write")
-    return mode, client_runner.run(opener(eng, workload, mode, clients), warm, timed, mode, cap=True, clients=clients)
+    many = client_runner.run(
+        opener(eng, workload, mode, clients),
+        warm,
+        timed,
+        mode,
+        cap=True,
+        clients=clients,
+        reads=workload == "point_read",
+    )
+    return mode, many

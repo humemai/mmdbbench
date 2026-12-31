@@ -31,7 +31,7 @@ CLIENT_COUNTS = (1, 2, 4)
 _SUFFIX = re.compile(r"\.(\d+)clients$")
 MODES = ("processes", "threads")
 # A write that keeps being refused is an error of the cell, not a longer wait. The back-off doubles from 1 ms up to 100 ms.
-MAX_DISTINCT = 8  # distinct answers of one operation that are kept for the check after the clock
+MAX_DISTINCT = 64  # distinct answers of one operation that are kept for the check after the clock; a read with more is not checked, so no figure
 MAX_RETRIES = 200
 BACKOFF_S, BACKOFF_MAX_S = 0.001, 0.1
 # A short operation takes microseconds, so one pass over a lane's operation list would be over before eight clients had all started. Each client instead goes
@@ -261,7 +261,8 @@ def _client(
         out.put(("open", t))
         wait_at(start, failed)  # every session is open
         # the warm-up: one pass of the client's share, then round again until `WARMUP_S` has passed (`run_s=0`, a fixed list of transactions: one pass)
-        warmed, warm_other, warm_ops = [], [], 0
+        warmed, warm_other, warm_ops = [], {}, 0
+        unchecked = 0  # answers that differ from every kept one once `MAX_DISTINCT` are kept
         every, warm_every = [], []  # `keep_all`: [(position in the client's share, answer)] of every operation
         warm_end = time.monotonic() + min(WARMUP_S, run_s)
         while warm and (warm_ops < len(warm) or time.monotonic() < warm_end):
@@ -274,8 +275,10 @@ def _client(
                 warm_every.append((k, answer))
             elif warm_ops < len(warm):
                 warmed.append(answer)
-            elif not _same(warmed[k], answer) and len(warm_other) < MAX_DISTINCT:
-                warm_other.append((k, answer))  # a later pass that answers differently is checked too
+            else:
+                unchecked += _keep(
+                    warmed[k], warm_other, k, answer
+                )  # a later pass that answers differently is checked too
             warm_ops += 1
         out.put(("ready", t))
         wait_at(go, failed)  # the warm-up is over for every client and the parent has marked the start, then the clock
@@ -299,10 +302,8 @@ def _client(
                 every.append((k, answer))
             elif k not in first:
                 first[k] = answer
-            elif not _same(first[k], answer):
-                seen = other.setdefault(k, [])
-                if len(seen) < MAX_DISTINCT - 1 and not any(_same(a, answer) for a in seen):
-                    seen.append(answer)
+            else:
+                unchecked += _keep(first[k], other, k, answer)
             i += 1
         t_last = time.monotonic()
         out.put(("done", len(lat)))
@@ -314,7 +315,7 @@ def _client(
             first = {k: finish(v) for k, v in first.items()}
             other = {k: [finish(v) for v in vs] for k, vs in other.items()}
             warmed = [finish(v) for v in warmed]
-            warm_other = [(k, finish(v)) for k, v in warm_other]
+            warm_other = {k: [finish(v) for v in vs] for k, vs in warm_other.items()}
             every = [(k, finish(v)) for k, v in every]
             warm_every = [(k, finish(v)) for k, v in warm_every]
         result = {
@@ -325,6 +326,7 @@ def _client(
             "other": other,
             "warmed": warmed,
             "warm_other": warm_other,
+            "unchecked": unchecked,
             "warm_ops": warm_ops,
             "every": every,
             "warm_every": warm_every,
@@ -352,6 +354,17 @@ def _same(a, b):
         return bool(a == b)
     except ValueError:  # arrays
         return repr(a) == repr(b)
+
+
+def _keep(first, other, k, answer):
+    """Keep `answer` of operation `k` in `other[k]` when it differs from `first` and from those kept. Returns 1 when it differs but there is no room left."""
+    if _same(first, answer) or any(_same(a, answer) for a in other.get(k, ())):
+        return 0
+    seen = other.setdefault(k, [])
+    if len(seen) >= MAX_DISTINCT - 1:
+        return 1
+    seen.append(answer)
+    return 0
 
 
 def _process_entry(parent_pid, *args):
@@ -505,6 +518,7 @@ def run(
     variants=False,
     keep_all=False,
     one_pass=True,
+    reads=False,
 ):
     """`warm` and `timed` are the lane's own operation lists; they are dealt to the clients in turn. Returns a dict: `ops`, `wall_s`, `ops_per_s`, `median_ms`,
     `p99_ms` (None under 1,000 operations), `retries`, `per_client`, `answers` ([(position in `timed`, answer)]: every operation that ran, once, and once more
@@ -512,7 +526,11 @@ def run(
     `variants`, an operation is a sequence of argument lists and each round of a client takes the next one, so that a repeated write changes the record again
     (an identical update is a no-op in several engines); warm-up takes the first. With `keep_all`, `answers` and `warm_answers` hold the answer of every run of
     every operation (a lane that counts what the database did). Without `one_pass`, the window ends at its time even where a client has not been through its
-    share (a share that is a long stream and not a list of cases that must all be answered)."""
+    share (a share that is a long stream and not a list of cases that must all be answered).
+
+    With `reads`, the lane checks the answers themselves: no measured operation starts after the window (the warm-up still goes through the whole share, so
+    every operation has an answer), and an operation with more than `MAX_DISTINCT` different answers is a `ClientError`, since not all of them can be checked."""
+    one_pass = one_pass and not reads
     run_s = run_seconds() if run_s is None else run_s
     if mode not in MODES:
         raise ValueError(f"client mode {mode!r}: one of {', '.join(MODES)}")
@@ -598,10 +616,17 @@ def run(
         if wrong is not None:
             raise WrongAnswer(wrong["error"])
         raise ClientError(next((r for r in errors if not r["secondary"]), errors[0])["error"])
+    unchecked = sum(r["unchecked"] for r in results.values())
+    if reads and unchecked:
+        raise ClientError(
+            f"{unchecked} answers could not be checked: more than {MAX_DISTINCT} different answers to one operation"
+        )
     answers = [(t + k * clients, a) for t in range(clients) for k, a in results[t]["first"].items()]
     answers += [(t + k * clients, a) for t in range(clients) for k, vs in results[t]["other"].items() for a in vs]
     warm_answers = [(t + k * clients, a) for t in range(clients) for k, a in enumerate(results[t]["warmed"])]
-    warm_answers += [(t + k * clients, a) for t in range(clients) for k, a in results[t]["warm_other"]]
+    warm_answers += [
+        (t + k * clients, a) for t in range(clients) for k, vs in results[t]["warm_other"].items() for a in vs
+    ]
     if keep_all:
         answers = [(t + k * clients, a) for t in range(clients) for k, a in results[t]["every"]]
         warm_answers = [(t + k * clients, a) for t in range(clients) for k, a in results[t]["warm_every"]]
@@ -644,7 +669,7 @@ def run_reads(opener, args, mode, clients):
     [(position in `args`, answer)] in `answers` and `warm_answers`."""
     n = len(args)
     dealt = args if n >= clients else args * clients
-    got = run(opener, dealt, dealt, mode, cap=True, clients=clients)
+    got = run(opener, dealt, dealt, mode, cap=True, clients=clients, reads=True)
     for k in ("answers", "warm_answers"):
         got[k] = [(i % n, a) for i, a in got[k]]
     return got

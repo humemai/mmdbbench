@@ -645,11 +645,12 @@ def cmd_smoke(a):
             continue
         sub.backend = b
         try:
-            smoke_check.step(errors, b, "load", cmd_load(sub))
-            smoke_check.step(
-                errors, b, "integrity", core.run_in_child(lambda: _integrity_body(sub))
+            smoke_check.step(errors, b, "load", core.smoke_step(parser(), sub, "load", lambda: cmd_load(sub)))
+            integrity = core.smoke_step(
+                parser(), sub, "integrity", lambda: core.run_in_child(lambda: _integrity_body(sub))
             )  # in a child: an embedded engine's Java VM must not start in this process, which forks the next load (#862)
-            smoke_check.step(errors, b, "qualify", cmd_qualify(sub))
+            smoke_check.step(errors, b, "integrity", integrity)
+            smoke_check.step(errors, b, "qualify", core.smoke_step(parser(), sub, "qualify", lambda: cmd_qualify(sub)))
         except Exception as e:
             smoke_check.note(errors, f"{b}: {type(e).__name__}: {str(e)[:300]}")
     cmd_solo(sub)

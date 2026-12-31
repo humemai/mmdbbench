@@ -39,6 +39,7 @@ import arcadedb_build as ab  # noqa: E402
 import vendor_memory  # noqa: E402
 import humemdb_pin  # noqa: E402
 import surreal_common  # noqa: E402
+import one_container  # noqa: E402
 import time_limits  # noqa: E402
 
 CLIENT_WAIT_S = surreal_common.REPLY_TIMEOUT_S  # the one wait of every served engine's client for one reply (#879): longer than the 300 s query limit plus the grace of the cap handler, so that an operation past the limit is `over cap` (the harness decides it, `lifecycle_kill.timed_reply`), never a client error
@@ -764,6 +765,23 @@ class HumemDBLife(SQLiteLife):
 ENDPOINT_ENV = "LIFELANE_ENDPOINT"  # `host:port` of the container's published port, set by the harness for the worker that holds the client (lifecycle_served.py)
 
 
+SERVER_ENV = "LIFELANE_SERVER_FILE"  # `lifecycle_served.SERVER_ENV`: the running child server's pid and log
+
+
+def child_state(path):
+    """`ServedLife.server_state` of a child server, in the same form: `<pid> Up|Exited ...; <end of the log>`."""
+    with open(path) as fh:
+        pid, log = fh.read().splitlines()
+    try:
+        with open(f"/proc/{pid}/stat") as fh:
+            gone = fh.read().rsplit(")", 1)[1].split()[0] in "ZX"
+    except OSError:
+        gone = True
+    with open(log, "rb") as fh:
+        tail = fh.read().decode(errors="replace").strip().splitlines()[-30:]
+    return (f"{pid} {'Exited' if gone else 'Up'}; " + " | ".join(tail))[:2600]
+
+
 class ServedLife(LifeEngine):
     """Base of the engines that run in a container. The harness owns the container (it starts it, kills it with SIGKILL and starts it again); the class declares it in
     `container` and its worker connects to `LIFELANE_ENDPOINT`, waiting for the server, so the same `open` serves the first start and every restart."""
@@ -783,6 +801,9 @@ class ServedLife(LifeEngine):
         import shutil
         import subprocess
 
+        if hasattr(cls, "child") and one_container.inside():
+            return None  # this process is in the engine's own image
+
         if not shutil.which("docker"):
             return "docker is not available"
         r = subprocess.run(["docker", "image", "inspect", cls.IMAGE], capture_output=True, text=True)
@@ -796,6 +817,8 @@ class ServedLife(LifeEngine):
         """The status of the container on the published port and the end of its log, or None when no one container is found."""
         import subprocess
 
+        if os.environ.get(SERVER_ENV):
+            return child_state(os.environ[SERVER_ENV])
         port = self.endpoint()[1]
         r = subprocess.run(
             ["docker", "ps", "-a", "--filter", f"publish={port}", "--format", "{{.ID}} {{.Status}}"],
@@ -859,7 +882,8 @@ class PostgresLife(ServedLife):
     }
 
     @classmethod
-    def container(cls, durability, mem_gb):
+    def child(cls, durability, mem_gb):
+        """The server of the table lanes (`PostgresEngine`), with the class's settings as flags of each start."""
         if os.path.join(EXPERIMENTS, "table_lanes") not in sys.path:
             sys.path.insert(0, os.path.join(EXPERIMENTS, "table_lanes"))
         import table_engines as tl
@@ -867,17 +891,8 @@ class PostgresLife(ServedLife):
         flags = []
         for k, v in cls.CLASS_SETTINGS[require_class(durability)].items():
             flags += ["-c", f"{k}={v}"]
-        if mem_gb:  # the rule of every PostgreSQL-based class (`PostgresEngine.memory_flags`): shared_buffers 25 and effective_cache_size 75 percent of the cell's memory (#879)
-            flags += tl.pg_memory_flags(mem_gb)
-        return {
-            "image": cls.IMAGE,
-            "port": 5432,
-            "mount": "/var/lib/postgresql",
-            "env": {"POSTGRES_PASSWORD": "bench"},
-            "args": ["postgres", *flags],
-            "host_user": True,
-            "extra": ["--shm-size", "1g"],
-        }
+        server = tl.PostgresEngine(mem_gb=mem_gb)  # its memory rule too: 25 and 75 percent of the cell's memory (#879)
+        return server, lambda data: server._launch(data, None, flags), tl.PG_PORT
 
     @classmethod
     def expected_settings(cls, durability=DEFAULT_CLASS):
@@ -1133,8 +1148,8 @@ REDIS_IMAGE = os.environ.get(
 
 
 class RedisLife(ServedLife):
-    """Redis in a container with the append-only file on: `bounded` is `appendfsync everysec` (the window of 6.6 is 1 s), `strict` is `appendfsync always`; both are server flags at
-    the start of the container and are read back with `CONFIG GET`. A case is a hash `case:<id>`, the court index is a set per court name, the date index a sorted set scored by
+    """Redis, a child of the harness in the test's one container, with the append-only file on: `bounded` is `appendfsync everysec` (the window of 6.6 is 1 s), `strict` is `appendfsync always`; both are server flags at
+    each start of the server and are read back with `CONFIG GET`. A case is a hash `case:<id>`, the court index is a set per court name, the date index a sorted set scored by
     the date, the ledger two counters. One write transaction is one `MULTI`/`EXEC` (the AOF holds it as one block). Single writer: the reads that a delete or an update needs
     before its transaction are not raced. The vector part is `does not apply` here (the vector set of Redis 8 is not used by this class yet)."""
 
@@ -1156,18 +1171,17 @@ class RedisLife(ServedLife):
     WAIT_S = 600
 
     @classmethod
-    def container(cls, durability, mem_gb):
-        flags = []
+    def child(cls, durability, mem_gb):
+        """The server of the lanes (`redis_server`), with the class's settings as flags of each start."""
+        if os.path.join(EXPERIMENTS, "table_lanes") not in sys.path:
+            sys.path.insert(0, os.path.join(EXPERIMENTS, "table_lanes"))
+        import redis_server
+
+        flags = ["--protected-mode", "no"]
         for k, v in cls.CLASS_SETTINGS[require_class(durability)].items():
             flags += [f"--{k}", v]
-        return {
-            "image": cls.IMAGE,
-            "port": 6379,
-            "mount": "/data",
-            "env": {},
-            "args": ["redis-server", *flags, "--dir", "/data", "--protected-mode", "no"],
-            "host_user": True,
-        }
+        server = redis_server.RedisServer()
+        return server, lambda data: server._launch(data, flags), redis_server.PORT
 
     @classmethod
     def expected_settings(cls, durability=DEFAULT_CLASS):

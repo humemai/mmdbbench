@@ -35,6 +35,8 @@ import lifecycle_data as data  # noqa: E402
 import lifecycle_engines as le  # noqa: E402
 import lifecycle_served as served_mod  # noqa: E402
 import lifecycle_series as series  # noqa: E402
+import memory_peak  # noqa: E402
+import one_container  # noqa: E402
 import table_analyze as analyze  # noqa: E402
 import table_core as core  # noqa: E402
 import table_driver as driver  # noqa: E402
@@ -167,11 +169,44 @@ def not_run_row(cell, reason):
     )
 
 
+def emit_fields(row, backend):
+    """A test in one container has one peak, the container's, with the server in it (#1112)."""
+    if one_container.image_for(__file__, backend):
+        row.setdefault("scoped_server", True)  # a run under the driver already carries the checked server's identity
+        if one_container.inside():
+            row["cgroup_peak_mib"] = memory_peak.own_peak_mib()
+
+
+def cell_in_container(a, cell, image):
+    """`cell` as a command of its own in the one container of the test (the parallel and solo passes get theirs from `table_driver`)."""
+    a.cell_json = json.dumps(cell)
+    argv = core.step_argv(parser(), "cell", a)
+    ns = parser().parse_args(argv)
+    ns.backend, ns.config = cell["backend"], f"{cell['workload']}-{cell['durability_class']}"
+    rows = p(ns.work, "rows.jsonl")
+    before = len(core.read_rows(rows)) if os.path.exists(rows) else 0
+    rc = core._start_in_scope(ns, int(ns.mem_gb * 1024), image, [os.path.abspath(__file__), *argv])
+    new = core.read_rows(rows)[before:] if os.path.exists(rows) else []
+    mine = ("backend", "workload", "durability_class")
+    if rc and not any(all(r.get(k) == cell[k] for k in mine) for r in new):
+        # the container ended with its harness (out of memory, a kill): the cell still has its row
+        row = dict(
+            not_run_row(cell, f"the cell's container ended with exit {rc}"), outcome="error", mode="direct", role="data"
+        )
+        core.append_row(rows, row)
+    return rc
+
+
 def cmd_cell(a):
     """One growth or kill life of one engine, run directly by the kit (no driver). The life arms the limit of a whole cell (`lc.execute`), and this process, as the
     driver of a timed cell does, ends a life that is past it, with its worker and its server, and writes its row as `over cap` (`core.run_supervised`)."""
     cell = json.loads(a.cell_json)
     key, klass = cell["backend"], cell["durability_class"]
+    image = one_container.image_for(__file__, key)
+    if image and not one_container.inside() and not le.ENGINES[key].unavailable_reason():
+        return cell_in_container(a, cell, image)
+    if one_container.inside():
+        one_container.adopt()
     limit_s = core.cell_limit_s(cell.get("scale"))
     run_dir = p(a.work, "run", f"{key}-{cell['workload']}-{klass}")
     os.makedirs(a.work, exist_ok=True)
@@ -179,7 +214,7 @@ def cmd_cell(a):
     def over_limit(slot, slot_path):
         row = dict(not_run_row(cell, ""), **core.over_limit_fields(limit_s), mode="direct", role="data")
         core.append_row(p(a.work, "rows.jsonl"), row)
-        if getattr(le.ENGINES.get(key), "served", False):
+        if getattr(le.ENGINES.get(key), "served", False) and not one_container.inside():
             driver.cleanup_run(served_mod.tl.RUN_LABEL.split("=", 1)[1])  # the ended child's container
         shutil.rmtree(run_dir, ignore_errors=True)
         print(key, cell["workload"], klass, row["error"], flush=True)
@@ -204,6 +239,7 @@ def _cell_body(a):
 
     def emit(row, hard):
         row.update({"mode": "direct", "role": "data"})
+        emit_fields(row, key)
         core.append_row(p(a.work, "rows.jsonl"), row)
 
     lc.execute(
@@ -224,9 +260,12 @@ def _cell_body(a):
 
 def cmd_run_one(a):
     cell = json.loads(a.cell_json)
+    if one_container.inside():
+        one_container.adopt()
     eng = make_handle(cell["backend"], cell["durability_class"], a)
 
     def emit(row, hard):
+        emit_fields(row, cell["backend"])
         sys.stdout.write("ROW " + json.dumps(row, default=str) + "\n")
         sys.stdout.flush()
         if hard:

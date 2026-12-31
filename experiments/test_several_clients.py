@@ -484,14 +484,16 @@ def test_a_client_killed_while_it_waits_does_not_block_the_parent():
     assert not opener.is_alive() and clients[1].exitcode == 0
 
 
-def test_reads_with_fewer_operations_than_clients_repeat_them_and_report_their_positions():
+def test_reads_with_fewer_operations_than_clients_repeat_them_and_report_their_positions(monkeypatch):
+    monkeypatch.setenv(cr.RUN_ENV, "2")  # a client that wakes after the window reads nothing: give a loaded host time
     r = cr.run_reads((make, {}), [7, 8], "threads", 4)
     assert r["clients"] == 4 and all(n > 0 for n in r["per_client"])
     assert {i for i, _ in r["answers"]} == {i for i, _ in r["warm_answers"]} == {0, 1}
     assert all(a == [70, 80][i] for i, a in r["answers"] + r["warm_answers"])
 
 
-def test_reads_with_enough_operations_are_not_repeated():
+def test_reads_with_enough_operations_are_not_repeated(monkeypatch):
+    monkeypatch.setenv(cr.RUN_ENV, "2")
     r = cr.run_reads((make, {}), list(range(8)), "threads", 2)
     assert {i for i, _ in r["answers"]} == set(range(8))
 

@@ -288,6 +288,10 @@ For new measurements, the [JVM heap policy](../../docs/methodology.md#jvm-heap-p
 
 The default counts of the timed design are 1, 2, and 4 (before: 1 and 8). The workloads, the time limit of a phase, and the other rules do not change. In a mixed pass every cell whose name has a client count, 1 included, runs in `--part clients`, so that all counts have the same CPU quota (three physical cores for the clients and three for a server).
 
+## Amendment of 2026-12-31: Redis inside the test's one container (Refs #1112; added before any timed run that uses it)
+
+The Redis server runs in one container with the harness, with one budget: a child of the driver in the pinned Redis image, one per run, on a new data directory in the run's folder, listening on loopback and ended at close. This replaces the container per run of the earlier registration, and `KV_REDIS_URL` is removed: a server started by hand cannot share the budget. The rows' memory peak, CPU time and disk bytes are the container's, so they carry no `server_*` figure except the out-of-memory flag. The time-series lane starts its Redis the same way, and a store it loaded into a Docker volume has to be loaded again.
+
 ## Amendment of 2027-01-01: two cores for a test with a client count (Refs #1065; added before any timed run for publication)
 
 A test with 1, 2, or 4 clients has two physical cores of CPU time, and the database server and all of the test's clients share them. Four tests run at once on the eight performance cores of the benchmark host. This replaces every earlier statement of this registration about the cores of a test with a client count, or about how many run at once. A database whose server still has a container of its own is not planned or timed with a client count until it has moved into one container (#1112). For each client count the lane queues one A/A copy, of its shortest test with that count, permuted with the others. The workloads, the client counts, and the windows do not change.

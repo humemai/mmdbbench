@@ -295,3 +295,7 @@ For new runs, [#1104](https://github.com/humemai/mmdbbench/issues/1104) supersed
 ## Amendment of 2026-12-28 for new runs
 
 For new measurements, the [JVM heap policy](../../docs/methodology.md#jvm-heap-policy-for-new-runs) sets `-Xmx` to half the nominal per-cell budget rounded down to whole MiB, capped at 26 GiB. ArcadeDB uses this ceiling in embedded and served deployments, including the native builds for parity. The harness leaves `-Xms` unset. Earlier measurements retain their original settings. All other protocol settings stay in force.
+
+## Amendment of 2026-12-31: Redis inside the test's one container (Refs #1112; added before any timed run that uses it)
+
+The Redis server runs in one container with the harness, with one budget: a child of the driver in the pinned Redis image. A store is a directory in the work folder, saved by a clean stop after the load, copied and dropped from the page cache for each run, instead of a Docker volume; a store that an earlier harness loaded into a volume has to be loaded again. The rows' memory peak is the container's (`cgroup_peak_mib`), and CPU time and disk bytes are read from its cgroup.

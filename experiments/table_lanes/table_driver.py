@@ -499,27 +499,8 @@ def _below(root, pid):
     return False
 
 
-def _pidfd_open(pid):
-    """A pidfd for `pid`. Some Python builds (the standalone 3.12 among them) lack `os.pidfd_open`; the syscall numbers 434 and 424 are the same on x86-64 and arm64."""
-    if hasattr(os, "pidfd_open"):
-        return os.pidfd_open(pid)
-    import ctypes
-
-    fd = ctypes.CDLL(None, use_errno=True).syscall(434, pid, 0)
-    if fd < 0:
-        e = ctypes.get_errno()
-        raise OSError(e, os.strerror(e))
-    return fd
-
-
-def _pidfd_send_signal(fd, sig):
-    if hasattr(signal, "pidfd_send_signal"):
-        return signal.pidfd_send_signal(fd, sig)
-    import ctypes
-
-    if ctypes.CDLL(None, use_errno=True).syscall(424, fd, int(sig), None, 0) < 0:
-        e = ctypes.get_errno()
-        raise OSError(e, os.strerror(e))
+_pidfd_open = one_container.pidfd_open
+_pidfd_send_signal = one_container.pidfd_send_signal
 
 
 def _kill_descendants(root, sig=signal.SIGKILL):

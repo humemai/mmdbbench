@@ -1032,7 +1032,7 @@ def test_a_second_form_is_a_rewrite_and_a_wrong_form_is_wrong(study, tmp_path, m
 
 
 def test_stub_and_unavailable_cells_are_not_run_rows(tmp_path, lanes, monkeypatch):
-    monkeypatch.setenv("KV_REDIS_URL", "redis://127.0.0.1:1/0")  # nothing listens there
+    monkeypatch.setattr(ke.KVRedis, "unavailable_reason", classmethod(lambda cls: "docker is not available"))
     assert "redis" in ke.ENGINES and ke.KVRedis.unavailable_reason()
     assert ke.KVSQLite.unavailable_reason() is None
     monkeypatch.setitem(
@@ -1060,15 +1060,13 @@ def test_stub_and_unavailable_cells_are_not_run_rows(tmp_path, lanes, monkeypatc
 
 
 def test_integrity_skips_an_engine_that_load_skipped(tmp_path, lanes, monkeypatch, capfd):
-    monkeypatch.setenv(
-        "KV_REDIS_URL", "redis://127.0.0.1:1/0"
-    )  # nothing listens there: load skips, so no store exists and integrity must not open one
+    monkeypatch.setattr(ke.KVRedis, "unavailable_reason", classmethod(lambda cls: "docker is not available"))
     a = argparse.Namespace(backend="redis", work=str(tmp_path), data_root=str(tmp_path))
     assert key_value_cli.cmd_integrity(a) == 0 and "redis: skipped" in capfd.readouterr().out
 
 
 def test_a_skipped_load_removes_an_earlier_loads_record(tmp_path, lanes, monkeypatch, capfd):
-    monkeypatch.setenv("KV_REDIS_URL", "redis://127.0.0.1:1/0")  # nothing listens: this load skips
+    monkeypatch.setattr(ke.KVRedis, "unavailable_reason", classmethod(lambda cls: "docker is not available"))
     monkeypatch.setattr(key_value_cli, "check", lambda a: (None, []))
     monkeypatch.setattr(key_value_cli, "make_engine", lambda *args, **kw: None)
     (tmp_path / "params.json").write_text("{}")
@@ -1089,7 +1087,7 @@ def test_integrity_skips_an_engine_whose_load_skipped_even_if_it_answers_now(tmp
 
 
 def test_integrity_fails_an_engine_that_loaded_but_is_unavailable_now(tmp_path, lanes, monkeypatch, capfd):
-    monkeypatch.setenv("KV_REDIS_URL", "redis://127.0.0.1:1/0")
+    monkeypatch.setattr(ke.KVRedis, "unavailable_reason", classmethod(lambda cls: "docker is not available"))
     store = tmp_path / "store" / "redis"
     store.mkdir(parents=True)
     (store / "load.json").write_text("{}")  # load wrote its store, so integrity may not skip it
@@ -1098,12 +1096,12 @@ def test_integrity_fails_an_engine_that_loaded_but_is_unavailable_now(tmp_path, 
 
 
 def test_qualify_and_run_one_on_a_skipped_load_name_the_skip(tmp_path, lanes, monkeypatch):
-    monkeypatch.setenv("KV_REDIS_URL", "redis://127.0.0.1:1/0")  # nothing listens there: no store, no load.json
+    monkeypatch.setattr(ke.KVRedis, "unavailable_reason", classmethod(lambda cls: "docker is not available"))
     a = argparse.Namespace(
         backend="redis", work=str(tmp_path), cell_json=json.dumps({"backend": "redis", "durability_class": "bounded"})
     )
     for f in (key_value_cli.cmd_qualify, key_value_cli.cmd_run_one):
-        with pytest.raises(RuntimeError, match="redis: its load did not run.*skipped.*no Redis server answers"):
+        with pytest.raises(RuntimeError, match="redis: its load did not run.*skipped.*docker is not available"):
             f(a)
 
 
@@ -1122,140 +1120,30 @@ def _silent_ping(self):
     raise redis.ConnectionError("silent")
 
 
-def test_the_redis_probe_timeout_is_one_second_whatever_the_url_says(monkeypatch):
-    import redis
+def test_redis_is_a_child_of_the_driver_on_a_new_data_directory_each_run(monkeypatch, tmp_path):
+    started, ended = [], []
 
-    monkeypatch.setattr(redis.Redis, "ping", _silent_ping)
-    monkeypatch.setenv(
-        "KV_REDIS_URL", "redis://127.0.0.1:1/0?socket_timeout=30&socket_connect_timeout=30"
-    )  # nothing is dialled: ping is stubbed
-    assert ke.KVRedis.unavailable_reason().startswith("no Redis server answers at redis://127.0.0.1:1 (")
-    assert _silent_ping.seen["socket_timeout"] == 1 and _silent_ping.seen["socket_connect_timeout"] == 1
+    def serve(self, data):
+        os.makedirs(data, exist_ok=True)
+        started.append(data)
 
-
-def test_the_redis_start_probe_has_a_read_timeout(monkeypatch):
-    seen = []
-    monkeypatch.delenv("KV_REDIS_URL", raising=False)
-    monkeypatch.setattr(
-        ke.subprocess, "run", lambda *a, **kw: types.SimpleNamespace(returncode=0, stdout="", stderr="")
-    )
-    monkeypatch.setattr(ke.tl, "_sh", lambda *a, **kw: types.SimpleNamespace(stdout="127.0.0.1:49152\n", stderr=""))
-    monkeypatch.setattr(ke.shutil, "which", lambda x: "/usr/bin/docker")
-    monkeypatch.setattr(
-        "redis.Redis.from_url", lambda url, **kw: seen.append(kw) or types.SimpleNamespace(ping=lambda: None)
-    )
+    monkeypatch.setattr(ke.KVRedis, "_serve", serve)
+    monkeypatch.setattr(ke.KVRedis, "_connect", lambda self: (_ for _ in ()).throw(ConnectionError("refused")))
+    monkeypatch.setattr(ke.KVRedis, "kill_server", lambda self: ended.append(self))
+    (tmp_path / "redis_spec.json").write_text('{"recordcount": 3}')
     e = ke.KVRedis()
-    e._start()
-    assert seen == [{"socket_connect_timeout": 1, "socket_timeout": 1}]
-    e._stop()
-
-
-def test_the_redis_probe_message_never_shows_the_password(monkeypatch):
-    import redis
-
-    monkeypatch.setattr(redis.Redis, "ping", lambda self: (_ for _ in ()).throw(redis.ConnectionError("refused")))
-    monkeypatch.setenv("KV_REDIS_URL", "redis://bench:s3cr3t-pw@10.0.0.7:6380/3?password=qs-pw")
-    msg = ke.KVRedis.unavailable_reason()
-    assert msg == "no Redis server answers at redis://10.0.0.7:6380 (ConnectionError)"
-    assert "s3cr3t" not in msg and "qs-pw" not in msg and "bench" not in msg
-
-
-def test_a_url_that_does_not_parse_is_shown_as_a_constant(monkeypatch):
-    monkeypatch.setenv(
-        "KV_REDIS_URL", "redis://:s3cr3t-pw@[::1"
-    )  # from_url raises ValueError; the message must not raise or echo the URL
-    msg = ke.KVRedis.unavailable_reason()
-    assert msg == "no Redis server answers at <KV_REDIS_URL, unparsable> (ValueError)"
-    assert "s3cr3t" not in msg
-
-
-@pytest.mark.parametrize(
-    "url, shown",
-    [
-        ("redis://:pw@cache.local:6379/0", "redis://cache.local:6379"),
-        ("rediss://u:pw@[::1]:6380/2", "rediss://[::1]:6380"),
-        ("redis://127.0.0.1:6379", "redis://127.0.0.1:6379"),
-        ("redis://[::1", "<KV_REDIS_URL, unparsable>"),
-        (
-            "redis://u:s3cr3t-pw#@host/0",
-            "<KV_REDIS_URL, unparsable>",
-        ),  # urlsplit parses it, the port does not: no password text may show
-        ("redis://u:s3cr3t%23pw@host:6379/0", "redis://host:6379"),  # an encoded '#' is a valid password
-        (
-            "redis://127.0.0.1:12/secret@host/0",
-            "<KV_REDIS_URL, unparsable>",
-        ),  # a raw '/' in a password: the rest lands in the path
-        ("redis://:12#x@host/0", "<KV_REDIS_URL, unparsable>"),  # a raw '#': the port would show the password's digits
-        (
-            "redis://u:12?x@host/0",
-            "<KV_REDIS_URL, unparsable>",
-        ),  # a raw '?': the user and digits would show as host and port
-        (
-            "redis://localhost:6379/2?db=3",
-            "redis://localhost:6379",
-        ),  # redis-py takes db 3 here, so no database is shown at all
-    ],
-)
-def test_without_credentials_keeps_scheme_host_and_port(url, shown):
-    assert ke.without_credentials(url) == shown
-
-
-def test_redis_starts_one_pinned_container_per_run_and_removes_it(monkeypatch):
-    monkeypatch.delenv("KV_REDIS_URL", raising=False)
-    calls = []
-
-    def run(args, **kw):
-        calls.append(args)
-        return types.SimpleNamespace(returncode=0, stdout="", stderr="")
-
-    def sh(*args, **kw):
-        calls.append(list(args))
-        return types.SimpleNamespace(stdout="127.0.0.1:49152\n", stderr="")
-
-    monkeypatch.setattr(ke.subprocess, "run", run)
-    monkeypatch.setattr(ke.tl, "_sh", sh)
-    monkeypatch.setattr(ke.shutil, "which", lambda x: "/usr/bin/docker")
-    assert ke.KVRedis.unavailable_reason() is None
-    ready = []
-    monkeypatch.setattr("redis.Redis.from_url", lambda url, **kw: types.SimpleNamespace(ping=lambda: ready.append(url)))
-    e = ke.KVRedis(cpus="0-3", mem_gb=4)
-    e._start()
-    args = next(c for c in calls if c[:2] == ["docker", "run"] and "-d" in c)
-    job_labels = [x for x in args if str(x).startswith("humemops.job=")]
-    job = os.environ.get("HUMEMOPS_JOB")  # the job label rides along exactly under a host job
-    assert job_labels == ([f"humemops.job={job}"] if job else [])
-    assert args[-1] == ke.KVRedis.IMAGE and "@sha256:" in args[-1]
-    assert args[args.index("--cpuset-cpus") + 1] == "0-3" and args[args.index("--memory") + 1] == ke.tl.docker_memory(4)
-    assert ke.tl.LABEL in args and ke.tl.RUN_LABEL in args and args[args.index("-p") + 1] == "127.0.0.1::6379"
-    assert e.url_ == "redis://127.0.0.1:49152/0" and ready == [e.url_]
-    name = e.cname
-    e._stop()
-    assert ["docker", "rm", "-f", "-v", name] in calls and e.cname is None and e.url_ is None
-    other = ke.KVRedis()
-    other._start()
-    assert other.cname != name  # a name of its own per run
+    assert e.server_in_scope and e.NO_DROP_HELPER
+    with pytest.raises(ConnectionError):
+        e.open(str(tmp_path), str(tmp_path / "run"), False)
+    assert started == [str(tmp_path / "run" / "redisdata")] and not (tmp_path / "run" / "redisdata").exists()
+    assert e.run_vol is None and ended == []  # nothing ran: there was no server to kill
+    monkeypatch.setattr(ke.one_container, "inside", lambda: True)
+    assert ke.KVRedis.unavailable_reason() is None  # the image has no docker
+    monkeypatch.setattr(ke.one_container, "inside", lambda: False)
     monkeypatch.setattr(ke.shutil, "which", lambda x: None)
     assert ke.KVRedis.unavailable_reason() == "docker is not available"
-
-
-def test_redis_open_that_fails_removes_its_container(monkeypatch, tmp_path):
-    monkeypatch.delenv("KV_REDIS_URL", raising=False)
-    (tmp_path / "redis_spec.json").write_text('{"recordcount": 3}')
-    removed = []
-    e = ke.KVRedis()
-
-    def start():
-        e.cname, e.url_ = "kv-redis-test", "redis://127.0.0.1:1/0"
-
-    def connect():
-        raise ConnectionError("refused")
-
-    monkeypatch.setattr(e, "_start", start)
-    monkeypatch.setattr(e, "_connect", connect)
-    monkeypatch.setattr(ke.tl, "_sh", lambda *a, **kw: removed.append(list(a)))
-    with pytest.raises(ConnectionError):
-        e.open(str(tmp_path), str(tmp_path), False)
-    assert removed == [["docker", "rm", "-f", "-v", "kv-redis-test"]] and e.cname is None
+    with pytest.raises(RuntimeError, match="inside the test's one container"):
+        ke.redis_server.RedisServer()._launch(str(tmp_path))
 
 
 # ---------------------------------------------------------------- the command line steps
@@ -2021,7 +1909,7 @@ def test_redis_sets_the_appendfsync_of_its_class(tmp_path, monkeypatch):
 
     (tmp_path / "s").mkdir()
     (tmp_path / "s" / "redis_spec.json").write_text('{"recordcount": 1}')
-    monkeypatch.setenv("KV_REDIS_URL", "redis://127.0.0.1:1/0")  # a server of its own: no container starts
+    monkeypatch.setattr(ke.KVRedis, "_serve", lambda self, data: None)
     monkeypatch.setattr(ke.KVRedis, "_connect", lambda self: Client())
     monkeypatch.setattr(ke.KVRedis, "_fill", lambda self, r, n: None)
     for klass, fsync in (("bounded", "everysec"), ("strict", "always")):

@@ -299,3 +299,7 @@ For new measurements, the [JVM heap policy](../../docs/methodology.md#jvm-heap-p
 ## Amendment of 2026-12-31: Redis inside the test's one container (Refs #1112; added before any timed run that uses it)
 
 The Redis server runs in one container with the harness, with one budget: a child of the driver in the pinned Redis image. A store is a directory in the work folder, saved by a clean stop after the load, copied and dropped from the page cache for each run, instead of a Docker volume; a store that an earlier harness loaded into a volume has to be loaded again. The rows' memory peak is the container's (`cgroup_peak_mib`), and CPU time and disk bytes are read from its cgroup.
+
+## Amendment of 2027-01-01: the append phase ends after 60 s (before any timed run that uses it)
+
+The timed part of the cell `append` ends after 60 s (before: 120 s) or 1,000 steps, whichever comes first.

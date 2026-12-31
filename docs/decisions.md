@@ -193,6 +193,8 @@ One LanceDB growth cell (`bounded`) held the mini for 11.8 h of the lifecycle pa
 
 Every lifecycle cell, a growth life or a kill life, now has a time budget of 2 h, counted from the start of the cell's body (`CELL_BUDGET_S` in `lifecycle_cells.py`; the variable `LIFECYCLE_CELL_BUDGET_S` changes it for a kit or a test). The check runs between two operations, so an operation in flight is never cut (it has its own bound, `OP_TIMEOUT_S`). A cell past the budget ends with outcome `not finished`, a valid row with no metrics, the text `not finished within 2 h: reached step S of 10, operation N of M` (a kill life says the operation and the kills made), and, for a growth life, the steps it completed. It is a result for the lane, a time bound like `over cap`, never a failure of the harness and never a blank. Its peak memory is still read for the calibration, as a lower bound.
 
+*Note of 2027-01-01: the budget in the code is 3,300 s, inside the 3,600 s limit of a whole cell, not 2 h.*
+
 The budget decides nothing about the engine's adapter. Whether the LanceDB adapter follows LanceDB's guidance for many small writes, and a courtesy message to its maintainers before any figure is published, stay with #740.
 
 ## Every cell has a CPU quota equal to its cores (2026-12-17)
@@ -301,6 +303,8 @@ In the untimed table check the SurrealDB server (4.1.0) refused Q3 and Q5 with "
 - The scripts of the earlier campaign at the top of `experiments/` set neither variable.
 - The lifecycle lane's kill cells started their in-process worker without the cell's memory cap (found in review), so the embedded ArcadeDB ran there without its heap of 75 percent of the cap too. Every start and restart of the worker now gets it. No timed row exists.
 - The queries of the server that were refused or passed the time limit are checked again before anything is timed. No timed row exists.
+
+*Note of 2027-01-01: the ArcadeDB heap of 75 percent named above no longer holds for new runs. It is half the budget, capped at 26 GiB ([JVM heap policy](methodology.md#jvm-heap-policy-for-new-runs)).*
 
 ## Every listed database answers every query of its models, and a flaw is reported to its project (2026-12-20)
 
@@ -675,3 +679,20 @@ A 60 s window can miss work that a database does rarely, such as a checkpoint or
 ## The timed part of a small run has no limit on its length (2026-12-31)
 
 The rules of the single-client kit limited its timed part to 48 hours on the host, with tests or versions cut until it fitted ([#794](https://github.com/humemai/mmdbbench/issues/794)). That limit is removed, and the [comparison with 1, 2, and 4 clients](multi-client.md) ([#1065](https://github.com/humemai/mmdbbench/issues/1065)) has none either. Its read trials, the 1-client trials included, are about 220 hours (tests × 3 runs × 70 s, counted, not measured), and about 300 or more with the write tests. With four tests at once that is about 55 and 77 hours on the host. The code still runs one test with a client count at a time ([`worker_sets.py`](../experiments/worker_sets.py)). No test, database, or version is cut to make a run shorter. The limits on a single query, load, and test do not change.
+
+## Numbers for the comparison with 1, 2, and 4 clients (2027-01-01)
+
+Changed, before any timed run that uses them:
+
+- A write that the database reports as a conflict, with nothing committed, is sent again at most 200 times everywhere. TPC-C used 50 attempts, the key-value clients 100, and the SurrealDB loads 8. The wait between the retries of a SurrealDB load still grows by 0.5 s per retry, now up to 3.5 s.
+- The timed part of the time series append ends after 60 s (was 120 s) or 1,000 steps.
+- The graph tests no longer have budgets for their phases (600 s and 1,800 s for point and write cells, 1,200 s and 1,500 s for SNB BI). Only the limit of a whole test ends them, 1 hour small and 4 hours large, as `over cap`.
+
+Kept, with the reason:
+
+| Number | Reason |
+|---|---|
+| An analytical query is timed 3 times after 1 cold run | These queries are slow, and each test also has 3 separate runs. A query whose cold run takes more than 60 s is timed once. |
+| A small test may use up to 24 GiB | Nobody recorded a reason when it was set. It stays because the EX63 has 62 GB, so two of the heaviest tests still run side by side, and most tests use about 2 GiB. |
+| A timed run books 1.2 times its measured peak | Our own margin. A run that ends for memory below the full limit is run again at the full limit, and that run does not count as one of the test's invalid runs. |
+| 1, 2, and 4 clients | Doubling, up to twice the 2 cores of a test. |

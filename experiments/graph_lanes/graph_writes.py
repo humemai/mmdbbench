@@ -226,7 +226,7 @@ def check(eng, expected, before):
 # ---------------------------------------------------------------- one timed run, and the untimed trial
 
 
-def run_write(eng, cell, params, golden, row, cap_s, warm_budget_s, timed_budget_s, clock=time.perf_counter):
+def run_write(eng, cell, params, golden, row, cap_s, clock=time.perf_counter):
     """One write cell on a fresh copy of the store: the warm-up operations, then the timed ones (one transaction each), then the check of the state."""
     q = cell["workload"]
     ops, method = params[q], getattr(eng, BY_ID[q]["method"])
@@ -238,17 +238,16 @@ def run_write(eng, cell, params, golden, row, cap_s, warm_budget_s, timed_budget
             method(op)
             return clock() - t0
 
-    done, spent, cold_s = 0, 0.0, None
-    while done < n_warm and spent < warm_budget_s:
+    done, cold_s = 0, None
+    while done < n_warm:
         dt = one(ops[done])
         cold_s = dt if done == 0 else cold_s
-        spent += dt
         done += 1
     warm_done = done  # the operations run are always a prefix of the list: the expected state follows them in order
     times, spent = [], 0.0
     available = len(ops) - n_warm
     memory_peak.window_mark("start")
-    while len(times) < available and spent < timed_budget_s:
+    while len(times) < available:
         dt = one(ops[done])
         cold_s = dt if cold_s is None else cold_s
         times.append(dt * 1000)
@@ -264,8 +263,6 @@ def run_write(eng, cell, params, golden, row, cap_s, warm_budget_s, timed_budget
             "iters": len(times),
             "warm_ops": warm_done,
             "bindings_available": available,
-            "budget_reached": len(times) < available,
-            "w_reduced": len(times) < available,
             "cold_ms": cold_s * 1000,
             "median_ms": median,
             **client_runner.tail_fields(ordered),

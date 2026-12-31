@@ -193,4 +193,4 @@ def test_a_conflict_that_outlasts_the_retries_stays_a_conflict():
     with pytest.raises(ValueError) as failure:
         client.writing_rows("q", {})
     assert queries.conflict_of("arcadedb_embedded")(failure.value)
-    assert len(retries) == 99
+    assert len(retries) == 200  # client_runner.MAX_RETRIES

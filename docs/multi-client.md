@@ -538,7 +538,7 @@ The driver checks every position and expected rollback, then reopens the store t
 
 For both embedded and served transaction pilots, each transaction gets **one attempt** by default. A recognized conflict counts as a failed transaction. The client continues with the next transaction, and any failure fails the trial even if the final state is consistent. `conflicts` counts driver-visible refusals, including the last refusal when the driver gives up. It excludes waiting or retries internal to the engine. Totals include warm-up, and per-type counts cover the main stream. `failed_before_rollback` counts planned rollbacks that failed on a conflict.
 
-For a separate diagnostic, add `--lane-retries` to use the original table lane’s limit of 50 attempts. Keep these results separate from the default, including earlier pilots that reported `max_tries=50`. The registered table lane keeps its original policy.
+For a separate diagnostic, add `--lane-retries` to use the table lane’s limit of 200 retries (201 attempts). Keep these results separate from the default, including earlier pilots that reported `max_tries=50`. The table lane uses the same limit (changed 2027-01-01 from 50 attempts).
 
 For PostgreSQL, the [shared pilot](../experiments/shared_pilot.py) loads the same generated tables into a fresh private server for each client count. Each client thread has its own Unix socket connection and runs serializable transactions. The host checks the driver, server, loader connection, every client backend, and the final verification connection against one CPU and memory limit. A new connection checks committed state on the same server. This does not test recovery after a restart.
 

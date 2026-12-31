@@ -31,6 +31,7 @@ import subprocess
 import time
 import uuid
 
+import client_runner
 import table_engines as tl
 import memory_peak  # noqa: E402
 import hostjob  # noqa: E402
@@ -52,7 +53,7 @@ CONFLICT_MARKS = (
     "transaction conflict",
     "try again",
 )  # the server's words for a write that lost the optimistic check of the storage layer: the statement rolled back and may be sent again
-CONFLICT_TRIES = 8
+CONFLICT_TRIES = client_runner.MAX_RETRIES + 1  # attempts: the first and the retries
 INDEX_WAIT_S = time_limits.INDEX_WAIT_S
 INDEX_POLL_S = 2.0
 
@@ -236,7 +237,7 @@ class SurrealEngine(nat.NativeMixin, tl.Engine):
                 if not is_transient_conflict(e) or attempt == CONFLICT_TRIES:
                     raise
                 self.retries += 1
-                time.sleep(0.5 * attempt)
+                time.sleep(0.5 * min(attempt, 7))
 
     def _define_index(self, name, table, cols, unique):
         self._retry(

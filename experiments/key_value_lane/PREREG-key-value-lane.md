@@ -295,3 +295,7 @@ The Redis server runs in one container with the harness, with one budget: a chil
 ## Amendment of 2026-12-31: a timed run ends after 60 s (before any timed run that uses it)
 
 A timed run ends after 60 s of the timed phase (before: 120 s) or when its operations are done, whichever comes first, and the warm-up ends after 10 s (before: 20 s) or when its operations are done. These are the window and warm-up of the other tests (`docs/decisions.md`, "How a multi-client trial is timed"). The operation counts, the check of the store against the operations that completed, and the rule that a row says which of the two ended a run do not change. The 120 s and 20 s had no source outside this benchmark.
+
+## Amendment of 2027-01-01: one retry limit (before any timed run that uses it)
+
+In every client of this lane, a write that the database reports as a conflict, with nothing committed, is sent again at most 200 times (before: 100 attempts inside the DuckDB, SurrealDB, and ArcadeDB clients).

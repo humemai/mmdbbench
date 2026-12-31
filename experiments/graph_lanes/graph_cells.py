@@ -239,15 +239,7 @@ def call(eng, form, qid, binding):
 
 # The scheme of the point cells G01 to G05 (PREREG-graph-lanes.md, amendment of 2026-12-22), one rule for every engine: untimed warm-up executions of `params["warm"]` distinct
 # bindings, then one timed execution of each of the next `K` distinct bindings in the order of the file (the table lanes' point queries: 1,000 timed, 10 percent more untimed).
-# The same bindings in the same order for every engine; an engine that is slow stops at the budget of the phase, and the row says how many ran. The two budgets and the
-# time of the open and the checks sum to less than the 3,600 s the cell may take.
-WARM_BUDGET_S = 600
-TIMED_BUDGET_S = 1800
-# A whole-graph cell with many bindings (SNB BI): with one execution over each budget at the cap, the two phases still end inside the 3,600 s of the cell
-OLAP_COLD_BUDGET_S = 1200
-OLAP_TIMED_BUDGET_S = 1500
-
-
+# The same bindings in the same order for every engine, all of them: a slow cell ends only at the limit of the whole cell (`time_limits.py`), as `over cap`.
 def run_point_query(eng, cell, form, params, golden, row, on_cap, cap_s=core.CAP_S, clock=time.perf_counter):
     q = cell["workload"]
     binds, exp = params[q], golden[q]
@@ -268,16 +260,12 @@ def run_point_query(eng, cell, form, params, golden, row, on_cap, cap_s=core.CAP
             first_ok = ok
         return dt, len(r)
 
-    spent = 0.0
     done_warm = 0
     for i, (b, e) in enumerate(zip(binds[:n_warm], exp[:n_warm])):
         dt, _ = one(b, e, first=i == 0)
         cold_s = dt if i == 0 else cold_s
-        spent += dt
         done_warm += 1
-        if spent >= WARM_BUDGET_S:
-            break
-    times, rows_n, spent = [], [], 0.0
+    times, rows_n = [], []
     memory_peak.count_calls()  # the warm-up is over: the timed executions are the CPU figure
     humemdb_engine.watch(eng)
     for i, (b, e) in enumerate(zip(binds[n_warm:], exp[n_warm:])):
@@ -286,9 +274,6 @@ def run_point_query(eng, cell, form, params, golden, row, on_cap, cap_s=core.CAP
             cold_s = dt
         times.append(dt * 1000)
         rows_n.append(n)
-        spent += dt
-        if spent >= TIMED_BUDGET_S:
-            break
     humemdb_engine.stop(eng, row)
     available = len(binds) - n_warm
     row.update(
@@ -298,8 +283,6 @@ def run_point_query(eng, cell, form, params, golden, row, on_cap, cap_s=core.CAP
             "bindings_available": available,
             "warm_ops": done_warm,
             "warm_bindings": n_warm,
-            "budget_reached": len(times) < available,
-            "w_reduced": len(times) < available,
             "cold_ms": cold_s * 1000 if cold_s is not None else None,
             "answer_ok": bool(
                 all_ok
@@ -323,9 +306,9 @@ def run_query(eng, cell, form, params, golden, row, on_cap, cap_s=core.CAP_S, w=
     if q in sd.INS:
         import graph_snb as snb_run  # here, not at the top: it imports the engine modules, which import this one
 
-        return snb_run.run_update(eng, cell, params, row, cap_s, TIMED_BUDGET_S)
+        return snb_run.run_update(eng, cell, params, row, cap_s)
     if q in WRITES:
-        return writes.run_write(eng, cell, params, golden, row, cap_s, WARM_BUDGET_S, TIMED_BUDGET_S)
+        return writes.run_write(eng, cell, params, golden, row, cap_s)
     if BY_ID[q]["lane"] == LANE_OLTP:
         return run_point_query(eng, cell, form, params, golden, row, on_cap, cap_s)
     binds, exp = params[q], golden[q]
@@ -341,30 +324,24 @@ def run_query(eng, cell, form, params, golden, row, on_cap, cap_s=core.CAP_S, w=
             return r, dt
 
     # The same rule for every database: every binding once cold, in the order of the file, then the timed executions, repetition by repetition over the same
-    # bindings. Each phase stops after the execution that reaches its budget, so a slow cell records what ran instead of being lost at the limit of the cell.
+    # bindings. A slow cell ends only at the limit of the whole cell, as `over cap`.
     cold, ok_cold = [], True
     for b, e in zip(binds, exp):
         r, dt = one(b)
         cold.append(dt)
         ok_cold &= equal(r, e)
-        if sum(cold) >= OLAP_COLD_BUDGET_S:
-            break
     memory_peak.count_calls()  # the cold pass is over: the timed executions are the CPU figure
     humemdb_engine.watch(eng)
     reps = 1 if max(cold) > core.COLD_REDUCE_S else w
-    order = list(zip(binds, exp))[: len(cold)]
-    times, ok_all, rows_n, spent = [], bool(ok_cold), {}, 0.0
+    order = list(zip(binds, exp))
+    times, ok_all, rows_n = [], bool(ok_cold), {}
     for k in range(reps * len(order)):
         i = k % len(order)
         r, dt = one(order[i][0])
         times.append(dt * 1000)
         ok_all &= equal(r, order[i][1])
         rows_n[i] = len(r)
-        spent += dt
-        if spent >= OLAP_TIMED_BUDGET_S:
-            break
     humemdb_engine.stop(eng, row)
-    budget_reached = len(cold) < len(binds) or len(times) < reps * len(order)
     row.update(
         {
             "iters": len(times),
@@ -372,8 +349,7 @@ def run_query(eng, cell, form, params, golden, row, on_cap, cap_s=core.CAP_S, w=
             "bindings_available": len(binds),
             "cold_bindings": len(cold),
             "repetitions": len(times) // len(order),  # complete repetitions over the cold bindings
-            "budget_reached": budget_reached,
-            "w_reduced": reps != w or budget_reached,
+            "w_reduced": reps != w,
             "cold_ms": statistics.median(cold) * 1000,
             "answer_ok": bool(ok_all),
             "answer_cold_ok": bool(ok_cold),

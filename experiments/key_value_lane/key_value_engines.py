@@ -45,6 +45,7 @@ for p_ in (HERE, TL):
         sys.path.insert(0, p_)
 
 import arcadedb_build as ab  # noqa: E402
+import client_runner  # noqa: E402
 import key_value_data as data  # noqa: E402
 import key_value_durability as kd  # noqa: E402
 import table_engines as tl  # noqa: E402
@@ -126,12 +127,12 @@ class SQLSession:
         self.sql_ins = f"INSERT INTO {data.TABLE} VALUES ({', '.join([ph] * (1 + data.FIELD_COUNT))})"
 
     def _run(self, sql, params=()):
-        for attempt in range(100):
+        for attempt in range(client_runner.MAX_RETRIES + 1):
             try:
                 return self.cx.execute(sql, params)
             except self.retry:
                 time.sleep(0.0005 * (attempt + 1))
-        raise RuntimeError("a conflict with another client was not resolved by 100 retries")
+        raise RuntimeError(f"a conflict with another client was not resolved by {client_runner.MAX_RETRIES} retries")
 
     def read(self, key):
         r = self._run(self.sql_read, (key,)).fetchall()
@@ -868,16 +869,16 @@ def is_conflict(text):
     return "ConcurrentModificationException" in text or "Please retry the operation" in text
 
 
-def retry_conflict(fn, attempts=100):
+def retry_conflict(fn, retries=client_runner.MAX_RETRIES):
     """Run `fn` again while the engine says that a concurrent change to the same record made it fail (the same rule as DuckDB's write-write conflict in `SQLSession`)."""
-    for attempt in range(attempts):
+    for attempt in range(retries + 1):
         try:
             return fn()
         except Exception as e:
             if not is_conflict(str(e)):
                 raise
             time.sleep(0.0005 * (attempt + 1))
-    raise RuntimeError(f"a conflict with another client was not resolved by {attempts} retries")
+    raise RuntimeError(f"a conflict with another client was not resolved by {retries} retries")
 
 
 def sql_positional(sql, params):
@@ -1856,12 +1857,12 @@ class SurrealSession:
         return RecordID(data.TABLE, key)
 
     def _q(self, sql, vars=None):
-        for attempt in range(100):
+        for attempt in range(client_runner.MAX_RETRIES + 1):
             try:
                 return self.cx.query(sql, vars).execute()[-1]
             except Exception as e:  # noqa: BLE001
                 t = f"{type(e).__name__}: {e}".lower()
-                if not all(m in t for m in SURREAL_CONFLICT_MARKS) or attempt == 99:
+                if not all(m in t for m in SURREAL_CONFLICT_MARKS) or attempt == client_runner.MAX_RETRIES:
                     raise
                 time.sleep(0.0005 * (attempt + 1))
 

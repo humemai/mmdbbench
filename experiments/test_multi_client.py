@@ -72,6 +72,7 @@ def test_matrix_matches_kit_deployments():
         ("graph_snb", "SNB interactive", "ladybugdb"): "IC1-IC14 and IS1-IS7 (micro)",
         ("graph_snb_bi", "SNB BI", "humemdb"): "BI1-BI20 except BI15, BI19, BI20 (micro)",
         ("graph_snb_bi", "SNB BI", "ladybugdb"): "BI1-BI20 except BI15 (micro)",
+        ("cross_model", "linked", "humemdb"): "CM01-CM04, CM11 and CM12 (smoke)",
         ("text", "search", "sqlite"): "aligned T01-T07 (synthetic), disjoint T09-T11",
         ("text", "search", "humemdb"): "aligned T01-T07 (synthetic), disjoint T09-T11",
         (
@@ -95,6 +96,7 @@ def test_matrix_matches_kit_deployments():
             ("graph_snb", "SNB interactive", "ladybugdb"),
             ("graph_snb_bi", "SNB BI", "humemdb"),
             ("graph_snb_bi", "SNB BI", "ladybugdb"),
+            ("cross_model", "linked", "humemdb"),
         }:
             assert r["adapter"] == "path present" and r["missing_concurrent_path"]
             assert r["client_model"] == "threads, independent sessions"

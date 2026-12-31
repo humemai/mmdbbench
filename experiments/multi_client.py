@@ -145,7 +145,10 @@ def matrix():
                 if bi:
                     missing = ", ".join(BI_EXCLUDED[backend])
                     reads = f"BI1-BI20 except {missing} (micro)"
-                read_pilot = analytics or graph or lsqb or vector or document or interactive or bi
+                linked = lane == "cross_model" and backend == "humemdb"
+                if linked:
+                    reads, missing = "CM01-CM04, CM11 and CM12 (smoke)", "linked writes and atomicity checks"
+                read_pilot = analytics or graph or lsqb or vector or document or interactive or bi or linked
                 time_series = lane == "ts" and backend in ("humemdb", "sqlite")
                 if time_series:
                     reads = "time windows on fixed and changing data (stand-in)"

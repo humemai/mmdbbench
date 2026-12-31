@@ -629,7 +629,9 @@ def relay(child, cid, args, mask):
                     connection = identity(check, "servers", 1)
                     if any(identity(prev, "servers", 1) == connection for prev in evidence):
                         raise ValueError("repeated PostgreSQL connection")
-                elif same_server:
+                elif same_server or (
+                    args.backend == COMPOSED and identity(evidence[0], "servers", 1) == identity(check, "servers", 1)
+                ):
                     raise ValueError("server did not change during restart")
             evidence.append(check)
             child.stdin.write("ok\n")

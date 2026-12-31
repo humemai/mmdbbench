@@ -9,6 +9,7 @@ import tempfile
 
 import multi_client_surreal_document as surreal
 import multi_client_tpcc as mix
+import pilot_limit
 
 driver = mix.driver
 BACKENDS = ("arangodb", "surrealdb")
@@ -106,10 +107,31 @@ def load(engine):
     return counts
 
 
+def totals(engine):
+    """Every table's row count and the sum of each numeric column, computed by the database. The consistency conditions
+    still hold when a restart loses a whole transaction; these totals do not."""
+    found = {}
+    for table, columns in mix.tpcc.TABLES.items():
+        names = [name for name, kind in columns if kind in ("int", "dec", "rate")]
+        if engine.name == "surrealdb":
+            sums = "".join(f", math::sum({name}) AS {name}" for name in names)
+            sql = f"SELECT count() AS n{sums} FROM {table} GROUP ALL"
+            rows = engine.cx.query(sql).execute()[-1]
+        else:
+            sums = "".join(f", {name} = SUM(d.{name})" for name in names)
+            rows = engine.aql(f"FOR d IN {table} COLLECT AGGREGATE n = COUNT(1){sums} RETURN {{n, {', '.join(names)}}}")
+        row = next(iter(rows), {})
+        # Money is a float or a decimal; the order of a sum must not change the comparison.
+        found[table] = {name: round(float(row.get(name) or 0), 2) for name in ("n", *names)}
+    return found
+
+
 def verdict(open_engine, pending):
     with open_engine() as observer:
         mix.tpcc.dialect(observer.name).open(observer)
-        return mix.tpcc.verdict(observer, pending)
+        answer = mix.tpcc.verdict(observer, pending)
+        with pilot_limit.limit(query="table totals"):
+            return answer, totals(observer)
 
 
 def pilot(backend, clients, *, cell, warehouses, full, lane_retries=False):
@@ -133,15 +155,18 @@ def pilot(backend, clients, *, cell, warehouses, full, lane_retries=False):
                 row = mix.run_mix(loader, warehouses, clients, full, lane_retries)
                 if not loader.sessions.empty():
                     raise RuntimeError("unused client connection")
-            live = verdict(open_engine, row["pending_check"])
+            live, live_totals = verdict(open_engine, row["pending_check"])
         with OPENERS[backend](root, cell, False) as open_engine:
-            reopened = verdict(open_engine, row["pending_check"])
+            reopened, reopened_totals = verdict(open_engine, row["pending_check"])
     result = mix.summarize(backend, row, live)
+    changed = sorted(t for t in live_totals if live_totals[t] != reopened_totals[t])
+    restarted = reopened["answer_ok"] and not changed
     yield {
         **result,
         "mode": "tpcc",
-        "ok": result["ok"] and reopened["answer_ok"],
-        "restart_verified": reopened["answer_ok"],
+        "ok": result["ok"] and restarted,
+        "restart_verified": restarted,
+        "tables_changed_by_restart": changed,
         "restart_note": reopened["answer_note"],
         "snapshot": "new connection, then a restarted server",
     }

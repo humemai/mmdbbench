@@ -21,6 +21,7 @@ import uuid
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import multi_client as driver  # noqa: E402
+import pilot_limit  # noqa: E402
 import multi_client_cross_model as linked  # noqa: E402
 
 cells, data, effort = linked.cells, linked.data, linked.effort
@@ -110,6 +111,12 @@ def composed_rows(c):
         if offset is None:
             break
     yield from rows_of(records, c.graph.pairs(), ((p.id, p.vector) for p in points))
+    # CM02 filters on the year that each point carries, which must be its record's.
+    years = {r[0]: r[2] for r in records}
+    for p in points:
+        year = (p.payload or {}).get("year")
+        if p.id in years and year != years[p.id]:
+            yield ("wrong_year", p.id), year
     # Edges alone do not show a paper's node: one left behind by a delete, or never created.
     nodes = {r[0] for r in c.graph.run(f"MATCH (s:{c.graph.LABEL}) RETURN s.id")}
     ids = {r[0] for r in records}
@@ -574,7 +581,8 @@ def choose_effort(client, fixture):
     client.params, client.golden = fixture.params, fixture.golden
     records = {}
     for op in VECTOR_OPS:
-        records[op] = effort.qualify_effort(client, op, client.FORMS, fixture.params, fixture.golden)
+        with pilot_limit.limit(query=f"{op} qualification"):
+            records[op] = effort.qualify_effort(client, op, client.FORMS, fixture.params, fixture.golden)
     return records
 
 
@@ -631,9 +639,20 @@ class Run:
         fixture_root.mkdir()
         self.fixture = Fixture(fixture_root)
         self.shared = backend in EMBEDDED
+        self.shutdown_errors = []
 
+    @contextmanager
     def open(self, create):
-        return OPENERS[self.backend](self.backend, self.root, self.cell, self.fixture, create)
+        done = False
+        try:
+            with OPENERS[self.backend](self.backend, self.root, self.cell, self.fixture, create) as store:
+                yield store
+                done = True
+        except Exception as exc:
+            if not done:
+                raise
+            # The work is finished: keep its row, and fail it for the stop.
+            self.shutdown_errors.append(f"server stop: {type(exc).__name__}: {exc}")
 
     def reopen(self, result, expected, extra=None):
         try:
@@ -649,6 +668,7 @@ class Run:
 
 
 def finish(run, result, clients, reopened, settings, trace, **fields):
+    result = {**result, "errors": [*result["errors"], *run.shutdown_errors]}
     ok = (
         result["ok"]
         and not result["errors"]
@@ -795,7 +815,9 @@ def cm07_form(client, records, fixture, oracle):
     dropped connection here fails the trial's setup."""
     method = "cm07_one_request" if hasattr(client, "cm07_one_request") else cells.forms_of(client, "CM07")[0]
     effort.apply(client, records.get("CM07"))
-    oracle.apply_cm07(list(cells.call(client, method, fixture.params["CM07"][0])["seeds"]))
+    with pilot_limit.limit(query="CM07 before the clients"):
+        seeds = list(cells.call(client, method, fixture.params["CM07"][0])["seeds"])
+    oracle.apply_cm07(seeds)
     return method
 
 

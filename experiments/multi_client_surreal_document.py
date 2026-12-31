@@ -37,7 +37,7 @@ def load(engine, works):
 
 
 @contextmanager
-def store(root, backend, session, works, cell, *, create):
+def store(root, backend, session, works, cell, *, create, engines=None, loader=None):
     """Open the private store, loading it first with `create`. Yield a connection factory and the verified settings."""
     embedded = backend == EMBEDDED
     packages = {name: version(name) for name in ("surrealdb", *(("surrealdb-embedded",) if embedded else ()))}
@@ -46,13 +46,13 @@ def store(root, backend, session, works, cell, *, create):
     settings = {"sync": "1s", "version": SERVER[backend], "packages": packages}
 
     def engine():
-        return document.ENGINES[backend](durability="bounded", mem_gb=cell.memory_mib / 1024)
+        return (engines or document.ENGINES)[backend](durability="bounded", mem_gb=cell.memory_mib / 1024)
 
     def prepare(owner):
         if owner.db.version() != SERVER[backend]:
             raise ValueError(f"unexpected {backend} version: {owner.db.version()}")
         if create:
-            load(owner, works)
+            (loader or load)(owner, works)
 
     if embedded:
         owner = engine()

@@ -122,6 +122,9 @@ def test_matrix_matches_kit_deployments():
         ("cross_model", "linked", "humemdb"): "CM01-CM04, CM11 and CM12 (smoke), linked CM06-CM10 (smoke)",
         ("text", "search", "sqlite"): "aligned T01-T07 (synthetic), disjoint T09-T11",
         ("text", "search", "humemdb"): "aligned T01-T07 (synthetic), disjoint T09-T11",
+        ("text", "search", "surrealdb"): "aligned T01-T07 (synthetic), disjoint T09-T11",
+        ("text", "search", "surrealdb_embedded"): "aligned T01-T07 (synthetic), disjoint T09-T11",
+        ("text", "search", "arangodb"): "aligned T01-T07 (synthetic), disjoint T09-T11",
         (
             "ts",
             "time series",
@@ -203,9 +206,13 @@ def test_matrix_matches_kit_deployments():
             assert r["concurrent_writes"] == "disjoint add, replace, delete"
             assert r["missing_concurrent_path"] == "visibility during writes"
             assert r["client_model"] == "threads, independent sessions"
-        if r["lane"] == "text" and r["backend"] in {"sqlite", "humemdb"}:
+        if r["lane"] == "text" and r["backend"] in {"sqlite", "humemdb", "surrealdb", "surrealdb_embedded", "arangodb"}:
             assert r["concurrent_reads"] == "aligned T02"
-            assert r["client_model"] == "processes for T02, threads for synthetic pilots, independent sessions"
+            assert r["client_model"] == (
+                "threads, shared handle"
+                if r["backend"] == "surrealdb_embedded"
+                else "processes for T02, threads for synthetic pilots, independent sessions"
+            )
             assert r["concurrent_writes"] == "disjoint T09-T11"
             assert r["missing_concurrent_path"] == "visibility during writes"
         if r["lane"] == "ts" and r["backend"] in pilot.ARCADE_TS:

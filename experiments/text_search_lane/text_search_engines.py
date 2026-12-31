@@ -1532,6 +1532,9 @@ class TextSurreal(TextMixin, ts.SurrealEngine):
         self.golden_vol = f"tl_sdb_golden_{tl.uuid.uuid4().hex[:8]}"
         self._prepare_volume(self.golden_vol)
         self._start(self.golden_vol)
+        self._define_schema()
+
+    def _define_schema(self):
         self._q("DEFINE TABLE docs SCHEMALESS")
         self._q(self.ANALYZER_DDL[self.config])
         if self.config == "vendor":
@@ -1825,12 +1828,7 @@ class TextSurrealEmbedded(TextSurreal, ts.SurrealEmbeddedEngine):
         path = os.path.join(run_dir, self.DIRNAME)
         shutil.rmtree(path, ignore_errors=True)
         self._open_store(path)
-        self._q("DEFINE TABLE docs SCHEMALESS")
-        self._q(self.ANALYZER_DDL[self.config])
-        if self.config == "vendor":
-            self._q("DEFINE FIELD contents ON docs VALUE string::concat(title, ' ', text)")
-        self._q(self.EDGE_DDL)
-        self._q(self.edge_field_ddl())
+        self._define_schema()
 
     def close(self):
         ts.SurrealEmbeddedEngine.close(self)  # closing the client flushes the store
@@ -2709,9 +2707,7 @@ class TextArango(TextMixin, tar.ArangoEngine):
             self._start(self.golden_vol)
             self.sysdb.create_database(self.DBNAME)
             self._connect()
-            self.db.create_collection("docs", sync=self._sync())
-            if self.config == "aligned":  # the analyzer is created before the view that names it
-                self.db.create_analyzer("aligned", "delimiter", {"delimiter": " "}, ["frequency", "norm", "position"])
+            self._define_schema()
             return
         vol = json.load(open(os.path.join(store, "store.json")))["volume"]
         self.run_vol = f"tl_arango_text_run_{tl.uuid.uuid4().hex[:10]}"
@@ -2724,6 +2720,11 @@ class TextArango(TextMixin, tar.ArangoEngine):
             sync=self._sync()
         )  # the class, set explicitly on the clone and read back by `settings()`
         self.settle()  # the view of the copy opens and catches up before any query
+
+    def _define_schema(self):
+        self.db.create_collection("docs", sync=self._sync())
+        if self.config == "aligned":  # the analyzer is created before the view that names it
+            self.db.create_analyzer("aligned", "delimiter", {"delimiter": " "}, ["frequency", "norm", "position"])
 
     def close(self):
         if self.fresh and self._loaded and self.client is not None:

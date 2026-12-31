@@ -495,13 +495,21 @@ Use the [single-container setup](#single-container-key-value-pilot) and follow t
 
 ### Text search
 
-The existing `T02` adapter uses separate processes. This pilot gives each thread its own connection to the same store. Each client runs the aligned queries `T01` through `T07` on a shared synthetic corpus. The pilot checks the returned IDs and counts against the reference and compares the full set of matches for each query. It checks the stored documents again after reopening. Both adapters use SQLite FTS5 in this configuration. The pilot does not score ranking quality or cover vendor analyzers or hybrid retrieval.
+The existing `T02` adapter uses separate processes. This pilot gives each thread its own connection to the same store. Each client runs the aligned queries `T01` through `T07` on a shared synthetic corpus. The pilot checks the returned IDs and counts against the reference and compares the full set of matches for each query. It checks the stored documents again after reopening. The SQLite and HumemDB adapters use SQLite FTS5 in this configuration. The pilot does not score ranking quality or cover vendor analyzers or hybrid retrieval.
 
 Add `--changes` to either command for separate insert, update, and delete trials (`T09` through `T11`). Each client writes one distinct document on a fresh shared store. Before the writes and after all acknowledgments, every connection checks the full match sets for the affected old terms and new markers against the stored text. The pilot also checks every document and its ID mapping, then repeats the final checks after reopening. An incomplete write plan skips the reopen check. This tests committed snapshots and does not measure indexing delay.
 
 ```sh
 uv run --no-project --with sqlean.py==3.55.0 python -I experiments/multi_client_text_reads.py --backend sqlite --clients 1 2 4
 uv run --no-project --with humemdb==0.10.0 python -I experiments/multi_client_text_reads.py --backend humemdb --clients 1 2 4
+```
+
+Both SurrealDB deployments and ArangoDB run the same reads and writes through the [shared pilot](../experiments/shared_pilot.py), with the text lane's aligned analyzer, indexes, and statements. SurrealDB has no phrase or prefix operator, so `T04` and `T07` use the lane's labelled rewrites. Its embedded clients share one SDK handle. Served clients have their own connections. SurrealDB writes are searchable at commit. An ArangoDB view applies writes at its next commit, so each match-set check first runs the lane's `OPTIONS {waitForSync: true}` query and does not measure that delay. A failed write stays failed, and the live and reopened stores must still hold exactly the acknowledged writes. Served engines restart before the last check.
+
+```sh
+MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with 'surrealdb[embedded]==3.0.0' python -I experiments/shared_pilot.py surrealdb_embedded --text --store-parent "$HOME/build-scratch" --clients 1 2 4
+MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with surrealdb==3.0.0 python -I experiments/shared_pilot.py surrealdb --text --store-parent "$HOME/build-scratch" --clients 1 2 4
+MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with python-arango==8.4.0 python -I experiments/shared_pilot.py arangodb --text --store-parent "$HOME/build-scratch" --clients 1 2 4
 ```
 
 ### Cross-model reads

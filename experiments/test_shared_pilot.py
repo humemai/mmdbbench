@@ -89,6 +89,8 @@ def test_small_postgres_shared_memory_stops_before_load(monkeypatch, transaction
         ["sqlite", "--document"],
         ["surrealdb_server", "--document"],
         ["surrealdb", "--document", "--time-series", "read"],
+        ["sqlite", "--text"],
+        ["surrealdb", "--text", "--document"],
         ["timescaledb", "--time-series", "read", "--lifecycle", "steady"],
         ["postgresql", "--lifecycle", "writers", "--lane-retries"],
         ["postgresql", "--lifecycle", "steady", "--tpcc-warehouses", "1"],
@@ -533,3 +535,33 @@ def test_failed_native_stream_still_needs_its_budget_checks(monkeypatch, backend
     child = Namespace(stdout=map(json.dumps, messages), stdin=io.StringIO(), wait=lambda: 1)
     with pytest.raises(ValueError, match="budget checks"):
         pilot.relay(child, CID, args, "0-3")
+
+
+@pytest.mark.parametrize("name", ["TABLELANES_ARANGO_IMAGE", "KV_ARANGODB_IMAGE"])
+def test_text_pilot_refuses_image_override(monkeypatch, name):
+    monkeypatch.setenv(name, "other")
+    with pytest.raises(ValueError, match="pinned ArangoDB"):
+        pilot.launch(Namespace(backend="arangodb", text=True), None, "0,1")
+
+
+def test_text_failure_preserves_remaining_trials(monkeypatch, capsys):
+    modes = ("read", "T09", "T10", "T11")
+    messages = []
+    for mode in modes:
+        ok = mode != "T10"
+        messages += [{"driver": 2, "server": 3}, {"driver": 2, "server": 4}]
+        messages.append(dict(backend="arangodb", clients=2, mode=mode, ok=ok, restart_verified=True))
+    monkeypatch.setattr(pilot, "verify", verified)
+    child = Namespace(stdout=map(json.dumps, messages), stdin=io.StringIO(), wait=lambda: 1)
+    with pytest.raises(SystemExit):
+        pilot.relay(child, CID, Namespace(backend="arangodb", clients=[2], text=True), "0-3")
+    rows = list(map(json.loads, capsys.readouterr().out.splitlines()))
+    assert [row["mode"] for row in rows] == list(modes)
+    assert [row["ok"] for row in rows] == [True, True, False, True]
+
+
+@pytest.mark.parametrize("name", ["TABLELANES_SURREALDB_IMAGE", "KV_SURREALDB_IMAGE"])
+def test_surreal_text_pilot_refuses_image_override(monkeypatch, name):
+    monkeypatch.setenv(name, "other")
+    with pytest.raises(ValueError, match="text pilot requires the pinned SurrealDB"):
+        pilot.launch(Namespace(backend="surrealdb", text=True), None, "0,1")

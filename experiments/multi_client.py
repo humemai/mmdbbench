@@ -203,7 +203,13 @@ def matrix():
                 view_repeat = lane == "graph" and backend.endswith("_nogav") and suite == "OLTP"
                 if view_repeat:
                     missing = "G01-G05 point reads"
-                text = lane == "text" and backend in ("humemdb", "sqlite")
+                text = lane == "text" and backend in (
+                    "humemdb",
+                    "sqlite",
+                    "surrealdb",
+                    "surrealdb_embedded",
+                    "arangodb",
+                )
                 checked = f"{reads}, {writes}" if time_series or vector or linked or lifecycle else "unverified"
                 if lane == "kv" and backend in (*PILOT, *CONTAINER_KV, *ARCADE_KV, *ARCADE_TS_SERVER):
                     checked = "read, disjoint update, hot row update"
@@ -233,7 +239,7 @@ def matrix():
                     "inapplicable": "writes" if suite in READ_ONLY or view_repeat else "",
                     "client_model": "threads, shared handle"
                     if (arcade_ts and backend in ARCADE_TS)
-                    or ((document_oltp or graph) and backend == "surrealdb_embedded")
+                    or ((document_oltp or graph or text) and backend == "surrealdb_embedded")
                     else "processes by default, threads for the pilot, independent sessions"
                     if (lane == "kv" and backend in ARCADE_TS_SERVER) or document_oltp
                     else (

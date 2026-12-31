@@ -116,6 +116,7 @@ def fresh_store(args):
         or args.backend in VECTOR
         or getattr(args, "document", False)
         or getattr(args, "graph", False)
+        or getattr(args, "text", False)
         or getattr(args, "native_draws", None)
     )
 
@@ -137,8 +138,13 @@ def inside(args):
     ts = getattr(args, "time_series", None)
     arcade_kv = not ts and args.backend in (*multi_client.ARCADE_KV, *ARCADE_TS)
     document = getattr(args, "document", False)
+    text = getattr(args, "text", False)
     graph = getattr(args, "graph", False)
-    if graph:
+    if text:
+        import multi_client_text_reads
+
+        pilot = multi_client_text_reads.cell_pilot
+    elif graph:
         import multi_client_graph
 
         pilot = multi_client_graph.container_pilot
@@ -283,6 +289,8 @@ def create_command(args, engines, mask, store=None, *, libraries=None):
         mounts = ["--shm-size", "1g"]
     elif args.backend == "qdrant":
         mounts = ["--env", "NO_PROXY=127.0.0.1", "--env", "no_proxy=127.0.0.1"]
+    elif getattr(args, "text", False):
+        flags = ["--text"]
     elif getattr(args, "document", False):
         flags = ["--document"]
         if args.backend == "postgresql":
@@ -428,10 +436,13 @@ def relay(child, cid, args, mask):
     arcade_kv = not ts and args.backend in (*multi_client.ARCADE_KV, *ARCADE_TS)
     document = getattr(args, "document", False)
     graph = getattr(args, "graph", False)
+    text = getattr(args, "text", False)
     table = bool(getattr(args, "tpch_dir", None) or streams)
     cold = getattr(args, "cold_query", None)
 
     def modes(count):
+        if text:
+            return ("read", "T09", "T10", "T11")
         if graph:
             import multi_client_graph
 
@@ -541,6 +552,12 @@ def launch(args, engines, mask):
     ):
         raise ValueError("the time-series pilot requires the pinned ArangoDB image")
     if (
+        getattr(args, "text", False)
+        and args.backend == "arangodb"
+        and ("KV_ARANGODB_IMAGE" in os.environ or "TABLELANES_ARANGO_IMAGE" in os.environ)
+    ):
+        raise ValueError("the text pilot requires the pinned ArangoDB image")
+    if (
         getattr(args, "document", False)
         and args.backend == "surrealdb"
         and ("KV_SURREALDB_IMAGE" in os.environ or "DOCLANES_SURREALDB_IMAGE" in os.environ)
@@ -555,6 +572,12 @@ def launch(args, engines, mask):
         or (args.backend == "mongodb" and "DOCLANES_MONGO_IMAGE" in os.environ)
     ):
         raise ValueError("the document pilot requires the pinned server image")
+    if (
+        getattr(args, "text", False)
+        and args.backend == "surrealdb"
+        and ("KV_SURREALDB_IMAGE" in os.environ or "TABLELANES_SURREALDB_IMAGE" in os.environ)
+    ):
+        raise ValueError("the text pilot requires the pinned SurrealDB image")
     if args.backend == "surrealdb_server" and (
         "KV_SURREALDB_IMAGE" in os.environ
         or "TABLELANES_SURREALDB_IMAGE" in os.environ
@@ -671,6 +694,7 @@ def main():
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--graph", action="store_true", help="check Neo4j or SurrealDB graph reads")
     group.add_argument("--document", action="store_true", help="check document reads and writes")
+    group.add_argument("--text", action="store_true", help="check SurrealDB or ArangoDB text searches and writes")
     group.add_argument(
         "--time-series",
         choices=("read", "append", "ordered", "windows"),
@@ -701,13 +725,15 @@ def main():
         parser.error("--graph requires neo4j, surrealdb_embedded or surrealdb_server")
     if args.backend == "neo4j" and not args.graph:
         parser.error("neo4j requires --graph")
+    if args.text and args.backend not in ("surrealdb", "surrealdb_embedded", "arangodb"):
+        parser.error("--text requires surrealdb, surrealdb_embedded or arangodb")
     if (args.tpcc_full or args.lane_retries) and not args.tpcc_warehouses:
         parser.error("--tpcc-full and --lane-retries require --tpcc-warehouses")
     native = args.backend in ("arangodb", "surrealdb", "surrealdb_embedded") and args.tpch_streams is not None
     if native != (args.native_draws is not None):
         parser.error("--native-draws goes with --tpch-streams on ArangoDB or SurrealDB, and only there")
     if (
-        not args.graph
+        not (args.graph or args.text)
         and args.backend not in ("arangodb", *ARCADE_TS)
         and bool(args.time_series) != (args.backend in TIME_SERIES)
     ):
@@ -735,6 +761,7 @@ def main():
             or args.tpcc_warehouses
             or args.document
             or args.graph
+            or args.text
             or args.backend in (*RESTART, *multi_client.ARCADE_KV)
         )
     ):

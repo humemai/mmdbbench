@@ -1,5 +1,6 @@
 """Verify shared aligned text searches, whole match sets, and store snapshots."""
 
+from contextlib import contextmanager
 import json
 from pathlib import Path
 import sys
@@ -10,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import multi_client_text_reads as reads  # noqa: E402
 
 
-@pytest.mark.parametrize("backend", reads.VERSIONS)
+@pytest.mark.parametrize("backend", reads.LOCAL)
 @pytest.mark.parametrize("clients", reads.driver.COUNTS)
 def test_clients(backend, clients):
     pytest.importorskip("sqlean" if backend == "sqlite" else "humemdb")
@@ -70,7 +71,7 @@ def test_missing_match_outside_top_k_fails(monkeypatch):
     assert all("wrong match set" in error for error in row["errors"])
 
 
-@pytest.mark.parametrize("backend", reads.VERSIONS)
+@pytest.mark.parametrize("backend", reads.LOCAL)
 @pytest.mark.parametrize("clients", reads.driver.COUNTS)
 def test_disjoint_changes(backend, clients):
     pytest.importorskip("sqlean" if backend == "sqlite" else "humemdb")
@@ -174,3 +175,113 @@ def test_preexisting_path_is_preserved(tmp_path):
     with pytest.raises(FileExistsError):
         reads.trial(tmp_path, "sqlite", 1)
     assert marker.read_text() == "keep"
+
+
+EMBEDDED = "surrealdb_embedded"
+
+
+@pytest.fixture
+def embedded():
+    pytest.importorskip("surrealdb")
+    pytest.importorskip("surrealdb_embedded")
+    return reads.ENGINES[EMBEDDED]
+
+
+@pytest.mark.parametrize("clients", reads.driver.COUNTS)
+def test_embedded_surreal_reads_and_changes(embedded, clients):
+    rows = [*reads.pilot(clients, EMBEDDED), *reads.pilot(clients, EMBEDDED, changes=True)]
+    assert [row["mode"] for row in rows] == ["read", "T09", "T10", "T11"]
+    for row in rows:
+        assert row["ok"] and row["observer_matches_acknowledged"] and row["reopened_verified"], row["errors"]
+        assert row["observed"] == row["expected"] == row["acknowledged"]
+        assert row["connections"] == 1 and row["final_snapshots_verified"] == clients
+        assert row["client_model"] == "threads sharing one SDK handle" and row["settings"]["sync"] == "1s"
+    assert rows[0]["successful"] == 62 * clients
+    assert rows[0]["forms"]["T04"] == "q_phrase_and_order" and rows[0]["forms"]["T07"] == "q_prefix_edgengram"
+
+
+def test_embedded_surreal_wrong_answer_fails(embedded, monkeypatch):
+    original = embedded.q_count
+
+    def corrupt(self, binding):
+        result = original(self, binding)
+        result["total"] += 1
+        return result
+
+    monkeypatch.setattr(embedded, "q_count", corrupt)
+    (row,) = reads.pilot(2, EMBEDDED)
+    assert not row["ok"] and row["failed"] == 2
+    assert all("wrong answer" in error for error in row["errors"])
+
+
+@pytest.mark.parametrize("mode", reads.WRITES)
+def test_embedded_surreal_conflict_is_kept_and_state_checked(embedded, tmp_path, monkeypatch, mode):
+    name = reads.WRITES[mode]
+    original = getattr(embedded, name)
+    calls = []
+
+    def conflicting(self, doc):
+        calls.append(doc["id"])
+        if len(calls) == 1:
+            raise RuntimeError("Transaction conflict: Resource busy. This transaction can be retried")
+        original(self, doc)
+
+    monkeypatch.setattr(embedded, name, conflicting)
+    row = reads.trial(tmp_path / "data", EMBEDDED, 2, mode)
+    assert len(calls) == 2 and row["conflicts"] == row["failed"] == 1 and not row["ok"]
+    assert row["observer_matches_acknowledged"] and row["reopened_verified"], row["errors"]
+    assert row["observed"] == row["acknowledged"] != row["expected"]
+
+
+def test_embedded_surreal_lost_reply_stays_unknown(embedded, tmp_path, monkeypatch):
+    original = embedded.insert_one
+
+    def lost(self, doc):
+        original(self, doc)
+        raise TimeoutError("reply lost")
+
+    monkeypatch.setattr(embedded, "insert_one", lost)
+    row = reads.trial(tmp_path / "data", EMBEDDED, 1, "T09")
+    assert not row["ok"] and row["timeouts"] == 1
+    assert row["acknowledged"] is row["observed"] is row["reopened_verified"] is None
+
+
+def test_embedded_surreal_lost_write_fails(embedded, tmp_path, monkeypatch):
+    monkeypatch.setattr(embedded, "delete_one", lambda self, doc: None)
+    row = reads.trial(tmp_path / "data", EMBEDDED, 1, "T11")
+    assert row["successful"] == 1 and not row["ok"]
+    assert row["observer_matches_acknowledged"] is row["reopened_verified"] is False
+
+
+def test_stored_tokens_must_match_the_text():
+    import multi_client_text_served as served
+
+    document = {"docid": "d1", "share": 1, "contents": "A b.", "tokens": "a b"}
+    assert served.stored(document, "d1") == ("d1", (1, "A b."))
+    for wrong, key in (({**document, "tokens": "a"}, "d1"), (document, "d2")):
+        with pytest.raises(ValueError, match="stored fields disagree"):
+            served.stored(wrong, key)
+
+
+@pytest.mark.parametrize("backend", reads.SERVED)
+def test_served_needs_a_verified_container(backend):
+    with pytest.raises(ValueError, match="unknown text search backend"):
+        list(reads.pilot(1, backend))
+
+
+def test_arango_server_exit_stays_on_the_failed_request(monkeypatch, tmp_path):
+    import multi_client_text_served as served
+
+    @contextmanager
+    def exiting(root, initialize, errors, cell, database):
+        try:
+            yield None
+        finally:
+            errors.append("server exit 139")
+
+    monkeypatch.setattr(served, "version", lambda _: served.ARANGO_SDK)
+    monkeypatch.setattr(served.driver, "arango_database", exiting)
+    opened = served.arango_opener(tmp_path, [], {}, (), {}, None)
+    with pytest.raises(ConnectionError) as failure, opened(create=False):
+        raise ConnectionError("lost")
+    assert failure.value.__notes__ == ["server exit 139"]

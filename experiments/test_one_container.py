@@ -3,10 +3,13 @@
 import argparse
 import csv
 import importlib
+import json
 import os
 import platform
 import shlex
+import subprocess
 import sys
+import time
 import types
 
 import pytest
@@ -280,3 +283,86 @@ def test_a_test_in_one_container_is_charged_once():
     ctx = {"served_backends": ["postgresql", "mongodb"]}
     cells = {"a": {"backend": "postgresql"}, "b": {"backend": "mongodb"}}
     assert table_driver.queue_weights(ctx, cells) == {"b": 2}
+
+
+@pytest.mark.parametrize(
+    "engine, served", [(table_engines.PostgresEngine, False), (table_engines.ServedPostgres, True)]
+)
+def test_the_meter_of_a_load_waits_for_a_server_container_only_when_there_is_one(monkeypatch, engine, served):
+    started = {}
+    monkeypatch.setattr(core.memory_peak, "start_stages", lambda **kw: started.update(kw))
+    monkeypatch.setattr(core, "_begin_load", lambda: None)
+    monkeypatch.setattr(core, "step_limit_mb", lambda: None)
+    monkeypatch.delenv(core.CAP_SLOT_ENV, raising=False)
+    core.track_resources(engine())
+    assert started["served"] is served
+
+
+def test_only_a_server_on_a_volume_needs_the_drop_helper():
+
+    def no_image(argv, **kw):
+        return types.SimpleNamespace(returncode=1)
+
+    registry = {"in": table_engines.PostgresEngine, "volume": table_engines.ServedPostgres}
+    assert core.pagecache.helper_problem(registry, ["in"], run=lambda *a, **k: pytest.fail("asked docker")) is None
+    assert "volume" in core.pagecache.helper_problem(registry, ["volume"], run=no_image)
+
+
+def test_a_docker_daemon_that_does_not_answer_does_not_hold_the_caller(tmp_path):
+    (tmp_path / "c.cid").write_text(CID)
+
+    def hung(argv, **kw):
+        raise subprocess.TimeoutExpired(argv, kw["timeout"])
+
+    one_container.end(str(tmp_path / "c.cid"), run=hung)  # returns: the client is killed by the caller next
+
+
+@pytest.mark.parametrize("ending", ["over its limit", "failed"])
+def test_an_ended_check_removes_its_copy_of_the_store_and_nothing_else(tmp_path, ending):
+    copy, loaded = tmp_path / "run" / "pgdata", tmp_path / "store" / "pgdata-1"
+    copy.mkdir(parents=True)
+    loaded.mkdir(parents=True)
+
+    def child():
+        core.publish_cap_row({"key": "load", "run_vol": str(copy), "golden_vol": str(loaded)}, ".extra")
+        if ending == "failed":
+            return 3
+        time.sleep(60)
+
+    rc = core.run_supervised(
+        child, str(tmp_path / "check.cap"), lambda slot, path: 9, poll_s=0.05, limit_s=1, on_limit=lambda slot, path: 0
+    )
+    assert rc == (3 if ending == "failed" else 0)
+    assert not copy.exists() and loaded.exists()
+
+
+@pytest.mark.parametrize(
+    "started_at, enforced", [("2026-12-31T10:00:00Z", True), ("0001-01-01T00:00:00Z", False), (None, False)]
+)
+def test_a_limit_is_enforced_only_when_docker_started_the_container(tmp_path, monkeypatch, started_at, enforced):
+    cidfile = tmp_path / "s.cid"
+    if started_at:  # None: docker refused before it made a container
+        cidfile.write_text(CID)
+    answer = types.SimpleNamespace(returncode=0, stdout=f"false {started_at}\n")
+    monkeypatch.setattr(core.subprocess, "run", lambda argv, **kw: answer)
+    oom, started = core._end_step_container(str(cidfile))
+    assert (oom, started) == (False, enforced)
+    a = argparse.Namespace(cmd="load", backend="postgresql", work=str(tmp_path))
+    core.write_step_record(a, 125, limit=2048, enforced=started)
+    with open(core.step_record_path(a)) as fh:
+        record = json.load(fh)
+    assert record["mem_limit_mb"] == 2048 and record["mem_limit_enforced"] is enforced
+
+
+def test_a_server_in_the_drivers_scope_is_counted_in_the_solo_peak():
+    import table_analyze
+
+    row = {"cell_id": "c", "backend": "postgresql", "maxrss_mib": 100.0, "cgroup_peak_mib": 900.0}
+    served = dict(row, server_mem_peak_mib=500.0)
+    scoped = dict(row, scoped_server={"server": "x"})
+    for rows, peak in ((served, 600.0), (scoped, 900.0)):
+        groups = {"c": [rows]}
+        with pytest.MonkeyPatch.context() as m:
+            m.setattr(table_analyze, "by_cell", lambda _: groups)
+            m.setattr(table_analyze, "valid", lambda r, mode: r)
+            assert table_analyze.solo_stats([rows])[0]["rss"] == peak

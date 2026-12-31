@@ -24,6 +24,7 @@ PUBLISHED_MANIFEST = os.path.join(os.path.dirname(HERE), "datasets", "manifest.j
 ID_FILE_ENV = "MMDB_CONTAINER_ID_FILE"  # set in the container: the file `docker run --cidfile` wrote its full ID to
 FORWARDED = re.compile(r"^(MMDB_|HUMEMOPS_JOB$|HUMEMDB|TABLELANES_|[A-Z]*LANE[A-Z]*_|KV_|PYTHON|OMP_|OPENBLAS_|MKL_)")
 # The lane CLIs whose PostgreSQL tests run in one container. They share `table_engines.PostgresEngine`.
+KILL_TIMEOUT_S = 30
 POSTGRES_CLIS = ("table_cli.py", "document_cli.py", "time_series_cli.py", "text_search_cli.py")
 
 
@@ -184,10 +185,14 @@ def split_mib(cidfile):
 
 
 def end(cidfile, run=subprocess.run):
-    """Kill the container: a signal to the `docker run` client does not end it, and its processes are not below that client."""
+    """Kill the container: a signal to the `docker run` client does not end it, and its processes are not below that client. A daemon that does not answer within
+    `KILL_TIMEOUT_S` must not hold the caller (the queue's loop): the container stays for the cleanup by its label."""
     cid = container_id(cidfile)
     if cid:
-        run(["docker", "kill", cid], capture_output=True)
+        try:
+            run(["docker", "kill", cid], capture_output=True, timeout=KILL_TIMEOUT_S)
+        except subprocess.TimeoutExpired:
+            print(f"docker kill {cid[:12]} did not answer within {KILL_TIMEOUT_S} s", flush=True)
 
 
 def stop_server(process, sig=signal.SIGTERM, timeout=600):

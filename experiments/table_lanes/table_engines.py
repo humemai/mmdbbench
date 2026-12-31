@@ -731,6 +731,7 @@ class VolumeStore:
     """For a PostgreSQL-based class whose server still runs in a container of its own (`_start` runs `docker run` and sets `cname`): its data is in Docker volumes."""
 
     server_in_scope = False
+    NO_DROP_HELPER = False  # a volume's cache is dropped from the helper container
 
     def _start(self, volume, data_dir=None, flags=()):
         if data_dir:
@@ -842,6 +843,7 @@ class PostgresEngine(Engine):
     ph = "%s"
     # The server is a child of the driver, inside the test's one container (`one_container`, #1112): one budget, no container of its own.
     server_in_scope = True
+    NO_DROP_HELPER = True  # its data is a directory, which this process drops itself (`pagecache.helper_problem`)
     server = server_member = None
     STORED_TYPES = "money `DECIMAL(15,2)` (TPC-C rates `DECIMAL(6,4)`), dates `DATE`, time stamps `TIMESTAMP`"
     VALUES = {**tpch.EXACT, "date": str}  # money `Decimal`; the driver casts an update file's ISO date

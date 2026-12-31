@@ -328,7 +328,8 @@ def track_resources(eng, every_s=2.0, begin_load=True):
         # the containers of the engine, as the meter of a cell takes them (table_cells.py)
         memory_peak.start_stages(
             server_names=lambda: getattr(eng, "container_names", lambda: [getattr(eng, "cname", None)])(),
-            served=getattr(eng, "klass", "in-process") != "in-process",
+            # a server inside the test's one container is in the scope that the meter reads: there is no other container to wait for (#1112)
+            served=getattr(eng, "klass", "in-process") != "in-process" and not getattr(eng, "server_in_scope", False),
         )
         if step_limit_mb() is not None:
             _watch_server_peak(eng)
@@ -644,14 +645,17 @@ def _step_container(a, limit, image, cidfile, argv):
 
 
 def _end_step_container(cidfile):
-    """Remove the step's container; True when the kernel had killed a process of it for memory."""
+    """Remove the step's container. (True when the kernel had killed a process of it for memory, True when docker started it: only then was its limit on)."""
     cid = one_container.container_id(cidfile)
     if not cid:
-        return False
-    state = subprocess.run(["docker", "inspect", "-f", "{{.State.OOMKilled}}", cid], capture_output=True, text=True)
+        return False, False
+    state = subprocess.run(
+        ["docker", "inspect", "-f", "{{.State.OOMKilled}} {{.State.StartedAt}}", cid], capture_output=True, text=True
+    )
     subprocess.run(["docker", "rm", "-f", "-v", cid], capture_output=True)
     os.remove(cidfile)
-    return state.stdout.strip() == "true"
+    oom, _, started = state.stdout.strip().partition(" ")
+    return oom == "true", bool(started) and not started.startswith("0001-")
 
 
 def _start_in_scope(a, limit, image=None, argv=None):
@@ -680,14 +684,14 @@ def _start_in_scope(a, limit, image=None, argv=None):
     finally:
         for n, handler in old.items():
             signal.signal(n, handler)
-        oom = _end_step_container(cidfile) if image else False
+        oom, started = _end_step_container(cidfile) if image else (False, True)
     if image and code == 128 + signal.SIGKILL:  # `docker run` reports a kill as a shell does
         code = -signal.SIGKILL
     if (a.cmd in UNTIMED_STEPS) and not os.path.exists(
         path
     ):  # it died without writing: a scope is gone with its kill count, so only a container keeps evidence of a kill
         outcome = stopped_outcome(killed=False, fallback="killed") if code == -signal.SIGKILL else None
-        write_step_record(a, _exit_code(code), "out of memory" if oom else outcome, limit=limit)
+        write_step_record(a, _exit_code(code), "out of memory" if oom else outcome, limit=limit, enforced=started)
     if earlier:
         _keep_earlier_starts(path, earlier)
     return _exit_code(code)
@@ -784,8 +788,9 @@ def step_record_path(a):
     return os.path.join(a.work, "step_" + "_".join(str(x) for x in parts if x) + ".json")
 
 
-def write_step_record(a, rc, outcome=None, limit=None):
-    """`limit` is given by the outer process, which is not in the scope and so has no peak to read."""
+def write_step_record(a, rc, outcome=None, limit=None, enforced=True):
+    """`limit` is given by the outer process, which is not in the scope and so has no peak to read. `enforced` is False when what should have held that limit
+    never started."""
     inside = limit is None
     limit = step_limit_mb() if inside else limit
     os.makedirs(a.work, exist_ok=True)
@@ -795,12 +800,12 @@ def write_step_record(a, rc, outcome=None, limit=None):
             "step": a.cmd,
             "backend": getattr(a, "backend", None),
             "mem_limit_mb": limit,
-            "mem_limit_enforced": limit is not None,
+            "mem_limit_enforced": limit is not None and enforced,
             "cpu_max": memory_peak.own_cpu_max() if inside and limit is not None else None,
             "mem_peak_mib": memory_peak.own_peak_mib() if inside and limit is not None else None,
             # whose out-of-memory kills name this step `out of memory` (`killed_for_memory` reads the cgroup of the process that asks): in a scope of its own, the
             # step's processes only; with no scope, everything in the cgroup the harness was started in
-            "oom_kills_counted_in": "step" if limit is not None else "harness cgroup",
+            "oom_kills_counted_in": "step" if limit is not None and enforced else "harness cgroup",
             "exit_code": rc,
             "outcome": outcome,  # of a step that was killed: `out of memory` with the scope's kill count as evidence, else `killed`
             "ts_utc": now_utc(),
@@ -901,6 +906,7 @@ def run_supervised(target, slot_path, on_kill, grace_s=None, poll_s=0.5, on_fail
     slot = CapSlot(slot_path, create=True)
     slot.oom_kills0 = memory_peak.oom_kill_count()
     child = None
+    succeeded = False
     try:
         child = multiprocessing.get_context("fork").Process(target=child_main)
         child.start()
@@ -925,6 +931,7 @@ def run_supervised(target, slot_path, on_kill, grace_s=None, poll_s=0.5, on_fail
             handled = on_fail(slot, slot_path)
             if handled is not None:
                 return handled
+        succeeded = child.exitcode == 0
         return child.exitcode if child.exitcode >= 0 else 128 - child.exitcode
     finally:
         if (
@@ -936,7 +943,26 @@ def run_supervised(target, slot_path, on_kill, grace_s=None, poll_s=0.5, on_fail
             except (OSError, ValueError):
                 pass
         slot.close()
+        if not succeeded:  # the processes are gone and no `close` ran to remove the run's copy of the store
+            _remove_run_dirs(slot_path)
         _clear_slot_files(slot_path)
+
+
+def _remove_run_dirs(slot_path):
+    """Remove the data directories that the slot files name as this run's own copies (`RUN_ATTRS`; a volume name is no path, and the loaded store is never
+    among them)."""
+    import shutil
+
+    for suffix in (".opening", ".extra"):
+        try:
+            with open(slot_path + suffix) as f:
+                note = json.load(f)
+        except (OSError, ValueError):
+            continue
+        for key in ("run_vol", "run_vols"):
+            for path in [note.get(key)] if isinstance(note.get(key), str) else note.get(key) or []:
+                if path and os.path.isabs(path):
+                    shutil.rmtree(path, ignore_errors=True)
 
 
 def _clear_slot_files(slot_path):

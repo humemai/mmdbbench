@@ -55,7 +55,16 @@ def solo_stats(rows):
             else cpu
         )
         # the admission figure of the shared queue is a peak, not a median: the largest of (client maxrss plus server container peak) over the valid solo runs (#378)
-        peak = max(((r.get("maxrss_mib") or 0.0) + (r.get("server_mem_peak_mib") or 0.0) for r in rs), default=0.0)
+        # a server inside the driver's scope (`scoped_server`) is in the scope's peak and in no figure of its own (#1112)
+        peak = max(
+            (
+                (r.get("cgroup_peak_mib") or 0.0)
+                if r.get("scoped_server")
+                else (r.get("maxrss_mib") or 0.0) + (r.get("server_mem_peak_mib") or 0.0)
+                for r in rs
+            ),
+            default=0.0,
+        )
         out.append(
             {
                 "id": cid,

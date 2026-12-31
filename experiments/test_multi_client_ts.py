@@ -162,6 +162,29 @@ def test_ordered_failure_stops_before_next_round(monkeypatch, fault):
     assert {r["key"] for r in row["trace"]} == {0, 1}
     error = "writer stopped" if fault == "fail" else "snapshot mismatch after round 1"
     assert any(error in e for e in row["errors"])
+    diffs = [r for r in row["trace"] if "checkpoint_mismatch" in r]
+    if fault == "fail":
+        assert not diffs
+    else:
+        assert diffs
+        for request in diffs:
+            assert request["key"] == 1 and not request.get("checkpoint_verified")
+            tables = request["checkpoint_mismatch"]
+            assert tables.keys() == row["initial"].keys()
+            for name, pair in tables.items():
+                assert pair["observed"]["rows"] == row["initial"][name]["rows"] + 8
+                assert pair["expected"]["rows"] == pair["observed"]["rows"] + 8
+                assert pair["expected"]["row_hash"] != pair["observed"]["row_hash"]
+    json.dumps(row)
+
+
+def test_checkpoint_retains_same_count_hash_mismatch_and_absent_tables():
+    a, b = {"rows": 1, "row_hash": "aa"}, {"rows": 1, "row_hash": "bb"}
+    assert ts.digest_diff({"cpu": a, "same": b, "missing": b}, {"cpu": b, "same": b, "extra": a}) == {
+        "cpu": {"expected": a, "observed": b},
+        "missing": {"expected": b, "observed": None},
+        "extra": {"expected": None, "observed": a},
+    }
 
 
 def test_incomplete_answer_fails(monkeypatch):

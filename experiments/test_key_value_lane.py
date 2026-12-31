@@ -234,8 +234,8 @@ def _bounded(fn, seconds=120):
 
 
 def test_the_registered_limits():
-    assert (kc.WARM_LIMIT_S, kc.TIMED_LIMIT_S, kc.P99_MIN_OPS) == (20.0, 120.0, 1000)
-    assert kc.limits() == (20.0, 120.0)
+    assert (kc.WARM_LIMIT_S, kc.TIMED_LIMIT_S, kc.P99_MIN_OPS) == (10.0, 60.0, 1000)
+    assert kc.limits() == (10.0, 60.0)
 
 
 def test_a_run_that_does_all_its_operations_before_the_limit_ends_by_count(study, tmp_path, lanes, monkeypatch):
@@ -243,7 +243,7 @@ def test_a_run_that_does_all_its_operations_before_the_limit_ends_by_count(study
     for w in ("A.1clients", "D.3clients"):
         r = _run(study, tmp_path, _cell(w))
         assert r["outcome"] == "answered" and r["answer_ok"], r["answer_note"]
-        assert (r["time_limit_s"], r["warm_limit_s"]) == (120.0, 20.0)
+        assert (r["time_limit_s"], r["warm_limit_s"]) == (60.0, 10.0)
         assert r["ended_by"] == "count" and r["warm_ended_by"] == "count" and r["skipped_ops"] == 0
         assert r["ops_planned"] == r["ops_completed"] == r["ops"] == sum(r["ops_completed_per_client"]) == 400
         assert len(r["ops_completed_per_client"]) == r["clients"]

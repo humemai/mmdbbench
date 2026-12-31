@@ -67,8 +67,8 @@ CLIENT_MODE_ENV = "KV_CLIENT_MODE"
 # `TIMED_LIMIT_S` seconds or when its operations are done, whichever comes first, and the warm-up ends after `WARM_LIMIT_S` seconds or its operations. One
 # deadline per phase is shared by every client: it is `start + limit`, where `start` is the clock of the first client let through the gate of the phase.
 # The environment variables change the limits for a smoke or a test (read in the parent; the clients get the values as arguments).
-TIMED_LIMIT_S = 120.0
-WARM_LIMIT_S = 20.0
+TIMED_LIMIT_S = 60.0  # the window of every other test (docs/decisions.md, 2026-12-31)
+WARM_LIMIT_S = 10.0
 TIMED_LIMIT_ENV = "KV_TIMED_LIMIT_S"
 WARM_LIMIT_ENV = "KV_WARM_LIMIT_S"
 

@@ -291,3 +291,7 @@ The default counts of the timed design are 1, 2, and 4 (before: 1 and 8). The wo
 ## Amendment of 2026-12-31: Redis inside the test's one container (Refs #1112; added before any timed run that uses it)
 
 The Redis server runs in one container with the harness, with one budget: a child of the driver in the pinned Redis image, one per run, on a new data directory in the run's folder, listening on loopback and ended at close. This replaces the container per run of the earlier registration, and `KV_REDIS_URL` is removed: a server started by hand cannot share the budget. The rows' memory peak, CPU time and disk bytes are the container's, so they carry no `server_*` figure except the out-of-memory flag. The time-series lane starts its Redis the same way, and a store it loaded into a Docker volume has to be loaded again.
+
+## Amendment of 2026-12-31: a timed run ends after 60 s (before any timed run that uses it)
+
+A timed run ends after 60 s of the timed phase (before: 120 s) or when its operations are done, whichever comes first, and the warm-up ends after 10 s (before: 20 s) or when its operations are done. These are the window and warm-up of the other tests (`docs/decisions.md`, "How a multi-client trial is timed"). The operation counts, the check of the store against the operations that completed, and the rule that a row says which of the two ended a run do not change. The 120 s and 20 s had no source outside this benchmark.

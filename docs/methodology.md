@@ -67,7 +67,7 @@ The table gives the **small size**, with the shorter limits inside a step. At [l
 | any other step that starts a database, such as one start of the answer check | 3,600 s |
 | one query or request, timed or in the untimed check | 300 s |
 | one lifecycle life, inside the whole-cell limit | 3,300 s |
-| one key-value timed run, and its warm-up | 120 s, 20 s |
+| one key-value timed run, and its warm-up | 60 s, 10 s |
 | one graph point or write cell: its warm-up, its timed part | 600 s, 1,800 s |
 | the timed part of the time series append | 120 s |
 | an inserted text document becoming searchable | 30 s |

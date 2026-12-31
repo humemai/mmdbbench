@@ -303,6 +303,10 @@ def test_dry_run_caps_old_key_value_rows_at_the_timed_limit(tmp_path, capsys, mo
 
     # the kit runs at its own pinned harness, where a `.1clients` cell belongs to the part `one`
     monkeypatch.setattr(table_core, "CLIENT_CELL_SUFFIX", re.compile(r"\.(?!1clients)\d+clients$"))
+    sys.path.insert(0, os.path.join(HERE, "key_value_lane"))
+    import key_value_cells
+
+    monkeypatch.setattr(key_value_cells, "TIMED_LIMIT_S", 120.0)  # and its timed runs end after 2 minutes there
     spec = importlib.util.spec_from_file_location("kit_dry_run", os.path.join(KIT, "dry_run.py"))
     dr = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(dr)

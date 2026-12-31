@@ -53,7 +53,7 @@ def run_ab_specs():
             for m in WITH.finditer(line):
                 spec = next(g for g in m.groups() if g).rstrip(
                     ")"
-                )  # `deps=(--with numpy==2.5.5)`: the bracket of the shell array is not the package
+                )  # `deps=(--with numpy==2.6.0)`: the bracket of the shell array is not the package
                 spec = spec.replace("$HUMEMDB_VERSION", humemdb_pin.VERSION)  # the lane scripts source humemdb.env
                 var = re.match(r"^[A-Za-z0-9_.-]+==\$\{?([A-Za-z_][A-Za-z0-9_]*)\}?$", spec)
                 if var and re.search(rf'^{var.group(1)}="\$\{{[A-Za-z_]+:-[0-9][0-9A-Za-z.]*\}}"', text, re.M):
@@ -104,7 +104,7 @@ def test_every_package_a_lane_command_resolves_has_a_version():
 def test_the_check_refuses_what_it_should():
     for spec in ("numpy", "pyarrow", "psycopg[binary]", "'x'", "${V}", "${V:-}", "${V:-numpy}"):
         assert unpinned(spec), spec
-    for spec in ("numpy==2.5.5", "psycopg[binary]==3.3.11", "${V:-arcadedb==26.12.1.post1}", "sqlean.py==3.55.0"):
+    for spec in ("numpy==2.6.0", "psycopg[binary]==3.3.11", "${V:-arcadedb==26.12.1.post1}", "sqlean.py==3.55.0"):
         assert unpinned(spec) is None, spec
 
 
@@ -142,10 +142,10 @@ def test_the_harness_libraries_are_the_ones_of_the_images():
 
 def test_the_union_of_a_pass_refuses_a_package_without_a_version():
     with pytest.raises(mixed_pass.sq.QueueError, match="without a version"):
-        mixed_pass.union_deps({"graph": ["numpy"], "table": ["numpy==2.5.5"]})
+        mixed_pass.union_deps({"graph": ["numpy"], "table": ["numpy==2.6.0"]})
     with pytest.raises(mixed_pass.sq.QueueError, match="without a version"):
         mixed_pass.union_deps({"graph": ["pyarrow"]})
-    assert mixed_pass.union_deps({"a": ["numpy==2.5.5"], "b": ["numpy==2.5.5", "duckdb==2.0.1"]}) == [
+    assert mixed_pass.union_deps({"a": ["numpy==2.6.0"], "b": ["numpy==2.6.0", "duckdb==2.0.1"]}) == [
         "duckdb==2.0.1",
-        "numpy==2.5.5",
+        "numpy==2.6.0",
     ]

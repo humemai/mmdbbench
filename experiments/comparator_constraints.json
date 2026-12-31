@@ -53,7 +53,7 @@
     {
       "backend": "SurrealDB",
       "component": "server 3.3.x (delete behaviour)",
-      "supported_versions": "3.3.4 left a deleted person and its edge behind in 6 of 12 runs against 0 of 12 on 3.2.4; 4.1.0 left nothing behind in 12 runs (2026-12-18, research/studies/surrealdb-delete-4x-20261218c); 4.1.4, the pin since 2026-12-23, has not been put through the delete study (the notes of 4.1.1 to 4.1.4 name no change to deletes); 3.3.5 and 4.0.1 have not been put through the delete study",
+      "supported_versions": "3.3.4 left a deleted person and its edge behind in 6 of 12 runs against 0 of 12 on 3.2.4; 4.1.0 left nothing behind in 12 runs (2026-12-18, research/studies/surrealdb-delete-4x-20261218c); 4.1.5, the pin since 2026-12-31, has not been put through the delete study (the notes of 4.1.1 to 4.1.5 name no change to deletes); 3.3.5 and 4.0.1 have not been put through the delete study",
       "source_url": "https://github.com/humemai/arcadedb-embedded-python/issues/483",
       "date_read": "2026-11-25",
       "lanes": "graph (l2 OLTP delete), tables, vectors, cross-model, time series (served)"
@@ -150,10 +150,10 @@
     },
     {
       "backend": "SurrealDB server (surrealdb_graph_server, _tpc_server, _e2_server)",
-      "pinned": "v4.1.4",
-      "latest_release": "4.1.5 (a Docker Hub tag pushed 2026-12-23; no changelog page, not named on surrealdb.com/releases, no GitHub tag or release)",
-      "reason": "surrealdb.com/releases names 4.1.4 (2026-12-22) as the latest stable release and has no 4.1.5; the public repository has no v4.1.x tag (its newest tag is v4.0.2). The pin is the newest release that the vendor's own release page names. 4.1.5 moves in when it is listed there. The delete study (research/studies/surrealdb-delete-4x-20261218) ran on v4.1.0 and has not been repeated on 4.1.4",
-      "date": "2026-12-23",
+      "pinned": "v4.1.5",
+      "latest_release": "4.1.6 (a Docker Hub tag pushed 2026-12-30; no changelog page, not named on surrealdb.com/releases, no GitHub tag)",
+      "reason": "surrealdb.com/releases names 4.1.5 (2026-12-23) as the latest stable release and has no 4.1.6; the public repository has no v4.1.x tag (its newest tag is v4.0.2). The pin is the newest release that the vendor's own release page names. 4.1.6 waits until it is listed there. The delete study (research/studies/surrealdb-delete-4x-20261218) ran on v4.1.0 and has not been repeated on 4.1.5",
+      "date": "2026-12-31",
       "decided_by": "the rule of humemai/mmdbbench#796 (2026-12-18): the newest release that the vendor's release page lists"
     }
   ]

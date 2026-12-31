@@ -1048,7 +1048,7 @@ class TsSurrealEmbedded(SurrealTsMixin, TsBase, tl.Engine):
 
 
 class TsSurrealServer(SurrealTsMixin, TsBase, tse.SurrealEngine):
-    """SurrealDB served: the table lanes' container (`tse.SURREAL_IMAGE`, v4.1.4 pinned by digest) and client (the SDK over the WebSocket RPC, `surreal_common.served_client`), on RocksDB. The
+    """SurrealDB served: the table lanes' container (`tse.SURREAL_IMAGE`, v4.1.5 pinned by digest) and client (the SDK over the WebSocket RPC, `surreal_common.served_client`), on RocksDB. The
     same SCHEMALESS tables, bulk path and SurrealQL as the embedded class; the two indexes are built after the load with `DEFINE INDEX ... CONCURRENTLY` and polled until `ready`, inside the
     clock. The class is the RocksDB path option of `surreal start` (`sync=1s` at `bounded`, `sync=every` at `strict`, design 6.6), read back from the server's startup log. The container's
     database is the table lanes' (`bench`, `tpch`): a name only."""
@@ -1647,7 +1647,7 @@ class TsArcadeEmbedded(ArcadeTsSql, TsBase, tl.Engine):
     JAVA = "21"
     ARCADEDB_BUILD = "jvm"  # `arcadedb_embedded_native` is this class on the `arcadedb` wheel (arcadedb_build.variant)
     FORM = "embedded"
-    EXTRA_DEPS = [ab.wheel_dep("jvm"), "numpy==2.5.5"]
+    EXTRA_DEPS = [ab.wheel_dep("jvm"), "numpy==2.6.0"]
     DESIGN_ROW = "arcadedb"
     CLASS_SETTINGS = {bc.BOUNDED: {"txWalFlush": 0}, bc.STRICT: {"txWalFlush": 1}}
     BULK_PATH = "the Python package's `append_samples` on the async executor (one call per measurement and batch of 10,000 lines), `wait_completion()` at the end; no index step"
@@ -2102,7 +2102,7 @@ ENGINES.update(  # the native builds of ArcadeDB: the same classes on the `arcad
                 TsArcadeEmbedded,
                 "arcadedb_embedded_native",
                 "native",
-                EXTRA_DEPS=[ab.wheel_dep("native"), "numpy==2.5.5"],
+                EXTRA_DEPS=[ab.wheel_dep("native"), "numpy==2.6.0"],
             ),
             ab.variant(TsArcadeServer, "arcadedb_server_native", "native"),
         )

@@ -24,22 +24,22 @@ PEAK_FACTOR = (
 HERE = os.path.dirname(os.path.abspath(__file__))
 EXPERIMENTS = os.path.dirname(HERE)
 ARM_DEPS = {
-    "arcadedb_native": ["numpy==2.5.5", "arcadedb{spec}"],
-    "arcadedb_jvm": ["numpy==2.5.5", "arcadedb-jvm{spec}"],
+    "arcadedb_native": ["numpy==2.6.0", "arcadedb{spec}"],
+    "arcadedb_jvm": ["numpy==2.6.0", "arcadedb-jvm{spec}"],
     "arcadedb_server": [
-        "numpy==2.5.5"
+        "numpy==2.6.0"
     ],  # the server of the JVM image (arcadedb_build.image): no wheel, the client is the standard library
-    "arcadedb_server_native": ["numpy==2.5.5"],  # the server of the native image
+    "arcadedb_server_native": ["numpy==2.6.0"],  # the server of the native image
     "sqlite_vec1": [
-        "numpy==2.5.5",
+        "numpy==2.6.0",
         "apsw==3.55.0.0",
     ],  # the SQLite library of the release that vec1 is pinned to (vec1_ext.py)
-    "humemdb": ["numpy==2.5.5", humemdb_pin.REQUIREMENT],
-    "surrealdb": ["numpy==2.5.5", "surrealdb[embedded]==3.0.0"],
-    "surrealdb_server": ["numpy==2.5.5", "surrealdb[embedded]==3.0.0"],
-    "pgvector": ["numpy==2.5.5", "psycopg[binary]==3.3.11", "pgvector==0.5.1"],
-    "qdrant": ["numpy==2.5.5", "qdrant-client==1.21.0"],
-    "arangodb": ["numpy==2.5.5", "python-arango==8.4.0"],
+    "humemdb": ["numpy==2.6.0", humemdb_pin.REQUIREMENT],
+    "surrealdb": ["numpy==2.6.0", "surrealdb[embedded]==3.0.0"],
+    "surrealdb_server": ["numpy==2.6.0", "surrealdb[embedded]==3.0.0"],
+    "pgvector": ["numpy==2.6.0", "psycopg[binary]==3.3.11", "pgvector==0.5.1"],
+    "qdrant": ["numpy==2.6.0", "qdrant-client==1.21.0"],
+    "arangodb": ["numpy==2.6.0", "python-arango==8.4.0"],
 }
 
 

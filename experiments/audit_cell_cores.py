@@ -70,7 +70,7 @@ PINS = {  # digests as pinned in the lane modules (grep'd by test_audit_cell_cor
     "postgres": "postgres@sha256:3fb624f672a1cb628d0bdc0f533cffad31345421eedf16ab1f85ed1ea0d07d2e",
     "timescaledb": "timescale/timescaledb@sha256:af11314fa86e7b62287441aea87c24411999562c09126c90781104f57609b5de",
     "pgvector": "pgvector/pgvector@sha256:c71e395d8274c161cbf7007138594676f3821bcab233632d51183cc996e63c40",
-    "surrealdb": "surrealdb/surrealdb@sha256:c53cdf22fd66201d891d1364bea6ee9d9a90db8c5b5d3e23c4f8ce3f0f826371",
+    "surrealdb": "surrealdb/surrealdb@sha256:e6be8b4861a993cf2a6214723540c090716efb95c205e8be10904d56327467dc",
     "mongodb": "mongo@sha256:d1abe5d5fdd87e8f4b69dc66cc7f969d56dc723de91cb17bb5a56ab428f06dd8",
     "arangodb": "arangodb@sha256:93c1d1d36b7e6882f85b9b6fc4c48d2a724f25be4608d54497b481cfdaa56975",
     "redis": "redis@sha256:4c66dca3c1a2ef28c0f5967e7a12302740a331785af5d39450e02d024b234177",

@@ -33,7 +33,7 @@ ANALYTICS = "G06-G09"
 LSQB = "LSQB1-LSQB9"
 # The deployments that only run inside the shared container.
 CONTAINER = ("neo4j", "surrealdb_embedded", "surrealdb_server")
-VERSIONS = {"neo4j": "neo4j 2026.11.0", "surrealdb_embedded": "surrealdb-4.0.0", "surrealdb_server": "surrealdb-4.1.4"}
+VERSIONS = {"neo4j": "neo4j 2026.11.0", "surrealdb_embedded": "surrealdb-4.0.0", "surrealdb_server": "surrealdb-4.1.5"}
 PACKAGES = {
     "neo4j": ("neo4j",),
     "surrealdb_embedded": ("surrealdb", "surrealdb-embedded"),

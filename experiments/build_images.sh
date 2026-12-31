@@ -16,7 +16,7 @@ cd "$(dirname "$0")"
 # while the other three carried 3.0.6. They convert every vector and every
 # result set, so they are part of the instrument. Pinned at what the October
 # images on mini and the laptop resolved (2026-09-19); move them deliberately.
-HARNESS_PKGS="numpy==2.5.5 pandas==3.1.2 pyarrow==27.0.0"  # pyarrow moved 2026-12-22 (#873): the harness tests and the LadybugDB, graph, cross-model and lifecycle smokes pass on 27.0.0; numpy and pandas moved 2026-12-18 (#796); before: numpy 2.5.3, pandas 3.0.6, pyarrow 25.0.1, then 26.0.1
+HARNESS_PKGS="numpy==2.6.0 pandas==3.1.2 pyarrow==27.0.0"  # pyarrow moved 2026-12-22 (#873): the harness tests and the LadybugDB, graph, cross-model and lifecycle smokes pass on 27.0.0; numpy and pandas moved 2026-12-18 (#796); before: numpy 2.5.3, pandas 3.0.6, pyarrow 25.0.1, then 26.0.1
 # NO SILENT PYPI FALLBACK (2026-10-22). The engine under test is always a named wheel: the `arcadedb` image takes it from
 # ARCADEDB_WHEEL and nothing else, because the old default here (`arcadedb-embedded==26.8.1` from PyPI) was a stale pin that
 # a build with the variable forgotten would have baked in without a word, two ArcadeDB versions on one table (F5). The

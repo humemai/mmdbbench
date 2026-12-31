@@ -18,7 +18,7 @@ import tpch_streams as streams
 tc = streams.tc
 EMBEDDED = "surrealdb_embedded"
 ARANGO = "arangodb"
-SERVER = {EMBEDDED: "surrealdb-4.0.0", "surrealdb": "surrealdb-4.1.4", ARANGO: "3.12.15"}
+SERVER = {EMBEDDED: "surrealdb-4.0.0", "surrealdb": "surrealdb-4.1.5", ARANGO: "3.12.15"}
 PACKAGES = {
     EMBEDDED: {"surrealdb": "3.0.0", "surrealdb-embedded": "3.0.0"},
     "surrealdb": {"surrealdb": "3.0.0"},

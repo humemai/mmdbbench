@@ -742,7 +742,7 @@ The harness of the time-series lane (the 15 TSBS `devops` query types and the lo
 `generate` calls the real `tsbs_generate_data` when it is on `PATH` (or named by `TSBS_GEN`) and records its command line and the pinned commit that you state with `--tsbs-commit`. When the binary is not there, `--standin` writes a stand-in that has the same line protocol, measurements, and point counts and different numbers. The stand-in is not the TSBS generator, is labelled in `inputs.json` and in every row, and is never data of a published figure. `shape-check` lists the differences between a real output and the stand-in's schema. The query bindings are drawn by our seeded program with the shape of each TSBS query, because the query generator of TSBS writes files that Python cannot read.
 
 ```bash
-TS="uv run --no-project --with duckdb==2.0.1 --with sqlean.py==3.55.0 --with numpy==2.5.5 python -I experiments/time_series_lane/time_series_cli.py"
+TS="uv run --no-project --with duckdb==2.0.1 --with sqlean.py==3.55.0 --with numpy==2.6.0 python -I experiments/time_series_lane/time_series_cli.py"
 ROOT=$HOME/bench-data/time_series_lane-inputs W=$HOME/bench-data/time_series_lane-study
 $TS generate --data-root $ROOT --scale 100 --tsbs-commit <pinned commit>     # the real binary on PATH; add --standin for the stand-in
 $TS check-data --data-root $ROOT --work $W --deep
@@ -831,7 +831,7 @@ $KV analyze --data-root $ROOT --work $W --run-name kv-example --clients 1
 The harness of the lifecycle lane (ten growth steps of insert, update, delete, expire, and maintain, clean restart, and `kill -9` with an acknowledgement-log oracle, section 3.11 of [The next design](next-design.md)) is `experiments/lifecycle_lane`, and its rules are fixed in `experiments/lifecycle_lane/PREREG-lifecycle-lane.md` before any timed run. The real Caselaw vectors of the shared manifest are not read by the harness yet: it runs on a seeded synthetic stand-in of the same shape, and every file and every row says `kind: standin`. An embedded engine runs in a worker process, and the kill is a SIGKILL of that worker from outside at seeded points inside five windows. The model derives the exact live set and versions at every operation number from the seeded schedule, the harness appends the operation number to a side file after the engine returned success, and after each restart the invariants INV1 to INV8 are checked and the run continues. A process kill cannot show the fsync difference between the classes, so a result reads `no loss in N kills`. Where an engine has no vector part or no maintenance statement, the row says so (`does not apply` or `cannot express`).
 
 ```bash
-LL="uv run --no-project --with numpy==2.5.5 --with duckdb==2.0.1 --with sqlean.py==3.55.0 python -I experiments/lifecycle_lane/lifecycle_cli.py"
+LL="uv run --no-project --with numpy==2.6.0 --with duckdb==2.0.1 --with sqlean.py==3.55.0 python -I experiments/lifecycle_lane/lifecycle_cli.py"
 ROOT=$HOME/bench-data/lifecycle_lane-inputs W=$HOME/bench-data/lifecycle_lane-study
 $LL make-inputs --data-root $ROOT --profile small          # the growth and the kill schedule and inputs.json
 $LL check-data --data-root $ROOT --work $W
@@ -862,7 +862,7 @@ The hybrid class `T08` (BM25 top 60 and vector top 60, fused in the client) need
 At the small size the hybrid store holds 250,000 passages: every passage with a judgement, and others drawn once with the seed of the study. `prepare` writes them and the matching vector rows into `hybrid_set/` of the study folder and records the number and SHA-256 hashes in `params.json`; `load --vectors` builds the store from that folder. `T01` to `T07` and `T09` to `T11` use the full NQ text. The `T08` figures compare databases with each other, not with published results on the full set.
 
 ```bash
-TX="uv run --no-project --with duckdb==2.0.1 --with sqlean.py==3.55.0 --with numpy==2.5.5 --with humemdb==0.10.0 python -I experiments/text_search_lane/text_search_cli.py"
+TX="uv run --no-project --with duckdb==2.0.1 --with sqlean.py==3.55.0 --with numpy==2.6.0 --with humemdb==0.10.0 python -I experiments/text_search_lane/text_search_cli.py"
 ROOT=$HOME/bench-data/text_search_lane-inputs W=$HOME/bench-data/text_search_lane-study
 $TX make-inputs --data-root $ROOT --zip nq=mmdb-data/beir-nq/nq.zip      # md5 checked, nothing downloaded
 $TX check-data --data-root $ROOT --work $W
@@ -886,7 +886,7 @@ The harness of the cross-model lane (a vector search, a one-hop graph expansion 
 The registered data is the Caselaw cases joined to the CourtListener citation map (`caselaw-courtlistener-join` in `datasets/manifest.json`). `generate --profile small --sources DIR` builds it from the public files. The kit `cross-model-small-data-20261222` downloads them, checks each against its pin, and builds the join and the exact answers. Without `--sources`, `generate` writes only the labelled stand-in (`--standin`, profiles `smoke` and `micro`), which is never data of a published figure, and the profile `small` refuses.
 
 ```bash
-CM="uv run --no-project --with duckdb==2.0.1 --with sqlean.py==3.55.0 --with numpy==2.5.5 --with humemdb==0.10.0 python -I experiments/cross_model_lane/cross_model_cli.py"
+CM="uv run --no-project --with duckdb==2.0.1 --with sqlean.py==3.55.0 --with numpy==2.6.0 --with humemdb==0.10.0 python -I experiments/cross_model_lane/cross_model_cli.py"
 ROOT=$HOME/bench-data/cross_model_lane-inputs W=$HOME/bench-data/cross_model_lane-study
 $CM generate --data-root $ROOT --profile smoke --standin
 $CM check-data --data-root $ROOT --work $W --deep

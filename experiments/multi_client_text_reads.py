@@ -31,7 +31,7 @@ VERSIONS = {
     "sqlite": sqlite_pin.VERSION,
     "humemdb": humemdb_pin.VERSION,
     "surrealdb_embedded": "surrealdb-4.0.0",
-    "surrealdb": "surrealdb-4.1.4",
+    "surrealdb": "surrealdb-4.1.5",
     "arangodb": "3.12.15",
     **{name: arcadedb_build.RELEASE for name in (*ARCADE_EMBEDDED, *ARCADE_SERVERS)},
     "elasticsearch": "9.6.0",

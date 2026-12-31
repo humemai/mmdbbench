@@ -377,7 +377,7 @@ def served_sessions(root, schema, queries, cell, backend):
         with connect() as (loader, _):
             owner = loader.engine
             server = owner.db.version()
-            if server != ("3.12.15" if arango else "surrealdb-4.1.4"):
+            if server != ("3.12.15" if arango else "surrealdb-4.1.5"):
                 raise ValueError(f"unexpected {backend} server: {server}")
             owner.create_schema(schema, with_indexes=False)
             owner.ingest(data.prepare_batches(data.files_of(root), 10_000))

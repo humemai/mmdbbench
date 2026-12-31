@@ -108,7 +108,7 @@ LANES = {
             "neo4j==6.4.1",
             "python-arango==8.4.0",
             "pymongo==4.20.3",
-            "numpy==2.5.5",
+            "numpy==2.6.0",
         ],
     },
     # the data is the stand-in of time_series_data.py (the pinned TSBS generator is not run here; the data root says `standin` and no row of a figure comes from it)
@@ -167,7 +167,7 @@ LANES = {
         "cli": "lifecycle_cli.py",
         "registry": "lifecycle_engines",
         "deps": [
-            "numpy==2.5.5",
+            "numpy==2.6.0",
             "duckdb==2.0.1",
             sqlite_pin.REQUIREMENT,  # the SQLite of the SQLite arms and of HumemDB (sqlite_pin.py)
             "psycopg[binary]==3.3.11",
@@ -200,41 +200,41 @@ VECTOR_JOBS = {
 }
 ARCADEDB_SPEC = "==26.12.1.post1"  # the two ArcadeDB wheels at the latest release of PyPI (docs/reproduce-next.md); the kit's `ARM_DEPS` write the version as `{spec}`
 VECTOR_ARMS = {
-    "arcadedb_native": {"deps": ["numpy==2.5.5", f"arcadedb{ARCADEDB_SPEC}"], "image": ""},
+    "arcadedb_native": {"deps": ["numpy==2.6.0", f"arcadedb{ARCADEDB_SPEC}"], "image": ""},
     "arcadedb_jvm": {
-        "deps": ["numpy==2.5.5", f"arcadedb-jvm{ARCADEDB_SPEC}"],
+        "deps": ["numpy==2.6.0", f"arcadedb-jvm{ARCADEDB_SPEC}"],
         "image": "",
         "java": "21",
     },  # the Java engine through JPype: the job sets up the JDK first
     # the server arms (humemai/mmdbbench#788): the image of the build is pulled first, the client is the standard library
-    "arcadedb_server": {"deps": ["numpy==2.5.5"], "image": arcadedb_build.image("jvm")},
-    "arcadedb_server_native": {"deps": ["numpy==2.5.5"], "image": arcadedb_build.image("native")},
+    "arcadedb_server": {"deps": ["numpy==2.6.0"], "image": arcadedb_build.image("jvm")},
+    "arcadedb_server_native": {"deps": ["numpy==2.6.0"], "image": arcadedb_build.image("native")},
     "sqlite_vec1": {
-        "deps": ["numpy==2.5.5", "apsw==3.55.0.0"],
+        "deps": ["numpy==2.6.0", "apsw==3.55.0.0"],
         "image": "",
     },  # vec1 is compiled from the pinned SQLite release by the arm (vector_lane/vec1_ext.py)
     "humemdb": {
-        "deps": ["numpy==2.5.5", humemdb_pin.REQUIREMENT],
+        "deps": ["numpy==2.6.0", humemdb_pin.REQUIREMENT],
         "image": "",
     },  # in-process: HumemDB's own `vec1` index through its Cypher procedure
     "surrealdb": {
-        "deps": ["numpy==2.5.5", "surrealdb[embedded]==3.0.0"],
+        "deps": ["numpy==2.6.0", "surrealdb[embedded]==3.0.0"],
         "image": "",
     },  # embedded: SurrealKV on disk, HNSW
     "surrealdb_server": {
-        "deps": ["numpy==2.5.5", "surrealdb[embedded]==3.0.0"],
-        "image": "surrealdb/surrealdb@sha256:c53cdf22fd66201d891d1364bea6ee9d9a90db8c5b5d3e23c4f8ce3f0f826371",
-    },  # the pinned v4.1.4 image, SurrealKV in the container, HNSW
+        "deps": ["numpy==2.6.0", "surrealdb[embedded]==3.0.0"],
+        "image": "surrealdb/surrealdb@sha256:e6be8b4861a993cf2a6214723540c090716efb95c205e8be10904d56327467dc",
+    },  # the pinned v4.1.5 image, SurrealKV in the container, HNSW
     "pgvector": {
-        "deps": ["numpy==2.5.5", "psycopg[binary]==3.3.11", "pgvector==0.5.1"],
+        "deps": ["numpy==2.6.0", "psycopg[binary]==3.3.11", "pgvector==0.5.1"],
         "image": "pgvector/pgvector@sha256:c71e395d8274c161cbf7007138594676f3821bcab233632d51183cc996e63c40",
     },
     "arangodb": {
-        "deps": ["numpy==2.5.5", "python-arango==8.4.0"],
+        "deps": ["numpy==2.6.0", "python-arango==8.4.0"],
         "image": "arangodb@sha256:93c1d1d36b7e6882f85b9b6fc4c48d2a724f25be4608d54497b481cfdaa56975",
     },
     "qdrant": {
-        "deps": ["numpy==2.5.5", "qdrant-client==1.21.0"],
+        "deps": ["numpy==2.6.0", "qdrant-client==1.21.0"],
         "image": "qdrant/qdrant@sha256:2cbc4543e574deb7df55e41eea0acfe577765ed5c3eebd850e9b6000466aeb23",
     },
 }
@@ -675,7 +675,7 @@ def run_vector_job(arms, work, expected, cpus, mem_gb):
     data = os.path.join(work, "data")
     os.makedirs(work, exist_ok=True)
     failures, summary = [], []
-    if uv_vector(["numpy==2.5.5", "h5py==3.16.0"], ["make-smoke-data", "--data-root", data]):
+    if uv_vector(["numpy==2.6.0", "h5py==3.16.0"], ["make-smoke-data", "--data-root", data]):
         failures.append("step make-smoke-data failed")
     for arm in [] if failures else arms:
         t_b = time.time()

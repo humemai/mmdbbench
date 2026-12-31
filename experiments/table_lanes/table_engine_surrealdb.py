@@ -6,7 +6,7 @@ The engine does not take SQL: the 22 queries are SurrealQL (`table_surreal_queri
 statements through the seven operations of `table_native.py`. SurrealQL has no `JOIN`: a query reaches a related row by record id (`type::record('orders', l_orderkey)`), by a subquery
 on an indexed column, or by `IN` over a `LET` set. A query that has no such form is `cannot express` and carries the vendor page; the module of the queries says which.
 
-  image       the pinned `surrealdb/surrealdb@sha256:c53cdf22...` (v4.1.4), the digest of every served SurrealDB arm of the repository (the document lanes' `IMAGE`).
+  image       the pinned `surrealdb/surrealdb@sha256:e6be8b48...` (v4.1.5), the digest of every served SurrealDB arm of the repository (the document lanes' `IMAGE`).
   tables      one table per TPC-H table in the database `tpch`, one record per row with the table's column names as fields. The record id is the primary key (the key of the table, or the
               array of the two columns of `partsupp` and `lineitem`), so a lookup by key is a record fetch. Money is `decimal` and a date column is `date` (`VALUES`, the vendor pages there).
   indexes     the lane's one list (`table_tpch.INDEXES`) as `DEFINE INDEX`, the unique ones `UNIQUE`, built after the load with `CONCURRENTLY` and polled until `ready`.
@@ -43,7 +43,7 @@ import table_tpch as tpch
 
 SURREAL_IMAGE = os.environ.get(
     "TABLELANES_SURREALDB_IMAGE",
-    "surrealdb/surrealdb@sha256:c53cdf22fd66201d891d1364bea6ee9d9a90db8c5b5d3e23c4f8ce3f0f826371",
+    "surrealdb/surrealdb@sha256:e6be8b4861a993cf2a6214723540c090716efb95c205e8be10904d56327467dc",
 )
 NS, DBNAME = "bench", "tpch"
 BATCH = 1000

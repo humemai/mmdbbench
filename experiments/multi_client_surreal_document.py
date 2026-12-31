@@ -10,7 +10,7 @@ import multi_client_document as document
 EMBEDDED = "surrealdb_embedded"
 SERVED = "surrealdb"
 SDK = "3.0.0"
-SERVER = {EMBEDDED: "surrealdb-4.0.0", SERVED: "surrealdb-4.1.4"}
+SERVER = {EMBEDDED: "surrealdb-4.0.0", SERVED: "surrealdb-4.1.5"}
 DATABASE = "docs"
 
 

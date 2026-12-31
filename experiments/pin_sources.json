@@ -74,8 +74,8 @@
       "stable": "^(?P<v>\\d+\\.\\d+\\.\\d+)$"
     },
     "surrealdb/surrealdb": {
-      "digest": "c53cdf22fd66201d891d1364bea6ee9d9a90db8c5b5d3e23c4f8ce3f0f826371",
-      "version": "v4.1.4",
+      "digest": "e6be8b4861a993cf2a6214723540c090716efb95c205e8be10904d56327467dc",
+      "version": "v4.1.5",
       "source": "dockerhub",
       "repository": "surrealdb/surrealdb",
       "stable": "^v(?P<v>\\d+\\.\\d+\\.\\d+)$",

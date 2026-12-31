@@ -132,7 +132,7 @@ Some BI texts write while they run. ArangoDB’s `BI15` stores the weights of it
 
 ```sh
 MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with sqlean.py==3.55.0 --with neo4j==6.4.1 python -I experiments/shared_pilot.py neo4j --graph --graph-suite snb-bi
-MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with sqlean.py==3.55.0 --with numpy==2.5.5 --with arcadedb-jvm==26.12.1.post1 python -I experiments/shared_pilot.py arcadedb_embedded --graph --graph-suite lsqb
+MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with sqlean.py==3.55.0 --with numpy==2.6.0 --with arcadedb-jvm==26.12.1.post1 python -I experiments/shared_pilot.py arcadedb_embedded --graph --graph-suite lsqb
 ```
 
 The other databases take `python-arango==8.4.0`, `requests==2.34.2` (ArcadeDB servers), `arcadedb==26.12.1.post1` (`arcadedb_embedded_native`), `surrealdb[embedded]==3.0.0`, or `surrealdb==3.0.0`. These checks do not run updates, qualify the full datasets, or produce LDBC benchmark results.
@@ -165,8 +165,8 @@ The table analytics row counts the [stand-in and SF1 checks](#concurrent-table-a
 Regenerate the table from the repository root with the first command. The second prints each deployment’s operations, restrictions, and missing paths. Update the table when the inventory changes. The test in [test_multi_client.py](../experiments/test_multi_client.py) compares it with the generated rows.
 
 ```sh
-uv run --no-project --with numpy==2.5.5 python -I experiments/multi_client.py coverage
-uv run --no-project --with numpy==2.5.5 python -I experiments/multi_client.py matrix
+uv run --no-project --with numpy==2.6.0 python -I experiments/multi_client.py coverage
+uv run --no-project --with numpy==2.6.0 python -I experiments/multi_client.py matrix
 ```
 
 Follow [concurrent workloads](https://github.com/humemai/mmdbbench/issues/1065), [HumemDB server qualification](https://github.com/humemai/mmdbbench/issues/1102), and [shared resource limits](https://github.com/humemai/mmdbbench/issues/1112) separately. A concurrent adapter still needs correct answers, verified total limits, and a matched one-client baseline before timing.
@@ -176,7 +176,7 @@ Follow [concurrent workloads](https://github.com/humemai/mmdbbench/issues/1065),
 Run these commands from the repository root. The matrix reads the lane registries and the small-pass roster. Each pilot prints one JSON record per workload and client count. The pilots keep their tiny, untimed fixtures in private temporary directories under `/tmp`. Setup failures stop the pilot before a trial record is available. The Redis and PostgreSQL pilots need a local Docker daemon without user namespace remapping and the images pinned by `KVRedis.IMAGE` and `KVPostgres.IMAGE`. Both use private Unix sockets. Run the PostgreSQL pilot as a non-root user with libpq connection variables unset. The pilot refuses inherited connection options, even empty ones, before starting the private server.
 
 ```sh
-uv run --no-project --with numpy==2.5.5 python -I experiments/multi_client.py matrix
+uv run --no-project --with numpy==2.6.0 python -I experiments/multi_client.py matrix
 uv run --no-project --with sqlean.py==3.55.0 python -I experiments/multi_client.py sqlite
 . experiments/humemdb.env
 systemd-run --user --scope -p MemoryMax=2G -p MemorySwapMax=0 -p CPUQuota=200% -p CPUQuotaPeriodSec=10ms nice -n15 uv run --no-project --with "humemdb==$HUMEMDB_VERSION" python -I experiments/multi_client.py humemdb
@@ -212,8 +212,8 @@ These untimed checks use one, two, and four independent connections to one store
 ```sh
 uv run --no-project --with humemdb==0.10.0 python -I experiments/multi_client_graph.py
 uv run --no-project --with ladybug==0.24.1 python -I experiments/multi_client_graph.py --backend ladybugdb
-uv run --no-project --with humemdb==0.10.0 --with numpy==2.5.5 python -I experiments/multi_client_vector.py
-uv run --no-project --with apsw==3.55.0.0 --with numpy==2.5.5 python -I experiments/multi_client_vector.py --backend sqlite_vec1
+uv run --no-project --with humemdb==0.10.0 --with numpy==2.6.0 python -I experiments/multi_client_vector.py
+uv run --no-project --with apsw==3.55.0.0 --with numpy==2.6.0 python -I experiments/multi_client_vector.py --backend sqlite_vec1
 ```
 
 #### Neo4j and SurrealDB graph reads
@@ -239,7 +239,7 @@ The vector check builds an L2 index over 128 synthetic vectors. Each client issu
 The four ArcadeDB deployments, embedded JVM ArcadeDB without its graph analytical view, and ArangoDB run the same G01 through G09 cells with the same client streams, in the [single-container setup](#single-container-key-value-pilot). The lane’s own loader and indexes build each store. As in the [LSQB and SNB checks](#lsqb-and-snb-reads-on-the-other-graph-databases), each query is first sent once by one client, and the records are read before the requests, after them, and after a reopen or restart.
 
 ```sh
-MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with sqlean.py==3.55.0 --with numpy==2.5.5 --with arcadedb-jvm==26.12.1.post1 python -I experiments/shared_pilot.py arcadedb_embedded --graph
+MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with sqlean.py==3.55.0 --with numpy==2.6.0 --with arcadedb-jvm==26.12.1.post1 python -I experiments/shared_pilot.py arcadedb_embedded --graph
 MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with sqlean.py==3.55.0 --with python-arango==8.4.0 python -I experiments/shared_pilot.py arangodb --graph
 ```
 
@@ -248,8 +248,8 @@ MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with sqle
 `shared_pilot.py --vector` runs the same reads and the add, replace, and delete trials on the four ArcadeDB deployments, both SurrealDB deployments, and ArangoDB, loaded and indexed by the vector lane’s adapters and written in the lane’s forms. The ArcadeDB index on `vid`, which the lane’s writes need, is made once with the store. Embedded clients share one handle, and each client of a server has its own connection. A write conflict is recorded and not retried. The search breadth is 128 (`efSearch` and `ef`) for ArcadeDB and SurrealDB. ArangoDB probes every list of its index, so its search is exact.
 
 ```sh
-MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with numpy==2.5.5 --with requests==2.34.2 python -I experiments/shared_pilot.py arcadedb_server --vector
-MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with numpy==2.5.5 --with 'surrealdb[embedded]==3.0.0' python -I experiments/shared_pilot.py surrealdb_embedded --vector
+MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with numpy==2.6.0 --with requests==2.34.2 python -I experiments/shared_pilot.py arcadedb_server --vector
+MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with numpy==2.6.0 --with 'surrealdb[embedded]==3.0.0' python -I experiments/shared_pilot.py surrealdb_embedded --vector
 ```
 
 #### pgvector and Qdrant
@@ -257,8 +257,8 @@ MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with nump
 The server checks run in the [single-container setup](#single-container-key-value-pilot), with the pinned pgvector and Qdrant images present locally. Each client count runs the reads and then add, replace, and delete, each on a fresh server.
 
 ```sh
-MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with 'psycopg[binary]==3.3.11' --with pgvector==0.5.1 --with numpy==2.5.5 python -I experiments/shared_pilot.py pgvector
-MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with qdrant-client==1.21.0 --with numpy==2.5.5 python -I experiments/shared_pilot.py qdrant
+MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with 'psycopg[binary]==3.3.11' --with pgvector==0.5.1 --with numpy==2.6.0 python -I experiments/shared_pilot.py pgvector
+MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with qdrant-client==1.21.0 --with numpy==2.6.0 python -I experiments/shared_pilot.py qdrant
 ```
 
 pgvector uses the lane’s server settings, loader, and HNSW index with the default `ef_search`. The planner would scan a table of 128 rows, so each client turns `enable_seqscan` off and checks that the plan uses the index. Qdrant uses the lane’s collection with its default settings. A collection this small stays under the indexing threshold, so Qdrant searches it exactly (`indexed_vectors_count` is zero). This check does not exercise its HNSW graph. Each Qdrant client uses one gRPC channel over its own TCP connection.
@@ -315,8 +315,8 @@ After each round, every client checks all records and both ledger balances again
 Append `--writers` to either command to give every client one write in each round. The total write count stays fixed. The driver groups consecutive operations and rejects a round if two writes touch the same case ID. All transactions still update the same ledger. Any commit order must give the same records and balances at the barrier. A busy response fails the trial without a retry. Overlap includes time waiting for the single writer.
 
 ```sh
-uv run --no-project --python 3.13 --with numpy==2.5.5 --with sqlean.py==3.55.0 python -I experiments/multi_client_lifecycle.py --backend sqlite --clients 1 2 4
-uv run --no-project --python 3.13 --with numpy==2.5.5 --with humemdb==0.10.0 python -I experiments/multi_client_lifecycle.py --backend humemdb --clients 1 2 4
+uv run --no-project --python 3.13 --with numpy==2.6.0 --with sqlean.py==3.55.0 python -I experiments/multi_client_lifecycle.py --backend sqlite --clients 1 2 4
+uv run --no-project --python 3.13 --with numpy==2.6.0 --with humemdb==0.10.0 python -I experiments/multi_client_lifecycle.py --backend humemdb --clients 1 2 4
 ```
 
 The PostgreSQL reference uses the same schedule with a private server and a separate connection per client. The host checks that the driver, server, and each connection process share the same CPU and memory limits before releasing the connection. Each trial has a fresh store. A final connection verifies the committed state on the same live server. This checks visibility across sessions without restarting PostgreSQL.
@@ -331,7 +331,7 @@ MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with 'psy
 [The same two checks](../experiments/multi_client_lifecycle_deployments.py) run on ArcadeDB embedded and served (JVM and native), ArangoDB, and SurrealDB embedded and served, inside the shared container, with the plans and reference states of the pilot above and the lane's own schema, operations and reads. Embedded clients are threads on one handle. A server write is one request: an `sqlscript` for ArcadeDB, one AQL query for ArangoDB, one SurrealQL transaction for SurrealDB. A write conflict is recorded as `outcome: conflict` in the trace and never retried. The ledger moves of one round all change the same two records, so a database with optimistic concurrency can refuse all but one of them, and such a trial stops there with `ok: false`. A successful trial is read on a new connection and again after the database is reopened (`reopened_verified`, embedded) or the server restarted (`restart_verified`).
 
 ```bash
-MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with numpy==2.5.5 --with requests==2.34.2 python -I experiments/shared_pilot.py arcadedb --lifecycle steady --clients 1 2 4
+MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with numpy==2.6.0 --with requests==2.34.2 python -I experiments/shared_pilot.py arcadedb --lifecycle steady --clients 1 2 4
 ```
 
 The database keys and their extra packages are `arcadedb_embedded` (`arcadedb-jvm==26.12.1.post1`), `arcadedb_embedded_native` (`arcadedb==26.12.1.post1`), `arcadedb` and `arcadedb_server_native` (`requests==2.34.2`), `arangodb` (`python-arango==8.4.0`), `surrealdb_embedded` (`surrealdb[embedded]==3.0.0`) and `surrealdb_served` (`surrealdb==3.0.0`). `--lifecycle writers` runs the competing writers.
@@ -352,8 +352,8 @@ Embedded SurrealDB uses one SDK handle for all client threads. Calls can seriali
 Embedded ArcadeDB runs each build in its own process. Client threads share one database handle. Both builds check the heap arguments and `txWalFlush` on creation and reopen. The native check reads the isolate arguments supplied by the harness. A disjoint append uses `append_samples` for each measurement and waits for completion. The engine can commit measurements separately, so the pilot rejects `--ordered` and `--windows`, which require an atomic step across tables.
 
 ```sh
-MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with arcadedb-jvm==26.12.1.post1 --with numpy==2.5.5 python -I experiments/multi_client_ts.py --backend arcadedb_embedded --clients 1 2 4
-MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with arcadedb==26.12.1.post1 --with numpy==2.5.5 python -I experiments/multi_client_ts.py --backend arcadedb_embedded_native --clients 1 2 4
+MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with arcadedb-jvm==26.12.1.post1 --with numpy==2.6.0 python -I experiments/multi_client_ts.py --backend arcadedb_embedded --clients 1 2 4
+MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with arcadedb==26.12.1.post1 --with numpy==2.6.0 python -I experiments/multi_client_ts.py --backend arcadedb_embedded_native --clients 1 2 4
 ```
 
 Served ArcadeDB uses one persistent HTTP session per client without replaying requests on a dropped connection. Each client reads fixed windows or appends disjoint timestamps using the line protocol. The driver and server share one Docker budget. The pilot checks the heap arguments, `txWalFlush`, and the private database directory before and after restart. It also records the reported heap ceiling, which can be below `-Xmx` on a one-CPU JVM. As with the embedded builds, use `read` or `append` only.
@@ -519,7 +519,7 @@ Each transaction takes the writer lock with `BEGIN IMMEDIATE`, looks up the cust
 The [transaction pilot](../experiments/multi_client_tpcc.py) runs the table lane’s five TPC-C-derived transactions at one, two, and four clients. SQLite and HumemDB use separate processes. DuckDB threads use separate cursors. SurrealDB threads share an embedded handle.
 
 ```sh
-MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --with sqlean.py==3.55.0 --with numpy==2.5.5 python -I experiments/multi_client_tpcc.py --backend sqlite
+MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --with sqlean.py==3.55.0 --with numpy==2.6.0 python -I experiments/multi_client_tpcc.py --backend sqlite
 ```
 
 Replace `sqlean.py==3.55.0` and `sqlite` with `humemdb==0.10.0` and `humemdb`, `duckdb==2.0.1` and `duckdb`, or `'surrealdb[embedded]==3.0.0'` and `surrealdb_embedded`. Each count gets a fresh copy of the same load. The [smoke test](../experiments/test_table_tpcc.py) uses one warehouse, 20 warm-up transactions, and 200 more. Add `--warehouses 2 --full` for cross-warehouse requests and the [lane’s full stream](../experiments/table_lanes/table_tpcc.py) of 500 warm-up and 10,000 main transactions. Both fixtures are untimed and smaller than the study sizes.
@@ -541,8 +541,8 @@ Use the [single-container setup](#single-container-key-value-pilot) and follow t
 ArangoDB and served SurrealDB run the same transaction mix in the [shared pilot](../experiments/shared_pilot.py), with [one private server per client count](../experiments/multi_client_tpcc_documents.py), the lane's loader and indexes, and one connection per client. Each client holds its transaction open across requests, as the lane does: a stream transaction in ArangoDB and a client-side transaction in SurrealDB. Embedded SurrealDB sends each transaction as one query instead. The consistency conditions are checked on a new connection and again after a server restart.
 
 ```sh
-MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with python-arango==8.4.0 --with numpy==2.5.5 python -I experiments/shared_pilot.py arangodb --tpcc-warehouses 1 --store-parent "$HOME/build-scratch" --clients 1 2 4
-MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with surrealdb==3.0.0 --with numpy==2.5.5 python -I experiments/shared_pilot.py surrealdb --tpcc-warehouses 1 --store-parent "$HOME/build-scratch" --clients 1 2 4
+MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with python-arango==8.4.0 --with numpy==2.6.0 python -I experiments/shared_pilot.py arangodb --tpcc-warehouses 1 --store-parent "$HOME/build-scratch" --clients 1 2 4
+MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with surrealdb==3.0.0 --with numpy==2.6.0 python -I experiments/shared_pilot.py surrealdb --tpcc-warehouses 1 --store-parent "$HOME/build-scratch" --clients 1 2 4
 ```
 
 ### Text search
@@ -579,7 +579,7 @@ MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with elas
 The [HumemDB pilot](../experiments/multi_client_cross_model.py) gives each client a separate connection to the same 240 synthetic records, vectors, and citation graph. Each client runs all three bindings of CM01 to CM04, CM11, and CM12 in a rotated order. The driver checks every table against the generated input before and after the reads, then verifies it again on a new connection.
 
 ```sh
-MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --with humemdb==0.10.0 --with numpy==2.5.5 python -I experiments/multi_client_cross_model.py --clients 1 2 4
+MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --with humemdb==0.10.0 --with numpy==2.6.0 python -I experiments/multi_client_cross_model.py --clients 1 2 4
 ```
 
 The [lane grader](../experiments/cross_model_lane/cross_model_cells.py) checks the returned IDs and the rows linked to them. CM11 ranks the reachable set exactly. Each client must meet the lane’s mean recall floor of 0.95 for each operation separately, at 100 neighbors for CM12 and 10 otherwise. This checks only the first query form on a fixed snapshot. It does not tune the index, try the CM02 fallback, or exercise concurrent writes.
@@ -606,7 +606,7 @@ After the calls finish, every connection checks all three tables. A fresh connec
 Run one mode at a time, with `--cross-model read`, `changes`, `CM07`, or `CM10` and the packages of that database:
 
 ```sh
-MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with numpy==2.5.5 --with 'psycopg[binary]==3.3.11' python -I experiments/shared_pilot.py postgresql --cross-model read
+MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with numpy==2.6.0 --with 'psycopg[binary]==3.3.11' python -I experiments/shared_pilot.py postgresql --cross-model read
 ```
 
 The packages are `arcadedb-jvm==26.12.1.post1` or `arcadedb==26.12.1.post1` (embedded JVM or native), `requests==2.34.2` (ArcadeDB served), `python-arango==8.4.0`, `surrealdb[embedded]==3.0.0` (both SurrealDB deployments), and, for the stack, `qdrant-client==1.21.0`, `neo4j==6.4.1`, and `sqlean.py==3.55.0`. The stack needs its image first: `uv run --no-project python -I experiments/composed_image.py build`.

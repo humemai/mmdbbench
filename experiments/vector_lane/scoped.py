@@ -447,9 +447,7 @@ class _PgVector(Scoped):
     def index_facts(self):
         facts = super().index_facts()
         if self.scope == "tenant":
-            facts["index_segments"] = (
-                "one HNSW graph per tenant partition (m 16, ef_construction 100)"
-            )
+            facts["index_segments"] = "one HNSW graph per tenant partition (m 16, ef_construction 100)"
         return facts
 
     def set_exact(self):

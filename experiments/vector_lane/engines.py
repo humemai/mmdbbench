@@ -583,7 +583,9 @@ class HumemDB(SqliteBase):
         )
 
     def set_breadth(self, value):
-        if value != self.ef:  # the setting belongs to the handle, and a second handle with another value is refused while one is open
+        if (
+            value != self.ef
+        ):  # the setting belongs to the handle, and a second handle with another value is refused while one is open
             self.ef = int(value)
             self.cx.close()
             self.open(existing=True)
@@ -970,7 +972,9 @@ class PgVector(ServedEngine):
         ops = self.OPS[self.cfg.metric][0]
         t0 = time.perf_counter()
         with self.cx.cursor() as c:
-            c.execute(f"CREATE INDEX ON t USING hnsw (embedding {ops}) WITH (m = {M}, ef_construction = {BUILD_EFFORT})")
+            c.execute(
+                f"CREATE INDEX ON t USING hnsw (embedding {ops}) WITH (m = {M}, ef_construction = {BUILD_EFFORT})"
+            )
             c.execute("SELECT indexdef FROM pg_indexes WHERE tablename = 't' AND indexdef ILIKE '%USING hnsw%'")
             self.extra["pgvector_index_definition"] = c.fetchone()[0]
         self.index_s = time.perf_counter() - t0

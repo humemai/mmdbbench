@@ -1191,7 +1191,9 @@ def register(mixin, classes):
     for c in classes:
         if not c.name.endswith("_nogav"):
             ENGINES[c.name] = type(
-                f"SnbBi_{c.name}", humem.suite_bases(mixin, c), {"FORMS": {q: [mixin.form(q)] for q in IDS}, "REWRITE_FORMS": ()}
+                f"SnbBi_{c.name}",
+                humem.suite_bases(mixin, c),
+                {"FORMS": {q: [mixin.form(q)] for q in IDS}, "REWRITE_FORMS": ()},
             )
 
 

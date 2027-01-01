@@ -1149,7 +1149,9 @@ _MIXINS = [
     (LsqbArango, arango.CLASSES),
     (LsqbSurreal, surreal.CLASSES),
 ]
-ENGINES = {c.name: type(f"Lsqb_{c.name}", humemdb.suite_bases(mixin, c), {}) for mixin, classes in _MIXINS for c in classes}
+ENGINES = {
+    c.name: type(f"Lsqb_{c.name}", humemdb.suite_bases(mixin, c), {}) for mixin, classes in _MIXINS for c in classes
+}
 
 
 def query_texts():

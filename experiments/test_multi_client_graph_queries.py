@@ -205,3 +205,11 @@ def test_the_pilot_treats_the_views_off_servers_as_servers():
         assert name in shared_pilot.SERVED
         assert name in shared_pilot.RESTART
         assert name in shared_pilot.MUSL_IMAGES
+
+
+def test_a_study_of_snb_interactive_lists_no_cell_for_a_view_off_arm():
+    from graph_lanes import graph_cells
+
+    names = ["arcadedb_server", "arcadedb_server_nogav", "arcadedb_server_native_nogav"]
+    assert {c["backend"] for c in graph_cells.cell_list(names, "snbiv1_sf1")} == {"arcadedb_server"}
+    assert {c["backend"] for c in graph_cells.cell_list(names, "snbbi_sf1")} == set(names)

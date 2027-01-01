@@ -241,9 +241,7 @@ def registered_cells(kit, *, sealed=False):
     """{cell id: cell} of a kit, for the engines of the roster; `sealed` for run 26.12.1, without the engines added after its kit."""
     _, cell_list, scales = KITS[kit]
     names = [name for name, _ in small_pass.ROSTER[lane_of(kit)]]
-    if kit == "graph_snb" or (
-        sealed and kit in SNB_KITS
-    ):  # SNB Interactive builds no view; the sealed BI had no off arm
+    if sealed and kit in SNB_KITS:  # the sealed BI had no off arm (SNB Interactive has none in any run: graph_cells)
         names = [name for name in names if not name.endswith("_nogav")]
     if sealed:
         names = [name for name in names if name not in small_pass.AFTER_SEAL]

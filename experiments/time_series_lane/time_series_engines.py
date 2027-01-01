@@ -41,7 +41,6 @@ for p_ in (HERE, TL):
 import time_series_data as data  # noqa: E402
 import table_engines as tl  # noqa: E402
 import memory_peak  # noqa: E402
-import hostjob  # noqa: E402
 import table_engine_surrealdb as tse  # noqa: E402
 import table_engine_arangodb as tar  # noqa: E402
 import arango_server  # noqa: E402

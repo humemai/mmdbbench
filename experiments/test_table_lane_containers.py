@@ -35,7 +35,9 @@ def test_the_container_name_is_recorded_before_docker_run_returns(monkeypatch):
     monkeypatch.setattr(
         engines, "_sh", lambda *a, **k: calls.append(list(a)) or types.SimpleNamespace(stdout="", stderr="")
     )
-    e = engines.ServedPostgres(cpus="0", mem_gb=1)  # a PostgreSQL-based server that still runs in a container of its own
+    e = engines.ServedPostgres(
+        cpus="0", mem_gb=1
+    )  # a PostgreSQL-based server that still runs in a container of its own
     with pytest.raises(SystemExit):
         e._start("vol")
     assert e.cname.startswith("tl-pg-")

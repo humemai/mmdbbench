@@ -32,7 +32,8 @@ for p_ in (HERE, TL):
     if p_ not in sys.path:
         sys.path.insert(0, p_)
 
-import time_series_cells as tc  # noqa: E402
+import time_series_cells as tc  # noqa: E402  (puts `experiments` on the path)
+import client_runner  # noqa: E402
 import time_series_data as data  # noqa: E402
 import time_series_engines as te  # noqa: E402
 import table_analyze as analyze  # noqa: E402
@@ -479,9 +480,9 @@ def _study_cells(a):
         fp = p(a.work, f"forms_{b}.json")
         forms = read_json(fp) if os.path.exists(fp) else {}
         for c in tc.cell_list([b], scale):
-            if only and c["workload"] not in only:
+            if only and c["workload"] not in only:  # a filter names the cell ids, `lastpoint.4clients` included
                 continue
-            w = c["workload"]
+            w = tc.base_workload(c)
             if getattr(ENGINES[b], "STUB", False):
                 f = stub_form(ENGINES[b], w)
             elif w in tc.INGEST:
@@ -593,7 +594,10 @@ def outcome_table(rows, backends):
         if r.get("mode") in ("solo", "static") and r.get("role") in ("data", "static"):
             first.setdefault((r["workload"], r["durability_class"], r["backend"]), r)
     order = tc.QUERIES + tc.INGEST + [tc.APPEND]
-    cells = sorted({(w, d) for w, d, _ in first}, key=lambda x: (order.index(x[0]), x[1]))
+    cells = sorted(
+        {(w, d) for w, d, _ in first},
+        key=lambda x: (order.index(client_runner.split(x[0])[0]), client_runner.split(x[0])[1], x[0], x[1]),
+    )
     lines = ["| cell | class | " + " | ".join(backends) + " |", "|---|---|" + "---|" * len(backends)]
     for w, d in cells:
         cols = []
@@ -626,6 +630,8 @@ def cmd_smoke(a):
     if missing:
         print(missing)
         return 1
+    # a smoke checks that every cell works, so a cell with a client count gets a short window; `MMDB_CLIENTS_RUN_S` still overrides it
+    os.environ.setdefault(client_runner.RUN_ENV, "1")
     work = os.path.abspath(a.work)
     shutil.rmtree(work, ignore_errors=True)
     os.makedirs(work)

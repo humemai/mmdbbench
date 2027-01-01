@@ -157,6 +157,27 @@ class TsBase:
     CANNOT = {}  # query id -> reason, for an engine whose documented tooling cannot express a query (design 3.8)
     DESIGN_ROW = None  # the key of this engine's row in design 6.6 (`bounded_class.ROWS`)
 
+    def same_answer(self, qid, a, b):
+        """Whether a client (`client_runner.FormSession`) may drop answer `b` of a query it already has as `a`. Rows without an order of their own are sorted, and
+        floats are cut to 12 digits (an average can differ in its last ones). Not the oracle's tolerance: two answers that close to each other need not both be
+        that close to the expected one, so every other answer is kept and checked."""
+        spec = data.QUERIES.get(qid)
+        if a == b or not spec:
+            return a == b
+
+        if spec["compare"] == "set":
+            try:  # the usual case, rows in another order with the same values: a plain sort, which costs the client far less between two queries
+                if sorted(map(tuple, a)) == sorted(map(tuple, b)):
+                    return True
+            except TypeError:  # a NULL beside a value
+                pass
+
+        def norm(rows):
+            out = [tuple(float(f"{v:.12g}") if isinstance(v, float) else v for v in r) for r in rows]
+            return sorted(out, key=repr) if spec["compare"] == "set" else out
+
+        return norm(a) == norm(b)
+
     def __init__(self, cpus="0-5", mem_gb=6, durability=bc.DEFAULT_CLASS, **kw):
         """The class is this kit's own rule (`bounded_class.check_class`); the table lanes' constructor is called without a class."""
         bc.check_class(durability)
@@ -335,6 +356,10 @@ class TsSQLite(TsKeyedLayout, TsBase, tl.SQLiteEngine):
 
     def expected_settings(self):
         return {"synchronous": self.PRAGMA_SYNC[self.durability]}
+
+    def client_connect(self, writes):
+        super().client_connect(writes)
+        self.cx.execute(f"PRAGMA synchronous={self.PRAGMA_SYNC[self.durability]}")
 
     def durability_readback(self):
         s = self.settings()  # PRAGMA journal_mode; PRAGMA synchronous (design 6.6)
@@ -913,6 +938,16 @@ class TsSurrealEmbedded(SurrealTsMixin, TsBase, tl.Engine):
         return [
             "every measurement: DEFINE INDEX on (hostname, time) and on (time), defined before the load (BUGS F41: a post-load DEFINE INDEX failed on the SurrealKV store at 6.0M rows)"
         ]
+
+    # -- several clients (#1065): the store is open in one process, so the clients are its threads on one SDK handle
+    def client_mode(self, writes):
+        return "threads"
+
+    def client_close(self):
+        pass  # the connection is the cell's
+
+    def is_conflict(self, exc):
+        return tse.is_transient_conflict(exc) or "can be retried" in str(exc)
 
     def _connect(self, path):
         import surreal_common
@@ -1635,6 +1670,13 @@ class TsArcadeEmbedded(ArcadeTsSql, TsBase, tl.Engine):
             **settle,
         }
 
+    # -- several clients (#1065): the database is open in one process, so the clients are its threads on one handle
+    def client_mode(self, writes):
+        return "threads"
+
+    def client_close(self):
+        pass  # the database is the cell's
+
     def open(self, store, run_dir, writable):
         arcadedb = self._lib()
         os.makedirs(run_dir, exist_ok=True)
@@ -1755,6 +1797,16 @@ class TsArcadeServer(arcadedb_process.ArcadeChild, ArcadeTsSql, TsBase, tl.Engin
             # the server cuts an answer at its `limit`; a cut answer is never taken for the answer (humemai/mmdbbench#880, as in arcadedb_server.py)
             raise RuntimeError(f"the server cut the answer at {out.get('limit')} rows (`truncated`)")
         return out.get("result", [])
+
+    # -- several clients (#1065): each is a process with its own HTTP session to the server in the test's container
+    def client_connect(self, writes):
+        import lean_http
+
+        self.http = lean_http.LeanSession()
+        self.http.auth = (self.USER, self.PASSWORD)
+
+    def client_close(self):
+        self._drop_sessions()
 
     def server_command(self, command):
         self._post("/api/v1/server", {"command": command})

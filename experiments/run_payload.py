@@ -764,7 +764,7 @@ def workload_label(lane, workload):
         if client_runner.counted(workload):
             return f"{wl}, {clients} client{'' if clients == 1 else 's'}, timed window"
         return f"{wl}, one query after another" if wl in document_cells.OLAP else wl
-    if lane.startswith("graph"):
+    if lane.startswith("graph") or lane == "time_series":
         wl, clients = client_runner.split(workload)
         if client_runner.counted(workload):
             return f"{wl}, {clients} client{'' if clients == 1 else 's'}, timed window"
@@ -861,8 +861,10 @@ def kit_tables(kit, verdict, source, *, one_client=False):
         # are outside this pass, so they must not suppress the one-client rankings.
         for cid in list(registered):
             workload = registered[cid]["workload"]
-            # a one-client pass has no graph cell with a client count, not even `.1clients`: its graph reads are the cells without one
-            if client_runner.split(workload)[1] > 1 or (lane == "graph" and client_runner.counted(workload)):
+            # a one-client pass has no graph or time-series cell with a client count, not even `.1clients`: those lanes' cells are the ones without
+            if client_runner.split(workload)[1] > 1 or (
+                lane in ("graph", "time_series") and client_runner.counted(workload)
+            ):
                 cell = found.pop(cid, {})
                 if cell.get("n_valid") or cell.get("n_own_invalid") or cell.get("runs_used") or cell.get("wrong_run"):
                     raise PayloadError(f"{kit}: unexpected multi-client result in a one-client pass: {cid}")

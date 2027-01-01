@@ -39,6 +39,9 @@ def test_the_cell_is_scheduled_for_the_engines_of_the_pass_only():
         ("duckdb", tc.LANE_WRITE, "bounded"),
     ]
     assert tc.is_write(got[0]) and tc.APPEND not in tc.INGEST
+    counted = [c for c in tc.cell_list(["sqlite"], "devops_small") if c["workload"].startswith("append.")]
+    assert [c["workload"] for c in counted] == ["append.1clients", "append.2clients", "append.4clients"]
+    assert all(tc.is_write(c) and c["lane"] == tc.LANE_WRITE for c in counted)
     assert data.PROFILES["small"]["append_steps"] == 1000 and tc.APPEND_BUDGET_S == 60
 
 
@@ -84,6 +87,42 @@ def test_sqlite_appends_every_step_and_the_check_holds(root, tmp_path):
     assert row["answer_ok"], row["answer_note"]
     assert (row["ops"], row["warm_ops"], row["points_per_step"]) == (10, 2, 72)
     assert set(row["metrics"]) == {"median_ms"} and row["points_per_s"] > 0 and row["append_atomic"]
+
+
+@pytest.mark.parametrize("clients", [1, 4])
+def test_several_clients_add_each_step_once_and_the_check_holds(root, tmp_path, monkeypatch, clients):
+    pytest.importorskip("sqlean")
+    monkeypatch.setenv("MMDB_CLIENTS_RUN_S", "30")  # the steps end first
+    store = str(tmp_path / "store")
+    te.TsSQLite().load(root, store)
+    eng = te.TsSQLite()
+    eng.open(store, str(tmp_path / "run"), True)
+    man = json.load(open(os.path.join(root, "inputs.json")))
+    params = {"tables": man["tables"]}
+    try:
+        row = tc.run_append_clients(eng, clients, params, data.files_of(root, "append"), "micro", {}, None)
+        assert row["answer_ok"], row["answer_note"]
+        assert (row["ops"], row["warm_ops"], row["points_per_step"], row["clients"]) == (10, 2, 72, clients)
+        assert row["steps_used_up"] and row["ops_per_s"] > 0 and row["points_per_s"] > 0
+    finally:
+        eng.close()
+
+
+def test_a_failed_check_after_several_clients_leaves_no_figure(root, tmp_path, monkeypatch):
+    pytest.importorskip("sqlean")
+    monkeypatch.setenv("MMDB_CLIENTS_RUN_S", "30")
+    monkeypatch.setattr(tc, "check_appended", lambda *a: ["table counts differ"])
+    store = str(tmp_path / "store")
+    te.TsSQLite().load(root, store)
+    eng = te.TsSQLite()
+    eng.open(store, str(tmp_path / "run"), True)
+    params = {"tables": json.load(open(os.path.join(root, "inputs.json")))["tables"]}
+    try:
+        row = tc.run_append_clients(eng, 2, params, data.files_of(root, "append"), "micro", {}, None)
+    finally:
+        eng.close()
+    assert not row["answer_ok"] and "table counts" in row["answer_note"]
+    assert row["metrics"] == {} and "ops_per_s" not in row and "points_per_s" not in row
 
 
 def test_duckdb_appends_every_step_and_the_check_holds(root, tmp_path):

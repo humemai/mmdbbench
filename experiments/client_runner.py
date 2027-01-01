@@ -13,6 +13,7 @@ function so that a `spawn`ed process can import it. In the `threads` mode the kw
 
 import array
 import contextlib
+import functools
 import multiprocessing
 import os
 import pickle
@@ -272,6 +273,7 @@ def _client(
     keep_all,
     one_pass,
     interrupted=None,
+    once=False,
 ):
     session = None
     try:
@@ -282,6 +284,7 @@ def _client(
         guard = _op_guard(cap)
         factory, kwargs = opener
         session = factory(**kwargs)
+        same = getattr(session, "same", None) or _same
         out.put(("open", t))
         wait_at(start, failed)  # every session is open
         # the warm-up: one pass of the client's share, then round again until `WARMUP_S` has passed (`run_s=0`, a fixed list of transactions: one pass)
@@ -289,7 +292,7 @@ def _client(
         unchecked = 0  # answers that differ from every kept one once `MAX_DISTINCT` are kept
         every, warm_every = [], []  # `keep_all`: [(position in the client's share, answer)] of every operation
         warm_end = time.monotonic() + min(WARMUP_S, run_s)
-        while warm and (warm_ops < len(warm) or time.monotonic() < warm_end):
+        while warm and (warm_ops < len(warm) or (not once and time.monotonic() < warm_end)):
             if interrupted is not None and interrupted.is_set():
                 raise PeerFailed("warm-up interrupted")
             k = warm_ops % len(warm)
@@ -301,7 +304,7 @@ def _client(
                 warmed.append(answer)
             else:
                 unchecked += _keep(
-                    warmed[k], warm_other, k, answer
+                    warmed[k], warm_other, k, answer, same
                 )  # a later pass that answers differently is checked too
             warm_ops += 1
         out.put(("ready", t))
@@ -310,7 +313,7 @@ def _client(
         t_first = time.monotonic()  # CLOCK_MONOTONIC is shared by the processes of one host
         i, n = 0, len(timed)
         # `deadline` is the one end of the window of all clients: a client that wakes late starts no operation after it (a first pass that is owed runs whole)
-        while n and ((one_pass and i < n) or time.monotonic() < deadline.value):
+        while n and (not once or i < n) and ((one_pass and i < n) or time.monotonic() < deadline.value):
             if interrupted is not None and interrupted.is_set():
                 raise PeerFailed("driver interrupted")
             k = i % n
@@ -327,7 +330,7 @@ def _client(
             elif k not in first:
                 first[k] = answer
             else:
-                unchecked += _keep(first[k], other, k, answer)
+                unchecked += _keep(first[k], other, k, answer, same)
             i += 1
         t_last = time.monotonic()
         out.put(("done", len(lat)))
@@ -380,9 +383,9 @@ def _same(a, b):
         return repr(a) == repr(b)
 
 
-def _keep(first, other, k, answer):
+def _keep(first, other, k, answer, same=_same):
     """Keep `answer` of operation `k` in `other[k]` when it differs from `first` and from those kept. Returns 1 when it differs but there is no room left."""
-    if _same(first, answer) or any(_same(a, answer) for a in other.get(k, ())):
+    if same(first, answer) or any(same(a, answer) for a in other.get(k, ())):
         return 0
     seen = other.setdefault(k, [])
     if len(seen) >= MAX_DISTINCT - 1:
@@ -492,6 +495,10 @@ class FormSession:
 
     def __init__(self, eng, form, workload=None, call=None):
         self.eng, self.form, self.workload, self.call = eng, form, workload, call
+        # an engine whose rows may come in any order, or whose averages differ in their last digits, says when two answers are the same one
+        same = getattr(eng, "same_answer", None)
+        if same:
+            self.same = functools.partial(same, workload)
 
     def op(self, args):
         if self.call:
@@ -546,6 +553,7 @@ def run(
     keep_all=False,
     one_pass=True,
     reads=False,
+    once=False,
 ):
     """`warm` and `timed` are the lane's own operation lists; they are dealt to the clients in turn. Returns a dict: `ops`, `wall_s`, `ops_per_s`, `median_ms`,
     `p99_ms` (None under 1,000 operations), `retries`, `per_client`, `answers` ([(position in `timed`, answer)]: every operation that ran, once, and once more
@@ -556,8 +564,11 @@ def run(
     share (a share that is a long stream and not a list of cases that must all be answered).
 
     With `reads`, the lane checks the answers themselves: no measured operation starts after the window (the warm-up still goes through the whole share, so
-    every operation has an answer), and an operation with more than `MAX_DISTINCT` different answers is a `ClientError`, since not all of them can be checked."""
-    one_pass = one_pass and not reads
+    every operation has an answer), and an operation with more than `MAX_DISTINCT` different answers is a `ClientError`, since not all of them can be checked.
+
+    With `once`, an operation runs at most once (an append that must not be repeated): the warm-up is the warm list, and the window ends at its time or when
+    every client is through its share."""
+    one_pass = one_pass and not reads and not once
     run_s = run_seconds() if run_s is None else run_s
     if mode not in MODES:
         raise ValueError(f"client mode {mode!r}: one of {', '.join(MODES)}")
@@ -588,7 +599,7 @@ def run(
                     keep_all,
                     one_pass,
                 ),
-                kwargs={"interrupted": interrupted},
+                kwargs={"interrupted": interrupted, "once": once},
             )
             for t in range(clients)
         ]
@@ -618,6 +629,8 @@ def run(
                     variants,
                     keep_all,
                     one_pass,
+                    None,  # interrupted: threads only
+                    once,
                 ),
                 daemon=True,
             )

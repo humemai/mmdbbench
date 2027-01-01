@@ -255,6 +255,18 @@ class TsMongoDB(te.TsBase, tm.MongoEngine):
         self.run_vol = self.new_run(run_dir, "ts_mongo_run") if self.fresh else self.clone_store(store, run_dir)
         self._up(self.run_vol)
 
+    # -- several clients (#1065): each is a process with its own client on the server in the test's container
+    def client_connect(self, writes):
+        import pymongo
+
+        self.cl = pymongo.MongoClient(
+            f"mongodb://127.0.0.1:{self.port}/?directConnection=true", retryReads=False, retryWrites=False
+        )
+        self.db = self.cl[DBNAME]
+
+    def client_close(self):
+        self.cl.close()
+
     # -- durability read-back
     def settings(self):
         """Asked from the running server and a collection handle with the class's write concern, never assumed."""

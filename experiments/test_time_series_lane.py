@@ -110,14 +110,15 @@ def test_every_type_is_in_a_row_of_the_designs_table():
 
 def test_cell_list_classes():
     cells = tc.cell_list(["sqlite"], "devops_small")
-    assert len({core.cell_id(c) for c in cells}) == len(cells) == 18
-    assert sum(1 for c in cells if c["durability_class"] == "-") == 15
+    # 15 queries and the append, each also at 1, 2, and 4 clients (#1065), and the load with its check cell
+    assert len({core.cell_id(c) for c in cells}) == len(cells) == 18 + 3 * 16
+    assert sum(1 for c in cells if c["durability_class"] == "-") == 4 * 15
     assert [c["durability_class"] for c in cells if c["workload"] == tc.BULK] == [
         "bounded",
         "strict",
     ]  # the ingest, and its check cell
     assert not hasattr(tc, "TXN") and {c["durability_class"] for c in cells} <= {"bounded", "strict", "-"}
-    assert {c["lane"] for c in cells if c["workload"] in tc.WRITES} == {tc.LANE_INGEST, tc.LANE_WRITE}
+    assert {c["lane"] for c in cells if tc.is_write(c)} == {tc.LANE_INGEST, tc.LANE_WRITE}
 
 
 def test_small_size_is_the_designs_and_point_counts_follow():
@@ -401,11 +402,13 @@ def test_sqlite_qualifies_and_runs_every_cell(root, prepared, tmp_path, lanes):
             lambda row, hard: rows.append(row),
             data.files_of(root, "append"),
         )
-    assert len(rows) == 18 and all(r["outcome"] == "answered" for r in rows), [
+    assert len(rows) == 18 + 3 * 16 and all(r["outcome"] == "answered" for r in rows), [
         (r["workload"], r["outcome"], r.get("error"), r.get("answer_note")) for r in rows if r["outcome"] != "answered"
     ]
     assert all(r["harness"] == "time_series_lane/1" and r["metrics"] and r["generator_kind"] == "standin" for r in rows)
-    q = [r for r in rows if r["lane"] == tc.LANE_QUERY]
+    many = [r for r in rows if tc.client_runner.counted(r["workload"])]
+    assert len(many) == 3 * 16 and all(r["answer_ok"] and r["metrics"]["ops_per_s"] > 0 for r in many)
+    q = [r for r in rows if r["lane"] == tc.LANE_QUERY and not tc.client_runner.counted(r["workload"])]
     assert all(
         set(r["metrics"]) == {"median_ms"} and r["load_path"] == "bulk" and r["bindings"] == len(params[r["workload"]])
         for r in q
@@ -592,11 +595,11 @@ def test_stub_cells_are_not_run_rows(tmp_path, lanes, monkeypatch):
     )()
     cs = time_series_cli.study_cells(a)
     mongo = [(c, f) for c, f in cs if c["backend"] == "arcadedb_server"]
-    assert len(mongo) == 18 and all(f["outcome"] == "not run" and "stub" in f["error"] for _, f in mongo)
+    assert len(mongo) == 18 + 3 * 16 and all(f["outcome"] == "not run" and "stub" in f["error"] for _, f in mongo)
     ctx = {"work": str(tmp_path), "run_name": "t"}
     driver.static_rows(ctx, mongo)
     rows = core.read_rows(os.path.join(str(tmp_path), "rows.jsonl"))
-    assert len(rows) == 18 and all(r["harness"] == "time_series_lane/1" for r in rows)
+    assert len(rows) == 18 + 3 * 16 and all(r["harness"] == "time_series_lane/1" for r in rows)
     for name, cls in te.STUBS.items():
         assert cls.STUB and name in time_series_cli.BACKENDS
     assert "postgresql" in te.ENGINES and "postgresql" not in te.STUBS
@@ -655,6 +658,31 @@ def _fake_rows(cells, anchors=6):
     return rows
 
 
+def test_a_query_with_several_clients_checks_every_answer(root, prepared, tmp_path, lanes):
+    params, golden = prepared
+    store, _ = _load(root, tmp_path)
+    eng = _engine()
+    eng.open(store, str(tmp_path / "run"), False)
+    eng.fields = params["cpu_fields"]
+    cell = [c for c in tc.cell_list(["sqlite"], "s") if c["workload"] == "lastpoint.2clients"][0]
+    try:
+        row = tc.run_query_clients(eng, cell, "sql", params, golden, {}, None)
+        assert row["answer_ok"] and row["clients"] == 2 and row["ops_per_s"] > 0 and row["bindings_checked"] == 1
+        bad = dict(golden, lastpoint=[golden["lastpoint"][0][1:]])
+        assert not tc.run_query_clients(eng, cell, "sql", params, bad, {}, None)["answer_ok"]
+    finally:
+        eng.close()
+
+
+def test_rows_in_another_order_are_one_answer(root):
+    eng = te.TsSQLite()
+    rows = [("host_1", 1, 2.0), ("host_0", 1, 3.0)]
+    assert eng.same_answer("lastpoint", rows, rows[::-1]) and not eng.same_answer("lastpoint", rows, rows[:1])
+    # the last digits of an average do not matter; a difference the oracle's tolerance could tell apart is kept for the check
+    assert eng.same_answer("lastpoint", [("host_0", 1, 100.0)], [("host_0", 1, 100.00000000000001)])
+    assert not eng.same_answer("lastpoint", [("host_0", 1, 100.00000075)], [("host_0", 1, 100.0000015)])
+
+
 def test_schedule_and_verdicts_over_time_series_cells(lanes):
     cells = tc.cell_list(["sqlite", "duckdb"], "s")
     stats = [
@@ -673,7 +701,7 @@ def test_schedule_and_verdicts_over_time_series_cells(lanes):
     rounds = {
         c: set(range(n)) for c, n in sched["needed"].items()
     }  # the runs each cell needs from the shared queue (#378)
-    assert len(rounds) == len(cells) + 1 and all(
+    assert len(rounds) == len(cells) + 4 and all(
         len(r) == 3 for r in rounds.values()
     )  # n=3 per side for every cell, loads included
     assert not any(core.is_oltp(core.cell_id(c)) for c in cells) and all(

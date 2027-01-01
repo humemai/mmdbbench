@@ -158,6 +158,23 @@ class TsRedis(te.TsBase, redis_server.RedisServer, tl.Engine):
             ),
         )
 
+    # -- several clients (#1065): each is a process with its own connection to the server in the test's container
+    def client_connect(self, writes):
+        import redis
+        from redis.backoff import NoBackoff
+        from redis.retry import Retry
+
+        self.r = self.cx = redis.Redis(
+            host="127.0.0.1",
+            port=self.port,
+            protocol=2,
+            socket_timeout=time_limits.INDEX_WAIT_S,
+            retry=Retry(NoBackoff(), 0),
+        )
+
+    def client_close(self):
+        self.r.close()
+
     def _wait_rewrite(self):
         self.r.bgrewriteaof()
         deadline = time.time() + self.WAIT_S

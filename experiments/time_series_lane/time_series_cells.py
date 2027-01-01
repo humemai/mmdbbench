@@ -148,11 +148,25 @@ def is_check_cell(cell):
     return cell.get("durability_class") == bc.STRICT
 
 
+def with_client_cells(cell):
+    """A query or append cell, and the same with each client count (`client_runner.CLIENT_COUNTS`, #1065) for throughput. A load runs with no client count."""
+    return [cell] + [
+        {**cell, "workload": client_runner.with_clients(cell["workload"], n)} for n in client_runner.CLIENT_COUNTS
+    ]
+
+
+def base_workload(cell):
+    """The query or write of a cell without the client count of its workload id (`lastpoint.4clients` is `lastpoint`): forms, bindings and answers are by it."""
+    return client_runner.split(cell["workload"])[0]
+
+
 def cell_list(backends, scale):
     out = []
     for b in backends:
         for w in QUERIES:
-            out.append({"backend": b, "lane": LANE_QUERY, "scale": scale, "workload": w, "durability_class": "-"})
+            out += with_client_cells(
+                {"backend": b, "lane": LANE_QUERY, "scale": scale, "workload": w, "durability_class": "-"}
+            )
         out.append(
             {"backend": b, "lane": LANE_INGEST, "scale": scale, "workload": BULK, "durability_class": bc.BOUNDED}
         )
@@ -161,14 +175,14 @@ def cell_list(backends, scale):
                 {"backend": b, "lane": LANE_INGEST, "scale": scale, "workload": BULK, "durability_class": bc.STRICT}
             )
         if b in APPEND_ENGINES:
-            out.append(
+            out += with_client_cells(
                 {"backend": b, "lane": LANE_WRITE, "scale": scale, "workload": APPEND, "durability_class": bc.BOUNDED}
             )
     return out
 
 
 def is_write(cell):
-    return cell["workload"] in WRITES
+    return base_workload(cell) in WRITES
 
 
 def forms_of(eng, wl):
@@ -238,6 +252,35 @@ def run_query(eng, cell, form, params, golden, row, on_cap, cap_s=core.CAP_S, w=
     return row
 
 
+def run_query_clients(eng, cell, form, params, golden, row, on_cap):
+    """A query with several clients at the same time: its bindings are dealt to the clients in turn, each client warms up on its share and goes round it for the
+    run time, and every distinct answer is checked after the clock."""
+    q, clients = client_runner.split(cell["workload"])
+    spec = data.QUERIES[q]
+    binds, exp = params[q], golden[q]
+    eng.client_count = clients  # DuckDB divides the memory of the cell between client processes
+    mode, opener = client_runner.form_opener(eng, "time_series_engines", form, q, False, call=call)
+    client_runner.announce(row, clients, mode)
+    try:
+        many = client_runner.run_reads(opener, [(q, b) for b in binds], mode, clients)
+    except tcells.OpOverCap:
+        if on_cap:
+            on_cap(time.perf_counter())  # the lane's own over-cap row
+        raise
+    got = many["warm_answers"] + many["answers"]
+    bad = sorted({i for i, r in got if not data.equal(r, exp[i], spec["compare"], spec["key"])})
+    note = f"the answers of {len(bad)} bindings differ from the expected result, first {bad[0]}" if bad else ""
+    row.update(
+        {
+            "bindings": len(binds),
+            "bindings_checked": len({i for i, _ in got}),
+            "warm_ops": many["warm_ops"],
+            **client_runner.row_fields(many, mode, eng.klass == "in-process", not bad, note),
+        }
+    )
+    return row
+
+
 # ---------------------------------------------------------------- the load
 
 
@@ -297,6 +340,72 @@ def run_ingest(eng, cell, params, run_dir, files, profile, row, emit):
     return row
 
 
+def check_appended(eng, schema, params, done):
+    """The state after an append, against the load and the steps that were added (`done`, in time order): the count of every table and the newest point of every
+    host, compared by value. Returns what differs."""
+    got = eng.counts()
+    want = {m: t["rows"] + sum(len(s[m]) for s in done) for m, t in params["tables"].items()}
+    bad = [] if got == want else [f"table counts {got}, wanted {want}"]
+    for m, rows in done[-1].items():
+        newest = eng.newest(m, rows[0][len(schema.m[m][0])])
+        if data.rows_digest(newest) != data.rows_digest(rows):
+            bad.append(
+                f"{m}: the newest points differ from the last step added ({len(newest)} rows, wanted {len(rows)})"
+            )
+    return bad
+
+
+def run_append_clients(eng, clients, params, files, profile, row, on_cap):
+    """The append with several clients at the same time: the next time steps are dealt to the clients in turn, so each step is added once and commits may finish
+    out of time order. The warm-up steps are the file's first `append_warm`; the window ends after the run time or when the steps are used up. A step that the
+    engine refuses as a write conflict is sent again; an engine whose step is not atomic says no conflict, so no half of a step is sent twice."""
+    schema, steps = data.read_steps(files)
+    w = data.PROFILES[profile]["append_warm"]
+    if len(steps) <= w:
+        raise ValueError(f"the append file has {len(steps)} time steps and the warm-up alone takes {w}")
+    eng.schema = schema
+    eng.client_count = clients
+    mode, opener = client_runner.form_opener(eng, "time_series_engines", "append_step", APPEND, True)
+    client_runner.announce(row, clients, mode)
+    try:
+        many = client_runner.run(
+            opener,
+            [(s,) for s in steps[:w]],
+            [(s,) for s in steps[w:]],
+            mode,
+            cap=True,
+            clients=clients,
+            one_pass=False,
+            once=True,
+        )
+    except tcells.OpOverCap:
+        if on_cap:
+            on_cap(time.perf_counter())
+        raise
+    added = [s for s, n in zip(steps[w:], many["runs"]) if n]
+    bad = check_appended(eng, schema, params, steps[:w] + added)
+    points = sum(len(r) for s in added for r in s.values())
+    fields = client_runner.row_fields(many, mode, eng.klass == "in-process", not bad, "; ".join(bad)[:600])
+    row.update(
+        {
+            "warm_ops": many["warm_ops"],
+            "points_per_step": points // len(added) if added else None,
+            "steps_used_up": len(added) == len(steps) - w,
+            "append_form": eng.APPEND_FORM,
+            "append_atomic": eng.APPEND_ATOMIC,
+            "durability_readback": eng.durability_readback(),
+            **fields,
+        }
+    )
+    if bad:
+        row["metrics"] = {}
+        for k in ("median_ms", "p95_ms", "p99_ms", "total_s", "ops_per_s"):
+            row.pop(k, None)
+    else:
+        row["points_per_s"] = points / many["wall_s"] if many["wall_s"] > 0 else None
+    return row
+
+
 def run_append(eng, params, files, profile, row, on_cap, cap_s=core.CAP_S, budget_s=APPEND_BUDGET_S):
     """The next time steps on a copy of the loaded store, one transaction each, one client. The file is read before the clock; the first `append_warm` steps are
     not timed; the timed part ends with the file's steps or after `budget_s`. After the clock: the count of every table and the newest point of every host,
@@ -325,15 +434,7 @@ def run_append(eng, params, files, profile, row, on_cap, cap_s=core.CAP_S, budge
     wall = time.perf_counter() - t_all
     memory_peak.window_mark("end", len(lat))
     done = steps[: w + len(lat)]
-    got = eng.counts()
-    want = {m: t["rows"] + sum(len(s[m]) for s in done) for m, t in params["tables"].items()}
-    bad = [] if got == want else [f"table counts {got}, wanted {want}"]
-    for m, rows in done[-1].items():
-        newest = eng.newest(m, rows[0][len(schema.m[m][0])])
-        if data.rows_digest(newest) != data.rows_digest(rows):
-            bad.append(
-                f"{m}: the newest points differ from the last step added ({len(newest)} rows, wanted {len(rows)})"
-            )
+    bad = check_appended(eng, schema, params, done)
     points = sum(len(r) for s in done[w:] for r in s.values())
     row.update(
         {
@@ -366,7 +467,8 @@ def run_append(eng, params, files, profile, row, on_cap, cap_s=core.CAP_S, budge
 def execute(cell, eng, store, run_dir, forms, params, golden, files, profile, claim_cpus, emit, append_files=()):
     """Run one cell once; `emit(row, hard)` receives the finished row (also from the watchdog with an over-cap row)."""
     emit = hostjob.emit_with_cell_fields(emit, None)  # the cell's cores and CPU quota on every row (mmdbbench#754)
-    wl = cell["workload"]
+    wl, clients = client_runner.split(cell["workload"])
+    counted = client_runner.counted(cell["workload"])
     if cell["durability_class"] != bc.NO_CLASS and cell["durability_class"] != eng.durability:
         raise ValueError(
             f"the cell {core.cell_id(cell)} is in the class {cell['durability_class']!r} and its engine was opened in {eng.durability!r}"
@@ -382,7 +484,10 @@ def execute(cell, eng, store, run_dir, forms, params, golden, files, profile, cl
                 row.update({"outcome": "not run", "error": "the data root has no append file", "metrics": {}})
                 return
             row.update({"exec_t0": time.time(), "load_path": "bulk"})
-            run_append(eng, params, append_files, profile, row, on_cap)
+            if counted:
+                run_append_clients(eng, clients, params, append_files, profile, row, on_cap)
+            else:
+                run_append(eng, params, append_files, profile, row, on_cap)
             row["outcome"] = "answered" if row["answer_ok"] else "wrong"
             return
         if is_write(cell):
@@ -402,7 +507,10 @@ def execute(cell, eng, store, run_dir, forms, params, golden, files, profile, cl
             )
             return
         row.update({"form": f["form"], "form_outcome": f["outcome"], "load_path": "bulk"})
-        run_query(eng, cell, f["form"], params, golden, row, on_cap)
+        if counted:
+            run_query_clients(eng, cell, f["form"], params, golden, row, on_cap)
+        else:
+            run_query(eng, cell, f["form"], params, golden, row, on_cap)
         row["outcome"] = f["outcome"] if row["answer_ok"] else "wrong"
 
     return tcells.run_limited(cell, eng, store, run_dir, claim_cpus, emit, is_write(cell), body, harness=HARNESS)

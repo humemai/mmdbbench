@@ -1010,8 +1010,16 @@ def cmd_verdict(a):
             changed[cid] = verdict.changes_figure(
                 [*mine, *(r for r in ran if r.get("outcome") == "wrong" and r not in mine)], rule_holder
             )
-    rpath = getattr(a, "result", None) or os.path.join(a.out_dir, "result.json")
-    pass_result = json.load(open(rpath, encoding="utf-8")) if os.path.exists(rpath) else {}
+    pass_result = {}
+    for rpath in getattr(a, "result", None) or [os.path.join(a.out_dir, "result.json")]:
+        if not os.path.exists(rpath):  # a mixed pass that ran one part only has one status file
+            continue
+        with open(rpath, encoding="utf-8") as f:
+            for k, v in json.load(f).items():
+                if isinstance(v, dict):
+                    pass_result[k] = {**pass_result.get(k, {}), **v}
+                elif v is not None:
+                    pass_result[k] = [*pass_result.get(k, []), *v]
     lane = getattr(a, "lane", None)
     if lane:  # a mixed pass's result holds the cells of every lane as `<lane>|<cell>`: this lane's own, by its cell id
         pre = lane + "|"
@@ -1337,7 +1345,8 @@ def parser():
     )
     s.add_argument(
         "--result",
-        help="the pass result to report (default: <out-dir>/result.json; a mixed pass: its queue_mixed_result.json)",
+        action="append",
+        help="the pass result to report, repeatable and merged (default: <out-dir>/result.json; a mixed pass: its queue_mixed_result.json files)",
     )
     s.add_argument(
         "--pass-id", help="a mixed pass: the id of the pass whose rows and records are read (default: those with none)"

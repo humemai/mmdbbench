@@ -65,20 +65,20 @@ def measure(row, engine, clients, queries, conds, score):
         )
     except OpOverCap as e:
         raise limits.OverCap(str(e)) from e
-    distinct = {}
-    for i, ids in many["warm_answers"] + many["answers"]:
-        seen = distinct.setdefault(i, [])
-        if ids not in seen:
-            seen.append(ids)
+    timed = {}
+    for i, ids in many["answers"]:  # each distinct answer of each query that ran in the window
+        timed.setdefault(i, []).append(ids)
     per_query, short, outside = {}, 0, 0
-    for i, found in distinct.items():
+    for i, found in timed.items():
         got = [score(i, ids) for ids in found]
         per_query[i] = statistics.fmean(g[0] for g in got)
         short += sum(g[1] for g in got)
         outside += sum(g[2] for g in got)
-    recalls = [
-        statistics.fmean(r for i, r in per_query.items() if i % clients == t) for t in range(clients)
-    ]  # query i was dealt to client i % clients
+    outside += sum(score(i, ids)[2] for i, ids in many["warm_answers"])  # a wrong answer in the warm-up is wrong too
+    # Query i was dealt to client i % clients. The warm-up's recall is not in the figure: the floor is on what was timed.
+    recalls = [statistics.fmean(r for i, r in per_query.items() if i % clients == t) for t in range(clients)]
+    if conds is not None:  # the open engine ran no search itself: pgvector's `EXPLAIN` of the row needs one to explain
+        engine.cond, engine.last_query = conds[0], (queries[0], scoring.K)
     fields = client_runner.row_fields(many, engine.client_mode, not engine.in_test_container, not outside)
     row.update(fields)
     row.pop("metrics")  # the other lanes' shape: this lane reads p50_ms and qps

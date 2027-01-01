@@ -678,6 +678,9 @@ def test_rows_in_another_order_are_one_answer(root):
     eng = te.TsSQLite()
     rows = [("host_1", 1, 2.0), ("host_0", 1, 3.0)]
     assert eng.same_answer("lastpoint", rows, rows[::-1]) and not eng.same_answer("lastpoint", rows, rows[:1])
+    # the last digits of an average do not matter; a difference the oracle's tolerance could tell apart is kept for the check
+    assert eng.same_answer("lastpoint", [("host_0", 1, 100.0)], [("host_0", 1, 100.00000000000001)])
+    assert not eng.same_answer("lastpoint", [("host_0", 1, 100.00000075)], [("host_0", 1, 100.0000015)])
 
 
 def test_schedule_and_verdicts_over_time_series_cells(lanes):

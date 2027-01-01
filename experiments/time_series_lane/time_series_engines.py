@@ -158,9 +158,18 @@ class TsBase:
     DESIGN_ROW = None  # the key of this engine's row in design 6.6 (`bounded_class.ROWS`)
 
     def same_answer(self, qid, a, b):
-        """Two answers of one query from a client (`client_runner.FormSession`): rows without an order of their own, and averages, are compared as the oracle's are."""
+        """Whether a client (`client_runner.FormSession`) may drop answer `b` of a query it already has as `a`. Rows without an order of their own are sorted, and
+        floats are cut to 12 digits (an average can differ in its last ones). Not the oracle's tolerance: two answers that close to each other need not both be
+        that close to the expected one, so every other answer is kept and checked."""
         spec = data.QUERIES.get(qid)
-        return a == b or bool(spec) and data.equal(a, b, spec["compare"], spec["key"])
+        if a == b or not spec:
+            return a == b
+
+        def norm(rows):
+            out = [tuple(float(f"{v:.12g}") if isinstance(v, float) else v for v in r) for r in rows]
+            return sorted(out, key=repr) if spec["compare"] == "set" else out
+
+        return norm(a) == norm(b)
 
     def __init__(self, cpus="0-5", mem_gb=6, durability=bc.DEFAULT_CLASS, **kw):
         """The class is this kit's own rule (`bounded_class.check_class`); the table lanes' constructor is called without a class."""

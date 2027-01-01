@@ -203,7 +203,9 @@ def note_container_oom(a, out, before, rc, peak):
         and not any(r.get("exec_id") == mine for r in queue_run.read_log(second))
     ):
         lost = {k: row[k] for k in changes.COPIED if k in row}
-        lost.update(workload=changes.WORKLOAD, cap_phase="changes", outcome="error", error=error, server_oom_killed=True)
+        lost.update(
+            workload=changes.WORKLOAD, cap_phase="changes", outcome="error", error=error, server_oom_killed=True
+        )
         cellmod.append_row(second, lost)
 
 

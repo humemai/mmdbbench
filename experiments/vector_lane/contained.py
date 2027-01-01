@@ -14,9 +14,9 @@ import sys
 import time
 import uuid
 
-from . import containers, limits
+from . import containers
 
-import hostjob  # noqa: E402  (`limits` puts experiments/ on the path)
+import hostjob  # noqa: E402  (`containers` puts experiments/ on the path)
 import memory_peak  # noqa: E402
 import one_container  # noqa: E402
 from shared_queue import format_cpus  # noqa: E402

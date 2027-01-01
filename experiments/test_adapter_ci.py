@@ -279,6 +279,7 @@ def test_lifecycle_lane_has_a_job_for_each_served_class_and_one_for_the_referenc
         "arcadedb_embedded_native",
         "arcadedb_server_native",
         "humemdb",
+        "humemdb_server",
         "qdrant",
         "ladybugdb",
         "reference",

@@ -860,6 +860,17 @@ class ServedLife(LifeEngine):
         )
 
 
+class _ServerImage:
+    """`humemdb_server.IMAGE`, read when asked: that module imports the table lanes, which this one loads only for a server."""
+
+    def __get__(self, obj, cls):
+        if os.path.join(EXPERIMENTS, "table_lanes") not in sys.path:
+            sys.path.insert(0, os.path.join(EXPERIMENTS, "table_lanes"))
+        import humemdb_server
+
+        return humemdb_server.IMAGE
+
+
 class HumemDBServedLife(ServedLife, HumemDBLife):
     """HumemDB served (#1102): `humemdb serve` is a child of the harness in the test's one container, and the fault is SIGKILL of that process; the worker holds
     `humemdb.connect(url, token=...)`. The statements, the transactions and every check (the settings read back, `PRAGMA integrity_check`, the rows) are the embedded
@@ -867,7 +878,7 @@ class HumemDBServedLife(ServedLife, HumemDBLife):
 
     name = "humemdb_server"
     key = "humemdb_server"
-    IMAGE = "python@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016"  # `humemdb_server.IMAGE`
+    IMAGE = _ServerImage()
     TOKEN = "lifecycle"  # loopback in a container with no network; the worker is another process than the one that starts the server
     PAGE = (
         100_000  # rows of one answer where the checks read the whole table: one answer has a limit (`--answer-limit`)

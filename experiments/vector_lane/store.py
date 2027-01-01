@@ -27,7 +27,7 @@ import numpy as np
 
 import time_limits
 
-STORE_FORMAT = 1
+STORE_FORMAT = 2  # 2: the index settings of #1315; a store built before them is refused, since a search of it would report settings its index does not have
 META = "store.json"
 DB = "db"  # the engine's file or directory inside a store directory
 CHUNK_ROWS = 10_000

@@ -326,7 +326,10 @@ class _HumemDB(Scoped):
         s: "SQL `WHERE` on an indexed column, `ORDER BY vector_distance(..., 'cosine'), id`: two sort keys, which no index answers, so exact over the rows that pass"
         for s in WORKLOADS
     }
-    breadth_note = "up to as many passing rows as the search list holds, their vectors are compared and the answer is exact; above that, the graph"
+    breadth_note = (
+        "while few rows pass the filter (up to about 40,000 at 1M vectors, more at larger sizes), the search compares every passing vector's code and the search list "
+        "limits only how many are read in full; above that, it walks the graph"
+    )
 
     def index_facts(self):
         facts = super().index_facts()
@@ -515,7 +518,7 @@ class _Qdrant(Scoped):
                 size=self.cfg.dim, distance=getattr(qm.Distance, self.DISTANCE[self.cfg.metric].upper())
             ),
             hnsw_config=qm.HnswConfigDiff(
-                m=0 if tenant else 16, payload_m=16 if tenant else None, ef_construct=100, indexing_effort="medium"
+                m=0 if tenant else 16, payload_m=16 if tenant else 0, ef_construct=100, indexing_effort="medium"
             ),
         )
         self.cl.create_payload_index(

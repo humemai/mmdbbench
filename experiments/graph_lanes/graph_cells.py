@@ -202,7 +202,13 @@ def cell_list(backends, scale):
                     out += with_client_cells({**one, "durability_class": bc.NO_CLASS})
             continue
         for q in LSQB if lsqb else BI if bi else QUERIES:
-            one = {"backend": b, "lane": BY_ID[q]["lane"], "scale": scale, "workload": q, "durability_class": bc.NO_CLASS}
+            one = {
+                "backend": b,
+                "lane": BY_ID[q]["lane"],
+                "scale": scale,
+                "workload": q,
+                "durability_class": bc.NO_CLASS,
+            }
             out += [one] if bi else with_client_cells(one)  # SNB BI runs with no client count yet
         if lsqb or bi:  # read-only
             continue

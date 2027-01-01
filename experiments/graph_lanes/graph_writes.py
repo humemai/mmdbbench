@@ -308,6 +308,15 @@ def acknowledged(qid, entries):
     return out
 
 
+def withhold(row, timed, clients):
+    """No throughput for a count of clients that the operations could not all keep busy: some of them had nothing to send."""
+    if timed >= clients:
+        return
+    row["metrics"] = {}
+    row.pop("ops_per_s", None)
+    row["too_few_ops"] = f"{timed} timed operations for {clients} clients"
+
+
 def run_write_clients(eng, cell, params, golden, row, on_cap):
     """One write cell with several clients on a fresh copy of the store. The operations are the one-client cell's, dealt to the clients, each sent once; the window
     ends after the run time or when they are used up. The state is then compared with the loaded one changed by exactly the operations that were acknowledged, from
@@ -315,7 +324,7 @@ def run_write_clients(eng, cell, params, golden, row, on_cap):
     q, clients = client_runner.split(cell["workload"])
     items, n_warm = list(zip(params[q], golden[q])), params["warm"][q]
     if q == "G11":
-        n_warm -= n_warm % 2
+        n_warm -= n_warm % (2 * clients)  # the warm-up takes whole rounds of pairs, and what is left of it is timed
         warm, timed = paired(items[:n_warm], clients), paired(items[n_warm:], clients)
     else:
         warm, timed = items[:n_warm], items[n_warm:]
@@ -341,6 +350,7 @@ def run_write_clients(eng, cell, params, golden, row, on_cap):
             **client_runner.row_fields(many, mode, eng.klass == "in-process", ok, note),
         }
     )
+    withhold(row, len(timed), clients)
     return row
 
 

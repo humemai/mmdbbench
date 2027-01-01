@@ -43,6 +43,7 @@ import graph_engine_embedded as embedded  # noqa: E402
 import graph_engine_humemdb as humem  # noqa: E402
 import graph_engine_mongodb as mongo  # noqa: E402
 import graph_engine_surrealdb as surreal  # noqa: E402
+import graph_writes  # noqa: E402
 import client_runner  # noqa: E402
 import memory_peak  # noqa: E402
 import snb_data as sd  # noqa: E402
@@ -1609,6 +1610,7 @@ def run_update_clients(eng, cell, params, row, on_cap):
             **client_runner.row_fields(many, mode, eng.klass == "in-process", got == want, note),
         }
     )
+    graph_writes.withhold(row, len(args) - n_warm, clients)
     return row
 
 

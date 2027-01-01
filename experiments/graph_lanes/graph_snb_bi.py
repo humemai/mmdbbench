@@ -378,10 +378,20 @@ def _engine_texts(q):
     yield "Neo4j (official)", "cypher", cypher_text(q)[0]
     n = q[2:]
     for title, folder in ENGINE_FOLDERS:
+        found = []
         for stem in (f"bi-{n}-create-graph", f"bi-{n}"):
             for path in sorted(glob.glob(os.path.join(QUERIES, folder, stem + ".*"))):
                 with open(path, encoding="utf-8") as fh:
-                    yield f"{title}, `{os.path.basename(path)}`", path.rsplit(".", 1)[1], fh.read()
+                    text, lang = fh.read(), path.rsplit(".", 1)[1]
+                if folder == "humemdb":  # as HumemDB receives it
+                    text = snb.humem_tables(text) if lang == "sql" else snb.humem_labels(text)
+                found.append((os.path.basename(path), lang, text))
+        official = cypher_text(q)[0]
+        if folder == "humemdb" and not any(os.path.splitext(f)[0] == f"bi-{n}" for f, _, _ in found):
+            if snb.humem_labels(official) != official:
+                found.append((f"bi-{n}.cypher", "cypher", snb.humem_labels(official)))
+        for name, lang, text in found:
+            yield f"{title}, `{name}`", lang, text
 
 
 class Bi:

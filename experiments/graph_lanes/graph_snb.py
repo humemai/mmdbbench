@@ -98,8 +98,10 @@ def query_texts():
             text = cypher_text(q, port)[0].rstrip()
             if (q, port) == ("IC14", SnbHumemDB.PORT):
                 with open(os.path.join(QUERIES, port, file_of(q) + ".sql"), encoding="utf-8") as fh:
-                    out += [title, "", "```sql", fh.read().rstrip(), "```", ""]
+                    out += [title, "", "```sql", humem_tables(fh.read().rstrip()), "```", ""]
                 continue
+            if port == SnbHumemDB.PORT:
+                text = humem_labels(text)
             same = next((name for name, other in seen if other == text), None)
             seen.append((title, text))
             out += [title, "", f"The text of {same}." if same else f"```cypher\n{text}\n```", ""]

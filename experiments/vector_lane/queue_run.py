@@ -343,7 +343,9 @@ def queue_hooks(
             "outcome": "out of memory" if at_full else ("did not finish" if timed_out and not memory_end else None),
         }
         if not throttle_voids and foreign > sq.FOREIGN_MAX_CORES:
-            record["foreign_load"] = f"foreign CPU {foreign:.2f} cores"  # recorded on a calibration run, never a reason (#794)
+            record["foreign_load"] = (
+                f"foreign CPU {foreign:.2f} cores"  # recorded on a calibration run, never a reason (#794)
+            )
         if memory_end and not at_full:
             record["memory_end"] = True  # the run is repeated at the cap: it counts for nothing (`verdict.run_valid`)
         if stopped_oom:
@@ -352,7 +354,9 @@ def queue_hooks(
             # A watchdog stop can leave no row, or a partial row from before teardown.
             # Judge the stop itself before saving it for calibration, resume, and analysis.
             result = {"outcome": record["outcome"]} if timed_out else mine[-1]
-            ok, why = verdict.run_valid(result, record if throttle_voids else None, foreign, foreign_voids=throttle_voids)
+            ok, why = verdict.run_valid(
+                result, record if throttle_voids else None, foreign, foreign_voids=throttle_voids
+            )
             if not ok:
                 record["invalid_reason"] = (
                     why  # on disk before `after_run` reads the log: an invalid run saves no peak (#794)

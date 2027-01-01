@@ -1052,7 +1052,8 @@ def test_the_fallback_limit_respects_the_engine_startup_floor_inside_the_budget(
 
 
 @pytest.mark.parametrize(
-    ("load", "why"), [({"foreign_cores_mean": 7.97}, "foreign CPU 7.97 cores"), ({"foreign_containers": 2}, "foreign container")]
+    ("load", "why"),
+    [({"foreign_cores_mean": 7.97}, "foreign CPU 7.97 cores"), ({"foreign_containers": 2}, "foreign container")],
 )
 def test_foreign_load_voids_a_timed_run_and_is_only_recorded_on_a_calibration_run(load, why):
     row = {"outcome": "answered", "metrics": {"median_ms": 1.0}, **load}

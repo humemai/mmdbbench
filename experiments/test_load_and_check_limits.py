@@ -450,21 +450,38 @@ wait("loading")
 hog = "open('/proc/self/oom_score_adj', 'w').write('1000'); held = []\\nwhile len(held) < 200: held.append(bytes([1]) * (10 << 20))"
 assert subprocess.run([sys.executable, "-c", hog]).returncode == -9
 open(work + "/killed", "w").close()
-sys.exit(step.wait())
+code = step.wait()
+kernel = core.memory_peak
+kills = kernel._oom_kills(kernel.CGROUP_ROOT + kernel._cgroup_of("self", "/proc"))  # the kernel's count alone
+open(work + "/kills", "w").write(str(kills or 0))
+sys.exit(code)
 """
     )
     env = {k: v for k, v in os.environ.items() if k != core.STEP_LIMIT_ENV}
-    cmd = [*core.step_scope_prefix(300, f"mmdb-test-session-{os.getpid()}-{own_scope}"), sys.executable, str(session)]
-    p = subprocess.run([*cmd, str(tmp_path)], env=env, capture_output=True, text=True, timeout=90)
-    record = tmp_path / "step_load_e.json"
+    # While the memory of the killed process is still being freed, the kernel can kill a second one (the session, the supervisor, or the step's child), and then
+    # the scenario did not happen (seen in about 1 run in 50 on the CI runner). Only such an attempt is run again, in a folder of its own.
+    for attempt in range(5):
+        work = tmp_path / str(attempt)
+        work.mkdir()
+        unit = f"mmdb-test-session-{os.getpid()}-{own_scope}-{attempt}"
+        cmd = [*core.step_scope_prefix(300, unit), sys.executable, str(session), str(work)]
+        p = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=90)
+        kills = (
+            work / "kills"
+        )  # the kernel's kills in the session's cgroup; a session that was killed itself wrote none
+        if not (p.returncode == -9 or (kills.is_file() and int(kills.read_text()) > 1)):
+            break
+    else:
+        pytest.fail(f"the kernel killed a second process in all five attempts:\n{p.stdout}\n{p.stderr}")
+    record = work / "step_load_e.json"
     assert record.is_file(), (
         f"Missing {record} after session exit {p.returncode} (own_scope={own_scope}).\n"
         f"stdout:\n{p.stdout}\nstderr:\n{p.stderr}"
     )
     rec = json.loads(record.read_text())
-    over = core.load_over_cap(str(tmp_path), "e")
+    over = core.load_over_cap(str(work), "e")
     if own_scope:
-        assert p.returncode == 1 and over is None and (tmp_path / "store").exists(), p.stdout + p.stderr
+        assert p.returncode == 1 and over is None and (work / "store").exists(), p.stdout + p.stderr
         assert rec["oom_kills_counted_in"] == "step"
     else:
         assert over["outcome"] == "out of memory", p.stdout + p.stderr

@@ -777,6 +777,10 @@ def test_a_forked_child_does_not_finalize_what_its_parent_left(tmp_path):
                 f.write(f"{os.getpid()}\n")
 
     def child():
+        grandchild = os.fork()  # a child that forks again (a server launcher) keeps what it inherited frozen
+        if grandchild == 0:
+            os._exit(0)
+        os.waitpid(grandchild, 0)
         gc.collect()
         return 0
 

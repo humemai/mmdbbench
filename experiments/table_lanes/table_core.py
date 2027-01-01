@@ -34,8 +34,22 @@ import shared_queue as sq  # noqa: E402
 HARNESS = "table_lanes/2"
 
 # A forked child must not collect what it inherits. The parent can have garbage whose finalizer waits for a lock, and the thread that holds it does not come
-# with the fork: the child then hangs in its first collection. The collector leaves frozen objects alone; the parent thaws its own after the fork.
-os.register_at_fork(before=gc.freeze, after_in_parent=gc.unfreeze)
+# with the fork: the child then hangs in its first collection. The collector leaves frozen objects alone. Only a process that was not forked thaws after a fork:
+# a child that forks again (a server launcher does) would else thaw what it inherited.
+_forked = False
+
+
+def _mark_forked():
+    global _forked
+    _forked = True
+
+
+def _thaw_own():
+    if not _forked:
+        gc.unfreeze()
+
+
+os.register_at_fork(before=gc.freeze, after_in_parent=_thaw_own, after_in_child=_mark_forked)
 
 
 # ---------------------------------------------------------------- the cap seen from the driver (#725)

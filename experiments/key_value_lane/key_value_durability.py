@@ -178,7 +178,10 @@ SPECS = {
 SPECS["humemdb_server"] = {
     **SPECS["humemdb"],
     **{
-        k: (f"`humemdb serve --durability {d}`; read back PRAGMA journal_mode and synchronous over HTTP", SPECS["humemdb"][k][1])
+        k: (
+            f"`humemdb serve --durability {d}`; read back PRAGMA journal_mode and synchronous over HTTP",
+            SPECS["humemdb"][k][1],
+        )
         for k, d in (("bounded", "relaxed"), ("strict", "strict"))
     },
 }

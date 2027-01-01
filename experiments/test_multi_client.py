@@ -36,6 +36,8 @@ def test_matrix_matches_kit_deployments():
     served = [r for r in rows if r["backend"] == "humemdb_server"]
     assert served and all(r["pilot"] == "unverified" and r["deployment"] == "server" for r in served)
     assert all(r["adapter"] == ("missing" if r["lane"] == "lifecycle" else "path present") for r in served)
+    assert all(bool(r["concurrent_reads"]) == (r["lane"] != "lifecycle") for r in served)
+    assert {(r["lane"], r["suite"]) for r in served if r["lane"] != "lifecycle"} == set(pilot.SERVER_CELLS)
     rows = [r for r in rows if r["backend"] != "humemdb_server"]
     assert {r["backend"] for r in rows if r["pilot"] != "unverified"} == {
         "surrealdb_served",

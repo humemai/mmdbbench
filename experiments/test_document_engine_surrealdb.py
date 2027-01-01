@@ -5,6 +5,7 @@ for real in `document_cli.py smoke --backends surrealdb` (a container and `surre
 """
 
 import os
+from pathlib import Path
 import re
 import sys
 
@@ -23,7 +24,6 @@ import document_cli  # noqa: E402
 import document_data as data  # noqa: E402
 import document_engine_surrealdb as ds  # noqa: E402
 import document_engines as de  # noqa: E402
-import table_engines as tl  # noqa: E402
 
 
 def R(e, wl, *a):
@@ -161,65 +161,70 @@ def test_the_image_is_the_digest_of_every_served_surrealdb_arm():
     assert digest in COMPARATORS
 
 
-def _fake_docker(monkeypatch, calls):
-    class R:
-        returncode, stdout, stderr = 0, "127.0.0.1:32768\n", ""
+def _fake_server(monkeypatch, calls):
+    """A server that is not started: `Popen` records its command, and the client answers at once."""
+    import types
 
-    def run(args, **kw):
-        calls.append(list(args))
-        return R()
-
-    monkeypatch.setattr(tl.subprocess, "run", run)
-    monkeypatch.setattr(tl, "_sh", lambda *a, **kw: (calls.append(list(a)), R())[1])
+    import one_container
     import surreal_common
 
+    class Server:
+        pid, returncode = 1, None
+
+        def __init__(self, args, **kw):
+            calls.append(["popen", list(args), kw])
+
+        def poll(self):
+            return self.returncode
+
+        def send_signal(self, sig):
+            self.returncode = 0
+
+        def wait(self, timeout=None):
+            return self.returncode
+
+    monkeypatch.setattr(one_container, "inside", lambda: True)
+    monkeypatch.setattr(ds.surreal_server, "subprocess", types.SimpleNamespace(Popen=Server, DEVNULL=-3))
+    monkeypatch.setattr(ds.surreal_server.cell_budget, "scoped_pair", lambda pid: {"server": None})
+    monkeypatch.setattr(ds.surreal_server.SurrealServer, "_running", None)
     monkeypatch.setattr(
         surreal_common, "served_client", lambda url=None, **kw: calls.append(["connect", url, kw]) or Fake()
     )
 
 
 @pytest.mark.parametrize("cls,sync", [("bounded", "sync=1s"), ("strict", "sync=every")])
-def test_the_container_is_pinned_capped_pinned_to_cpus_and_started_with_the_class_setting(monkeypatch, cls, sync):
+def test_the_server_is_a_child_started_with_the_class_setting(monkeypatch, tmp_path, cls, sync):
     calls = []
-    _fake_docker(monkeypatch, calls)
+    _fake_server(monkeypatch, calls)
     import surreal_common
 
     e = ds.DocSurreal(cpus="12-15", mem_gb=4, durability=cls)
-    e._start("vol1")
-    run = next(c for c in calls if c[:2] == ["docker", "run"])
-    assert ds.IMAGE in run and run[run.index("--memory") + 1] == "4g" and run[run.index("--cpuset-cpus") + 1] == "12-15"
-    assert (
-        run[-1] == f"rocksdb:/store/db?{sync}"
-        and "-v" in run
-        and "vol1:/store" in run
-        and "127.0.0.1::8000" in run
-        and tl.LABEL in run
-        and tl.RUN_LABEL in run
-    )
-    assert run[run.index(ds.IMAGE) + 1] == "start" and "--no-banner" in run
+    e._start(str(tmp_path))
+    _, argv, kw = next(c for c in calls if c[0] == "popen")
+    assert argv[:2] == ["/surreal", "start"] and "--no-banner" in argv and argv[-1] == f"rocksdb:{tmp_path}/db?{sync}"
+    assert kw["env"]["SURREAL_MEMORY_LIMIT"] == "2048MiB"
     assert any(
         c[0] == "connect"
-        and c[1] == "ws://127.0.0.1:32768/rpc"
+        and c[1] == "ws://127.0.0.1:8000/rpc"
         and c[2] == {"ns": ds.NS, "db": ds.DBNAME, "reply_timeout_s": surreal_common.REPLY_TIMEOUT_S}
         for c in calls
     )
 
 
-def test_the_volume_is_given_to_the_nonroot_user_and_the_run_copy_keeps_ownership(monkeypatch, tmp_path):
+def test_a_run_works_on_a_copy_of_the_loaded_directory_and_removes_it(monkeypatch, tmp_path):
     calls = []
-    _fake_docker(monkeypatch, calls)
+    _fake_server(monkeypatch, calls)
+    monkeypatch.setattr(ds.surreal_server.one_container, "kill_tree", lambda process: ([process.pid], 0.0))
+    store = tmp_path / "store"
     e = ds.DocSurreal(mem_gb=4)
-    e._prepare_volume("vol1")
-    assert any("chown" in c and ds.NONROOT in c and "vol1:/d" in c for c in calls)
-    (tmp_path / "store.json").write_text('{"volume": "golden1", "image": "x"}')
-    e.open(str(tmp_path), str(tmp_path / "run"), True)
-    cp = next(c for c in calls if "cp" in c)
-    assert "-a" in cp and "golden1:/from:ro" in cp and e.run_vol in " ".join(cp)
-    e.cx = Fake()
+    golden = e.new_golden(str(store), "tl_sdb_golden")
+    (Path(golden) / "f").write_text("x")
+    e.save_store(str(store), golden, ds.IMAGE)
+    e.open(str(store), str(tmp_path / "run"), True)
+    run = Path(e.run_vol)
+    assert run != Path(golden) and (run / "f").read_text() == "x"
     e.close()
-    assert any(c[:3] == ["docker", "volume", "rm"] and e.run_vol in c for c in calls) and any(
-        c[:3] == ["docker", "rm", "-f"] for c in calls
-    )
+    assert not run.exists() and (Path(golden) / "f").exists()
 
 
 def test_reads_and_writes_send_the_documented_forms(eng):
@@ -464,18 +469,11 @@ CONFLICT = (
 
 
 def _loadable(monkeypatch, tmp_path, fail_times, exc=None, n=2500):
-    """A class whose load runs on a fake client that raises `exc` for the first `fail_times` INSERT statements (no sleep, no container)."""
+    """A class whose load runs on a fake client that raises `exc` for the first `fail_times` INSERT statements (no sleep, no server)."""
     calls = []
-    _fake_docker(monkeypatch, calls)
+    _fake_server(monkeypatch, calls)
     monkeypatch.setattr(ds.time, "sleep", lambda s: calls.append(["sleep", s]))
-    sh = tl._sh
-
-    class NoDu:
-        stdout = ""
-
-    monkeypatch.setattr(
-        tl, "_sh", lambda *a, **kw: NoDu() if "du" in a else sh(*a, **kw)
-    )  # the size of the volume is not read here
+    monkeypatch.setattr(ds.surreal_server.one_container, "kill_tree", lambda process: ([process.pid], 0.0))
     monkeypatch.setattr(ds.DocSurreal, "load_files", lambda self, d: ["f"])
     monkeypatch.setattr(ds.data, "iter_docs", lambda files: ((f"W{i}", {"id": f"W{i}"}, "") for i in range(n)))
     e = ds.DocSurreal(cpus="12-15", mem_gb=4)
@@ -589,15 +587,11 @@ def test_an_index_that_fails_or_never_finishes_stops_the_load(monkeypatch, eng):
         eng._define_index("ix_b", "b")
 
 
-def test_a_failed_load_removes_its_container_and_volume(monkeypatch, tmp_path):
+def test_a_failed_load_leaves_no_server_and_no_directory(monkeypatch, tmp_path):
     e, calls, state = _loadable(monkeypatch, tmp_path, fail_times=10**6)
     with pytest.raises(RuntimeError):
         e.load("data", str(tmp_path / "store"))
-    assert (
-        any(c[:3] == ["docker", "rm", "-f"] for c in calls)
-        and any(c[:4] == ["docker", "volume", "rm", "-f"] for c in calls)
-        and e.cname is None
-    )
+    assert e.server is None and not list((tmp_path / "store").iterdir())
 
 
 def test_the_source_is_neutral_and_has_no_em_dash():

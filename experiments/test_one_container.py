@@ -855,11 +855,15 @@ def test_a_process_of_the_container_is_placed_with_or_without_the_programs(tmp_p
 
 
 @pytest.mark.parametrize("cli", ["graph_cli.py", "text_search_cli.py", "cross_model_cli.py", "lifecycle_cli.py"])
-def test_every_lane_that_runs_neo4j_runs_it_in_the_one_container(cli):
+def test_every_lane_that_runs_neo4j_runs_it_in_the_one_container(cli, monkeypatch):
+    for lane in ("table_lanes", "graph_lanes", "text_search_lane", "cross_model_lane", "lifecycle_lane"):
+        monkeypatch.syspath_prepend(os.path.join(HERE, lane))
     assert one_container.image_for(cli, "neo4j").startswith("neo4j@sha256:")
 
 
-def test_the_composed_stack_runs_in_the_one_container_of_its_own_image():
+def test_the_composed_stack_runs_in_the_one_container_of_its_own_image(monkeypatch):
+    for lane in ("table_lanes", "graph_lanes", "cross_model_lane"):
+        monkeypatch.syspath_prepend(os.path.join(HERE, lane))
     import composed_image
 
     assert one_container.image_for("cross_model_cli.py", "composed_qdrant_neo4j_sqlite") == composed_image.tag()
@@ -882,3 +886,18 @@ def test_a_neo4j_start_begins_from_the_images_own_configuration(tmp_path):
     (home / "plugins" / "apoc.jar").write_text("x")
     neo4j_server.restore_image_folders(home, tmp_path / "saved")
     assert (home / "conf" / "neo4j.conf").read_text() == "image\n" and not list((home / "plugins").iterdir())
+
+
+def test_a_qdrant_without_its_neo4j_ends_before_the_ports_are_handed_back(monkeypatch):
+    for lane in ("table_lanes", "graph_lanes", "cross_model_lane"):
+        monkeypatch.syspath_prepend(os.path.join(HERE, lane))
+    import cross_model_engines  # noqa: F401
+    import cross_model_composed as composed
+    import mongo_server
+
+    events = []
+    stack = composed.CmComposedServed.__new__(composed.CmComposedServed)
+    monkeypatch.setattr(stack, "kill_qdrant", lambda: events.append("qdrant"))
+    monkeypatch.setattr(mongo_server.MongoServer, "close_server", lambda self: events.append("ports"))
+    stack.close_server()
+    assert events == ["qdrant", "ports"]

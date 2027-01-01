@@ -773,6 +773,19 @@ class CmComposedServed(CmComposed, neo4j_server.Neo4jServer):
         if qdrant is not None and qdrant.poll() is None:
             one_container.kill_tree(qdrant)
 
+    def _end_lone_qdrant(self):
+        """Qdrant without a Neo4j (it had ended, or never started) holds the ports that the next stack needs: end it before they are handed back."""
+        if self.server is None or self.server.poll() is not None:
+            self.kill_qdrant()
+
+    def close_server(self):
+        self._end_lone_qdrant()
+        super().close_server()
+
+    def drop_golden(self, golden):
+        self._end_lone_qdrant()
+        super().drop_golden(golden)
+
     def _start(self, data):
         self.start_server(data, self.server_env())
         self.graph = Neo4jGraph("127.0.0.1", neo4j_server.PORT)
@@ -863,11 +876,7 @@ class CmComposedServed(CmComposed, neo4j_server.Neo4jServer):
         if keep:
             self.stop_server()
         else:
-            try:
-                self.close_server()
-            finally:
-                if self.qdrant is not None:  # Neo4j had ended by itself
-                    self.kill_qdrant()
+            self.close_server()
 
     @classmethod
     def unavailable_reason(cls):

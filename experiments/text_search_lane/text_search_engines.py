@@ -2258,9 +2258,12 @@ class TextNeo4j(TextMixin, neo4j_server.Neo4jServer, tl.Engine):
             if self.fresh and self._loaded and self.driver is not None:
                 self.stop_server()
                 self.save_store(self.store_dir, self.golden_vol, self.IMAGE)
-                self._loaded = False
+                self.golden_vol, self._loaded = None, False  # published: it stays
         finally:
             self.close_driver()
+            unpublished, self.golden_vol = self.golden_vol, None
+            if unpublished:  # a load that failed
+                self.drop_golden(unpublished)
             self.close_server()
 
     def run_stats(self):

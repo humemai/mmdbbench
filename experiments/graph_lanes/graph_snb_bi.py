@@ -40,6 +40,7 @@ import graph_engine_embedded as embedded  # noqa: E402
 import graph_engine_humemdb as humem  # noqa: E402
 import graph_engine_mongodb as mongo  # noqa: E402
 import graph_snb as snb  # noqa: E402
+import humemdb_pin  # noqa: E402
 import snb_data as sd  # noqa: E402
 import time_limits  # noqa: E402
 
@@ -890,6 +891,7 @@ class BiHumemDB(Bi, humem.GraphHumemDB):
     and one per weighted graph of BI15, BI19, and BI20, which `CALL apoc.algo.dijkstra` searches."""
 
     PORT = "humemdb"
+    EXTRA_DEPS = [humemdb_pin.SNB_REQUIREMENT]  # CREATE PROPERTY GRAPH: #1301
     QUERY_FORM = "cypher"
     FILE = "graph_snb_bi.humemdb"
     BULK_PATH = "`executemany` INSERT into one table per node label and relationship file, `CREATE PROPERTY GRAPH` over them, the weighted graphs of BI19 and BI20 in Cypher, then `ANALYZE`"

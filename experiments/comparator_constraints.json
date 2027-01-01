@@ -144,9 +144,17 @@
       "backend": "sqlean.py (the SQLite of the SQLite arms, pinned to the SQLite inside HumemDB)",
       "pinned": "3.55.0",
       "latest_release": "3.55.0 (the package sqlean.py 3.55.0, 2026-12-08)",
-      "reason": "the SQLite arms exist to show HumemDB's overhead, so they run the SQLite that the pinned HumemDB release carries (humemdb 0.11.0: SQLite 3.55.0, `humemdb.sqlite_version`); sqlean.py is CPython's own sqlite3 module built on the SQLite named in its version. A newer sqlean.py waits for the HumemDB release that carries its SQLite. test_sqlite_pin.py fails when the two differ",
+      "reason": "the SQLite arms exist to show HumemDB's overhead, so they run the SQLite that the pinned HumemDB release carries (humemdb 0.12.0: SQLite 3.55.0, `humemdb.sqlite_version`); sqlean.py is CPython's own sqlite3 module built on the SQLite named in its version. A newer sqlean.py waits for the HumemDB release that carries its SQLite. test_sqlite_pin.py fails when the two differ",
       "date": "2026-12-25",
       "decided_by": "humemai/mmdbbench#796 (2026-12-18): both must run the same SQLite version in every lane"
+    },
+    {
+      "backend": "HumemDB in the LDBC SNB graph suites (HUMEMDB_SNB_VERSION in humemdb.env)",
+      "pinned": "0.11.0",
+      "latest_release": "0.12.0 (2027-01-01)",
+      "reason": "0.12.0 removed CREATE PROPERTY GRAPH, and no other mapping of 0.12.0 that Python or the server can declare gives a node two labels (Post is also Message), which the SNB schema needs. Every other lane runs the latest release",
+      "date": "2027-01-01",
+      "decided_by": "humemai/mmdbbench#1301"
     },
     {
       "backend": "SurrealDB server (surrealdb_graph_server, _tpc_server, _e2_server)",

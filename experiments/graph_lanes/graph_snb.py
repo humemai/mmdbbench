@@ -41,6 +41,7 @@ import graph_engine_arcadedb as arcadedb  # noqa: E402
 import graph_engine_bolt as bolt  # noqa: E402
 import graph_engine_embedded as embedded  # noqa: E402
 import graph_engine_humemdb as humem  # noqa: E402
+import humemdb_pin  # noqa: E402
 import graph_engine_mongodb as mongo  # noqa: E402
 import graph_engine_surrealdb as surreal  # noqa: E402
 import graph_writes  # noqa: E402
@@ -759,6 +760,7 @@ def _humem_graph():
 
 class SnbHumemDB(_Cypher):
     PORT = "humemdb"
+    EXTRA_DEPS = [humemdb_pin.SNB_REQUIREMENT]  # CREATE PROPERTY GRAPH: #1301
     TYPE = {"int": "INTEGER", "str": "TEXT", "list": "JSON"}
     BULK_PATH = "`executemany` in one transaction into one SQLite table per node label and relationship file, then `CREATE PROPERTY GRAPH` (which makes the traversal indexes), the name indexes, and `ANALYZE`"
 

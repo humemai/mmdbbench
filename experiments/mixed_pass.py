@@ -534,10 +534,13 @@ def wrapper_deps(cli_path):
     if not os.path.exists(sh):
         return []
     out = []
+    version = humemdb_pin.VERSION
+    if os.path.basename(os.path.dirname(sh)) == "graph_lanes":  # an SNB pass keeps its own release (#1301)
+        version = humemdb_pin.graph_version(os.environ.get("GL_SUITE"), os.environ.get("GL_DATA"))
     for line in open(sh, encoding="utf-8"):
         if line.startswith("cli()"):
             for m in re.finditer(r"--with\s+(?:'([^']+)'|\"([^\"]+)\"|(\S+))", line):
-                spec = next(g for g in m.groups() if g).replace("$HUMEMDB_VERSION", humemdb_pin.VERSION)  # humemdb.env
+                spec = next(g for g in m.groups() if g).replace("$HUMEMDB_VERSION", version)  # humemdb.env
                 d = re.fullmatch(
                     r"\$\{([A-Za-z_][A-Za-z0-9_]*):-([^}]+)\}", spec
                 )  # a default such as ${KV_ARCADE_PACKAGE:-arcadedb==26.12.1.post1}; the variable, when set and not empty, replaces it

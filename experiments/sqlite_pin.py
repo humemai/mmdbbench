@@ -4,10 +4,10 @@ HumemDB's wheel bundles its own SQLite (`humemdb.sqlite_version`). The stock `sq
 
 Moving to a later HumemDB means changing `VERSION` here to the SQLite that release carries and nothing else; `test_sqlite_pin.py` fails when the two differ, when the installed `sqlean.py` is not this version, and when the compile options differ in a way that is not listed in `COMPILE_OPTION_DIFFERENCES`.
 
-    uv run --no-project --with sqlean.py==3.55.0 --with humemdb==0.11.0 python -I experiments/sqlite_pin.py   # print both builds' version and compile options
+    uv run --no-project --with sqlean.py==3.55.0 --with humemdb==0.12.0 python -I experiments/sqlite_pin.py   # print both builds' version and compile options
 """
 
-VERSION = "3.55.0"  # the SQLite inside humemdb 0.11.0 (`humemdb.sqlite_version`)
+VERSION = "3.55.0"  # the SQLite inside humemdb 0.12.0 (`humemdb.sqlite_version`)
 PACKAGE_VERSION = (
     VERSION  # sqlean.py names the SQLite it is built against; a later build of the same SQLite appends its own number
 )

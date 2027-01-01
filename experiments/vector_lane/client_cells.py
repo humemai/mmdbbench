@@ -76,7 +76,13 @@ def measure(row, engine, clients, queries, conds, score):
         outside += sum(g[2] for g in got)
     outside += sum(score(i, ids)[2] for i, ids in many["warm_answers"])  # a wrong answer in the warm-up is wrong too
     # Query i was dealt to client i % clients. The warm-up's recall is not in the figure: the floor is on what was timed.
-    recalls = [statistics.fmean(r for i, r in per_query.items() if i % clients == t) for t in range(clients)]
+    of_client = [[r for i, r in per_query.items() if i % clients == t] for t in range(clients)]
+    idle = [t for t, found in enumerate(of_client) if not found]
+    if (
+        idle and not outside
+    ):  # no answer to read a recall from, so no speed; a wrong answer of another client stays wrong
+        raise RuntimeError(f"client(s) {idle} of {clients} ran no query in the window")
+    recalls = [statistics.fmean(found) if found else 0.0 for found in of_client]
     if conds is not None:  # the open engine ran no search itself: pgvector's `EXPLAIN` of the row needs one to explain
         engine.cond, engine.last_query = conds[0], (queries[0], scoring.K)
     fields = client_runner.row_fields(many, engine.client_mode, not engine.in_test_container, not outside)

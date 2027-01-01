@@ -1015,11 +1015,13 @@ def cmd_verdict(a):
         if not os.path.exists(rpath):  # a mixed pass that ran one part only has one status file
             continue
         with open(rpath, encoding="utf-8") as f:
-            for k, v in json.load(f).items():
-                if isinstance(v, dict):
-                    pass_result[k] = {**pass_result.get(k, {}), **v}
-                elif v is not None:
-                    pass_result[k] = [*pass_result.get(k, []), *v]
+            status = json.load(f)
+        for k in ("short", "broken", "stopped"):
+            v = status.get(k)
+            if isinstance(v, dict):
+                pass_result[k] = {**(pass_result.get(k) or {}), **v}
+            elif v is not None:
+                pass_result[k] = [*(pass_result.get(k) or []), *v]
     lane = getattr(a, "lane", None)
     if lane:  # a mixed pass's result holds the cells of every lane as `<lane>|<cell>`: this lane's own, by its cell id
         pre = lane + "|"

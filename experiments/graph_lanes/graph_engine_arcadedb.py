@@ -445,6 +445,7 @@ class GraphArcadeServer(arcadedb_process.ArcadeChild, ArcadeGraphBase):
     IMAGE = SERVER_IMAGE
     ARCADEDB_BUILD = "jvm"
     FORM = "server"
+    STOP_S = 60
     BULK_PATH = "`POST /api/v1/batch/<db>` (JSONL, `wal=true`, the edge count given: the server's `GraphBatch` loader), vertices first, edges naming their endpoints by `@id`, the UNIQUE indexes created first"
 
     def __init__(self, cpus="0-5", mem_gb=6, durability=bc.DEFAULT_CLASS, **kw):

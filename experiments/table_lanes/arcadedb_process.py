@@ -66,6 +66,7 @@ class ArcadeChild(tl.ChildServer):
     run folder)."""
 
     DATA_DIR = "arcadedata"
+    STOP_S = 120  # the wait of a run's clean stop before the kill, as the `docker stop -t` of the server's container was
     server_log = server_root = None
     opts = ""  # the `java_opts` of the last start, for the row
     _running = None  # the engine of this process whose server holds the port
@@ -162,7 +163,8 @@ class ArcadeChild(tl.ChildServer):
             self._drop_sessions()
             if self.server is not None:
                 if clean or keep:
-                    self.stop_server()
+                    if not one_container.stop_server(self.server, self.STOP_SIGNAL, self.STOP_S):
+                        print(f"{self.name} did not stop in {self.STOP_S} s: it was killed", flush=True)
                 elif self.server.poll() is None:
                     self.kill_server()
         finally:

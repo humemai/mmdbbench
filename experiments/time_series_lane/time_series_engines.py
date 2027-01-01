@@ -518,7 +518,7 @@ class TsPostgres(TsBase, tl.PostgresEngine):
 
         if importlib.util.find_spec("psycopg") is None:
             return "the psycopg package is not installed in this environment"
-        if cls.server_in_scope and tl.one_container.inside():
+        if tl.one_container.inside():
             return None  # this process is in the image, and it has no docker
         if not shutil.which("docker"):
             return "docker is not available"
@@ -633,85 +633,30 @@ TIMESCALE_IMAGE = os.environ.get(
 HYPERTABLE_CHUNK_S = 43200  # 12 hours in epoch seconds, the chunk interval of TSBS's own TimescaleDB loader (`-chunk-time 12h`); `time` is a BIGINT of epoch seconds here
 
 
-class TsTimescale(tl.VolumeStore, TsPostgres):
-    """TimescaleDB 2.32.3 on PostgreSQL 18 in a container (`TIMESCALE_IMAGE`, pinned by digest): the PostgreSQL class with the extension created in the database and each measurement turned into a
+class TsTimescale(TsPostgres):
+    """TimescaleDB 2.32.3 on PostgreSQL 18 (`TIMESCALE_IMAGE`, pinned by digest), a child of the driver in the test's one container: the PostgreSQL class with the extension created in the database and each measurement turned into a
     hypertable on `time` (chunks of 12 hours, the TSBS loader's default; the `time` column stays the BIGINT of epoch seconds of every other engine, so a query type has two forms: the statements TSBS
     generates for TimescaleDB, with `time_bucket`, are the first, and the lane's common text, with no `time_bucket`, the second, #879). `create_hypertable` is called with `create_default_indexes => false`, so the indexes are the lane's own `(hostname, time)` and `(time)`, created after the
     load like every engine's. Bulk path: `COPY FROM STDIN` into the hypertable. The class is `synchronous_commit` as for PostgreSQL (the server is the same, design 6.6), read back with `SHOW`;
-    telemetry is off. One container per run on a clone of the loaded volume, or on an empty volume for an ingest cell."""
+    telemetry is off. Each run is on a copy of the loaded data directory, or on an empty one for an ingest cell."""
 
     name = "timescaledb"
     DESIGN_ROW = "timescaledb"
     IMAGE = TIMESCALE_IMAGE
+    NEEDS_GLIBC = True  # the image is Alpine: its one container has a glibc runtime beside the server (`glibc_image`)
     # The first form of a query type is the statement TSBS generates for TimescaleDB (`tsbs`: `time_bucket`, the `cpu_avg` CTE, `DISTINCT ON`); the second is the lane's common text (`sql`, the form
     # of every plain SQL engine). The answer of either must equal the oracle's; the first to do so is the form that is timed (`answered`, the second `rewrite`), #879.
     FORMS = {q: ["tsbs", "sql"] for q, spec in data.QUERIES.items() if spec["kind"] != "high"}
     BULK_PATH = "`COPY FROM STDIN` into each hypertable (the documented bulk path of PostgreSQL, which TimescaleDB inherits), indexes created after"
 
-    def _start(self, volume, data_dir=None, flags=()):
-        import subprocess
-        import uuid
+    def server_env(self):
+        """The image's first start runs `timescaledb-tune`, which reads the memory limit at the root of the cgroup tree. The test's container has the host's
+        cgroup namespace, where no limit is, so the tool is told the limit the server's own container had (`TS_TUNE_MEMORY`, in the entry point's own form)."""
+        limit = tl.docker_memory(self.mem_gb)
+        return {"TS_TUNE_MEMORY": f"{int(float(limit[:-1]) * (1024 if limit[-1] == 'g' else 1))}MB"}
 
-        cname = f"ts-tsdb-{uuid.uuid4().hex[:10]}"
-        args = [
-            "docker",
-            "run",
-            *tl.JOB_LABEL,
-            "-d",
-            "--name",
-            cname,
-            "--label",
-            tl.LABEL,
-            "--label",
-            tl.RUN_LABEL,
-            *hostjob.container_cpu_flags(self.cpus),
-            *tl.memory_flags(tl.docker_memory(self.mem_gb)),
-            "--shm-size",
-            "1g",
-            "-e",
-            "POSTGRES_PASSWORD=bench",
-            "-v",
-            f"{volume}:/var/lib/postgresql",
-            "-p",
-            "127.0.0.1::5432",
-            self.IMAGE,
-            "postgres",
-            *self.memory_flags(),
-            "-c",
-            "timescaledb.telemetry_level=off",
-            *flags,
-        ]
-        self.cname = cname  # recorded before the container exists, so close() removes it however `docker run -d` ends
-        with tl.term_deferred():
-            r = subprocess.run(args, capture_output=True, text=True)
-        if r.returncode:
-            raise RuntimeError("docker run failed: " + r.stderr.strip()[:300])
-        port = int(tl._sh("docker", "port", cname, "5432/tcp").stdout.split("\n")[0].split(":")[-1].strip())
-        import psycopg
-
-        self.psycopg = psycopg
-        deadline = time.time() + 600
-        while True:
-            try:
-                cx = psycopg.connect(
-                    host="127.0.0.1",
-                    port=port,
-                    user="postgres",
-                    password="bench",
-                    dbname="postgres",
-                    autocommit=True,
-                    connect_timeout=3,
-                )
-                break
-            except Exception:
-                if time.time() > deadline:
-                    raise RuntimeError(
-                        "timescaledb did not start: "
-                        + tl._sh("docker", "logs", "--tail", "5", cname, check=False).stderr[-300:]
-                    )
-                time.sleep(0.5)
-        self.port = port
-        return cx
+    def _launch(self, data, data_dir=None, flags=()):
+        super()._launch(data, data_dir, ("-c", "timescaledb.telemetry_level=off", *flags))
 
     def ddl(self, schema):
         out = ["CREATE EXTENSION IF NOT EXISTS timescaledb"]

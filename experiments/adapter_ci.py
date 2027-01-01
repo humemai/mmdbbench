@@ -331,7 +331,7 @@ def build_matrix(changed=None, only_lanes=None, only_backends=None):
                     pull = ""
                 cls = registry(lane).get(name)
                 if pull and (getattr(cls, "ARCADEDB_BUILD", "") or getattr(cls, "NEEDS_GLIBC", False)):
-                    # the one container of a served ArcadeDB or ArangoDB test is built from the server image and a glibc image (`glibc_image`): the job pulls both
+                    # the one container of a served ArcadeDB, ArangoDB or TimescaleDB test is built from the server image and a glibc image (`glibc_image`): the job pulls both
                     pull = f"{pull} {glibc_image.glibc_source()}"
             jobs.append(
                 {

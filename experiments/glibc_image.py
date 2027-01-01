@@ -1,4 +1,4 @@
-"""The image of the one container of a served database whose own image has no glibc (`Dockerfile.glibc`, humemai/mmdbbench#1112): ArcadeDB's and ArangoDB's. It
+"""The image of the one container of a served database whose own image has no glibc (`Dockerfile.glibc`, humemai/mmdbbench#1112): ArcadeDB's, ArangoDB's and TimescaleDB's. It
 is named after what it is built from, and built where a test first needs it: the build copies files between two pinned images and fetches nothing."""
 
 import hashlib

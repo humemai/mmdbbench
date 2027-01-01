@@ -32,6 +32,11 @@ def test_matrix_matches_kit_deployments():
         after = set(kit.AFTER_SEAL) if "humemdb" in config[var].split(",") else set()
         assert {r["backend"] for r in rows if r["lane"] == lane} == set(config[var].split(",")) | after
     assert {r["deployment"] for r in rows} == {"embedded", "server", "stack"}
+    # the HumemDB server has no pilot: its lane's own client cells are its path, and the lifecycle lane has none
+    served = [r for r in rows if r["backend"] == "humemdb_server"]
+    assert served and all(r["pilot"] == "unverified" and r["deployment"] == "server" for r in served)
+    assert all(r["adapter"] == ("missing" if r["lane"] == "lifecycle" else "path present") for r in served)
+    rows = [r for r in rows if r["backend"] != "humemdb_server"]
     assert {r["backend"] for r in rows if r["pilot"] != "unverified"} == {
         "surrealdb_served",
         "sqlite",

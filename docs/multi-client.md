@@ -153,26 +153,26 @@ The other databases take `python-arango==8.4.0`, `requests==2.34.2` (ArcadeDB se
 
 ## Concurrent workload coverage
 
-Each row counts deployments in one suite of the [small study](../research/studies/small-pass-20261227/config.env). A database can appear in several rows. **Any concurrent path** means the harness can issue at least one operation in that suite from multiple clients. **Pilot** counts deployments with a repeatable, untimed correctness check in this repository. Neither column counts passed queries or qualified deployments.
+Each row counts deployments in one suite of the [roster](../experiments/small_pass.py), which is the sealed [small study](../research/studies/small-pass-20261227/config.env) and the HumemDB server. A database can appear in several rows. **Any concurrent path** means the harness can issue at least one operation in that suite from multiple clients. **Pilot** counts deployments with a repeatable, untimed correctness check in this repository. Neither column counts passed queries or qualified deployments.
 
 | Lane | Suite | Deployments | Any concurrent path | Pilot |
 | --- | --- | ---: | ---: | ---: |
-| `table` | OLTP | 7 | 7 | 7 |
-| `table` | OLAP | 7 | 7 | 7 |
-| `document` | OLTP | 11 | 11 | 11 |
-| `document` | OLAP | 11 | 11 | 11 |
-| `kv` | YCSB | 10 | 10 | 10 |
-| `lifecycle` | steady state | 10 | 10 | 10 |
-| `ts` | time series | 11 | 11 | 11 |
-| `text` | search | 10 | 10 | 10 |
-| `graph` | OLTP | 11 | 11 | 11 |
-| `graph` | OLAP | 11 | 11 | 11 |
-| `graph_lsqb` | LSQB | 11 | 11 | 11 |
-| `graph_snb` | SNB interactive | 10 | 10 | 10 |
-| `graph_snb_bi` | SNB BI | 10 | 10 | 10 |
-| `cross_model` | linked | 10 | 10 | 10 |
-| `vector` | vector | 11 | 11 | 11 |
-| Total | | 151 | 151 | 151 |
+| `table` | OLTP | 8 | 8 | 7 |
+| `table` | OLAP | 8 | 8 | 7 |
+| `document` | OLTP | 12 | 12 | 11 |
+| `document` | OLAP | 12 | 12 | 11 |
+| `kv` | YCSB | 11 | 11 | 10 |
+| `lifecycle` | steady state | 11 | 10 | 10 |
+| `ts` | time series | 12 | 12 | 11 |
+| `text` | search | 11 | 11 | 10 |
+| `graph` | OLTP | 12 | 12 | 11 |
+| `graph` | OLAP | 12 | 12 | 11 |
+| `graph_lsqb` | LSQB | 12 | 12 | 11 |
+| `graph_snb` | SNB interactive | 11 | 11 | 10 |
+| `graph_snb_bi` | SNB BI | 11 | 11 | 10 |
+| `cross_model` | linked | 11 | 11 | 10 |
+| `vector` | vector | 12 | 12 | 11 |
+| Total | | 166 | 165 | 151 |
 
 The table analytics row counts the [stand-in and SF1 checks](#concurrent-table-analytics) for SQLite, PostgreSQL, HumemDB embedded, and DuckDB, and the [stand-in checks](#native-table-requests) for ArangoDB and both SurrealDB deployments. `humemdb_server` has no pilot. Its lane's own cells run it with 1, 2, and 4 clients, except in the lifecycle lane, which has no cells with a client count. The separate HumemDB HTTP checks and the PostgreSQL key-value pilot do not use the lane's server class and are not counted.
 

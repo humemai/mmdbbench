@@ -11,10 +11,11 @@ _BUILDS = {}  # tag -> the ArcadeDB server image it is built from
 
 
 def glibc_image():
-    """The pinned image the glibc runtime is copied from: the PostgreSQL image of the lanes (Debian), so no further pin."""
+    """The pinned image the glibc runtime is copied from: the PostgreSQL pin of the lanes (Debian), so no further pin. Not `PG_IMAGE`: a run may point
+    PostgreSQL at another image."""
     import table_engines
 
-    return table_engines.PG_IMAGE
+    return table_engines.PG_PIN
 
 
 def tag(server):

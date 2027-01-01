@@ -100,6 +100,12 @@ class ArcadeChild(tl.ChildServer):
             )
         root = self._root()
         self.opts = self.java_opts()
+        if any(c.isspace() for c in data):  # the options are split at spaces: the server gets a link without one
+            link = os.path.join(root, "data")
+            if os.path.islink(link):
+                os.remove(link)
+            os.symlink(data, link)
+            data = link
         argv, env = launch_line(self.ARCADEDB_BUILD, self.opts, data, root)
         self.server_log = f"{root}/server.log"
         # a forked child of the driver (a graph query check, ended at its cap) takes its server with it

@@ -452,8 +452,6 @@ class GraphArcadeServer(arcadedb_process.ArcadeChild, ArcadeGraphBase):
         super().__init__(cpus, mem_gb, durability=durability, **kw)
         self.run_vol = self.url = None
 
-    run_stats = tl.PostgresEngine.run_stats  # in the test's one container: its out-of-memory kills
-
     def java_opts(self):
         return f"-Xmx{vendor_memory.jvm_heap(self.mem_gb)} -Darcadedb.server.rootPassword={PASSWORD} -Darcadedb.txWalFlush={TX_WAL_FLUSH[self.durability]} {ab.HTTP_BODY_MAX_OPT}"
 

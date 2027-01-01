@@ -101,13 +101,15 @@ ARCADE_KV = ("arcadedb", "arcadedb_jvm")
 ARCADE_TS = ("arcadedb_embedded", "arcadedb_embedded_native")
 ARCADE_TS_SERVER = ("arcadedb_server", "arcadedb_server_native")
 READ_ONLY = {"OLAP", "LSQB", "SNB BI"}
-# The deployments whose LSQB and SNB reads `multi_client_graph_queries` checks. SNB has no views-off arm.
+# ArcadeDB without its Graph Analytical View, every build.
+ARCADE_NOGAV = ("arcadedb_embedded_nogav", "arcadedb_embedded_native_nogav", "arcadedb_server_nogav", "arcadedb_server_native_nogav")
+# The deployments whose LSQB and SNB reads `multi_client_graph_queries` checks. SNB Interactive has no views-off arm.
 GRAPH_QUERIES = (
     "arcadedb_embedded",
     "arcadedb_embedded_native",
     "arcadedb_server",
     "arcadedb_server_native",
-    "arcadedb_embedded_nogav",
+    *ARCADE_NOGAV,
     "arangodb",
     "surrealdb_embedded",
     "surrealdb_server",
@@ -168,6 +170,7 @@ def restriction(lane, backend, candidate):
         "arcadedb_embedded",
         "arcadedb_embedded_native",
         "arcadedb_embedded_nogav",
+        "arcadedb_embedded_native_nogav",
     ) and (lane, backend) != ("lifecycle", "arcadedb"):  # there the key names the served JVM deployment
         return "one opening process, no separate writer processes"
     if backend == "surrealdb_embedded":
@@ -187,7 +190,7 @@ def matrix():
     for lane, roster in LANES.items():
         registry = small_pass.registry(roster)
         for backend, label in small_pass.ROSTER[roster]:
-            if lane.startswith("graph_snb") and backend.endswith("_nogav"):
+            if lane == "graph_snb" and backend.endswith("_nogav"):
                 continue
             cls = registry[backend]
             for suite, reads, writes, missing in WORKLOADS[lane]:
@@ -210,7 +213,7 @@ def matrix():
                     "arangodb",
                     *ARCADE_TS,
                     *ARCADE_TS_SERVER,
-                    "arcadedb_embedded_nogav",
+                    *ARCADE_NOGAV,
                 )
                 lsqb = lane == "graph_lsqb" and backend in ("humemdb", "ladybugdb")
                 vector = lane == "vector" and backend in (

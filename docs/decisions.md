@@ -719,6 +719,10 @@ HumemDB is also measured as a server (`humemdb serve` over loopback HTTP, backen
 
 `humemdb_server` follows HumemDB embedded in every lane of the roster, the vector tests included ([#1102](https://github.com/humemai/mmdbbench/issues/1102)). This replaces the sentences above that leave out the vector tests and put off the roster. No timed row of the next pass exists yet. The sealed kit `small-pass-20261227` keeps its registered engines.
 
+## ArcadeDB's graph analytics run with and without its view (2027-01-01)
+
+The graph, LSQB, and SNB BI reads of ArcadeDB run with the Graph Analytical View on and off, in all four builds ([#1346](https://github.com/humemai/mmdbbench/issues/1346)). This replaces the rule of 2026-12-22 that the small pass runs one cell without the view, embedded JVM, to stay short ([#794](https://github.com/humemai/mmdbbench/issues/794)): the limit on the length of the timed part was removed on 2026-12-31. Writes and SNB Interactive keep their one arm, because the view does not follow writes. The build time of the view and the memory ArcadeDB reports for it are shown beside load time and peak memory. No timed row of the next pass exists yet. The sealed kit `small-pass-20261227` keeps its registered engines.
+
 ## A large test may use up to 48 GiB (2027-01-01)
 
 For [#174](https://github.com/humemai/mmdbbench/issues/174). A large test may use up to 48 GiB of memory, the database and its clients together, the same for every database. A small test stays at 24 GiB. The 10,000,000 Cohere vectors of 768 numbers each take about 29 GiB at 32 bits before any index, so 24 GiB cannot hold them, and the 64 GB benchmark host cannot give one test much more than 48 GiB and still run. A test books 1.2 times its measured peak, never more than its 48 GiB cap, and the queue adds its margin ([memory rule](methodology.md#memory-and-cores)). So tests that need little still run four at once, and a test that needs close to 48 GiB runs alone or beside very small ones. Under the [heap rule](methodology.md#jvm-heap-policy-for-new-runs), a 48 GiB budget gives a Java server 24 GiB of heap.

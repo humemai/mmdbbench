@@ -52,8 +52,8 @@ SUITES = {
     },
 }
 BASE_CELLS = (*graph.CELLS, graph.ANALYTICS)
-ARCADE_EMBEDDED = ("arcadedb_embedded", "arcadedb_embedded_native", "arcadedb_embedded_nogav")
-ARCADE_SERVER = ("arcadedb_server", "arcadedb_server_native")
+ARCADE_EMBEDDED = ("arcadedb_embedded", "arcadedb_embedded_native", "arcadedb_embedded_nogav", "arcadedb_embedded_native_nogav")
+ARCADE_SERVER = ("arcadedb_server", "arcadedb_server_native", "arcadedb_server_nogav", "arcadedb_server_native_nogav")
 EMBEDDED = (*ARCADE_EMBEDDED, "surrealdb_embedded")
 BACKENDS = (*EMBEDDED, *ARCADE_SERVER, "arangodb", "surrealdb_server", "neo4j")
 # The deployments whose G01-G09 run here. `multi_client_graph` runs the others.
@@ -70,10 +70,10 @@ SCRATCH = {("arangodb", "snb-bi"): tuple(BI15_NAMES["arangodb"][1])}
 
 
 def backends(suite):
-    """The views-off arm has no SNB class: an SNB root builds no view."""
+    """The views-off arms have no SNB Interactive class: its root builds no view."""
     if suite == "base":
         return BASE_BACKENDS
-    return tuple(name for name in BACKENDS if suite == "lsqb" or not name.endswith("_nogav"))
+    return tuple(name for name in BACKENDS if suite != "snb" or not name.endswith("_nogav"))
 
 
 def cell_name(suite):

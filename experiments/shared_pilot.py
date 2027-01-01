@@ -24,8 +24,10 @@ from one_container import bind  # noqa: E402
 import pagecache  # noqa: E402
 
 BASE = "python@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016"
-ARCADE_TS = multi_client.ARCADE_TS_SERVER
-TIME_SERIES = ("timescaledb", "surrealdb_server", *ARCADE_TS)
+# The served ArcadeDB arms without the Graph Analytical View: the deployments of the two above, which only `--graph` runs.
+GRAPH_ARCADE_SERVER_NOGAV = ("arcadedb_server_nogav", "arcadedb_server_native_nogav")
+ARCADE_TS = (*multi_client.ARCADE_TS_SERVER, *GRAPH_ARCADE_SERVER_NOGAV)
+TIME_SERIES = ("timescaledb", "surrealdb_server", *multi_client.ARCADE_TS_SERVER)
 # Server images that need the Python base image's glibc loader.
 MUSL_IMAGES = ("arangodb", "timescaledb", *ARCADE_TS)
 COMPOSED = "composed_qdrant_neo4j_sqlite"
@@ -70,7 +72,7 @@ DOCUMENT_NATIVE = ("arangodb", *ARCADE_DOCUMENTS, *ARCADE_TS)
 DOCUMENT_PILOTS = ("surrealdb", "surrealdb_embedded", *DOCUMENT_SERVERS, *DOCUMENT_NATIVE)
 MEMORY_MIB = 2048
 # The names of the graph lane's embedded ArcadeDB arms, which only `--graph-suite` runs.
-GRAPH_ARCADE_EMBEDDED = ("arcadedb_embedded", "arcadedb_embedded_native", "arcadedb_embedded_nogav")
+GRAPH_ARCADE_EMBEDDED = ("arcadedb_embedded", "arcadedb_embedded_native", "arcadedb_embedded_nogav", "arcadedb_embedded_native_nogav")
 
 
 class Cell:
@@ -309,7 +311,7 @@ def create_command(args, engines, mask, store=None, *, libraries=None):
     elif args.backend in ARCADE_TS and not getattr(args, "time_series", None):
         import arcadedb_build
 
-        engine = engines.ENGINES[args.backend]
+        engine = engines.ENGINES[args.backend.removesuffix("_nogav")]  # the same server, the graph lane's arm
         image = engine.IMAGE
         if image != arcadedb_build.image(engine.ARCADEDB_BUILD):
             raise ValueError("the key-value pilot requires the pinned ArcadeDB image")
@@ -356,12 +358,15 @@ def create_command(args, engines, mask, store=None, *, libraries=None):
         "arcadedb_embedded_native": "arcadedb",
         "arcadedb_server": "requests",
         "arcadedb_server_native": "requests",
+        "arcadedb_server_nogav": "requests",
+        "arcadedb_server_native_nogav": "requests",
         "pgvector": "psycopg",
         "elasticsearch": "elasticsearch",
         "qdrant": "qdrant-client",
         "mongodb": "pymongo",
         COMPOSED: "qdrant-client",
         "arcadedb_embedded_nogav": "arcadedb-jvm",
+        "arcadedb_embedded_native_nogav": "arcadedb",
     }.get(args.backend, "humemdb")
     if lifecycle_module:
         wheel = lifecycle_module.WHEELS[args.backend]
@@ -861,6 +866,7 @@ def main():
             "neo4j",
             "mongodb",
             *GRAPH_ARCADE_EMBEDDED,
+            *GRAPH_ARCADE_SERVER_NOGAV,
             *TIME_SERIES,
             *VECTOR,
             "elasticsearch",
@@ -957,6 +963,8 @@ def main():
         )
     ):
         parser.error("the embedded ArcadeDB graph arms require --graph")
+    if args.backend in GRAPH_ARCADE_SERVER_NOGAV and not args.graph:
+        parser.error("the ArcadeDB server arms without the view require --graph")
     if args.backend == "neo4j" and not args.graph:
         parser.error("neo4j requires --graph")
     if args.text and args.backend not in TEXT_PILOTS:

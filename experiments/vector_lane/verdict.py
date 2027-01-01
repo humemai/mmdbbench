@@ -149,8 +149,9 @@ def _outside(lo, hi, b):
 
 
 # the unranked figures a row may hold, carried into the verdict as they are: owned peak memory, CPU seconds of the timed parts, disk of a built vector
-# store (#901), and the cold latency, the first run of each query after the restart (#799)
-RESOURCES = ("mem_owned_mib", "cpu_window_s", "disk_bytes", "cold_ms")
+# store (#901), the cold latency, the first run of each query after the restart (#799), and the build time and memory of ArcadeDB's Graph Analytical View
+# (#1346, the graph lanes)
+RESOURCES = ("mem_owned_mib", "cpu_window_s", "disk_bytes", "cold_ms", "gav_build_s", "gav_memory_bytes")
 
 
 def over_runs(values):

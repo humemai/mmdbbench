@@ -26,7 +26,7 @@ The label says how the data is stored. It says nothing about speed, and a plain 
 | document | SQLite | plain: a `TEXT` column of JSON with expression indexes | [docs](https://sqlite.org/json1.html) |
 | document | MongoDB | built-in: a document collection | [docs](https://www.mongodb.com/docs/manual/core/document/) |
 | document | PostgreSQL | built-in: a `jsonb` column | [docs](https://www.postgresql.org/docs/current/datatype-json.html) |
-| graph | ArcadeDB embedded JVM, ArcadeDB embedded native, ArcadeDB server JVM, ArcadeDB server native, ArcadeDB embedded JVM, no analytical view | built-in: vertex and edge types | [docs](https://docs.arcadedb.com/arcadedb/concepts/graphs) |
+| graph | ArcadeDB embedded JVM, ArcadeDB embedded native, ArcadeDB server JVM, ArcadeDB server native, ArcadeDB embedded JVM, no analytical view, ArcadeDB embedded native, no analytical view, ArcadeDB server JVM, no analytical view, ArcadeDB server native, no analytical view | built-in: vertex and edge types | [docs](https://docs.arcadedb.com/arcadedb/concepts/graphs) |
 | graph | ArangoDB server | built-in: document and edge collections | [docs](https://docs.arango.ai/arangodb/3.12/concepts/data-structure/collections/) |
 | graph | SurrealDB embedded, SurrealDB server | built-in: `TYPE RELATION` tables | [docs](https://surrealdb.com/docs/reference/query-language/statements/define/table) |
 | graph | HumemDB embedded, HumemDB server | built-in: `CREATE NODE TABLE` and `CREATE REL TABLE`, or `CREATE PROPERTY GRAPH` over SQL tables (the LDBC SNB suites) | [docs](https://docs.humem.ai/humemdb/latest/data-models/#graph) |

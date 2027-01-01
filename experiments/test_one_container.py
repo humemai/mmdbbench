@@ -134,11 +134,10 @@ def test_a_mount_destination_with_a_comma_stays_one_field(tmp_path):
     assert next(csv.reader([spec])) == ["type=bind", 'src=/a,"b', 'dst=/a,"b', "readonly"]
 
 
-@pytest.mark.parametrize("cls", ["ServedPostgres", "TsTimescale"])
+@pytest.mark.parametrize("cls", ["ServedPostgres"])
 def test_a_class_whose_driver_runs_on_the_host_keeps_a_server_of_its_own(cls):
     sys.path[:0] = [os.path.join(HERE, d) for d in ("key_value_lane", "cross_model_lane", "time_series_lane")]
-    modules = {"TsTimescale": "time_series_engines"}
-    c = getattr(importlib.import_module(modules.get(cls, "table_engines")), cls)
+    c = getattr(table_engines, cls)
     assert c.server_in_scope is False and c._start is not table_engines.PostgresEngine._start
     assert c.stop_server is table_engines.VolumeStore.stop_server
 
@@ -984,3 +983,21 @@ def test_the_glibc_source_is_needed_only_to_build_the_derived_image():
     assert glibc_image.missing("srv", host({"srv": "", source: ""})) is None
     assert glibc_image.missing("srv", host({"srv": "", derived: "id-srv"})) is None
     assert glibc_image.missing("srv", host({"srv": "", derived: "id-other"})) == source
+
+
+def test_timescaledb_runs_in_the_one_container_and_its_tuning_is_told_the_containers_limit(monkeypatch):
+    monkeypatch.syspath_prepend(os.path.join(HERE, "time_series_lane"))
+    import glibc_image
+    import time_series_engines
+
+    cls = time_series_engines.TsTimescale
+    assert cls.server_in_scope and cls.NEEDS_GLIBC and cls._start is table_engines.PostgresEngine._start
+    assert one_container.image_for("/x/time_series_cli.py", "timescaledb") == glibc_image.tag(cls.IMAGE)
+    assert one_container.image_for("/x/vector_cli.py", "timescaledb") is None
+    assert cls(mem_gb=2).server_env() == {"TS_TUNE_MEMORY": "2048MB"}
+    started = []
+    monkeypatch.setattr(
+        table_engines.PostgresEngine, "_launch", lambda self, data, data_dir=None, flags=(): started.append(flags)
+    )
+    cls(mem_gb=2)._launch("d", None, ("-c", "x=1"))
+    assert started == [("-c", "timescaledb.telemetry_level=off", "-c", "x=1")]

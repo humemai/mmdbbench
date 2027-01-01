@@ -1,6 +1,6 @@
 """One container for one test: the driver and every server process under one CPU quota and one memory ceiling (humemai/mmdbbench#1112).
 
-The container is the database's own pinned image (ArcadeDB's and ArangoDB's have a glibc runtime added, `glibc_image`); the uv-managed Python, its environment, the harness folder and the work and data
+The container is the database's own pinned image (ArcadeDB's, ArangoDB's and TimescaleDB's have a glibc runtime added, `glibc_image`); the uv-managed Python, its environment, the harness folder and the work and data
 folders are bind mounted at the paths they have on the host, so the command that runs inside is the command that ran outside. The server is a child of the driver.
 The pilots (`shared_pilot.py`) take their flags and mounts from here too.
 
@@ -67,6 +67,10 @@ POSTGRES_CLIS = (
 CROSS_MODEL_CLI = "cross_model_cli.py"
 
 
+# TimescaleDB, in the time-series lane only. Its image has no glibc either.
+TIMESCALE_CLI = "time_series_cli.py"
+
+
 # The lane CLIs that run MongoDB, Neo4j, SurrealDB or ArangoDB, and the registry of each: every MongoDB class starts `mongod` in the test's container (`mongo_server`).
 MONGO_CLIS = {
     "table_cli.py": "table_engines",
@@ -124,6 +128,8 @@ def image_for(cli, backend):
         return getattr(engines.ENGINES.get(backend), "IMAGE", None)  # a stub, and a name the lane has not, has none
     if backend == "humemdb_server" and os.path.basename(cli or "") in HUMEMDB_SERVER_CLIS:
         return importlib.import_module("humemdb_server").IMAGE
+    if backend == "timescaledb" and os.path.basename(cli or "") == TIMESCALE_CLI:
+        return glibc_image.tag(importlib.import_module("time_series_engines").ENGINES[backend].IMAGE)
     if backend == "postgresql" and os.path.basename(cli or "") in POSTGRES_CLIS:
         if os.path.basename(cli) == CROSS_MODEL_CLI:
             return importlib.import_module("cross_model_engines").ENGINES[backend].IMAGE

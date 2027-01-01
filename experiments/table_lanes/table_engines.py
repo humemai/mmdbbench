@@ -949,6 +949,10 @@ class PostgresEngine(ChildServer, Engine):
     def memory_flags(self):
         return pg_memory_flags(self.mem_gb)
 
+    def server_env(self):
+        """What the image's entry point is told beyond the container's own environment."""
+        return {}
+
     def _launch(self, data, data_dir=None, flags=()):
         """Start `postgres` on the data directory `data` as a child of this process, without waiting for it. The image's own entry point initializes an empty
         directory first. `data_dir` is where the input files are: the server reads them at that path."""
@@ -963,7 +967,7 @@ class PostgresEngine(ChildServer, Engine):
         with open(self.server_log, "ab") as log:
             self.server = subprocess.Popen(
                 argv,
-                env=dict(os.environ, PGDATA=data, POSTGRES_PASSWORD="bench"),
+                env=dict(os.environ, **self.server_env(), PGDATA=data, POSTGRES_PASSWORD="bench"),
                 stdin=subprocess.DEVNULL,
                 stdout=log,
                 stderr=log,

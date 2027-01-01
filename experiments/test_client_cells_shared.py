@@ -106,7 +106,16 @@ def test_every_client_count_of_a_test_is_booked_with_the_largest_peak():
 
 def test_the_vector_client_cells_follow_the_same_rules():
     def row(ms):
-        return {"clients": 2, "p50_ms": ms, "p95_ms": 2 * ms, "p99_ms": None, "ops": 500, "qps": 100.0, "recall10": 0.99, "outcome": "reached"}
+        return {
+            "clients": 2,
+            "p50_ms": ms,
+            "p95_ms": 2 * ms,
+            "p99_ms": None,
+            "ops": 500,
+            "qps": 100.0,
+            "recall10": 0.99,
+            "outcome": "reached",
+        }
 
     rows = [row(ms) for ms in (1.0, 2.0, 4.0)]
     assert len({verdict.run_figure(r) for r in rows}) == 1

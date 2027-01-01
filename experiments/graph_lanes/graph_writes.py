@@ -214,8 +214,10 @@ def draw(tables, k):
     for q in IDS:
         state = State(tables)
         golden[q] = [state.apply(q, op) for op in ops[q]]
-    for e, w in zip(golden["G12"], was):  # the loaded values: the second version a client sends
-        e["was"] = list(w)
+    for e, op, (city, since) in zip(golden["G12"], ops["G12"], was):
+        # the second version a client sends: a date and, where the data has a third city, a city that are neither the loaded nor the first ones
+        other = next((c for c in cities if c not in (city, op["city"])), city)
+        e["then"] = [other, since + 20000]
     _edges(base, golden["G14"], ops["G14"])
     return ops, golden
 
@@ -367,8 +369,11 @@ def run_write_clients(eng, cell, params, golden, row, on_cap):
     used up. The state is then compared with the loaded one changed by exactly the operations that were acknowledged."""
     q, clients = client_runner.split(cell["workload"])
     repeat = q in REPEATABLE
+    if "client_deletes" not in params:
+        raise RuntimeError("these write operations were prepared by an older harness: run prepare again")
     source = (params, golden) if repeat else (params["client_deletes"], golden["client_deletes"])
     items, n_warm = list(zip(source[0][q], source[1][q])), params["warm"][q]
+    versions = _versions(q, items)  # one stride for what is sent and what is read back, whatever is left out below
     if q == "G12":  # two operations on one friendship, from two clients, would leave its date to the order between them
         seen = set()
         items = [(o, e) for o, e in items if not ((k := frozenset((o["a"], o["b"]))) in seen or seen.add(k))]
@@ -382,7 +387,6 @@ def run_write_clients(eng, cell, params, golden, row, on_cap):
         raise RuntimeError(f"{q} has no operation for {clients} clients")
     mode, opener = client_runner.form_opener(eng, "graph_engines", BY_ID[q]["method"], q, True)
     client_runner.announce(row, clients, mode)
-    versions = _versions(q, items)
     try:
         many = client_runner.run(
             opener,
@@ -401,7 +405,7 @@ def run_write_clients(eng, cell, params, golden, row, on_cap):
             on_cap(time.perf_counter())
         raise
     if repeat:
-        expected = _repeated(q, warm, many["warm_runs"], timed, many["runs"])
+        expected = _repeated(q, versions, warm, many["warm_runs"], timed, many["runs"])
     else:
         acked = [e for _, e in warm] + [e for (_, e), n in zip(timed, many["runs"]) if n]
         expected = acknowledged(q, acked)
@@ -426,15 +430,15 @@ def _versions(q, items):
             {o[field] for o, _ in items}
         )  # the ids of the list are consecutive: a stride per round keeps them new
         return lambda o, e: FreshIds((), o, field, stride)
-    if q == "G12":  # the new values, then the loaded ones, in turn
-        return lambda o, e: ((o,), ({**o, "city": e["was"][0], "since": e["was"][1]},))
+    if q == "G12":  # two changes in turn, both unlike the loaded record
+        return lambda o, e: ((o,), ({**o, "city": e["then"][0], "since": e["then"][1]},))
     return lambda o, e: (o,)
 
 
-def _repeated(q, warm, warm_runs, timed, runs):
+def _repeated(q, versions, warm, warm_runs, timed, runs):
     """The expected state of a repeated cell as `check` takes it. The counts follow from how often each operation ran; the reads are those of the first and of the
     last version of each one (the counts cover the versions between), in the order they ran, so that a later write of the same thing wins."""
-    delta, reads, versions = [0] * len(COUNTED), [], _versions(q, warm + timed)
+    delta, reads = [0] * len(COUNTED), []
     for phase, (listed, counts) in enumerate(((warm, warm_runs), (timed, runs))):
         for i, ((op, e), n) in enumerate(zip(listed, counts)):
             if not n:

@@ -286,7 +286,7 @@ This replaces "each operation is sent once" in the writes paragraph above for th
 | Test | What a client sends | Window |
 |---|---|---|
 | `G10`, `G11`, `INS1`, `INS4`, `INS6`, `INS7` | the insert again at each round, with a new id | 60 s |
-| `G12` | the new city and date, then the loaded ones, in turn | 60 s |
+| `G12` | two new cities and dates in turn, neither the loaded ones (with only two cities, the second city is the loaded one) | 60 s |
 | `G13`, `G14` | each delete once: the 1,000 registered operations, then every other friendship, or every other person with a friend, in a seeded order (about 8,000 and 2,000 at `small`) | 60 s, or until used up |
 | `INS2`, `INS3`, `INS5`, `INS8` | each update once, from every update of the published validation file, not only its first 50,000 operations (`updates_all.jsonl` in the data root) | 60 s, or until used up |
 

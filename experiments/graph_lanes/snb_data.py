@@ -231,7 +231,9 @@ ALL_UPDATES = "updates_all.jsonl"  # every update of the published stream, for t
 
 def client_ops(root):
     """The updates the INS cells with several clients take theirs from: `updates_all.jsonl` where the data root has it, else the operations of the study."""
-    return ops(root, ALL_UPDATES if os.path.exists(os.path.join(root, ALL_UPDATES)) else "ops.jsonl")
+    with open(os.path.join(root, "inputs.json"), encoding="utf-8") as fh:
+        listed = ALL_UPDATES in json.load(fh)["files"]  # not by the file alone: a root written again may keep an old one
+    return ops(root, ALL_UPDATES if listed else "ops.jsonl")
 
 
 def ops(root, name="ops.jsonl"):

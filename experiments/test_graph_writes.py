@@ -269,13 +269,15 @@ def test_a_lost_repeated_insert_is_found(loaded, tmp_path, monkeypatch):
                 super().w_add(op)
 
     eng = _Loses(cpus="0", mem_gb=1, durability=bc.BOUNDED)
-    expected = writes._repeated("G10", [], [], list(zip(params["G10"], golden["G10"])), [3] * len(params["G10"]))
+    items = list(zip(params["G10"], golden["G10"]))
+    versions = writes._versions("G10", items)
+    expected = writes._repeated("G10", versions, [], [], items, [3] * len(items))
     assert expected[0]["delta"][2] == 3 * len(params["G10"])
     eng.open(store, str(tmp_path / "run"), True)
     try:
         for i, op in enumerate(params["G10"]):
             for r in range(3):
-                eng.w_add(writes._versions("G10", list(zip(params["G10"], golden["G10"])))(op, None)[r][0])
+                eng.w_add(versions(op, None)[r][0])
         ok, note = writes.check(eng, expected, params["counts_before"])
     finally:
         eng.close()

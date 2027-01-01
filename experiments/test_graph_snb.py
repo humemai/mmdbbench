@@ -185,6 +185,8 @@ def test_updates_with_clients_fill_the_window_where_they_make_a_node(root, tmp_p
 
 def test_the_clients_take_their_updates_from_the_whole_stream_where_the_root_has_it(tmp_path):
     (tmp_path / "ops.jsonl").write_text('{"q": "INS2", "p": {}}\n')
-    assert [o["q"] for o in sd.client_ops(str(tmp_path))] == ["INS2"]
     (tmp_path / sd.ALL_UPDATES).write_text('{"q": "INS2", "p": {}}\n{"q": "INS3", "p": {}}\n')
+    (tmp_path / "inputs.json").write_text('{"files": {"ops.jsonl": {}}}')  # an old stream left behind
+    assert [o["q"] for o in sd.client_ops(str(tmp_path))] == ["INS2"]
+    (tmp_path / "inputs.json").write_text('{"files": {"ops.jsonl": {}, "updates_all.jsonl": {}}}')
     assert [o["q"] for o in sd.client_ops(str(tmp_path))] == ["INS2", "INS3"]

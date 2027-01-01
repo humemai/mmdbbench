@@ -82,6 +82,7 @@ ENGINE_DESIGN_ROW = {
     "sqlite": "sqlite",
     "duckdb": "duckdb",
     "humemdb": "humemdb",
+    "humemdb_server": "humemdb",
     "postgresql": "postgresql",
     "arangodb": "arangodb",
     "arcadedb_embedded": "arcadedb",

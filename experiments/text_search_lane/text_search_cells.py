@@ -47,7 +47,7 @@ T10, T11 = "T10", "T11"  # change the text of a loaded document, delete a loaded
 CHANGES = [T10, T11]
 # the backends of the pass (TX_BACKENDS of the kit), the ones whose engine classes have `update_one` and `delete_one`: no other backend is scheduled for T10 and T11
 CHANGE_BACKENDS = frozenset(
-    "arcadedb_embedded arcadedb_embedded_native arcadedb_server arcadedb_server_native arangodb surrealdb_embedded surrealdb humemdb sqlite elasticsearch".split()
+    "arcadedb_embedded arcadedb_embedded_native arcadedb_server arcadedb_server_native arangodb surrealdb_embedded surrealdb humemdb humemdb_server sqlite elasticsearch".split()
 )
 BOUNDED, STRICT = bc.BOUNDED, bc.STRICT  # the class of every timed write, and the check cell's class (design 3.0)
 CHECK_CELL = T09  # the smallest write operation of the lane

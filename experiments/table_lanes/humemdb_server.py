@@ -19,6 +19,7 @@ import time
 import cell_budget
 import one_container
 import table_engines as tl
+import table_engine_humemdb as th
 import time_limits
 
 # The Python base image of the shared pilots (`shared_pilot.BASE`).
@@ -56,6 +57,12 @@ class HumemDBServed(tl.ChildServer):
     DURABILITY = {tl.CLASS_BOUNDED: "relaxed", tl.CLASS_STRICT: "strict"}
     url = token = server_log = _owner = None
     loading = False
+    PAGE = 100_000  # rows of one answer where a check reads a whole table: one answer has a limit (`--answer-limit`)
+
+    @property
+    def long_limits(self):
+        """A load, or a cell that fills an empty store (`fresh`): the harness's cap on it ends a slow one, not a limit of the server."""
+        return self.loading or getattr(self, "fresh", False)
 
     @classmethod
     def unavailable_reason(cls):
@@ -73,14 +80,19 @@ class HumemDBServed(tl.ChildServer):
         """Start `humemdb serve` on the file `path`, on a free port, and wait until it says where it listens."""
         if not one_container.inside():
             raise RuntimeError("a HumemDB server of this lane starts inside the test's one container (`one_container`)")
+        self.token = secrets.token_hex(16)
+        self.launch_server(path)
+        self.wait_server()
+
+    def launch_server(self, path, listen="127.0.0.1:0"):
+        """Start the server process of the file `path` and return at once."""
         import mongo_server  # not at the top: it imports `table_engines`, which imports it back
 
-        self.token = secrets.token_hex(16)
         handle, self.server_log = tempfile.mkstemp(prefix="humemdb-serve-", suffix=".log")  # the container's own /tmp
         os.close(handle)
-        argv = [sys.executable, "-m", "humemdb", "serve", os.path.abspath(path), "--listen", "127.0.0.1:0"]
+        argv = [sys.executable, "-m", "humemdb", "serve", os.path.abspath(path), "--listen", listen]
         argv += ["--durability", self.DURABILITY[self.durability]]
-        argv += [str(x) for limit in limits(self.loading) for x in limit]
+        argv += [str(x) for limit in limits(self.long_limits) for x in limit]
         with open(self.server_log, "ab") as log:
             self.server = subprocess.Popen(
                 argv,
@@ -92,6 +104,9 @@ class HumemDBServed(tl.ChildServer):
                 preexec_fn=mongo_server._tie_to_caller(),
             )
         self._owner = os.getpid()
+
+    def wait_server(self):
+        """Wait until the server says where it listens."""
         deadline = time.time() + START_S
         while True:
             with open(self.server_log, "rb") as fh:
@@ -115,13 +130,15 @@ class HumemDBServed(tl.ChildServer):
             self.start_server(path)
 
     def server_connect(self):
-        return connect(self.url, self.token, time_limits.INDEX_WAIT_S if self.loading else time_limits.CLIENT_WAIT_S)
+        return connect(
+            self.url, self.token, time_limits.INDEX_WAIT_S if self.long_limits else time_limits.CLIENT_WAIT_S
+        )
 
-    def load(self, data_dir, store):
+    def load(self, data_dir, store, **kwargs):
         """The embedded class's load, through a server that ends with it: a run serves its own copy."""
         self.loading = True
         try:
-            return super().load(data_dir, store)
+            return super().load(data_dir, store, **kwargs)  # the text lane's load takes its vectors too
         finally:
             self.close_server()
             self.loading = False
@@ -157,3 +174,10 @@ class HumemDBServedSQL(HumemDBServed):
         """As the embedded class's row of design 6.6, with the setting as a server takes it."""
         setting = f"`humemdb serve --durability {self.DURABILITY[self.durability]}`; read back PRAGMA journal_mode and synchronous over HTTP"
         return {**super().durability_fields(), "durability_setting": setting}
+
+
+class HumemDBTableServer(HumemDBServedSQL, th.HumemDBEngine):
+    """The table lane's class against `humemdb serve`: the load, the queries and the transactions go over HTTP."""
+
+
+tl.ENGINES[HumemDBTableServer.name] = HumemDBTableServer

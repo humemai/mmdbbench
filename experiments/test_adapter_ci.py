@@ -139,6 +139,7 @@ def test_table_lane_has_a_job_for_the_served_class_and_one_for_the_reference_eng
         "surrealdb",
         "surrealdb_embedded",
         "humemdb",
+        "humemdb_server",
         "reference",
     }
     assert next(j for j in jobs if j["name"] == "reference")["backends"] == "sqlite,duckdb"
@@ -278,6 +279,7 @@ def test_lifecycle_lane_has_a_job_for_each_served_class_and_one_for_the_referenc
         "arcadedb_embedded_native",
         "arcadedb_server_native",
         "humemdb",
+        "humemdb_server",
         "qdrant",
         "ladybugdb",
         "reference",

@@ -37,6 +37,7 @@ import text_search_engines as te  # noqa: E402
 import memory_peak  # noqa: E402
 import text_search_data as data  # noqa: E402
 import table_engines as tl  # noqa: E402
+import humemdb_server  # noqa: E402
 import humemdb_pin  # noqa: E402  (table_engines puts experiments/ on sys.path)
 import time_limits  # noqa: E402
 
@@ -98,10 +99,13 @@ class TextHumemDB(te.TextMixin, tl.Engine):
     def _indexed(self):
         return self._columns()
 
-    def open(self, store, run_dir, writable):
+    def _connect(self, path):
         import humemdb
 
         self.humemdb = humemdb
+        self.cx = time_limits.humemdb_lock_wait(humemdb.connect(path, durability=DURABILITY[self.durability]))
+
+    def open(self, store, run_dir, writable):
         os.makedirs(run_dir, exist_ok=True)
         self.path = os.path.join(run_dir, FILE)
         for suffix in ("", "-wal", "-shm"):
@@ -111,7 +115,7 @@ class TextHumemDB(te.TextMixin, tl.Engine):
             tl.pagecache.copyfile(
                 os.path.join(store, FILE), self.path
             )  # the library has no read-only open: every run has its own copy
-        self.cx = time_limits.humemdb_lock_wait(humemdb.connect(self.path, durability=DURABILITY[self.durability]))
+        self._connect(self.path)
         if self.fresh:
             if self.config == "aligned":
                 self.cx.execute(f"CREATE VIRTUAL TABLE {TABLE} USING {self.ANALYZER['aligned']['index']}")
@@ -128,10 +132,7 @@ class TextHumemDB(te.TextMixin, tl.Engine):
             self.cx = None
 
     def client_connect(self, writes):
-        import humemdb
-
-        self.humemdb = humemdb
-        self.cx = time_limits.humemdb_lock_wait(humemdb.connect(self.path, durability=DURABILITY[self.durability]))
+        self._connect(self.path)
 
     def client_close(self):
         self.cx.close()
@@ -208,13 +209,14 @@ class TextHumemDB(te.TextMixin, tl.Engine):
     def count(self):
         return int(self.cx.execute(f"SELECT count(*) FROM {self._table}").fetchall()[0][0])
 
+    def _flat(self):
+        """The column, or the expression, of a document's flat text."""
+        if self.config == "aligned":
+            return "contents"
+        return "CASE WHEN title = '' THEN text ELSE title || char(10) || text END"
+
     def digest(self):
-        flat = (
-            "contents"
-            if self.config == "aligned"
-            else "CASE WHEN title = '' THEN text ELSE title || char(10) || text END"
-        )
-        return data.table_digest(self.cx.execute(f"SELECT id, share, {flat} FROM {self._table}").fetchall())
+        return data.table_digest(self.cx.execute(f"SELECT id, share, {self._flat()} FROM {self._table}").fetchall())
 
     # queries ----------------------------------------------------------
     def _match(self, b):
@@ -389,4 +391,21 @@ class TextHumemDB(te.TextMixin, tl.Engine):
         return "syntax error" in m or "fts5:" in m or "not supported yet" in m
 
 
+class TextHumemDBServer(humemdb_server.HumemDBServedSQL, TextHumemDB):
+    """The same class against `humemdb serve` (humemdb_server.py): the load, the searches and the writes go over HTTP."""
+
+    def digest(self):
+        return data.table_digest(self._pages())
+
+    def _pages(self):
+        """Every document, by pages of rowid: a whole corpus is more than one answer holds."""
+        sql = f"SELECT rowid, id, share, {self._flat()} FROM {self._table} WHERE rowid > ? ORDER BY rowid LIMIT ?"
+        last = 0
+        while rows := self.cx.execute(sql, (last, self.PAGE)).fetchall():
+            last = rows[-1][0]
+            for row in rows:
+                yield row[1:]
+
+
 te.ENGINES["humemdb"] = TextHumemDB
+te.ENGINES[TextHumemDBServer.name] = TextHumemDBServer

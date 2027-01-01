@@ -29,7 +29,7 @@ def root(tmp_path_factory):
 
 
 def test_the_cell_is_scheduled_for_the_engines_of_the_pass_only():
-    assert set(tc.APPEND_ENGINES) == set(sp.backends("time_series").split(","))
+    assert set(tc.APPEND_ENGINES) == set(sp.backends("time_series").split(",")) | {"humemdb_server"}  # run when named
     for b in tc.APPEND_ENGINES:
         cls = te.ENGINES.get(b)
         assert cls is None or cls.APPEND_FORM  # the four ArcadeDB variants and humemdb register on import elsewhere

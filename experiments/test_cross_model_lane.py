@@ -553,6 +553,7 @@ def test_the_lane_is_registered_in_the_adapter_smoke():
         ("arcadedb_server_native", "arcadedb_server_native"),
         ("mongodb", "mongodb"),
         ("humemdb", "humemdb"),
+        ("humemdb_server", "humemdb_server"),
         ("reference", "sqlite"),
     ]
     assert all(

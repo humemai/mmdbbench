@@ -197,6 +197,7 @@ class Lane:
         )
         queued, solo = sq.split_by_peak(cells, lp, cfg)
         queued = self.add_controls(queued, lp)
+        full = sq.share_max(self.schedule["peaks_mb"], exclude)
         items = {
             c: dict(
                 needed=self.schedule["needed"][c],
@@ -204,7 +205,7 @@ class Lane:
                 wall=self.schedule["cells"][c]["wall"],
                 cls=self.schedule["classes"][c],
                 peak=lp[c],
-                full=self.schedule["peaks_mb"][c],
+                full=full[c],
                 aa=c.endswith(core.AA_SUFFIX),
             )
             for c in queued

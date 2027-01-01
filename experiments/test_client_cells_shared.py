@@ -96,5 +96,8 @@ def test_every_client_count_of_a_test_is_booked_with_the_largest_peak():
     solo = {"peaks_mb": {ids[0]: 1000, ids[1]: 2000}, "peak_source": dict.fromkeys(ids[:2], "solo")}
     cfg = types.SimpleNamespace(margin_mb=256)
     assert {driver.full_limit_mb({"mem_gb": 24, "backends": {}}, cfg, solo, c) for c in ids[:2]} == {2256}
+    # a count left out takes its A/A copy with it
+    copy = ids[2] + core.AA_SUFFIX
+    assert sq.share_max({ids[0]: 10, ids[2]: 90, copy: 90}, exclude=[ids[2]])[ids[0]] == 10
     assert sq.client_group("sqlite/table/s/q@-", cells) == []
     assert sq.client_group(f"table|{ids[1]}", [f"table|{c}" for c in cells]) == [f"table|{c}" for c in cells[:4]]

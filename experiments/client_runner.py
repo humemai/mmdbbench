@@ -325,9 +325,10 @@ def _client(
             )  # the next version of a write at each round
             with guard() as tm, _pilot_guard():
                 answer, r = _one(session, x)
+            ended = time.monotonic()  # before the bookkeeping, which is no part of the operation
             lat.append(tm.seconds)
             retries += r
-            late += run_s > 0 and time.monotonic() > deadline.value  # `run_s=0`: a fixed pass, no window
+            late += run_s > 0 and ended > deadline.value  # `run_s=0`: a fixed pass, no window
             # the distinct answers of an operation are kept, up to MAX_DISTINCT: enough to check them without holding millions of rows
             if keep_all:
                 every.append((k, answer))

@@ -191,6 +191,14 @@ def client_group(cell, cells):
     return [c for c in cells if _CLIENTS.search(c) and test(c) == test(cell)]
 
 
+def share_max(values, exclude=()):
+    """{cell: figure} with every client count of one test at the largest figure among them. A count left out of the pass (`exclude`, which takes its A/A
+    copy with it) lends none."""
+    left_out = set(exclude)
+    eligible = [c for c in values if c not in left_out and c.removesuffix("~aa") not in left_out]
+    return {c: max((values[o] for o in client_group(c, eligible)), default=values[c]) for c in values}
+
+
 def need_mb(cfg, peak_mb):
     return int(math.ceil(peak_mb)) + cfg.margin_mb
 

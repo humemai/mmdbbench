@@ -953,6 +953,11 @@ def kit_tables(kit, verdict, source, *, one_client=False):
                         stats = {FLAG_COLUMN: {"text": "read or bulk load"}, **stats}
                     e = entry(label, name, deployment, cid, versions, group, stats, row_label=row_label)
                     e["runs"] = runs_stat(cell)
+                    if cell.get("tail"):  # a timed client cell: its latency is shown, and no database is best by it
+                        e["not_ranked"] = {
+                            **e.get("not_ranked", {}),
+                            **{col: "latency" for col in column_names("median_ms")},
+                        }
                     return e, word
 
                 if in_main_table(label):

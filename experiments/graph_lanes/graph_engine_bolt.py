@@ -132,6 +132,15 @@ class GraphBolt(graph_base.GraphBase, neo4j_server.Neo4jServer, tl.Engine):
         self.close_driver()
         self.close_server()
 
+    # -- several clients (#1065): each is a process with its own driver on the server in the test's container
+    def client_connect(self, writes):
+        import neo4j
+
+        self.driver = neo4j.GraphDatabase.driver(f"bolt://127.0.0.1:{self.port}", auth=self.AUTH)
+
+    def client_close(self):
+        self.close_driver()  # only the driver: the server is the cell's
+
     def check_counts(self, counts, tables):
         want = {
             "person": len(tables["person"]),

@@ -17,6 +17,7 @@ for p_ in (GL, os.path.join(HERE, "table_lanes"), HERE):
     if p_ not in sys.path:
         sys.path.insert(0, p_)
 
+import client_runner  # noqa: E402
 import graph_cells as gc  # noqa: E402
 import graph_cli  # noqa: E402
 import graph_snb as snb  # noqa: E402
@@ -34,7 +35,9 @@ def test_snb_is_off_unless_the_data_root_is_snb(root, tmp_path):
     default = gc.cell_list(["sqlite", "ladybugdb"], gc.scale_name("small"))
     assert not [c for c in default if c["workload"] in sd.IDS]
     on = gc.cell_list(["sqlite"], snb.scale_name(root, "micro"))
-    assert [c["workload"] for c in on] == sd.IDS
+    assert [c["workload"] for c in on if not client_runner.counted(c["workload"])] == sd.IDS
+    counted = [c["workload"] for c in on if client_runner.counted(c["workload"])]
+    assert counted == [f"{q}.{n}clients" for q in sd.READS for n in (1, 2, 4)]  # the reads, no update (#1065)
     assert snb.suite_of(root) == "snb" and snb.suite_of(str(tmp_path)) is None
 
 

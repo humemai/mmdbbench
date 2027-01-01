@@ -650,8 +650,20 @@ def test_every_suite_has_its_own_tables_in_the_section_of_its_lane(built):
     of_section = payload["lane_tables"]
     for section, slug, name, scale, operations in (
         ("table-oltp", "table-oltp-tpcc", "Table OLTP, TPC-C", "tpcc_small", 3),
-        ("graph-olap", "graph-olap-lsqb", "Graph OLAP, LSQB", "lsqb_small", 9),
-        ("graph-oltp", "graph-oltp-snb-interactive", "Graph OLTP, LDBC SNB Interactive", "snbiv1_small", 29),
+        (
+            "graph-olap",
+            "graph-olap-lsqb",
+            "Graph OLAP, LSQB",
+            "lsqb_small",
+            36,
+        ),  # 9 queries, each also at 1, 2, and 4 clients
+        (
+            "graph-oltp",
+            "graph-oltp-snb-interactive",
+            "Graph OLTP, LDBC SNB Interactive",
+            "snbiv1_small",
+            29 + 3 * 21,
+        ),  # the 21 reads also at 1, 2, and 4 clients
         ("graph-olap", "graph-olap-snb-bi", "Graph OLAP, LDBC SNB BI", "snbbi_small", 20),
     ):
         mine = [i for i in of_section[section] if i.startswith(slug)]
@@ -759,7 +771,9 @@ def single_client_pass(tmp_path):
         path = root / folder / "work" / "verdicts.json"
         verdict = json.loads(path.read_text())
         for cid in list(verdict["cells"]):
-            if rp.client_runner.split(cid.split("@")[0])[1] > 1:
+            if "/graph_" in cid and rp.client_runner.counted(cid.split("@")[0]):
+                del verdict["cells"][cid]  # 26.12.1 ran no graph cell with a client count (#1065)
+            elif rp.client_runner.split(cid.split("@")[0])[1] > 1:
                 excluded.add(cid)
                 verdict["cells"][cid] = {"outcome": "not run", "n_valid": 0, "short": True}
         path.write_text(json.dumps(verdict))
@@ -1199,6 +1213,7 @@ def test_labels_say_how_each_one_client_figure_was_measured():
     ):
         assert rp.workload_label(lane, sequential).endswith(", one query after another")
         assert rp.workload_label(lane, counted).endswith(", 1 client, timed window")
+    assert rp.workload_label("graph", "G01.4clients") == "G01, 4 clients, timed window"
     assert rp.workload_label("document", "D02") == "D02"  # a write with no second way of measuring
 
 

@@ -9,6 +9,7 @@ offered for G03 (it does not finish on a graph with hundreds of friends of frien
 Analytics option (#272): see `graph_options.py` (LadybugDB: `PROJECT_GRAPH` is not materialized); every row says `default`.
 """
 
+import copy
 import os
 import sys
 import time
@@ -95,6 +96,18 @@ class GraphLadybug(writes.CypherWrites, graph_base.GraphBase, tl.Engine):
             buffer_pool_size=int(self.mem_gb * (1 << 30) * 0.8),
         )
         self.cx = ladybug.Connection(self.db)
+
+    # -- several clients (#1065): one process holds the database, so the clients are its threads, each with its own connection
+    def client_mode(self, writes):
+        return "threads"
+
+    def client_thread_copy(self):
+        one = copy.copy(self)
+        one.cx = self.lb.Connection(self.db)
+        return one
+
+    def client_close(self):
+        self.cx.close()
 
     def _rows(self, text, params=None):
         r = self.cx.execute(text, params or {})

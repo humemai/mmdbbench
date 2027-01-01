@@ -133,10 +133,12 @@ def test_the_cells_are_in_the_graph_section_and_ids_are_sequential():
 
 def test_cell_list_is_unique_and_the_reads_have_no_class():
     cells = gc.cell_list(["sqlite", "duckdb"], "snb_small")
-    # nine reads per engine, and the write cells of SQLite (five, and its check cell); `duckdb` is not registered here, so it has the reads alone
-    assert len({core.cell_id(c) for c in cells}) == len(cells) == 24
+    # nine reads per engine, each also at 1, 2, and 4 clients (#1065), and the write cells of SQLite (five, and its check cell); `duckdb` is not registered
+    # here, so it has the reads alone
+    assert len({core.cell_id(c) for c in cells}) == len(cells) == 78
     reads = [c for c in cells if not gc.is_write(c)]
-    assert len(reads) == 18 and {c["durability_class"] for c in reads} == {bc.NO_CLASS}
+    assert len(reads) == 72 and {c["durability_class"] for c in reads} == {bc.NO_CLASS}
+    assert [c["workload"] for c in reads[:4]] == ["G01", "G01.1clients", "G01.2clients", "G01.4clients"]
     assert core.cell_id(cells[0]) == "sqlite/graph_oltp/snb_small/G01@-"
 
 
@@ -231,6 +233,39 @@ def test_a_wrong_answer_is_wrong_not_a_fast_time(root, prepared, tmp_path, lanes
     f = gc.qualify_query(eng, "G07", params, bad, graph_cli.classify(eng))
     eng.close()
     assert f["outcome"] == "wrong" and f["tried"][0]["status"] == "wrong"
+
+
+@pytest.mark.parametrize("qid, clients", [("G01", 4), ("G07", 2)])
+def test_a_read_with_several_clients_checks_every_answer(root, prepared, tmp_path, lanes, qid, clients):
+    work = str(tmp_path / "study")
+    a = args(root, work)
+    graph_cli.cmd_prepare(a)
+    graph_cli.cmd_load(a)
+    params, golden = prepared
+    eng = graph_cli.make_engine("sqlite", a)
+    eng.open(os.path.join(work, "store", "sqlite"), str(tmp_path / "run"), False)
+    cell = {"backend": "sqlite", "lane": gc.BY_ID[qid]["lane"], "scale": "snb_smoke", "durability_class": bc.NO_CLASS}
+    cell["workload"] = f"{qid}.{clients}clients"
+    try:
+        row = gc.run_query(eng, cell, "sql", params, golden, {}, None)
+        assert row["answer_ok"] and row["clients"] == clients and row["client_mode"] == "processes"
+        assert (
+            row["bindings"] == len(params[qid]) == row["bindings_checked"] and row["ops"] > 0 and row["ops_per_s"] > 0
+        )
+        bad = {q: [list(map(list, r)) for r in v] for q, v in golden.items()}
+        bad[qid][-1] = [[-7]]
+        row = gc.run_query(eng, cell, "sql", params, bad, {}, None)
+        assert not row["answer_ok"] and "differ" in row["answer_note"]
+    finally:
+        eng.close()
+
+
+def test_a_client_of_a_suite_cell_imports_the_module_of_its_class():
+    assert [gc.engine_module(s) for s in ("lsqb_small", "snbiv1_small", "snb_small")] == [
+        "graph_lsqb",
+        "graph_snb",
+        "graph_engines",
+    ]
 
 
 def test_a_form_the_engine_lacks_cannot_express(root, prepared, tmp_path, lanes):

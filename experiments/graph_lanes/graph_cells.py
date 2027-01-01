@@ -177,6 +177,13 @@ def scale_name(profile, suite="lanes"):
     return f"{ {'lsqb': 'lsqb', 'snb_bi': 'snbbi'}.get(suite, 'snb') }_{profile}"
 
 
+def with_client_cells(cell):
+    """A read cell, and the same read with each client count (`client_runner.CLIENT_COUNTS`, #1065) for throughput."""
+    return [cell] + [
+        {**cell, "workload": client_runner.with_clients(cell["workload"], n)} for n in client_runner.CLIENT_COUNTS
+    ]
+
+
 def cell_list(backends, scale):
     """Every read cell per engine, then its write cells at `bounded` and the check cell at `strict`. An engine class without write operations has none; the
     `_nogav` arms of ArcadeDB have none either, because every ArcadeDB write cell already runs without the view (PREREG, #896)."""
@@ -187,21 +194,22 @@ def cell_list(backends, scale):
     bi = scale.startswith("snbbi_")
     for b in backends:
         if scale.startswith("snbiv1_"):  # the reads, and the updates in the class `bounded`
-            out += [
-                {
-                    "backend": b,
-                    "lane": LANE_OLTP,
-                    "scale": scale,
-                    "workload": q,
-                    "durability_class": bc.BOUNDED if q in sd.INS else bc.NO_CLASS,
-                }
-                for q in sd.IDS
-            ]
+            for q in sd.IDS:
+                one = {"backend": b, "lane": LANE_OLTP, "scale": scale, "workload": q}
+                if q in sd.INS:
+                    out.append({**one, "durability_class": bc.BOUNDED})
+                else:
+                    out += with_client_cells({**one, "durability_class": bc.NO_CLASS})
             continue
-        out += [
-            {"backend": b, "lane": BY_ID[q]["lane"], "scale": scale, "workload": q, "durability_class": bc.NO_CLASS}
-            for q in (LSQB if lsqb else BI if bi else QUERIES)
-        ]
+        for q in LSQB if lsqb else BI if bi else QUERIES:
+            one = {
+                "backend": b,
+                "lane": BY_ID[q]["lane"],
+                "scale": scale,
+                "workload": q,
+                "durability_class": bc.NO_CLASS,
+            }
+            out += [one] if bi else with_client_cells(one)  # SNB BI runs with no client count yet
         if lsqb or bi:  # read-only
             continue
         cls = ge.ENGINES.get(b)
@@ -222,8 +230,21 @@ def is_check_cell(cell):
     return cell.get("durability_class") == bc.STRICT
 
 
+def base_workload(cell):
+    """The query of a cell without the client count of its workload id (`G01.4clients` is `G01`): forms, bindings and answers are by query."""
+    return client_runner.split(cell["workload"])[0]
+
+
 def is_write(cell):
     return cell["workload"] in WRITES
+
+
+# The module whose `ENGINES` holds the class of a cell's scale: a client process imports it to open its own engine.
+SUITE_MODULES = {"lsqb_": "graph_lsqb", "snbiv1_": "graph_snb"}
+
+
+def engine_module(scale):
+    return next((m for prefix, m in SUITE_MODULES.items() if scale.startswith(prefix)), "graph_engines")
 
 
 def forms_of(eng, wl):
@@ -299,10 +320,47 @@ def run_point_query(eng, cell, form, params, golden, row, on_cap, cap_s=core.CAP
     return row
 
 
+def run_query_clients(eng, cell, form, params, golden, row, on_cap):
+    """A read cell with several clients at the same time. The bindings are dealt to the clients in turn; each client warms up on its own and goes round them for
+    the run time, and every distinct answer is checked after the clock. A point cell keeps its rule of distinct warm-up and timed bindings where both are enough
+    for every client."""
+    q, clients = client_runner.split(cell["workload"])
+    binds, exp = params[q], golden[q]
+    equal = getattr(eng, "equal", data.equal)
+    args = [(q, b) for b in binds]
+    mode, opener = client_runner.form_opener(eng, engine_module(cell["scale"]), form, q, False, call=call)
+    client_runner.announce(row, clients, mode)
+    n_warm = min(int((params.get("warm") or {}).get(q, 0)), max(len(binds) - 1, 0))
+    try:
+        if min(n_warm, len(binds) - n_warm) >= clients:
+            many = client_runner.run(opener, args[:n_warm], args[n_warm:], mode, cap=True, clients=clients, reads=True)
+            got = many["warm_answers"] + [(i + n_warm, r) for i, r in many["answers"]]
+        else:
+            many = client_runner.run_reads(opener, args, mode, clients)
+            got = many["warm_answers"] + many["answers"]
+    except tcells.OpOverCap:
+        if on_cap:
+            on_cap(time.perf_counter())  # the lane's own over-cap row
+        raise
+    bad = sorted({i for i, r in got if not equal(r, exp[i])})
+    note = f"the answers of {len(bad)} bindings differ from the expected result, first {bad[0]}" if bad else ""
+    row.update(
+        {
+            "bindings": len(binds),
+            "bindings_checked": len({i for i, _ in got}),  # a slow query may not reach every binding inside the window
+            "warm_ops": many["warm_ops"],
+            **client_runner.row_fields(many, mode, eng.klass == "in-process", not bad, note),
+        }
+    )
+    return row
+
+
 def run_query(eng, cell, form, params, golden, row, on_cap, cap_s=core.CAP_S, w=core.W_TIMED):
     """A point cell (G01 to G05): `run_point_query`. A whole-graph cell: one cold execution of its binding (answer checked, printed as `cold_ms`), then W timed executions
     of it (the table lanes' OLAP run); the figure is the median of the timed executions, and every one of them must answer right."""
     q = cell["workload"]
+    if client_runner.counted(q):
+        return run_query_clients(eng, cell, form, params, golden, row, on_cap)
     if q in sd.INS:
         import graph_snb as snb_run  # here, not at the top: it imports the engine modules, which import this one
 
@@ -367,7 +425,7 @@ def run_query(eng, cell, form, params, golden, row, on_cap, cap_s=core.CAP_S, w=
 def execute(cell, eng, store, run_dir, forms, params, golden, claim_cpus, emit):
     """Run one cell once; `emit(row, hard)` receives the finished row (also from the watchdog with an over-cap row)."""
     emit = hostjob.emit_with_cell_fields(emit, None)  # the cell's cores and CPU quota on every row (mmdbbench#754)
-    wl = cell["workload"]
+    wl = base_workload(cell)
     if cell["durability_class"] != bc.NO_CLASS and cell["durability_class"] != eng.durability:
         raise ValueError(
             f"the cell {core.cell_id(cell)} is in the class {cell['durability_class']!r} and its engine was opened in {eng.durability!r}"

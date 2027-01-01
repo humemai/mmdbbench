@@ -309,6 +309,13 @@ class GraphArcadeEmbedded(ArcadeGraphBase):
     FORM = "embedded"
     BULK_PATH = "`GraphBatch` (`db.graph_batch`, the engine's bulk graph loader) with the write-ahead log on and the edge count given, the UNIQUE indexes created first"
 
+    # -- several clients (#1065): the database is open in one process, so the clients are its threads on one handle
+    def client_mode(self, writes):
+        return "threads"
+
+    def client_close(self):
+        pass  # the database is the cell's
+
     def _lib(self):
         import _arcadedb_import
 
@@ -472,6 +479,13 @@ class GraphArcadeServer(arcadedb_process.ArcadeChild, ArcadeGraphBase):
     def _stop(self):
         self._drop_sessions()
         self.stop_server()
+
+    # -- several clients (#1065): each is a process with its own HTTP session to the server in the test's container
+    def client_connect(self, writes):
+        self._http = None  # a session taken over with the engine's state is not this process's: `_session` makes one
+
+    def client_close(self):
+        self._drop_sessions()
 
     def _session(self):
         """One HTTP session for the engine's life: the connection is kept between requests, as every other served client of the lanes does (a new TCP connection per request

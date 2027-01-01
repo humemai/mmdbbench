@@ -206,6 +206,18 @@ class GraphMongoDB(graph_base.GraphBase, mongo_server.MongoServer, tl.Engine):
         tm.MongoEngine._start(self, volume)
         self.db = self.cl[DBNAME]
 
+    # -- several clients (#1065): each is a process with its own client on the server in the test's container
+    def client_connect(self, writes):
+        import pymongo
+
+        self.cl = pymongo.MongoClient(
+            f"mongodb://127.0.0.1:{self.port}/?directConnection=true", retryReads=False, retryWrites=False
+        )
+        self.db = self.cx = self.cl[DBNAME]
+
+    def client_close(self):
+        self.cl.close()
+
     def close(self):
         try:
             if self.cl:

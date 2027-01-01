@@ -764,6 +764,10 @@ def workload_label(lane, workload):
         if client_runner.counted(workload):
             return f"{wl}, {clients} client{'' if clients == 1 else 's'}, timed window"
         return f"{wl}, one query after another" if wl in document_cells.OLAP else wl
+    if lane.startswith("graph"):
+        wl, clients = client_runner.split(workload)
+        if client_runner.counted(workload):
+            return f"{wl}, {clients} client{'' if clients == 1 else 's'}, timed window"
     return workload
 
 

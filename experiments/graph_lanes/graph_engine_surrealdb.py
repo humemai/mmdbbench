@@ -366,6 +366,13 @@ class GraphSurrealEmbedded(SurrealGraphMixin, graph_base.GraphBase, tl.Engine):
     CLASS_SETTINGS = {bc.BOUNDED: {"sync": "1s"}, bc.STRICT: {"sync": "every"}}
     DIR = "graph_surrealkv"
 
+    # -- several clients (#1065): the store is open in one process, so the clients are its threads on one SDK handle
+    def client_mode(self, writes):
+        return "threads"
+
+    def client_close(self):
+        pass  # the connection is the cell's
+
     def _url(self, store):
         import surreal_common
 
@@ -508,6 +515,13 @@ class GraphSurrealServer(surreal_server.SurrealServer, SurrealGraphMixin, graph_
 
     def open(self, store, run_dir, writable):
         self._ds().DocSurreal.open(self, store, run_dir, writable)
+
+    # -- several clients (#1065): each is a process with its own WebSocket to the server in the test's container
+    def client_connect(self, writes):
+        self._ds().DocSurreal.client_connect(self, writes)
+
+    def client_close(self):
+        self.cx.close()
 
     def close(self):
         self._ds().DocSurreal.close(self)

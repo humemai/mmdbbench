@@ -107,6 +107,14 @@ class GraphArangoDB(arango_server.ArangoServer, graph_base.GraphBase, tl.Engine)
         self.db = None
         self.close_server()
 
+    # -- several clients (#1065): each is a process with its own connection to the server in the test's container
+    def client_connect(self, writes):
+        self.client = arango_common.client(f"http://127.0.0.1:{self.port}")
+        self.db = self.cx = self.client.db(DBNAME, username="root", password=PASSWORD)
+
+    def client_close(self):
+        self.client.close()
+
     # -- load and open
     def index_plan(self):
         return [

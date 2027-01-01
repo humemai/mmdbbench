@@ -650,8 +650,8 @@ def test_every_suite_has_its_own_tables_in_the_section_of_its_lane(built):
     of_section = payload["lane_tables"]
     for section, slug, name, scale, operations in (
         ("table-oltp", "table-oltp-tpcc", "Table OLTP, TPC-C", "tpcc_small", 3),
-        ("graph-olap", "graph-olap-lsqb", "Graph OLAP, LSQB", "lsqb_small", 9),
-        ("graph-oltp", "graph-oltp-snb-interactive", "Graph OLTP, LDBC SNB Interactive", "snbiv1_small", 29),
+        ("graph-olap", "graph-olap-lsqb", "Graph OLAP, LSQB", "lsqb_small", 36),  # 9 queries, each also at 1, 2, and 4 clients
+        ("graph-oltp", "graph-oltp-snb-interactive", "Graph OLTP, LDBC SNB Interactive", "snbiv1_small", 29 + 3 * 21),  # the 21 reads also at 1, 2, and 4 clients
         ("graph-olap", "graph-olap-snb-bi", "Graph OLAP, LDBC SNB BI", "snbbi_small", 20),
     ):
         mine = [i for i in of_section[section] if i.startswith(slug)]

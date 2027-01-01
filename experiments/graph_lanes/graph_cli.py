@@ -889,9 +889,9 @@ def _study_cells(a):
         fp = p(a.work, f"forms_{b}.json")
         forms = read_json(fp) if os.path.exists(fp) else {}
         for c in gc.cell_list([b], scale):
-            if only and c["workload"] not in only:
+            if only and c["workload"] not in only:  # a filter names the cell ids, `G01.4clients` included
                 continue
-            w = c["workload"]
+            w = gc.base_workload(c)
             f = stub_form(ENGINES[b], w) if getattr(ENGINES[b], "STUB", False) else forms.get(w, {})
             out.append((c, f))
     return out

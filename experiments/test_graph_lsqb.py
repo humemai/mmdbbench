@@ -18,6 +18,7 @@ for p_ in (GL, os.path.join(HERE, "table_lanes"), HERE):
     if p_ not in sys.path:
         sys.path.insert(0, p_)
 
+import client_runner  # noqa: E402
 import graph_cells as gc  # noqa: E402
 import graph_cli  # noqa: E402
 import graph_engines as ge  # noqa: E402
@@ -37,7 +38,8 @@ def test_lsqb_is_off_unless_the_data_root_is_lsqb(root, tmp_path):
     default = gc.cell_list(["sqlite", "ladybugdb"], gc.scale_name("small"))
     assert not [c for c in default if c["workload"] in gc.LSQB] and not set(gc.LSQB) & set(gc.ALL)
     on = gc.cell_list(["sqlite", "ladybugdb"], gc.scale_name("small", lsqb.suite_of(root)))
-    assert [c["workload"] for c in on] == gc.LSQB * 2  # and no write cell
+    assert [c["workload"] for c in on if not client_runner.counted(c["workload"])] == gc.LSQB * 2  # and no write cell
+    assert len(on) == 4 * len(gc.LSQB) * 2  # each query also at 1, 2, and 4 clients (#1065)
     assert lsqb.suite_of(root) == "lsqb" and lsqb.suite_of(str(tmp_path)) == "lanes"
 
 

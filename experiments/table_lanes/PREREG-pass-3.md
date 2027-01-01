@@ -194,4 +194,4 @@ A test with 1, 2, or 4 clients has two physical cores of CPU time, and the datab
 
 ## Amendment of 2027-01-01 for new runs: one retry limit
 
-In a TPC-C transaction (the two read-only ones included) and in the statements of the SurrealDB clients that load tables, documents, and graphs (single-client writes included), a conflict that the database reports with nothing committed is sent again at most 200 times (before: 50 attempts for TPC-C and 8 for SurrealDB). The wait of the load grows by 0.5 s per retry up to 3.5 s. Earlier measurements retain their original settings.
+In a TPC-C transaction (the two read-only ones included) and in the SurrealDB load, a conflict that the database reports with nothing committed is sent again at most 200 times (before: 50 attempts for TPC-C and 8 for the load). The wait of the load grows by 0.5 s per retry up to 3.5 s. Earlier measurements retain their original settings.

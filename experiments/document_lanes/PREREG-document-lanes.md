@@ -264,4 +264,4 @@ A test with 1, 2, or 4 clients has two physical cores of CPU time, and the datab
 
 ## Amendment of 2027-01-01 for new runs: one retry limit, and the ArcadeDB heap
 
-In the statements of the SurrealDB clients that load tables, documents, and graphs (single-client writes included), a write that the database reports as a conflict, with nothing committed, is sent again at most 200 times (before: 7); the wait grows by 0.5 s per retry up to 3.5 s. The deployment table above says `heap 75 percent of the budget` for ArcadeDB. That has not held for new runs since the amendment of 2026-12-28: the heap is half the budget, capped at 26 GiB.
+In the SurrealDB load, a write that the database reports as a conflict, with nothing committed, is sent again at most 200 times (before: 7); the wait grows by 0.5 s per retry up to 3.5 s. The deployment table above says `heap 75 percent of the budget` for ArcadeDB. That has not held for new runs since the amendment of 2026-12-28: the heap is half the budget, capped at 26 GiB.

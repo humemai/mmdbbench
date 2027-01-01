@@ -632,6 +632,7 @@ FORMS = {
     "arcadedb_server_native": _ArcadeServed,
     "sqlite_vec1": _SqliteVec1,
     "humemdb": _HumemDB,
+    "humemdb_server": _HumemDB,
     "surrealdb": _Surreal,
     "surrealdb_server": _Surreal,
     "pgvector": _PgVector,

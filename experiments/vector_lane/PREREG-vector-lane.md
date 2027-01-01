@@ -390,7 +390,7 @@ The search setting is the one the one-client cell chose: the stored operating po
 
 The recall of every client's distinct answers is read after the clock against the exact answers, and the recall of the run is that of its worst client, so the floor of 0.95 for a speed holds for each client. A returned row outside the scope makes the run wrong.
 
-A served arm is reached by one process per client, each with its own connection, and the clients and the server are in the test's one container. Embedded ArcadeDB and embedded SurrealDB are open in one process, so their clients are threads. SQLite with vec1 and embedded HumemDB take one process per client. A HumemDB server has no arm in this lane yet. The vector writes (`changing_top10`) stay a one-client test: their final state is not checked for several writers. There is no A/A control of the cells with a client count in this lane.
+A served arm is reached by one process per client, each with its own connection, and the clients and the server are in the test's one container. Embedded ArcadeDB and embedded SurrealDB are open in one process, so their clients are threads. SQLite with vec1 and embedded HumemDB take one process per client. The vector writes (`changing_top10`) stay a one-client test: their final state is not checked for several writers. There is no A/A control of the cells with a client count in this lane.
 
 ## One set of index settings for every database (2027-01-01, [#1315](https://github.com/humemai/mmdbbench/issues/1315))
 
@@ -409,3 +409,8 @@ For new runs, this replaces the per-database defaults above. Until now HumemDB s
 Every value is passed explicitly. The row holds what the database reports back: the index definition (pgvector, SurrealDB), the HNSW settings (Qdrant), and the index's own settings table (HumemDB, which records `bits` and `build_list_size` and leaves `max_degree` out when it is the default of 32). ArcadeDB's settings are not yet read back onto the row.
 
 The numbers are product defaults (Elasticsearch, Lucene, and Qdrant use 16 and 100), not a benchmark standard: ANN-Benchmarks sweeps a range.
+
+## Amendment of 2027-01-01: HumemDB also as a server (Refs [#1102](https://github.com/humemai/mmdbbench/issues/1102); added before any timed run of the next pass)
+
+A twelfth deployment, `humemdb_server`, joins the lane: `humemdb serve` of the same release over loopback HTTP, in one container (the Python base image) with its clients and one memory and CPU budget. It runs every cell the embedded `humemdb` arm runs, unfiltered, within a scope, with several clients, and with the writes between searches, with the same data, statements, index settings, and target. The data is loaded and the index built through the server. The search effort is the server's start option `--search-list-size`, so the server is stopped and started on the same store for each value, as the embedded arm reopens its file. It has no store copy, so each of its cells builds and measures in one claim. Where an earlier amendment says 11 deployments and 44 cells per size, a new vector study has 12 and 48, plus the control copy.
+

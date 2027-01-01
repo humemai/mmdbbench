@@ -322,6 +322,7 @@ def test_every_scheduled_engine_declares_its_copy_or_why_it_has_none():
         "surrealdb": "directory",
         "surrealdb_server": None,
         "humemdb": "file",
+        "humemdb_server": None,
     }
     assert "data directory" in engines.PgVector.COPY_NOTE and "one claim" in engines.PgVector.COPY_NOTE
 

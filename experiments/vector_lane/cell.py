@@ -723,7 +723,7 @@ def run_cell(
     finally:
         row.update(meter.stop())  # the last sample, before the engine closes
         humemdb_engine.stop(engine, row)  # what was counted before an error
-        if arm == "humemdb":
+        if arm in ("humemdb", "humemdb_server"):
             row.setdefault(humemdb_engine.FIELD, None)  # null: no timed search ran
         written = False
         try:

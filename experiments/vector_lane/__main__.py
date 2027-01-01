@@ -13,6 +13,7 @@ from . import cell as cellmod
 from . import changes, contained, containers, datasets, engines, limits, queue_run, schedule, scoring, verdict
 
 import bench_common  # noqa: E402  (engines puts experiments/ on sys.path)
+import client_runner  # noqa: E402
 import humemdb_pin  # noqa: E402
 import one_container  # noqa: E402
 import row_provenance  # noqa: E402
@@ -79,7 +80,7 @@ def read_rows(path):
 
 
 def cmd_plan(a):
-    cells = schedule.cells_for_size(engines.support_table(), a.size)
+    cells = schedule.with_client_cells(schedule.cells_for_size(engines.support_table(), a.size))
     control = schedule.CONTROL_CELL if a.size == "small" else "sqlite_vec1/sift10m"
     s = schedule.build_schedule(cells, control=control, seed=a.seed, **sq.needed_kwargs(a))
     schedule.check_schedule(s)
@@ -308,7 +309,8 @@ def _cell_once(a):
             n_queries=n_queries,
             verify_sha=a.verify_sha,
             store_root=a.store_root,
-            after=after,
+            after=None if a.clients else after,  # the vector writes are a one-client test
+            clients=a.clients,
         )
         if not written:
             _check_cell_limit(guard, spec, row)
@@ -443,8 +445,10 @@ def cmd_build(a):
             except cellmod.store.StoreError as exc:
                 raise SystemExit(str(exc)) from exc
     rc = 0
-    for cid in s["cells"]:
-        arm, ds = schedule.split_cell(cid)
+    for arm, ds in dict.fromkeys(
+        map(schedule.split_cell, s["cells"])
+    ):  # the cells of all client counts share one store
+        cid = schedule.cell_id(arm, ds)
         if engines.ENGINES[arm].COPY_KIND is None:
             print(f"{cid}: no store built, one claim: {engines.ENGINES[arm].COPY_NOTE}", flush=True)
             continue
@@ -561,7 +565,9 @@ def timed_argv_for(a, spec, base, calibration):
             if getattr(a, "smoke", False)
             else []
         )
-        return cell_argv(arm, ds, base + ["--rep", str(job["rep"])] + mode + smoke + store_args(a, arm), spec)
+        clients = schedule.clients_of(job["cell"])
+        counted = ["--clients", str(clients)] if clients else []
+        return cell_argv(arm, ds, base + ["--rep", str(job["rep"])] + mode + smoke + counted + store_args(a, arm), spec)
 
     return argv_for
 
@@ -1004,8 +1010,18 @@ def cmd_verdict(a):
             changed[cid] = verdict.changes_figure(
                 [*mine, *(r for r in ran if r.get("outcome") == "wrong" and r not in mine)], rule_holder
             )
-    rpath = getattr(a, "result", None) or os.path.join(a.out_dir, "result.json")
-    pass_result = json.load(open(rpath, encoding="utf-8")) if os.path.exists(rpath) else {}
+    pass_result = {}
+    for rpath in getattr(a, "result", None) or [os.path.join(a.out_dir, "result.json")]:
+        if not os.path.exists(rpath):  # a mixed pass that ran one part only has one status file
+            continue
+        with open(rpath, encoding="utf-8") as f:
+            status = json.load(f)
+        for k in ("short", "broken", "stopped"):
+            v = status.get(k)
+            if isinstance(v, dict):
+                pass_result[k] = {**(pass_result.get(k) or {}), **v}
+            elif v is not None:
+                pass_result[k] = [*(pass_result.get(k) or []), *v]
     lane = getattr(a, "lane", None)
     if lane:  # a mixed pass's result holds the cells of every lane as `<lane>|<cell>`: this lane's own, by its cell id
         pre = lane + "|"
@@ -1125,6 +1141,7 @@ def smoke_in_container(a, arm, ds_id):
         ("--heap", a.heap),
         ("--n-base", a.n_base),
         ("--n-queries", a.n_queries),
+        ("--clients", a.clients),
     ):
         if value is not None:
             argv += [flag, str(value)]
@@ -1145,6 +1162,8 @@ def cmd_smoke(a):
     containers.install_term_handlers()
     if one_container.inside():
         one_container.adopt()
+    if a.clients:  # a smoke checks that the test works: a short window, which `MMDB_CLIENTS_RUN_S` still overrides
+        os.environ.setdefault(client_runner.RUN_ENV, "1")
     rc = 0
     os.makedirs(a.out_dir, exist_ok=True)
     for arm in a.arms or engines.SCHEDULED:
@@ -1168,13 +1187,16 @@ def cmd_smoke(a):
                 mem_gib=a.mem_gib,
                 heap=a.heap,
                 calibrate=True,
+                clients=a.clients,
                 oppoints_path=os.path.join(a.out_dir, "oppoints.json"),
                 smoke_base=smoke_base,
                 smoke_query=smoke_query,
                 n_base=a.n_base,
                 n_queries=a.n_queries,
                 durability=a.durability,
-                after=lambda engine, row, ds, spec=spec: second.append(_smoke_changes(a, engine, row, ds, spec)),
+                after=None
+                if a.clients
+                else lambda engine, row, ds, spec=spec: second.append(_smoke_changes(a, engine, row, ds, spec)),
             )
             cellmod.append_row(os.path.join(a.out_dir, "smoke_rows.jsonl"), row)
             if any(x["outcome"] in ("error", "wrong", "over cap") for x in second):
@@ -1232,6 +1254,12 @@ def parser():
     s.add_argument("--arm", required=True, choices=sorted(engines.ENGINES))
     s.add_argument("--dataset", required=True, choices=sorted(datasets.SPECS))
     s.add_argument("--rep", type=int, default=1)
+    s.add_argument(
+        "--clients",
+        type=int,
+        choices=client_runner.CLIENT_COUNTS,
+        help="time the search with this many clients (#1065)",
+    )
     s.add_argument("--mode", default="parallel")
     s.add_argument("--cpus")
     s.add_argument("--calibrate", action="store_true")
@@ -1319,7 +1347,8 @@ def parser():
     )
     s.add_argument(
         "--result",
-        help="the pass result to report (default: <out-dir>/result.json; a mixed pass: its queue_mixed_result.json)",
+        action="append",
+        help="the pass result to report, repeatable and merged (default: <out-dir>/result.json; a mixed pass: its queue_mixed_result.json files)",
     )
     s.add_argument(
         "--pass-id", help="a mixed pass: the id of the pass whose rows and records are read (default: those with none)"
@@ -1334,6 +1363,9 @@ def parser():
     s.add_argument("--datasets", nargs="+", default=["cohere1m", "sift1m", "cohere1m-tenant", "cohere1m-filtered"])
     s.add_argument("--n-base", type=int, default=10_000)
     s.add_argument("--n-queries", type=int, default=100)
+    s.add_argument(
+        "--clients", type=int, choices=client_runner.CLIENT_COUNTS, help="smoke the tests with this many clients"
+    )
     s.add_argument("--durability", choices=engines.bc.CLASSES, default=engines.bc.DEFAULT_CLASS)
     s.set_defaults(f=cmd_smoke)
     s = sub.add_parser("make-smoke-data")

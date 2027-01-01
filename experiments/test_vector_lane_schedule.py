@@ -100,3 +100,12 @@ def test_the_vector_lane_queue_honours_the_rule():
     )
     assert set(out["needed"].values()) == set(out["valid"].values()) == {3}
     assert out["short"] == {}
+
+
+def test_a_cell_with_a_client_count_shares_the_data_set_of_its_cell_and_goes_to_the_clients_part():
+    base = "pgvector/sift1m"
+    counted = schedule.with_client_cells([base])
+    assert counted == [base, f"{base}.1clients", f"{base}.2clients", f"{base}.4clients"]
+    assert {schedule.split_cell(c) for c in counted} == {("pgvector", "sift1m")}
+    assert [schedule.clients_of(c) for c in counted] == [None, 1, 2, 4]
+    assert schedule.clients_of(f"{base}.4clients@aa") == 4

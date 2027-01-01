@@ -222,7 +222,7 @@ def registered_vector_cells(scale="small", legacy=False):
         ]
     if scale not in ("small", "large"):
         raise PayloadError(f"unknown vector size: {scale}")
-    return schedule.cells_for_size(support, scale)
+    return schedule.with_client_cells(schedule.cells_for_size(support, scale))
 
 
 def lane_of(kit):
@@ -1169,10 +1169,12 @@ def vector_tables(verdict, versions, source, *, scale="small", legacy=False):
     details, arcade, size, rows_of = [], [], [], []
     arcade_size, arcade_changes = [], []
     loading, arcade_loading = [], []
-    for dataset in datasets:
+    counts = () if legacy else client_runner.CLIENT_COUNTS
+    for dataset, clients in [(d, n) for d in datasets for n in (None, *counts)]:
+        variant = client_runner.with_clients(dataset, clients) if clients else dataset
         main, changed, engines, recalls = [], [], {}, {}
         for name, label, deployment in order:
-            cid = schedule.cell_id(name, dataset)
+            cid = schedule.cell_id(name, variant)
             if cid not in found:
                 continue
             cell = found[cid]
@@ -1203,6 +1205,12 @@ def vector_tables(verdict, versions, source, *, scale="small", legacy=False):
                 e["runs"] = runs_stat(cell)
                 return e, word
 
+            if (
+                clients
+            ):  # the size, the load and the changes are the one-client cell's, and so is the table of all versions
+                if in_main_table(label):
+                    main.append(row(label, deployment))
+                continue
             if in_main_table(label) or is_arcadedb(label):
                 load = (
                     median_stat(cell["load_s"]) if not word and "load_s" in cell else {"text": word or "not recorded"}
@@ -1253,6 +1261,10 @@ def vector_tables(verdict, versions, source, *, scale="small", legacy=False):
                     _change_row(cid, changes.get(cid), word, label, name, deployment, versions, *four)
                 )
                 arcade_changes[-1][0]["metrics"][FLAG_COLUMN] = flag_stat(records[name])
+        if clients:  # throughput with that many clients; the overview stays the one-client pass
+            title = f"Vector: {dataset}, {clients} client{'' if clients == 1 else 's'}, timed window"
+            details.append(table_of(f"vector-{dataset}-{clients}clients", title, dataset, source, main, main_columns))
+            continue
         rows_of.append((dataset, ["p50_ms", "qps"], engines))
         rows_of.append((f"{dataset}, recall@10", ["recall10"], recalls))
         details.append(table_of(f"vector-{dataset}", f"Vector: {dataset}", dataset, source, main, main_columns))

@@ -35,6 +35,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 for _d in (HERE, os.path.join(HERE, "table_lanes")):
     if _d not in sys.path:
         sys.path.insert(0, _d)
+import client_runner  # noqa: E402
 import humemdb_pin  # noqa: E402
 import row_provenance  # noqa: E402
 import shared_queue as sq  # noqa: E402
@@ -301,8 +302,9 @@ class VectorLane:
                 raise sq.QueueError(
                     "analyze of the vector lane needs --work and a pass id, the folder and the identity of the mixed pass (its result file)"
                 )
-            result = result_path(self.mixed_work, self.pass_id)
-            argv = ["verdict", "--out-dir", a.out_dir, "--schedule", a.schedule, "--result", result, "--lane", name]
+            argv = ["verdict", "--out-dir", a.out_dir, "--schedule", a.schedule, "--lane", name]
+            for part in (None, "clients"):  # the queue of the client counts has its own status file
+                argv += ["--result", result_path(self.mixed_work, self.pass_id, part)]
             argv += ["--pass-id", self.pass_id]
             return vm.cmd_verdict(vm.parser().parse_args(argv))
 
@@ -318,6 +320,9 @@ class VectorLane:
 
     def setup(self):
         pass
+
+    def refuse_client_cells(self, cells):
+        """Nothing to refuse: every served arm of this lane has its server inside the test's one container (#1112)."""
 
     def missing_stores(self):
         """{path: the lane step that makes it} of the built stores (`--store-root`) of the cells that have a store copy; a cell with none runs as one claim."""
@@ -811,7 +816,12 @@ def rows_by_part(lanes, pass_id):
     for ln in lanes:
         ln.setup()
         for r in ln.resume_rows(pass_id):
-            cid = f"{r['backend']}/{r['dataset']}" if isinstance(ln, VectorLane) else core.row_key(r)
+            if isinstance(ln, VectorLane):
+                cid = f"{r['backend']}/{r['dataset']}"
+                if r.get("clients"):
+                    cid = client_runner.with_clients(cid, r["clients"])
+            else:
+                cid = core.row_key(r)
             part = "client-count rows" if core.is_client_cell(cid) else "one-after-another rows"
             out[part].append((key(ln.name, cid), r))
     return out

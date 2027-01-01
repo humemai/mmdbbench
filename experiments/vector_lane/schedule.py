@@ -7,6 +7,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # experiments/: shared_queue.py
+import client_runner  # noqa: E402
 import shared_queue as sq  # noqa: E402
 import time_limits  # noqa: E402
 
@@ -67,6 +68,19 @@ def queue_cells(s):
     return sorted(s["cells"] + [s["control"]["copy"]])
 
 
+def with_client_cells(cells):
+    """Each cell, and the same search with each client count (`arm/dataset.4clients`, #1065), which is timed for its throughput."""
+    return [
+        c for cell in cells for c in (cell, *(client_runner.with_clients(cell, n) for n in client_runner.CLIENT_COUNTS))
+    ]
+
+
+def clients_of(cid):
+    """The number of clients the id of a cell, or of its copy, names; None when it names none."""
+    cell = real_cell(cid)
+    return client_runner.split(cell)[1] if client_runner.counted(cell) else None
+
+
 def real_cell(queue_cell):
     """The arm/dataset a queue cell runs: the control's copy runs the same as its original."""
     return queue_cell[: -len(CONTROL_SUFFIX)] if queue_cell.endswith(CONTROL_SUFFIX) else queue_cell
@@ -77,7 +91,8 @@ def cell_id(arm, dataset):
 
 
 def split_cell(cid):
-    arm, dataset = real_cell(cid).split("/", 1)
+    """(arm, dataset) of a cell, without its client count: the cells of all counts have one data set, one store and one operating point."""
+    arm, dataset = client_runner.split(real_cell(cid))[0].split("/", 1)
     return arm, dataset
 
 
@@ -105,6 +120,8 @@ __all__ = [
     "build_schedule",
     "check_schedule",
     "queue_cells",
+    "with_client_cells",
+    "clients_of",
     "real_cell",
     "cell_id",
     "split_cell",

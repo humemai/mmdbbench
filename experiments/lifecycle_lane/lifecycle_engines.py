@@ -41,6 +41,7 @@ import humemdb_pin  # noqa: E402
 import surreal_common  # noqa: E402
 import one_container  # noqa: E402
 import time_limits  # noqa: E402
+from vector_lane import index_settings  # noqa: E402
 
 CLIENT_WAIT_S = surreal_common.REPLY_TIMEOUT_S  # the one wait of every served engine's client for one reply (#879): longer than the 300 s query limit plus the grace of the cap handler, so that an operation past the limit is `over cap` (the harness decides it, `lifecycle_kill.timed_reply`), never a client error
 
@@ -3010,6 +3011,7 @@ class QdrantLife(ServedLife):
             self.cl.create_collection(
                 "cases",
                 vectors_config=models.VectorParams(size=self.vdim, distance=models.Distance.EUCLID),
+                hnsw_config=models.HnswConfigDiff(**index_settings.QDRANT_HNSW),
                 wal_config=wal,
                 optimizers_config=opt,
             )

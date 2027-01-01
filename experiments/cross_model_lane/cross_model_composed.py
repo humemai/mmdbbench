@@ -50,6 +50,7 @@ import surreal_server  # noqa: E402
 import vendor_memory  # noqa: E402
 import time_limits  # noqa: E402
 from cross_model_engines import InjectedFailure, K  # noqa: E402
+from vector_lane import index_settings  # noqa: E402
 
 BATCH = 5000
 NEO4J_PASSWORD = "dbbenchpass"
@@ -221,7 +222,11 @@ class QdrantVectors:
     def load(self, joined, dim):
         """`joined`: an iterable of (record rows, float32 array of their vectors) batches, read as a stream; the year of each point comes from its own record row."""
         m = self.m
-        self.qc.create_collection(self.COLLECTION, vectors_config=m.VectorParams(size=dim, distance=m.Distance.DOT))
+        self.qc.create_collection(
+            self.COLLECTION,
+            vectors_config=m.VectorParams(size=dim, distance=m.Distance.DOT),
+            hnsw_config=m.HnswConfigDiff(**index_settings.QDRANT_HNSW),
+        )
         for recs, arr in joined:
             self.qc.upsert(
                 self.COLLECTION,
@@ -681,7 +686,7 @@ class CmComposedServed(CmComposed, neo4j_server.Neo4jServer):
     qdrant = qdrant_log = None
     BUILD = (LOCAL_IMAGE, "experiments/Dockerfile.composed")
     MODELS = {"vector": "separate product (Qdrant)", "graph": "separate product (Neo4j)", "record": "table row"}
-    VECTOR_INDEX = "Qdrant at the server's index defaults (m 16, `indexing_effort` medium, `indexing_algorithm` auto: PiPNN for segments of 30,000 points or more, read back into the build row), dot distance, a payload index on year"
+    VECTOR_INDEX = "Qdrant with m 16, ef_construct 100, `indexing_effort` medium (`indexing_algorithm` auto: PiPNN for segments of 30,000 points or more, read back into the build row), dot distance, a payload index on year"
     GRAPH_INDEX = "Neo4j unique constraint on Paper.id"
     BULK_PATH = (
         "SQLite: `executemany` in one transaction; Qdrant: upsert batches of 5,000 over gRPC, then the payload index and a wait for green; Neo4j: `UNWIND` batches over Bolt "

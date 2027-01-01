@@ -214,7 +214,7 @@ def test_the_plan_queues_the_strict_check_cell(tmp_path, monkeypatch):
     root.mkdir()
     (root / "inputs.json").write_text(json.dumps({"profile": "small"}))
     forms = {w: {"method": "m", "outcome": "answered"} for w in [*cc.READS, *cc.WRITES, cc.CHECK_OP]}
-    (work / "forms_humemdb.json").write_text(json.dumps(forms))
+    (work / "forms_humemdb.json").write_text(json.dumps({**forms, "_index_settings": cross_model_cli.FORMS_SETTINGS}))
     argv = ["plan", "--work", str(work), "--data-root", str(root), "--backends", "humemdb", "--peak-fallback-gb", "24"]
     # `main` puts this lane family into the shared harness (`setup`): the next test file gets the table lanes' settings back
     monkeypatch.setattr(core, "HARNESS", core.HARNESS)

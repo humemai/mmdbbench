@@ -1615,6 +1615,10 @@ def test_elasticsearch_hybrid_class_uses_dense_vector_and_knn(monkeypatch):
         def refresh(self, **kw):
             calls.append(("refresh", kw))
 
+        def get_mapping(self, index):
+            vec = next(c for c in calls if c[0] == "put_mapping")[1]["properties"]["vec"]
+            return {index: {"mappings": {"properties": {"vec": vec}}}}
+
     class ES:
         indices = Indices()
 
@@ -1644,8 +1648,9 @@ def test_elasticsearch_hybrid_class_uses_dense_vector_and_knn(monkeypatch):
         "dims": 3,
         "index": True,
         "similarity": "cosine",
-        "index_options": {"type": "hnsw"},
+        "index_options": {"type": "hnsw", "m": 16, "ef_construction": 100},
     }
+    assert e.vector_index == put[0][1]["properties"]["vec"]
     assert (
         [a["_id"] for a in bulk] == ["d1", "d2"]
         and bulk[0]["doc"] == {"vec": [1.0, 0.0, 0.0]}
@@ -2598,14 +2603,19 @@ def test_the_load_builds_the_vectors_into_the_store_and_writes_their_state(study
     assert info["vector_breadth"] is None or info["vector_recall"] is not None
 
 
-@pytest.mark.parametrize("found, outcome", [(60, "reached"), (30, "not reached")])
-def test_an_index_with_no_search_effort_has_its_recall_measured_and_is_not_stopped(found, outcome):
+def test_humemdb_chooses_its_search_list_on_the_ladder_as_the_others_do():
     import text_search_engine_humemdb as th
 
     e = _depth_engine(th.TextHumemDB)
-    e.vector_top = lambda q, k: e.exact_top([q], k)[0][:found]
+    e.set_search_list = lambda v: setattr(e, "search_list_size", v)
+
+    def top(q, k):
+        e.reopen_vectors()
+        return e.exact_top([q], k)[0][: 60 if e.search_list_size >= 240 else 30]
+
+    e.vector_top = top
     e.calibrate_vectors()
-    assert (e.breadth, e.vector_recall, e.vector_recall_depth, e.vector_outcome) == (None, found / 60, 60, outcome)
+    assert (e.breadth, e.search_list_size, e.vector_recall, e.vector_outcome) == (24, 240, 1.0, "reached")
 
 
 def test_the_calibration_queries_are_never_timed_bindings():

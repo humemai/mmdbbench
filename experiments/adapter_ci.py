@@ -589,7 +589,8 @@ def judge_readback(records):
 
 
 def read_forms(study, backend):
-    return read_json_files(study, f"forms_{backend}")
+    forms = read_json_files(study, f"forms_{backend}")
+    return {k: v for k, v in forms.items() if not k.startswith("_")}  # the marks of the file are not operations
 
 
 def read_caps(study, backend):

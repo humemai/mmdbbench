@@ -15,6 +15,7 @@ import table_tpch as tpch
 import memory_peak  # noqa: E402
 import humemdb_pin  # noqa: E402  (table_engines puts experiments/ on sys.path)
 import time_limits  # noqa: E402
+from vector_lane.index_settings import HumemDBSearchList  # noqa: E402
 
 PINNED = humemdb_pin.VERSION  # one version for every lane, humemdb_pin.py
 DURABILITY = {tl.CLASS_BOUNDED: "relaxed", tl.CLASS_STRICT: "strict"}  # the `durability` argument of `humemdb.connect`
@@ -24,7 +25,7 @@ BATCH = (
 )  # the SQLite class loads with the same batch and transaction size (humemai/mmdbbench#880)
 
 
-class HumemDBEngine(tl.SQLiteEngine):
+class HumemDBEngine(HumemDBSearchList, tl.SQLiteEngine):
     name = "humemdb"
     TPCC = True
     klass = "in-process"
@@ -63,7 +64,9 @@ class HumemDBEngine(tl.SQLiteEngine):
         import humemdb
 
         self.humemdb = humemdb
-        self.cx = time_limits.humemdb_lock_wait(humemdb.connect(path, durability=DURABILITY[self.durability]))
+        # named only when set: the LDBC SNB suites run a release that has no such argument (`HUMEMDB_SNB_VERSION`)
+        effort = {} if self.search_list_size is None else {"search_list_size": self.search_list_size}
+        self.cx = time_limits.humemdb_lock_wait(humemdb.connect(path, durability=DURABILITY[self.durability], **effort))
 
     def load(self, data_dir, store):
         os.makedirs(store, exist_ok=True)

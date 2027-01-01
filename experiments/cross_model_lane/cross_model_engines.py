@@ -452,8 +452,8 @@ PGVECTOR_IMAGE = "pgvector/pgvector@sha256:c71e395d8274c161cbf7007138594676f3821
 
 
 class CmPostgres(EffortMixin, CmBase, tl.PostgresEngine):
-    """PostgreSQL 19 with pgvector 1.0.0, a child server in the test's one container, its image pinned by digest (the image of the vector lane), one database, three plain tables and an HNSW index on the vectors at the
-    extension's defaults (`vector_ip_ops`, m 16, ef_construction 64; the search effort `hnsw.ef_search` is chosen per operation by `qualify`, cross_model_effort), through psycopg in autocommit with explicit transactions. The vector step is the documented
+    """PostgreSQL 19 with pgvector 1.0.0, a child server in the test's one container, its image pinned by digest (the image of the vector lane), one database, three plain tables and an HNSW index on the vectors
+    (`vector_ip_ops`, m 16, ef_construction 100, #1315; the search effort `hnsw.ef_search` is chosen per operation by `qualify`, cross_model_effort), through psycopg in autocommit with explicit transactions. The vector step is the documented
     index form, `ORDER BY v <#> q LIMIT 10`, so it is approximate and its recall is measured against the exact top-10; for the filtered cell the documented answer to a filter that
     removes index candidates, `hnsw.iterative_scan = strict_order` (pgvector 0.8), is set on the connection and read back. The class is `synchronous_commit` as a server flag at the
     start of the server (design 6.6), read back with `SHOW`; one server per run on a copy of the loaded data directory. The hop is a join on the edge table (the AGE extension is a
@@ -490,11 +490,13 @@ class CmPostgres(EffortMixin, CmBase, tl.PostgresEngine):
         ]
 
     def index_ddl(self):
-        return super().index_ddl() + ["CREATE INDEX ix_vectors_hnsw ON vectors USING hnsw (v vector_ip_ops)"]
+        return super().index_ddl() + [
+            f"CREATE INDEX ix_vectors_hnsw ON vectors USING hnsw (v vector_ip_ops) {index_settings.PGVECTOR_WITH}"
+        ]
 
     def index_plan(self):
         return super().index_plan()[:2] + [
-            "vectors: primary key on id and an HNSW index (`vector_ip_ops`, m 16, ef_construction 64: the extension's defaults; the search effort `hnsw.ef_search` is the ladder's choice, default 40 until then)"
+            "vectors: primary key on id and an HNSW index (`vector_ip_ops`, m 16, ef_construction 100; the search effort `hnsw.ef_search` is the ladder's choice, default 40 until then)"
         ]
 
     _exact = False  # `cm02_exact`: the filtered cell as an exact scan (no ordering by the bare operator, so the HNSW index is not used)
@@ -610,6 +612,9 @@ class CmPostgres(EffortMixin, CmBase, tl.PostgresEngine):
         self.exec("CHECKPOINT")
         build = time.time() - t0
         memory_peak.stage("check")
+        vector_index = self.cx.execute(
+            "SELECT indexdef FROM pg_indexes WHERE indexname = 'ix_vectors_hnsw'"
+        ).fetchone()[0]
         rows = self.counts()
         self.cx.close()
         self.cx = None
@@ -622,6 +627,7 @@ class CmPostgres(EffortMixin, CmBase, tl.PostgresEngine):
             **self.golden_info(golden),
             "bulk_path": self.BULK_PATH,
             "indexes": self.index_plan(),
+            "vector_index": vector_index,
         }
 
     def open(self, store, run_dir, writable):
@@ -1132,7 +1138,7 @@ class CmSurreal(EffortMixin, DocSurreal):
             "records: record id = the case id, also the field `cid`",
             "records: DEFINE INDEX ix_year ON records FIELDS year (the CM02 filter)",
             "cites: relation table (in, out), the edge index is the engine's own",
-            "records.embedding: DEFINE INDEX ix_emb ... HNSW DIMENSION d DIST COSINE TYPE F32 (the engine's defaults for M and EFC), defined before the load and awaited until it has caught up",
+            "records.embedding: DEFINE INDEX ix_emb ... HNSW DIMENSION d DIST COSINE TYPE F32 EFC 100 M 16, defined before the load and awaited until it has caught up",
         ]
 
     @classmethod
@@ -1200,7 +1206,7 @@ class CmSurreal(EffortMixin, DocSurreal):
             t0 = time.time()
             memory_peak.stage("data")
             self._retry_conflict(
-                f"DEFINE INDEX ix_emb ON records FIELDS embedding HNSW DIMENSION {self.dim} DIST COSINE TYPE F32"
+                f"DEFINE INDEX ix_emb ON records FIELDS embedding HNSW DIMENSION {self.dim} DIST COSINE {index_settings.SURREAL_HNSW}"
             )
             self._retry_conflict("DEFINE TABLE cites TYPE RELATION IN records OUT records")
             self._stream_load(data_dir)
@@ -1209,6 +1215,7 @@ class CmSurreal(EffortMixin, DocSurreal):
             memory_peak.stage("index")
             self._define_index("ix_year", "year")
             settle = surreal_common.await_hnsw_settled(self.cx, "records", "embedding", self.dim, index="ix_emb")
+            vector_index = self.raw("INFO FOR TABLE records")[0]["indexes"]["ix_emb"]
             index_s = time.time() - t1
             build_s = time.time() - t0
             memory_peak.stage("check")
@@ -1231,6 +1238,7 @@ class CmSurreal(EffortMixin, DocSurreal):
             "rows": rows,
             "store_apparent_bytes": du,
             "indexes": self.index_plan(),
+            "vector_index": vector_index,
             "hnsw_settle": settle,
             "load_conflict_retries": self.load_conflict_retries,
             "bulk_path": self.BULK_PATH,
@@ -1556,7 +1564,7 @@ class CmArcadeMixin(EffortMixin):
     INDEXES = [
         "Paper: UNIQUE on id, NOTUNIQUE on year (the CM02 filter and the CM04 filter)",
         "CITES: the engine's own edge lists (out and in)",
-        "Paper.embedding: LSM_VECTOR (HNSW), cosine, fp32, the engine's defaults for the graph parameters, built after the load",
+        "Paper.embedding: LSM_VECTOR (HNSW), cosine, fp32, maxConnections 32, beamWidth 100, built after the load",
     ]
 
     def plan(self, data_dir):
@@ -1596,7 +1604,7 @@ class CmArcadeMixin(EffortMixin):
         memory_peak.stage("index")
         self.command(
             "sql",
-            f'CREATE INDEX ON Paper (embedding) LSM_VECTOR METADATA {{"dimensions": {self.dim}, "similarity": "COSINE", "quantization": "NONE"}}',
+            f'CREATE INDEX ON Paper (embedding) LSM_VECTOR METADATA {{"dimensions": {self.dim}, "similarity": "COSINE", {index_settings.ARCADE_METADATA}}}',
         )
 
     def verify_load(self):
@@ -1897,7 +1905,7 @@ class CmSurrealEmbedded(CmSurreal):
         memory_peak.stage("data")
         self._open_store(path)
         self._retry_conflict(
-            f"DEFINE INDEX ix_emb ON records FIELDS embedding HNSW DIMENSION {self.dim} DIST COSINE TYPE F32"
+            f"DEFINE INDEX ix_emb ON records FIELDS embedding HNSW DIMENSION {self.dim} DIST COSINE {index_settings.SURREAL_HNSW}"
         )
         self._retry_conflict("DEFINE TABLE cites TYPE RELATION IN records OUT records")
         self._stream_load(data_dir)
@@ -1906,6 +1914,7 @@ class CmSurrealEmbedded(CmSurreal):
         memory_peak.stage("index")
         self._define_index("ix_year", "year")
         settle = surreal_common.await_hnsw_settled(self.cx, "records", "embedding", self.dim, index="ix_emb")
+        vector_index = self.raw("INFO FOR TABLE records")[0]["indexes"]["ix_emb"]
         index_s = time.time() - t1
         memory_peak.stage("check")
         rows = self.counts()
@@ -1918,6 +1927,7 @@ class CmSurrealEmbedded(CmSurreal):
             "rows": rows,
             "store_apparent_bytes": size,
             "indexes": self.index_plan(),
+            "vector_index": vector_index,
             "hnsw_settle": settle,
             "load_conflict_retries": self.load_conflict_retries,
             "bulk_path": self.BULK_PATH,
@@ -2053,6 +2063,7 @@ class CmBoltMixin:
             "rows": counts,
             "bulk_path": self.BULK_PATH,
             "indexes": self.INDEXES,
+            "vector_index": self.index_config,
             "server_version": version,
         }
 
@@ -2313,7 +2324,7 @@ class CmNeo4j(CmBoltMixin, gb.GraphNeo4j):
         # `WITH [p.year]`: the additional property of the documented filtered search (`SEARCH ... WHERE`), the form CM02 runs (#883)
         s.run(
             f"CREATE VECTOR INDEX {self.VEC_INDEX} IF NOT EXISTS FOR (p:Paper) ON (p.embedding) WITH [p.year] OPTIONS {{indexConfig: {{`vector.dimensions`: {self.dim}, "
-            "`vector.similarity_function`: 'cosine', `vector.quantization.type`: 'NONE'}}"
+            f"`vector.similarity_function`: 'cosine', {index_settings.NEO4J_OPTIONS}}}}}"
         ).consume()
         s.run("CALL db.awaitIndexes($t)", t=time_limits.INDEX_WAIT_S).consume()
         cfg = s.run(
@@ -2324,6 +2335,11 @@ class CmNeo4j(CmBoltMixin, gb.GraphNeo4j):
             or str(cfg.get("vector.similarity_function")).lower() != "cosine"
         ):
             raise RuntimeError(f"neo4j vector index read back {cfg}, not cosine with quantization NONE")
+        if (int(cfg.get("vector.hnsw.m") or 0), int(cfg.get("vector.hnsw.ef_construction") or 0)) != (
+            index_settings.M,
+            index_settings.BUILD_EFFORT,
+        ):
+            raise RuntimeError(f"neo4j vector index read back {cfg}, not the benchmark's m and ef_construction")
         self.index_config = {k: v for k, v in cfg.items()}
 
     def cosine(self):
@@ -2416,3 +2432,4 @@ STUBS = {n: _stub(n, k, None) for n, k in (("mongodb", "served"),)}
 # the engine classes in their own files (they take their base classes from this module, so they are imported here, after it exists)
 import cross_model_engine_mongodb  # noqa: E402,F401
 import cross_model_engine_humemdb  # noqa: E402,F401
+from vector_lane import index_settings  # noqa: E402

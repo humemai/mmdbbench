@@ -36,6 +36,7 @@ for p_ in (HERE, os.path.dirname(HERE)):
 import cross_model_data as data  # noqa: E402
 import dense_beam  # noqa: E402
 import table_core as core  # noqa: E402
+from vector_lane import index_settings  # noqa: E402
 
 # The dense lane's beam values (50, 100, 200, 400), continued upward: the real corpus needs more than the stand-in did.
 EXTRA_RUNGS = (800, 1600, 3200)
@@ -138,7 +139,15 @@ def choose(eng, op, method, params, golden, floor=None):
     ladder = list(eng.effort_ladder())
     if eng.EFFORT_IS_CANDIDATES:  # a candidate list shorter than the answer cannot hold it
         ladder = [v for v in ladder if v >= data.op_k(op)]
-    rec = {"mode": "ladder", "rule": "mean", "knob": eng.EFFORT_KNOB, "floor": floor, "ladder": ladder, "steps": []}
+    rec = {
+        "mode": "ladder",
+        "rule": "mean",
+        "knob": eng.EFFORT_KNOB,
+        "floor": floor,
+        "ladder": ladder,
+        "steps": [],
+        "index_settings": index_settings.TAG,
+    }
     best = None
     for v in ladder:
         eng.set_effort(v)
@@ -255,4 +264,8 @@ def apply(eng, rec):
     """Set the recorded effort on an engine opened for a timed cell; returns the value the engine reports (None when nothing is set)."""
     if not rec or rec.get("mode") != "ladder":
         return None
+    if rec.get("index_settings") != index_settings.TAG:
+        raise RuntimeError(
+            f"this search effort was chosen under other vector index settings than {index_settings.TAG}: qualify again"
+        )
     return eng.set_effort(rec["chosen"])

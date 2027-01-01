@@ -64,7 +64,9 @@ def prepared(root):
 
 def test_plan_picks_the_control_from_runnable_cells_and_keeps_static_outcomes(tmp_path, lanes):
     (tmp_path / "inputs.json").write_text(json.dumps({"profile": "small"}))
-    (tmp_path / "forms_sqlite.json").write_text(json.dumps({"CM01": {}, "CM02": {"method": "sql"}}))
+    (tmp_path / "forms_sqlite.json").write_text(
+        json.dumps({"CM01": {}, "CM02": {"method": "sql"}, "_index_settings": cross_model_cli.FORMS_SETTINGS})
+    )
     args = ["--data-root", str(tmp_path), "--work", str(tmp_path), "--backends", "sqlite", "--only", "CM01,CM02"]
     parser = cross_model_cli.parser()
     assert cross_model_cli.cmd_plan(parser.parse_args(["plan", *args, "--peak-fallback-gb", "2"])) == 0
@@ -950,6 +952,7 @@ def test_the_cross_model_lane_has_the_native_builds_of_arcadedb():
 # ---------------------------------------------------------------- the search effort (mmdbbench#335)
 
 import cross_model_effort as eff  # noqa: E402
+from vector_lane import index_settings  # noqa: E402
 
 
 class _Ladder(eff.EffortMixin):
@@ -1027,7 +1030,7 @@ def test_cm07_chooses_its_effort_on_its_own_bindings_and_an_exact_engine_skips_t
     assert r["mode"] == "ladder" and r["chosen"] == r["readback"] == e.effort == 200 and r["reached"]
     assert [s["bindings"] for s in r["steps"]] == [len(params["CM07"])] * 2
     assert eff.qualify_effort(e, "CM06", f, params, golden) is None  # no vector step
-    for name, mode, word in (("sqlite", "exact", "exact"), ("humemdb", "no_knob", "approximate")):
+    for name, mode, word in (("sqlite", "exact", "exact"), ("neo4j", "no_knob", "approximate")):
         cls = ce.ENGINES[name]
         r = eff.qualify_effort(object.__new__(cls), "CM01", {}, params, golden)
         assert r["mode"] == mode and word in r["note"] and eff.apply(object.__new__(cls), r) is None
@@ -1138,6 +1141,7 @@ def test_a_timed_cell_applies_the_recorded_effort_and_the_row_carries_the_choice
     params, golden, _ = prepared
     e = _Ladder(golden, params, lambda ef, i: 0, [50])
     rec = {"mode": "ladder", "knob": "ef", "chosen": 400, "steps": [{"value": 400, "recall_min": 1.0}], "reached": True}
+    rec["index_settings"] = index_settings.TAG
     assert eff.apply(e, rec) == 400 and e.effort == 400
     src = open(os.path.join(CM, "cross_model_cells.py")).read()
     assert 'row["effort"]' in src and "ceff.apply(eng" in src
@@ -1247,7 +1251,7 @@ def test_disjoint_tuning_uses_only_tuning_vectors_and_rejects_stale_forms(root, 
         for b, g in zip(tune[op], truth[op], strict=True):
             assert g["exact"] == corpus.topk(b["q"], data.op_k(op), b.get("year"))
     path = tmp_path / "forms_sqlite.json"
-    forms = {"CM01": {"method": "cm01"}}
+    forms = {"CM01": {"method": "cm01"}, "_index_settings": cli.FORMS_SETTINGS}
     path.write_text(json.dumps(forms))
     with pytest.raises(SystemExit, match="different tuning split"):
         cli.read_forms(path, score["split_sha256"])
@@ -1277,7 +1281,10 @@ def test_the_check_has_a_process_for_each_write_operation_and_removes_only_its_o
     )
     a.disjoint_tuning = disjoint
     assert cross_model_cli.cmd_prepare(a) == 0
-    ce.CmSQLite(cpus="0", mem_gb=1, durability=bc.BOUNDED).load(root, os.path.join(a.work, "store", "sqlite"))
+    store = os.path.join(a.work, "store", "sqlite")
+    ce.CmSQLite(cpus="0", mem_gb=1, durability=bc.BOUNDED).load(root, store)
+    with open(os.path.join(store, "load.json"), "w") as f:  # as the `load` step writes it
+        json.dump({"index_settings": index_settings.TAG}, f)
     beside = tmp_path / "work" / "run" / "another_engine"  # its check runs at the same time in the same work folder
     beside.mkdir(parents=True)
     opened = tmp_path / "opened"

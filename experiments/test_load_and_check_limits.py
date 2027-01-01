@@ -451,7 +451,9 @@ hog = "open('/proc/self/oom_score_adj', 'w').write('1000'); held = []\\nwhile le
 assert subprocess.run([sys.executable, "-c", hog]).returncode == -9
 open(work + "/killed", "w").close()
 code = step.wait()
-open(work + "/kills", "w").write(str(core.memory_peak.oom_kill_count()))
+kernel = core.memory_peak
+kills = kernel._oom_kills(kernel.CGROUP_ROOT + kernel._cgroup_of("self", "/proc"))  # the kernel's count alone
+open(work + "/kills", "w").write(str(kills or 0))
 sys.exit(code)
 """
     )
@@ -464,9 +466,10 @@ sys.exit(code)
         unit = f"mmdb-test-session-{os.getpid()}-{own_scope}-{attempt}"
         cmd = [*core.step_scope_prefix(300, unit), sys.executable, str(session), str(work)]
         p = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=90)
-        # the session's count of the kills in its cgroup; 247 is the session's code for a killed supervisor
-        kills = work / "kills"
-        if not (p.returncode in (-9, 247) or (kills.is_file() and int(kills.read_text()) > 1)):
+        kills = (
+            work / "kills"
+        )  # the kernel's kills in the session's cgroup; a session that was killed itself wrote none
+        if not (p.returncode == -9 or (kills.is_file() and int(kills.read_text()) > 1)):
             break
     else:
         pytest.fail(f"the kernel killed a second process in all five attempts:\n{p.stdout}\n{p.stderr}")

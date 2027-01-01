@@ -43,6 +43,7 @@ for p_ in (HERE, TL, EXP):
     if p_ not in sys.path:
         sys.path.insert(0, p_)
 
+import client_runner  # noqa: E402
 import graph_cells as gc  # noqa: E402
 import graph_data as data  # noqa: E402
 import graph_engines as ge  # noqa: E402
@@ -1030,6 +1031,8 @@ def cmd_smoke(a):
     """Every step on a tiny stand-in data root: every cell once per engine (through the same child process as a study run), then the table of outcomes.
     Smoke holds the lock of the folder it qualifies (`<work>/study`), the same lock a direct `qualify --work <work>/study` takes, for the whole smoke: the
     cleanup of a kept record, the reset and its own qualify calls are one lock domain. The lock file sits in the folder that is reset, so the reset keeps it."""
+    # a smoke checks that every cell works, so a cell with a client count gets a short window; `MMDB_CLIENTS_RUN_S` still overrides it
+    os.environ.setdefault(client_runner.RUN_ENV, "1")
     work = os.path.abspath(
         a.work
     )  # the one path the guard, the lock, the listing and the reset all use: `smoke/`, `smoke/.` and `smoke` are the same

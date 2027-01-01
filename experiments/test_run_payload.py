@@ -771,7 +771,9 @@ def single_client_pass(tmp_path):
         path = root / folder / "work" / "verdicts.json"
         verdict = json.loads(path.read_text())
         for cid in list(verdict["cells"]):
-            if rp.client_runner.split(cid.split("@")[0])[1] > 1:
+            if "/graph_" in cid and rp.client_runner.counted(cid.split("@")[0]):
+                del verdict["cells"][cid]  # 26.12.1 ran no graph cell with a client count (#1065)
+            elif rp.client_runner.split(cid.split("@")[0])[1] > 1:
                 excluded.add(cid)
                 verdict["cells"][cid] = {"outcome": "not run", "n_valid": 0, "short": True}
         path.write_text(json.dumps(verdict))
@@ -1211,6 +1213,7 @@ def test_labels_say_how_each_one_client_figure_was_measured():
     ):
         assert rp.workload_label(lane, sequential).endswith(", one query after another")
         assert rp.workload_label(lane, counted).endswith(", 1 client, timed window")
+    assert rp.workload_label("graph", "G01.4clients") == "G01, 4 clients, timed window"
     assert rp.workload_label("document", "D02") == "D02"  # a write with no second way of measuring
 
 

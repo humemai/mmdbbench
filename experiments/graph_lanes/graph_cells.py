@@ -347,6 +347,7 @@ def run_query_clients(eng, cell, form, params, golden, row, on_cap):
     row.update(
         {
             "bindings": len(binds),
+            "bindings_checked": len({i for i, _ in got}),  # a slow query may not reach every binding inside the window
             "warm_ops": many["warm_ops"],
             **client_runner.row_fields(many, mode, eng.klass == "in-process", not bad, note),
         }

@@ -1742,9 +1742,9 @@ class SurrealEmbeddedLife(_SurrealOps, LifeEngine):
 
 
 class SurrealServedLife(_SurrealOps, ServedLife):
-    """SurrealDB served: `surreal start` in a container (v4.1.5 by digest) on RocksDB in the bind-mounted data directory, with the path option `sync` set explicitly: `1s` at `bounded`
+    """SurrealDB served: `surreal start` (v4.1.5 by digest), a child of the harness in the test's one container, on RocksDB in the data directory, with the path option `sync` set explicitly: `1s` at `bounded`
     (a background flush of the write-ahead log every second, the window of 6.6), `every` at `strict`. Both are read back from the server's startup log (`Sync mode: ...` and
-    `Background write-ahead-log flushing: enabled (interval=...)`), the last one of the container (a restart after a kill logs them again). The client is the SDK over WebSocket."""
+    `Background write-ahead-log flushing: enabled (interval=...)`), the last one of the server's log (a restart after a kill logs them again). The client is the SDK over WebSocket."""
 
     name = "surrealdb_served"
     key = "surrealdb_served"
@@ -1758,26 +1758,17 @@ class SurrealServedLife(_SurrealOps, ServedLife):
     SETUP_WAIT_S = 1.5
 
     @classmethod
-    def container(cls, durability, mem_gb):
+    def child(cls, durability, mem_gb):
+        """The server of the lanes (`surreal_server`), with the class's `sync` option at each start."""
         sync = cls.SYNC_OPTION[require_class(durability)]
-        return {
-            "image": cls.IMAGE,
-            "port": 8000,
-            "mount": "/store",
-            "env": surreal_common.query_memory_env(mem_gb),
-            "host_user": True,
-            "args": [
-                "start",
-                "--user",
-                "root",
-                "--pass",
-                "root",
-                "--log",
-                "info",
-                "--no-banner",
-                f"rocksdb:/store/db?sync={sync}",
-            ],
-        }
+        if os.path.join(EXPERIMENTS, "table_lanes") not in sys.path:
+            sys.path.insert(0, os.path.join(EXPERIMENTS, "table_lanes"))
+        import table_engines  # noqa: F401  (before `surreal_server`: its classes import that module)
+        import surreal_server
+
+        server = surreal_server.SurrealServer()
+        server.mem_gb = mem_gb or 2
+        return server, lambda data: server._launch(data, sync), surreal_server.PORT
 
     @classmethod
     def expected_settings(cls, durability=DEFAULT_CLASS):
@@ -1811,16 +1802,11 @@ class SurrealServedLife(_SurrealOps, ServedLife):
 
     def _log(self):
         import re
-        import subprocess
 
-        port = self.endpoint()[1]
-        ids = subprocess.run(
-            ["docker", "ps", "-q", "--filter", f"publish={port}"], capture_output=True, text=True
-        ).stdout.split()
-        if len(ids) != 1:
-            raise RuntimeError(f"expected one running container on port {port}, found {len(ids)}")
-        r = subprocess.run(["docker", "logs", ids[0]], capture_output=True, text=True)
-        return re.sub(r"\x1b\[[0-9;]*m", "", r.stdout + r.stderr)
+        with open(os.environ[SERVER_ENV]) as fh:
+            log = fh.read().splitlines()[1]
+        with open(log, "rb") as fh:
+            return re.sub(r"\x1b\[[0-9;]*m", "", fh.read().decode(errors="replace"))
 
     def settings(self):
 

@@ -26,12 +26,10 @@ inside the cell's cpuset and cgroup. Nothing is set and nothing is tuned.
 Analytics option (#272): `graph_options.py` (`surrealdb` row, both arms; vendor page cited).
 """
 
-import json
 import os
 import shutil
 import sys
 import time
-import uuid
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DOC = os.path.join(os.path.dirname(HERE), "document_lanes")
@@ -48,6 +46,7 @@ import graph_base  # noqa: E402
 import graph_data as data  # noqa: E402
 import document_engine_surrealdb as _doc_surreal  # noqa: E402
 import surreal_common  # noqa: E402
+import surreal_server  # noqa: E402
 import table_engines as tl  # noqa: E402
 
 NS, DBNAME = (
@@ -435,7 +434,7 @@ class GraphSurrealEmbedded(SurrealGraphMixin, graph_base.GraphBase, tl.Engine):
         }
 
 
-class GraphSurrealServer(SurrealGraphMixin, graph_base.GraphBase, tl.Engine):
+class GraphSurrealServer(surreal_server.SurrealServer, SurrealGraphMixin, graph_base.GraphBase, tl.Engine):
     name = "surrealdb_server"
     klass = "served"
     DESIGN_ROW = "surrealdb_served"
@@ -458,12 +457,8 @@ class GraphSurrealServer(SurrealGraphMixin, graph_base.GraphBase, tl.Engine):
     def _ds(self):
         return _doc_surreal
 
-    def _start(self, volume):
-        ds = self._ds()
-        ds.DocSurreal._start(self, volume)
-
-    def _log(self):
-        return self._ds().DocSurreal._log(self)
+    def _start(self, data):
+        self._ds().DocSurreal._start(self, data)
 
     def _define_index(self, name, table, fields):
         ds = self._ds()
@@ -482,49 +477,30 @@ class GraphSurrealServer(SurrealGraphMixin, graph_base.GraphBase, tl.Engine):
     def load(self, data_dir, store):
         ds = self._ds()
         os.makedirs(store, exist_ok=True)
-        vol = f"gl_sdb_golden_{uuid.uuid4().hex[:8]}"
-        ds.DocSurreal._prepare_volume(self, vol)
+        golden = self.new_golden(store, "gl_sdb_golden")
         try:
             t_start = time.time()
-            self._start(vol)
-            container_start_s = time.time() - t_start  # the container start is apart from the clock of the load (#883)
+            self._start(golden)
+            server_start_s = time.time() - t_start  # the server start is apart from the clock of the load (#883)
             t0 = time.time()
             memory_peak.stage("data")
             counts = self._load_data(data_dir)
             build_s = time.time() - t0
             memory_peak.stage("check")
-            tl._sh("docker", "stop", "-t", "120", self.cname)
-            tl.remove_container(self.cname, check=True)
-            self.cname = None
+            self.cx.close()
+            self.cx = self.db = None
+            self.stop_server()
         except BaseException:
-            if self.cname:
-                tl.remove_container(self.cname, check=False)
-                self.cname = None
-            tl._sh("docker", "volume", "rm", "-f", vol, check=False)
+            self.cx = self.db = None
+            self.drop_golden(golden)
             raise
-        du = tl._sh(
-            "docker",
-            "run",
-            *tl.JOB_LABEL,
-            "--rm",
-            *tl.memory_flags(tl.HELPER_MEMORY),
-            "--entrypoint",
-            "du",
-            "-v",
-            f"{vol}:/d:ro",
-            tl.PG_IMAGE,
-            "-sb",
-            "/d",
-            check=False,
-        ).stdout.split()
-        with open(os.path.join(store, "store.json"), "w") as fh:
-            json.dump({"volume": vol, "image": ds.IMAGE}, fh)
+        du = surreal_server.apparent_bytes(golden)
+        self.save_store(store, golden, ds.IMAGE)
         return {
             "build_s": build_s,
-            "container_start_s": container_start_s,
+            "container_start_s": server_start_s,
             "rows": counts,
-            "volume": vol,
-            "store_apparent_bytes": int(du[0]) if du else None,
+            "store_apparent_bytes": du,
             "bulk_path": self.BULK_PATH,
             "indexes": self.index_plan(),
             "load_conflict_retries": self.load_conflict_retries,

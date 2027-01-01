@@ -1058,15 +1058,7 @@ class TsSurrealServer(SurrealTsMixin, TsBase, tse.SurrealEngine):
 
     @classmethod
     def unavailable_reason(cls):
-        import importlib.util
-        import subprocess
-
-        if importlib.util.find_spec("surrealdb") is None:
-            return "the surrealdb package is not installed in this environment"
-        if not shutil.which("docker"):
-            return "docker is not available"
-        r = subprocess.run(["docker", "image", "inspect", cls.IMAGE], capture_output=True, text=True)
-        return None if r.returncode == 0 else f"the image {cls.IMAGE} is not present (docker pull it)"
+        return tse.surreal_server.unavailable_reason(cls.IMAGE)
 
     def index_plan(self):
         return [
@@ -1082,18 +1074,15 @@ class TsSurrealServer(SurrealTsMixin, TsBase, tse.SurrealEngine):
             self._define_index(f"ix_{m}_time", m, ["time"], False)
 
     def load(self, data_dir, store):
-        import json
-        import uuid
 
         os.makedirs(store, exist_ok=True)
         prep = data.prepare_batches(data.files_of(data_dir), 10_000)
-        vol = f"ts_sdb_golden_{uuid.uuid4().hex[:8]}"
-        self._prepare_volume(vol)
+        golden = self.new_golden(store, "ts_sdb_golden")
         t0 = time.time()
         memory_peak.stage("data")
         ok = False
         try:
-            self._start(vol)
+            self._start(golden)
             self.retries = 0
             version = str(self.cx.version()).replace("surrealdb-", "")
             self.create_schema(prep[0], with_indexes=False)
@@ -1103,21 +1092,16 @@ class TsSurrealServer(SurrealTsMixin, TsBase, tse.SurrealEngine):
             memory_peak.stage("check")
             self.cx.close()
             self.cx = self.db = None
-            tl._sh("docker", "stop", "-t", "120", self.cname)
-            tl.remove_container(self.cname, check=True)
-            self.cname = None
+            self.stop_server()
             ok = True
-        finally:  # a failed load must not leave its container or its volume behind
+        finally:  # a failed load must not leave its server or its data behind
             if not ok:
                 self.cx = self.db = None
-                tl.remove_container(self.cname or "none", check=False)
-                tl._sh("docker", "volume", "rm", "-f", vol, check=False)
-        with open(os.path.join(store, "store.json"), "w") as fh:
-            json.dump({"volume": vol, "image": self.IMAGE}, fh)
+                self.drop_golden(golden)
+        self.save_store(store, golden, self.IMAGE)
         return {
             "build_s": build,
             "rows": counts,
-            "volume": vol,
             "bulk_path": info["path"],
             "indexes": self.index_plan(),
             "server_version": version,
@@ -1128,10 +1112,7 @@ class TsSurrealServer(SurrealTsMixin, TsBase, tse.SurrealEngine):
         if not self.fresh:
             tse.SurrealEngine.open(self, store, run_dir, writable)
             return
-        import uuid
-
-        self.run_vol = f"ts_sdb_run_{uuid.uuid4().hex[:10]}"
-        self._prepare_volume(self.run_vol)
+        self.run_vol = self.new_run(run_dir, "ts_sdb_run")
         self._start(self.run_vol)
 
     def probe_prepare(self):

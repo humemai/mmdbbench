@@ -28,6 +28,8 @@ ID_FILE_ENV = "MMDB_CONTAINER_ID_FILE"  # set in the container: the file `docker
 FORWARDED = re.compile(r"^(MMDB_|HUMEMOPS_JOB$|HUMEMDB|TABLELANES_|[A-Z]*LANE[A-Z]*_|KV_|PYTHON|OMP_|OPENBLAS_|MKL_)")
 # The lane CLIs whose PostgreSQL tests run in one container. They share `table_engines.PostgresEngine`.
 KILL_TIMEOUT_S = 30
+NO_TOOLS_IMAGES = ("surrealdb/surrealdb",)  # no shell and no tools, only libraries and the server
+NICE = "import os,sys;os.nice(int(sys.argv[1]));os.execv(sys.argv[2],sys.argv[2:])"
 ELASTIC_CLIS = {
     "document_cli.py": "document_engines",
     "text_search_cli.py": "text_search_engines",
@@ -37,7 +39,7 @@ REDIS_CLIS = {"key_value_cli.py": "key_value_engines", "time_series_cli.py": "ti
 POSTGRES_CLIS = ("table_cli.py", "document_cli.py", "time_series_cli.py", "text_search_cli.py")
 
 
-# The lane CLIs that run MongoDB, and the registry of each: every MongoDB class starts `mongod` in the test's container (`mongo_server`).
+# The lane CLIs that run MongoDB or SurrealDB, and the registry of each: every MongoDB class starts `mongod` in the test's container (`mongo_server`).
 MONGO_CLIS = {
     "table_cli.py": "table_engines",
     "document_cli.py": "document_engines",
@@ -49,13 +51,16 @@ MONGO_CLIS = {
 }
 MONGO_BACKENDS = ("mongodb", "mongodb_text", "mongodb_search")
 
+# The same for SurrealDB (`surreal_server`). The embedded classes have names of their own (`surrealdb_embedded`) and are not here.
+SURREAL_BACKENDS = ("surrealdb", "surrealdb_server")
+
 
 def image_for(cli, backend):
     """The image of the one container of a test of `backend` under the lane CLI `cli`, or None when it has not moved into one container."""
     if os.path.basename(cli or "") == LIFECYCLE_CLI:
         cls = importlib.import_module("lifecycle_engines").ENGINES.get(backend)
         return cls.IMAGE if hasattr(cls, "child") else None
-    if backend in MONGO_BACKENDS and os.path.basename(cli or "") in MONGO_CLIS:
+    if backend in MONGO_BACKENDS + SURREAL_BACKENDS and os.path.basename(cli or "") in MONGO_CLIS:
         engines = importlib.import_module(MONGO_CLIS[os.path.basename(cli)])
         return getattr(engines.ENGINES.get(backend), "IMAGE", None)  # a stub, and a name the lane has not, has none
     if backend == "postgresql" and os.path.basename(cli or "") in POSTGRES_CLIS:
@@ -157,6 +162,8 @@ def command(argv, *, image, cidfile, cpus, memory_mib, cores, python, env, rw, r
     import row_provenance
 
     mounts, cidfile = [], mounted_form(cidfile)
+    if argv[0] == "nice" and image.startswith(NO_TOOLS_IMAGES):  # no `nice` there: the Python of the run does it
+        argv = [python, "-c", NICE, argv[2], *argv[3:]]
     readable = [HERE, *ro, *(t for f in ro for t in linked_folders(os.path.abspath(f))), *python_paths(python)]
     writable = [os.path.abspath(p) for p in rw]
     for p in dict.fromkeys(os.path.abspath(p) for p in readable):

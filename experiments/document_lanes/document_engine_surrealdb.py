@@ -48,14 +48,12 @@ Capabilities, run and never timed: replace a whole document (`UPDATE $rid CONTEN
 """
 
 import copy
-import json
 import os
 
 import re
 import shutil
 import sys
 import time
-import uuid
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 for p_ in (HERE, os.path.join(os.path.dirname(HERE), "table_lanes")):
@@ -68,7 +66,7 @@ import document_engines as de  # noqa: E402
 import memory_peak  # noqa: E402
 import document_indexes as idx  # noqa: E402
 import table_engines as tl  # noqa: E402
-import hostjob  # noqa: E402
+import surreal_server  # noqa: E402
 import surreal_common  # noqa: E402
 import time_limits  # noqa: E402
 
@@ -97,9 +95,10 @@ def is_transient_conflict(exc):
     return all(m in t for m in CONFLICT_MARKS)
 
 
-class DocSurreal(de.DocBase, tl.Engine):
+class DocSurreal(surreal_server.SurrealServer, de.DocBase, tl.Engine):
     name = "surrealdb"
     klass = "served"
+    IMAGE = IMAGE
     TABLE = "works"
     load_conflict_retries = 0
     DESIGN_ROW = "surrealdb_served"
@@ -129,87 +128,20 @@ class DocSurreal(de.DocBase, tl.Engine):
             ]
         )
 
-    # ------------------------------------------------------------ container
+    # ------------------------------------------------------------ server
     def _rid(self, key):
         from surrealdb import RecordID
 
         return RecordID(self.TABLE, key)
 
-    def _start(self, volume):
-        """Start the server on `volume` (mounted at /store, outside the image's own volumes so that the chown of the volume stays) and connect."""
-        cname = f"tl-sdb-{uuid.uuid4().hex[:10]}"
-        path = f"rocksdb:/store/db?sync={self.SYNC_OPTION[self.durability]}"
-        args = [
-            "docker",
-            "run",
-            *tl.JOB_LABEL,
-            "-d",
-            "--name",
-            cname,
-            "--label",
-            tl.LABEL,
-            "--label",
-            tl.RUN_LABEL,
-            *hostjob.container_cpu_flags(self.cpus),
-            *tl.memory_flags(tl.docker_memory(self.mem_gb)),
-            "-v",
-            f"{volume}:/store",
-            "-p",
-            "127.0.0.1::8000",
-            *surreal_common.query_memory_args(self.mem_gb),
-            IMAGE,
-            "start",
-            "--user",
-            "root",
-            "--pass",
-            "root",
-            "--log",
-            "info",
-            "--no-banner",
-            path,
-        ]
-        r = tl.subprocess.run(args, capture_output=True, text=True)
-        if r.returncode:
-            raise RuntimeError("docker run failed: " + r.stderr.strip()[:300])
-        self.cname = cname
-        port = int(tl._sh("docker", "port", cname, "8000/tcp").stdout.split("\n")[0].split(":")[-1].strip())
-        deadline = time.time() + 600
-        while True:
-            try:
-                self.cx = surreal_common.served_client(
-                    url=f"ws://127.0.0.1:{port}/rpc", ns=NS, db=DBNAME, reply_timeout_s=surreal_common.REPLY_TIMEOUT_S
-                )
-                break
-            except Exception:
-                state = tl._sh("docker", "inspect", "-f", "{{.State.Running}}", cname, check=False).stdout.strip()
-                if state != "true" or time.time() > deadline:
-                    raise RuntimeError("surrealdb did not start: " + self._log()[-400:])
-                time.sleep(0.5)
-        self.db = self.cx
-        self.port = port
-
-    def _log(self):
-        r = tl._sh("docker", "logs", self.cname, check=False)
-        return (r.stdout or "") + (r.stderr or "")
-
-    def _prepare_volume(self, vol):
-        """A new volume is owned by root and the server runs as `nonroot`: give it to that user. The postgres image of the harness only supplies `chown` and `cp`."""
-        tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, vol)
-        tl._sh(
-            "docker",
-            "run",
-            *tl.JOB_LABEL,
-            "--rm",
-            *tl.memory_flags(tl.HELPER_MEMORY),
-            "--label",
-            tl.RUN_LABEL,
-            "--entrypoint",
-            "chown",
-            "-v",
-            f"{vol}:/d",
-            tl.PG_IMAGE,
-            NONROOT,
-            "/d",
+    def _start(self, data):
+        """Start the server on the data directory `data` (`surreal_server`) and connect."""
+        self.cx = self.db = self.start_server(
+            data,
+            self.SYNC_OPTION[self.durability],
+            lambda url: surreal_common.served_client(
+                url=url, ns=NS, db=DBNAME, reply_timeout_s=surreal_common.REPLY_TIMEOUT_S
+            ),
         )
 
     def _retry_conflict(self, sql, vars=None):
@@ -256,22 +188,18 @@ class DocSurreal(de.DocBase, tl.Engine):
     def load(self, data_dir, store):
         os.makedirs(store, exist_ok=True)
         self.load_conflict_retries = 0
-        vol = f"tl_sdb_golden_{uuid.uuid4().hex[:8]}"
-        self._prepare_volume(vol)
+        golden = self.new_golden(store, "tl_sdb_golden")
         try:
-            return self._load_into(vol, data_dir, store)
+            return self._load_into(golden, data_dir, store)
         except BaseException:
-            # a load that fails leaves no container and no half-loaded volume behind (the failed load of 2026-12-05 left both, 4 GB of memory held by a container nobody used)
-            if getattr(self, "cname", None):
-                tl.remove_container(self.cname, check=False)
-                self.cname = None
-            tl._sh("docker", "volume", "rm", "-f", vol, check=False)
+            # a load that fails leaves no server and no half-loaded directory behind
+            self.drop_golden(golden)
             raise
 
-    def _load_into(self, vol, data_dir, store):
+    def _load_into(self, golden, data_dir, store):
         t0 = time.time()
         memory_peak.stage("data")
-        self._start(vol)
+        self._start(golden)
         n, batch = 0, []
         for _, d, _ in data.iter_docs(self.load_files(data_dir)):
             batch.append(d)
@@ -288,31 +216,13 @@ class DocSurreal(de.DocBase, tl.Engine):
         for name, fields in self.INDEXES:
             self._define_index(name, fields)
         memory_peak.stage("check")
-        tl._sh("docker", "stop", "-t", "120", self.cname)
-        tl.remove_container(self.cname, check=True)
-        self.cname = None
-        du = tl._sh(
-            "docker",
-            "run",
-            *tl.JOB_LABEL,
-            "--rm",
-            *tl.memory_flags(tl.HELPER_MEMORY),
-            "--entrypoint",
-            "du",
-            "-v",
-            f"{vol}:/d:ro",
-            tl.PG_IMAGE,
-            "-sb",
-            "/d",
-            check=False,
-        ).stdout.split()
-        with open(os.path.join(store, "store.json"), "w") as fh:
-            json.dump({"volume": vol, "image": IMAGE}, fh)
+        self.stop_server()
+        du = surreal_server.apparent_bytes(golden)
+        self.save_store(store, golden, IMAGE)
         return {
             "build_s": time.time() - t0,
             "rows": {"works": n},
-            "volume": vol,
-            "store_apparent_bytes": int(du[0]) if du else None,
+            "store_apparent_bytes": du,
             "indexes": self.index_plan(),
             "load_conflict_retries": self.load_conflict_retries,
             "ingest_path": f"`INSERT INTO works $docs RETURN NONE`, {LOAD_BATCH} works per statement over the WebSocket RPC (the bulk form of INSERT); indexes defined after the load (`DEFINE INDEX ... CONCURRENTLY`, then polled until `ready`); "
@@ -320,12 +230,7 @@ class DocSurreal(de.DocBase, tl.Engine):
         }
 
     def open(self, store, run_dir, writable):
-        vol = json.load(open(os.path.join(store, "store.json")))["volume"]
-        self.run_vol = f"tl_sdb_run_{uuid.uuid4().hex[:10]}"
-        tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, self.run_vol)
-        r = tl.copy_volume(vol, self.run_vol, tl.PG_IMAGE, self.mem_gb)
-        self.clone_checked(r)
-        self._start(self.run_vol)
+        self._start(self.clone_store(store, run_dir))
 
     def client_connect(self, writes):
         self.cx = self.db = surreal_common.served_client(
@@ -347,10 +252,7 @@ class DocSurreal(de.DocBase, tl.Engine):
                     pass
         finally:
             self.cx = self.db = None
-            if getattr(self, "cname", None):
-                tl.remove_container(self.cname, check=False)
-            if getattr(self, "run_vol", None):
-                tl._sh("docker", "volume", "rm", "-f", self.run_vol, check=False)
+            self.close_server()
 
     run_stats_cgroup = tl.PostgresEngine.run_stats  # the cgroup read of the server container (peak memory, cpu seconds, bytes moved) is the same for every served engine
 
@@ -672,6 +574,7 @@ class DocSurrealEmbedded(DocSurreal):
 
     name = "surrealdb_embedded"
     klass = "in-process"
+    server_in_scope = NO_DROP_HELPER = False  # no server: not the served class's answers
     OWN_JOB = True
     DESIGN_ROW = "surrealdb_embedded"
     CLASS_SETTINGS = {tl.CLASS_BOUNDED: {"sync": "1s"}, tl.CLASS_STRICT: {"sync": "every"}}

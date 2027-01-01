@@ -676,3 +676,52 @@ def test_mongod_gets_the_memory_defaults_of_a_server_under_the_tests_own_limit()
     got = mongo_server.memory_params(2048, 65536)
     assert got["planCacheSize"] == "102.4MB" and got["spillWiredTigerCacheSizeMaxMB"] == 100
     assert got["queryMemoryLoadSheddingHighMarkPercent"] == 3 and got["maxIteratorsMemoryUsagePercentage"] == 0.003125
+
+
+@pytest.mark.parametrize("cli", one_container.MONGO_CLIS)
+def test_every_lane_that_runs_the_surrealdb_server_runs_it_in_the_one_container(cli, monkeypatch):
+    registry = one_container.MONGO_CLIS[cli]
+    (found,) = glob.glob(os.path.join(HERE, "*", registry + ".py"))
+    monkeypatch.syspath_prepend(os.path.join(HERE, "table_lanes"))
+    monkeypatch.syspath_prepend(os.path.dirname(found))
+    module = importlib.import_module(registry)
+    names = [n for n in one_container.SURREAL_BACKENDS if getattr(module.ENGINES.get(n), "IMAGE", None)]
+    assert names
+    for name in names:
+        assert one_container.image_for(f"/x/{cli}", name) == module.ENGINES[name].IMAGE
+        assert module.ENGINES[name].server_in_scope
+    assert one_container.image_for(f"/x/{cli}", "surrealdb_embedded") is None
+
+
+def test_the_lifecycle_lane_runs_the_surrealdb_server_in_the_one_container(monkeypatch):
+    monkeypatch.syspath_prepend(os.path.join(HERE, "lifecycle_lane"))
+    import lifecycle_engines
+
+    assert one_container.image_for("/x/lifecycle_cli.py", "surrealdb_served") == lifecycle_engines.SURREAL_IMAGE
+
+
+def test_surreal_gets_the_query_memory_and_no_other_setting_of_the_driver():
+    import table_engines  # noqa: F401  (before `surreal_server`: its classes import that module)
+    import surreal_server
+
+    env = surreal_server.environment(
+        2, {"SURREAL_BIND": "0.0.0.0:8000", "SURREAL_MEMORY_THRESHOLD": "1MiB", "PATH": "/usr/bin"}
+    )
+    assert env == {"SURREAL_BIND": "0.0.0.0:8000", "PATH": "/usr/bin", "SURREAL_MEMORY_LIMIT": "1024MiB"}
+
+
+def test_nice_of_a_run_needs_no_program_of_the_image(tmp_path):
+    cmd = one_container.command(
+        ["nice", "-n", "5", sys.executable, "cli.py"],
+        image="surrealdb/surrealdb@sha256:0",
+        cidfile=str(tmp_path / "cid"),
+        cpus="0",
+        memory_mib=64,
+        cores=1,
+        python=sys.executable,
+        env={},
+        rw=[str(tmp_path)],
+    )
+    at = cmd.index("surrealdb/surrealdb@sha256:0")
+    assert cmd[at - 1] == sys.executable
+    assert cmd[at + 1 :] == ["-c", one_container.NICE, "5", sys.executable, "cli.py"]

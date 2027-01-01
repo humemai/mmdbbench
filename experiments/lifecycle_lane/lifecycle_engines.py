@@ -2150,7 +2150,9 @@ class ArangoLife(ServedLife):
 
         server = arango_server.ArangoServer()
         server.mem_gb, server.ROOT_PASSWORD = mem_gb, None
-        server.cpus = ",".join(map(str, sorted(os.sched_getaffinity(0))))  # the harness names the cell's own (`ChildBox`)
+        server.cpus = ",".join(
+            map(str, sorted(os.sched_getaffinity(0)))
+        )  # the harness names the cell's own (`ChildBox`)
         return server, lambda data: server._launch(data), arango_server.PORT
 
     @classmethod

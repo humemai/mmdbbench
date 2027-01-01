@@ -424,7 +424,9 @@ def test_every_arangodb_start_of_the_pass_has_omp_num_threads_equal_to_the_share
             server.mem_gb = 4
         server.cpus = "0-11"
         with pytest.raises(_Started):
-            server._launch(str(tmp_path / "data"))  # an empty directory: the initializer runs first, where there is a password
+            server._launch(
+                str(tmp_path / "data")
+            )  # an empty directory: the initializer runs first, where there is a password
         env = given
     assert env["OMP_NUM_THREADS"] == env["ARANGODB_OVERRIDE_DETECTED_NUMBER_OF_CORES"] == "2"
     if lane != "vector":

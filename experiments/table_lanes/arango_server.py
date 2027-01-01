@@ -76,7 +76,9 @@ class ArangoServer(tl.ChildServer):
         """Start `arangod` on the data directory `data` without waiting for it. An empty directory gets its root user first, by the image's own initializer,
         as the image's entry point does. The log goes on through a restart, as a container's does."""
         if not one_container.inside():
-            raise RuntimeError("an ArangoDB server of this lane starts inside the test's one container (`one_container`)")
+            raise RuntimeError(
+                "an ArangoDB server of this lane starts inside the test's one container (`one_container`)"
+            )
         env = environment(self.cores, self.mem_gb, self.ROOT_PASSWORD)
         if not self.server_log:
             handle, self.server_log = tempfile.mkstemp(prefix="arango-", suffix=".log")  # the container's own /tmp

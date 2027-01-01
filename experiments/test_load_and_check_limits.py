@@ -450,25 +450,26 @@ wait("loading")
 hog = "open('/proc/self/oom_score_adj', 'w').write('1000'); held = []\\nwhile len(held) < 200: held.append(bytes([1]) * (10 << 20))"
 assert subprocess.run([sys.executable, "-c", hog]).returncode == -9
 open(work + "/killed", "w").close()
-sys.exit(step.wait())
+code = step.wait()
+open(work + "/kills", "w").write(str(core.memory_peak.oom_kill_count()))
+sys.exit(code)
 """
     )
     env = {k: v for k, v in os.environ.items() if k != core.STEP_LIMIT_ENV}
-    # While the memory of the killed process is still being freed, the kernel can pick a second one (the session, the supervisor, or the step), and then the
-    # scenario did not happen (seen in about 1 run in 50 on the CI runner). Such an attempt is not judged: it is run again in a folder of its own.
+    # While the memory of the killed process is still being freed, the kernel can kill a second one (the session, the supervisor, or the step's child), and then
+    # the scenario did not happen (seen in about 1 run in 50 on the CI runner). Only such an attempt is run again, in a folder of its own.
     for attempt in range(5):
         work = tmp_path / str(attempt)
         work.mkdir()
-        cmd = [
-            *core.step_scope_prefix(300, f"mmdb-test-session-{os.getpid()}-{own_scope}-{attempt}"),
-            sys.executable,
-            str(session),
-        ]
-        p = subprocess.run([*cmd, str(work)], env=env, capture_output=True, text=True, timeout=90)
-        if (
-            p.returncode not in (-9, 247) and "the adapter's own bug" in p.stderr
-        ):  # 247: the session's code for a killed supervisor
+        unit = f"mmdb-test-session-{os.getpid()}-{own_scope}-{attempt}"
+        cmd = [*core.step_scope_prefix(300, unit), sys.executable, str(session), str(work)]
+        p = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=90)
+        # the session's count of the kills in its cgroup; 247 is the session's code for a killed supervisor
+        kills = work / "kills"
+        if not (p.returncode in (-9, 247) or (kills.is_file() and int(kills.read_text()) > 1)):
             break
+    else:
+        pytest.fail(f"the kernel killed a second process in all five attempts:\n{p.stdout}\n{p.stderr}")
     record = work / "step_load_e.json"
     assert record.is_file(), (
         f"Missing {record} after session exit {p.returncode} (own_scope={own_scope}).\n"

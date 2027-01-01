@@ -30,7 +30,11 @@ ID_FILE_ENV = "MMDB_CONTAINER_ID_FILE"  # set in the container: the file `docker
 FORWARDED = re.compile(r"^(MMDB_|HUMEMOPS_JOB$|HUMEMDB|TABLELANES_|[A-Z]*LANE[A-Z]*_|KV_|PYTHON|OMP_|OPENBLAS_|MKL_)")
 # The lane CLIs whose PostgreSQL tests run in one container. They share `table_engines.PostgresEngine`.
 KILL_TIMEOUT_S = 30
-NICE = "import os,sys;os.nice(int(sys.argv[1]));os.execvp(sys.argv[2],sys.argv[2:])"
+# as `nice` does: a refused priority raise is a warning, and the command still runs
+NICE = """import os,sys
+try:os.nice(int(sys.argv[1]))
+except PermissionError as e:print("nice:",e,file=sys.stderr,flush=True)
+os.execvp(sys.argv[2],sys.argv[2:])"""
 AFFINITY = (
     "import os,sys;cpus=[c for p in sys.argv[1].split(',') for a,_,b in [p.partition('-')] for c in range(int(a),int(b or a)+1)];"
     "os.sched_setaffinity(0,cpus);os.execvp(sys.argv[2],sys.argv[2:])"

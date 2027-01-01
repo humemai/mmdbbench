@@ -47,6 +47,14 @@ def make(tmp_path, **env):
     )
 
 
+def test_a_refused_priority_raise_still_runs_the_command():
+    r = subprocess.run(
+        [sys.executable, "-c", one_container.NICE, "-5", sys.executable, "-c", "print('ran')"], capture_output=True, text=True
+    )
+    assert r.returncode == 0 and r.stdout.strip() == "ran"
+    assert os.geteuid() == 0 or "nice:" in r.stderr
+
+
 def test_one_quota_one_memory_ceiling_and_no_swap(tmp_path):
     cmd = make(tmp_path)
     after = {a: b for a, b in zip(cmd, cmd[1:])}

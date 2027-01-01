@@ -79,6 +79,7 @@ class SurrealServer(tl.ChildServer):
         argv = ["/surreal", "start", "--user", "root", "--pass", "root", "--log", "info", "--no-banner"]
         # a forked child of the driver (a graph query check, ended at its cap) takes its server with it
         forked = multiprocessing.parent_process() is not None
+        mongo_server.wait_port_free(PORT)  # a server ended with its child may still hold it
         with open(self.server_log, "ab") as log:
             self.server = subprocess.Popen(
                 [*argv, f"rocksdb:{data}/db?sync={sync}"],

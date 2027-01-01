@@ -222,19 +222,21 @@ class Run:
         """`cmd`, run as the one container of this test (`one_container`)."""
         import table_engines as engines
 
+        cores = self.share or hostjob.cpus_in(self.cpus)
+
         return one_container.command(
             cmd,
             image=self.image,
             cidfile=cidfile,
             cpus=self.cpus,
-            cores=self.share or hostjob.cpus_in(self.cpus),
+            cores=cores,
             memory_mib=limit_mb,
             python=child_python(self.cell),
             env=env,
             rw=[self.ctx["work"]],
             ro=[self.ctx["data_root"]],
             labels=(engines.LABEL, f"mmdb.table_lanes.run={self.run_id}"),
-            shm_bytes=engines.PG_TABLE_SHM_BYTES,
+            shm_bytes=one_container.shm_bytes(self.cli, self.cell.get("backend"), self.ctx["mem_gb"], cores),
         )
 
     def poll(self):

@@ -134,17 +134,25 @@ def test_a_mount_destination_with_a_comma_stays_one_field(tmp_path):
     assert next(csv.reader([spec])) == ["type=bind", 'src=/a,"b', 'dst=/a,"b', "readonly"]
 
 
-@pytest.mark.parametrize("cls", ["KVPostgres", "ServedPostgres", "CmPostgres", "TsTimescale"])
+@pytest.mark.parametrize("cls", ["ServedPostgres", "TsTimescale"])
 def test_a_class_whose_driver_runs_on_the_host_keeps_a_server_of_its_own(cls):
     sys.path[:0] = [os.path.join(HERE, d) for d in ("key_value_lane", "cross_model_lane", "time_series_lane")]
-    modules = {
-        "KVPostgres": "key_value_engines",
-        "CmPostgres": "cross_model_engines",
-        "TsTimescale": "time_series_engines",
-    }
+    modules = {"TsTimescale": "time_series_engines"}
     c = getattr(importlib.import_module(modules.get(cls, "table_engines")), cls)
     assert c.server_in_scope is False and c._start is not table_engines.PostgresEngine._start
     assert c.stop_server is table_engines.VolumeStore.stop_server
+
+
+@pytest.mark.parametrize("cli, cls", [("key_value_cli.py", "KVPostgres"), ("cross_model_cli.py", "CmPostgres")])
+def test_postgresql_of_the_key_value_and_cross_model_tests_runs_in_the_one_container(cli, cls):
+    sys.path[:0] = [os.path.join(HERE, d) for d in ("key_value_lane", "cross_model_lane")]
+    module = {"KVPostgres": "key_value_engines", "CmPostgres": "cross_model_engines"}[cls]
+    c = getattr(importlib.import_module(module), cls)
+    assert c.server_in_scope and c.stop_server is table_engines.ChildServer.stop_server
+    assert one_container.image_for(cli, "postgresql") == c.IMAGE
+    # the cross-model index build keeps the /dev/shm its server's own container had
+    shm = one_container.shm_bytes(cli, "postgresql", 8, 2)
+    assert shm == (5 << 30 if cls == "CmPostgres" else table_engines.PG_TABLE_SHM_BYTES)
 
 
 def test_openalex_takes_the_server_of_its_own():
@@ -271,12 +279,16 @@ def test_a_smoke_step_of_postgresql_runs_the_lane_command_in_the_container(monke
 
 @pytest.mark.parametrize("cli", one_container.POSTGRES_CLIS)
 def test_postgresql_has_moved_in_the_lanes_that_share_its_class(cli):
-    assert one_container.image_for("/x/" + cli, "postgresql") == table_engines.PG_IMAGE
+    sys.path.insert(0, os.path.join(HERE, "cross_model_lane"))
+    import cross_model_engines
+
+    image = cross_model_engines.PGVECTOR_IMAGE if cli == "cross_model_cli.py" else table_engines.PG_IMAGE
+    assert one_container.image_for("/x/" + cli, "postgresql") == image
     assert one_container.image_for("/x/vector_cli.py", "mongodb") is None
 
 
 def test_another_lane_keeps_its_own_launch():
-    assert one_container.image_for("/x/cross_model_cli.py", "postgresql") is None
+    assert one_container.image_for("/x/vector_cli.py", "postgresql") is None
 
 
 def test_the_server_never_starts_on_the_host(monkeypatch, tmp_path):

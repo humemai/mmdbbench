@@ -19,6 +19,7 @@ import table_engines as tl  # first: it imports the MongoDB and SurrealDB classe
 
 import arcadedb_build as ab
 import cell_budget
+import memory_peak
 import mongo_server
 import one_container
 import surreal_server
@@ -111,6 +112,7 @@ class ArcadeChild(tl.ChildServer):
         # a forked child of the driver (a graph query check, ended at its cap) takes its server with it
         forked = multiprocessing.parent_process() is not None
         mongo_server.wait_port_free(PORT)  # a server ended with its child may still hold it
+        memory_peak.watch_java_log(self.server_log)
         with open(self.server_log, "ab") as log:
             self.server = subprocess.Popen(
                 argv,

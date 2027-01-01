@@ -416,10 +416,15 @@ def run_read_clients(eng, cell, method, params, grader, row, effort):
     else:
         ctor = {"cpus": eng.cpus, "mem_gb": eng.mem_gb, "durability": eng.durability}
         state = client_runner.picklable_state(eng)
-        opener = (process_client, {"backend": eng.name, "ctor": ctor, "state": state, "method": method, "effort": effort})
+        opener = (
+            process_client,
+            {"backend": eng.name, "ctor": ctor, "state": state, "method": method, "effort": effort},
+        )
     client_runner.announce(row, clients, mode)
     many = client_runner.run_reads(opener, binds, mode, clients)
-    if many["client_stats"]:  # the row's glue fields are read from the cell's clock (`run_stats`): give it the clients' sums
+    if many[
+        "client_stats"
+    ]:  # the row's glue fields are read from the cell's clock (`run_stats`): give it the clients' sums
         eng.clock.total = sum(s["total"] for s in many["client_stats"])
         eng.clock.inside = sum(s["inside"] for s in many["client_stats"])
     notes, passes, checked = [], [], set()

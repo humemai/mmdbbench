@@ -505,7 +505,14 @@ def test_clients_are_graded_on_the_mean_of_a_binding_and_the_glue_is_theirs(prep
 
 def test_the_outcome_table_sorts_the_client_counts_with_their_operation():
     rows = [
-        {"mode": "solo", "role": "data", "workload": w, "durability_class": "-", "backend": "sqlite", "outcome": "answered"}
+        {
+            "mode": "solo",
+            "role": "data",
+            "workload": w,
+            "durability_class": "-",
+            "backend": "sqlite",
+            "outcome": "answered",
+        }
         for w in ("CM02", "CM01.4clients", "CM01", "CM01.1clients")
     ]
     table = cross_model_cli.outcome_table(rows, ["sqlite"]).splitlines()[2:]

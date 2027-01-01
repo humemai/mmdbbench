@@ -685,13 +685,33 @@ def humemdb_session(path, durability=kd.DEFAULT_CLASS):
     return SQLSession(cx)
 
 
+class ServedSQLSession(SQLSession):
+    """A client over HTTP, where one answer is one response of limited size: a scan of the whole table (the digest and the state checks) goes by pages of keys."""
+
+    PAGE = 5000
+
+    def all_rows(self):
+        last = ""
+        while True:
+            rows = self._run(
+                f"SELECT {data.KEY_COLUMN}, {self.COLS} FROM {data.TABLE} WHERE {data.KEY_COLUMN} > ? "
+                f"ORDER BY {data.KEY_COLUMN} LIMIT {self.PAGE}",
+                (last,),
+            ).fetchall()
+            for r in rows:
+                yield r[0], dict(zip(data.FIELDS, r[1:]))
+            if len(rows) < self.PAGE:
+                return
+            last = rows[-1][0]
+
+
 def humemdb_server_session(url, token, durability=kd.DEFAULT_CLASS):
     """One client of `humemdb serve`, whose `--durability` is the class: `synchronous` is read back over the same connection."""
     cx = humemdb_server.connect(url, token)
     got = SYNC_NAMES[cx.execute("PRAGMA synchronous").fetchall()[0][0]]
     if got != SYNCHRONOUS[durability]:
         raise RuntimeError(f"a HumemDB server was asked for the class {durability} and reads back synchronous={got}")
-    return SQLSession(cx)
+    return ServedSQLSession(cx)
 
 
 class KVHumemDB(KVMixin, tl.Engine):

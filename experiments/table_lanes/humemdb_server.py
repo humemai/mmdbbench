@@ -119,6 +119,13 @@ class HumemDBServed(tl.ChildServer):
 class HumemDBServedSQL(HumemDBServed):
     """For the classes on `table_engine_humemdb.HumemDBEngine`, whose connections all go through `_connect`."""
 
+    def load(self, data_dir, store):
+        """The server of the loaded file ends with the load: a run serves its own copy."""
+        try:
+            return super().load(data_dir, store)
+        finally:
+            self.close_server()
+
     def _connect(self, path):
         import humemdb
 

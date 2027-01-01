@@ -13,6 +13,8 @@ pytest.importorskip("humemdb")
 
 import cell_budget  # noqa: E402
 import client_runner  # noqa: E402
+import document_cells as dc  # noqa: E402
+import document_engines as de  # noqa: E402
 import humemdb_server  # noqa: E402
 import key_value_engines as ke  # noqa: E402
 import one_container  # noqa: E402
@@ -49,6 +51,32 @@ def test_one_server_for_the_engine_and_its_clients_and_it_stops_with_the_engine(
         first.close()
         eng.close()
     assert server.poll() == 0 and eng.server is None and eng.url is None  # a clean stop
+
+
+def test_a_whole_table_scan_goes_by_pages(in_container, tmp_path, monkeypatch):
+    monkeypatch.setattr(ke.ServedSQLSession, "PAGE", 2)
+    eng = ke.ENGINES["humemdb_server"]()
+    eng.path = str(tmp_path / "t.db")
+    session = eng.session()
+    try:
+        session.cx.execute(eng.TABLE_DDL)
+        marks = ", ".join("?" * (1 + ke.data.FIELD_COUNT))
+        keys = [f"user{i}" for i in range(5)]
+        session.cx.executemany(
+            f"INSERT INTO {ke.data.TABLE} VALUES ({marks})", [(k, *["v"] * ke.data.FIELD_COUNT) for k in keys]
+        )
+        assert [k for k, _ in session.all_rows()] == keys
+    finally:
+        session.close()
+        eng.close()
+
+
+def test_the_document_load_leaves_no_server(in_container, tmp_path):
+    work = tmp_path / "data"
+    dc.data.write_synthetic(str(work), 20, 5)
+    eng = de.ENGINES["humemdb_server"]()
+    assert eng.load(str(work), str(tmp_path / "store"))["rows"] == {"works": 20}
+    assert eng.server is None and eng.url is None
 
 
 def test_the_server_gets_the_limits_of_the_lanes():

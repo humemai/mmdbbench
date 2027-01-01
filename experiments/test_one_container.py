@@ -725,3 +725,19 @@ def test_nice_of_a_run_needs_no_program_of_the_image(tmp_path):
     at = cmd.index("surrealdb/surrealdb@sha256:0")
     assert cmd[at - 1] == sys.executable
     assert cmd[at + 1 :] == ["-c", one_container.NICE, "5", sys.executable, "cli.py"]
+
+
+def test_a_process_of_the_container_is_placed_with_or_without_the_programs(tmp_path):
+    inner = [sys.executable, "-c", "import os;print(os.nice(0), sorted(os.sched_getaffinity(0)))"]
+    cpu = min(os.sched_getaffinity(0))
+    assert one_container.placed(inner, nice=5, taskset=str(cpu), which=lambda t: t)[:4] == [
+        "nice",
+        "-n",
+        "5",
+        "taskset",
+    ]
+    cmd = one_container.placed(inner, nice=5, taskset=str(cpu), which=lambda t: None)
+    assert cmd[0] == sys.executable
+    out = subprocess.run(cmd, capture_output=True, text=True, check=True).stdout.split()
+    assert out == [str(os.nice(0) + 5), f"[{cpu}]"]
+    assert one_container.placed(inner, which=lambda t: None) == inner

@@ -14,8 +14,10 @@ import os
 from pathlib import Path
 import platform
 import re
+import shutil
 import signal
 import subprocess
+import sys
 import time
 
 import hostjob
@@ -29,7 +31,11 @@ FORWARDED = re.compile(r"^(MMDB_|HUMEMOPS_JOB$|HUMEMDB|TABLELANES_|[A-Z]*LANE[A-
 # The lane CLIs whose PostgreSQL tests run in one container. They share `table_engines.PostgresEngine`.
 KILL_TIMEOUT_S = 30
 NO_TOOLS_IMAGES = ("surrealdb/surrealdb",)  # no shell and no tools, only libraries and the server
-NICE = "import os,sys;os.nice(int(sys.argv[1]));os.execv(sys.argv[2],sys.argv[2:])"
+NICE = "import os,sys;os.nice(int(sys.argv[1]));os.execvp(sys.argv[2],sys.argv[2:])"
+AFFINITY = (
+    "import os,sys;cpus=[c for p in sys.argv[1].split(',') for a,_,b in [p.partition('-')] for c in range(int(a),int(b or a)+1)];"
+    "os.sched_setaffinity(0,cpus);os.execvp(sys.argv[2],sys.argv[2:])"
+)
 ELASTIC_CLIS = {
     "document_cli.py": "document_engines",
     "text_search_cli.py": "text_search_engines",
@@ -152,6 +158,19 @@ def linked_folders(root, depth=2):
                         following.append(e.path)
         level = following
     return list(dict.fromkeys(found))
+
+
+def placed(argv, *, nice=None, taskset=None, which=shutil.which):
+    """`argv` behind `taskset -c` and `nice -n`, as a process starts one in the test's container. Where the image has no such programs (`NO_TOOLS_IMAGES`),
+    the Python of `argv` does the same and then runs it, in the same process."""
+    for tool, value, code in (("taskset", taskset, AFFINITY), ("nice", nice, NICE)):
+        if value is None or value == "":
+            continue
+        if which(tool):
+            argv = [tool, "-c" if tool == "taskset" else "-n", str(value), *argv]
+        else:
+            argv = [sys.executable, "-c", code, str(value), *argv]
+    return argv
 
 
 def command(argv, *, image, cidfile, cpus, memory_mib, cores, python, env, rw, ro=(), labels=(), shm_bytes=None):

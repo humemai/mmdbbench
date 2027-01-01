@@ -159,7 +159,9 @@ def suite_bases(mixin, cls):
     """The bases of a suite's class (`graph_snb`, `graph_lsqb`, `graph_snb_bi`): its methods in front of the engine class. In front of the server class they go
     behind the server setup instead, so that the server's `load` is around the suite's and the server of a load ends with it."""
     if cls is GraphHumemDBServer:
-        embedded = type(f"{mixin.__name__}_{GraphHumemDB.name}", (mixin, GraphHumemDB), {"script": cls.script, "insert": cls.insert})
+        embedded = type(
+            f"{mixin.__name__}_{GraphHumemDB.name}", (mixin, GraphHumemDB), {"script": cls.script, "insert": cls.insert}
+        )
         return humemdb_server.HumemDBServedSQL, embedded
     return mixin, cls
 

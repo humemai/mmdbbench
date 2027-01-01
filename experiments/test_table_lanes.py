@@ -109,9 +109,24 @@ def test_the_registered_cells_are_the_cells_of_the_code():
     assert len(cells.OLAP) == 22 and cells.OLAP[0] == "q01"
     allc = cells.cell_list(["sqlite"], "tpch_small")
     # the check cell is the seventh write cell's twin; two cells run again with 2 and with 4 clients
-    assert len(allc) == 22 + 1 + 6 + 1 + 2 * 2
+    assert len(allc) == 22 * 4 + 1 + 6 + 1 + 2 * 2  # every query also runs at 1, 2, and 4 clients
     assert {c["durability_class"] for c in allc if c["lane"] == cells.LANE_OLAP} == {"-"}
     assert {c["durability_class"] for c in allc if c["workload"] == "update"} == {"bounded"}
+
+
+def test_a_client_of_q15_creates_a_view_of_its_own():
+    import table_clients
+
+    stmts = ["create view revenue0 (a) as select 1", "select a from revenue0", "drop view revenue0"]
+    session = table_clients.QuerySession(None, 15, stmts)
+    (view,) = session.views
+    assert view != "revenue0" and [s.replace(view, "revenue0") for s in session.stmts] == stmts
+    assert all(view in s for s in session.stmts)
+
+
+def test_a_client_count_does_not_change_which_queries_write():
+    for w, writes in (("q15.4clients", True), ("q01.4clients", False), ("q15", True)):
+        assert cells.is_write({"lane": cells.LANE_OLAP, "workload": w}) is writes
 
 
 def test_the_input_manifest_lists_the_kit_files_and_nothing_else():
@@ -1860,9 +1875,10 @@ def test_an_engine_with_no_relaxed_setting_is_flagged_stricter_and_has_one_cell(
     )
     assert not engines.DuckDBEngine.has_check_cell()
     cs = cells.cell_list(["duckdb"], "tpch_small")
-    assert {c["durability_class"] for c in cs if c["workload"].startswith("read_modify_write")} == {"bounded"} and len(
-        cs
-    ) == 22 + 5 + 3 * 2  # analytics, the other writes, and two workloads at 1, 2, and 4 clients
+    assert (
+        {c["durability_class"] for c in cs if c["workload"].startswith("read_modify_write")} == {"bounded"}
+        and len(cs) == 22 * 4 + 5 + 3 * 2
+    )  # analytics (each query also with client counts), the other writes, and two workloads at 1, 2, and 4 clients
 
 
 def test_a_class_that_cannot_be_reached_is_flagged_and_has_one_cell():

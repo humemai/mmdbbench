@@ -33,6 +33,7 @@ if HERE not in sys.path:
     sys.path.insert(0, HERE)
 
 import table_analyze as analyze  # noqa: E402
+import client_runner  # noqa: E402
 import table_cells as cells  # noqa: E402
 import table_core as core  # noqa: E402
 import table_driver as driver  # noqa: E402
@@ -438,7 +439,8 @@ def _study_cells(a):
         f = {}
         if c["lane"] == cells.LANE_OLAP:
             fp = p(a.work, f"forms_{c['backend']}.json")
-            f = json.load(open(fp)).get(c["workload"], {}) if os.path.exists(fp) else {}
+            w = client_runner.split(c["workload"])[0]  # a client count shares the form of its query
+            f = json.load(open(fp)).get(w, {}) if os.path.exists(fp) else {}
         out.append((c, f))
     return out
 

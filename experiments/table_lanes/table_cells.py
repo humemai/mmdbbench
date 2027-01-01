@@ -48,7 +48,10 @@ def cell_list(backends, scale, tpcc_warehouses=0):
     cells = []
     for b in backends:
         for w in OLAP:
-            cells.append({"backend": b, "lane": LANE_OLAP, "scale": scale, "workload": w, "durability_class": "-"})
+            one = {"backend": b, "lane": LANE_OLAP, "scale": scale, "workload": w, "durability_class": "-"}
+            cells += [one] + [
+                {**one, "workload": client_runner.with_clients(w, n)} for n in client_runner.CLIENT_COUNTS
+            ]
         for w in OLTP_READ:
             one = {"backend": b, "lane": LANE_OLTP, "scale": scale, "workload": w, "durability_class": "-"}
             cells += [{**one, "workload": client_runner.with_clients(w, n)} for n in client_runner.CLIENT_COUNTS]
@@ -190,7 +193,7 @@ def is_write(cell):
     return (
         cell["lane"] == LANE_OLTP
         and (client_runner.split(cell["workload"])[0] in OLTP_WRITE or tpcc.is_tpcc(cell["workload"]))
-    ) or (cell["lane"] == LANE_OLAP and cell["workload"] == "q15")
+    ) or (cell["lane"] == LANE_OLAP and client_runner.split(cell["workload"])[0] == "q15")
 
 
 def family(cell):
@@ -437,10 +440,13 @@ class Watchdog:
 
 
 def run_olap(eng, cell, form, queries, ref, row, cap_s=core.CAP_S, w=core.W_TIMED, on_cap=None, full=None):
-    n = int(cell["workload"][1:])
+    base = client_runner.split(cell["workload"])[0]
+    n = int(base[1:])
     row["stored_types"] = getattr(eng, "STORED_TYPES", None)
     stmts = tpch.apply_form(queries[n]["stmts"], form)
     eng.query_no = n  # an engine with a language of its own (table_native.py) runs its translation of query n
+    if client_runner.counted(cell["workload"]):
+        return run_olap_clients(eng, cell, n, stmts, ref, row, full)
 
     def one(timed=False):
         if timed:
@@ -492,6 +498,26 @@ def run_olap(eng, cell, form, queries, ref, row, cap_s=core.CAP_S, w=core.W_TIME
             **client_runner.tail_fields(times),
             "min_ms": min(times),
             "max_ms": max(times),
+        }
+    )
+    return row
+
+
+def run_olap_clients(eng, cell, n, stmts, ref, row, full=None):
+    """A TPC-H query with several clients at the same time: each one runs the query again and again for the run time, and every distinct answer is checked after
+    the clock, as the one-client cell checks each of its executions."""
+    clients = client_runner.split(cell["workload"])[1]
+    writes = n == 15  # each client creates and drops a view of its own
+    client_runner.announce(row, clients, eng.client_mode(writes))
+    mode, many = table_clients.run_query(eng, n, stmts, clients)
+    checks = [check_answer(rows, ref, n, full) for _, rows in many["warm_answers"] + many["answers"]]
+    failed = [c for c in checks if c[0] is not True]
+    ok, note = failed[0] if failed else checks[0]
+    row.update(
+        {
+            "warm_ops": many["warm_ops"],
+            "answer_rows": len((many["warm_answers"] + many["answers"])[-1][1]),
+            **client_runner.row_fields(many, mode, eng.klass == "in-process", ok, note),
         }
     )
     return row
@@ -805,8 +831,9 @@ def execute(
     def body(row, on_cap):
         if cell["lane"] == LANE_OLAP:
             row["exec_t0"] = time.time()
-            n = int(cell["workload"][1:])
-            f = forms.get(cell["workload"], {})
+            base = client_runner.split(cell["workload"])[0]
+            n = int(base[1:])
+            f = forms.get(base, {})
             if not f.get("form"):
                 row.update(
                     {

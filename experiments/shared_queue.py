@@ -179,12 +179,15 @@ class QueueConfig:
 _CLIENTS = re.compile(r"\.\d+clients(?=@|~|$)")  # the client count in a cell's key, in front of its class and of `~aa`
 
 
+_CONTROL = re.compile(r"[~@]aa$")  # an A/A copy: `~aa` in the table lanes, `@aa` in the vector lane
+
+
 def client_group(cell, cells):
     """The cells of `cells` that are `cell`'s test (same database, same test) at any client count, its A/A copies and itself included; [] for a cell
     whose key names no client count. One test has the same total CPU and memory at every client count (docs/decisions.md, #1065)."""
 
     def test(c):
-        return _CLIENTS.sub("", c.removesuffix("~aa"))
+        return _CLIENTS.sub("", _CONTROL.sub("", c))
 
     if not _CLIENTS.search(cell):
         return []
@@ -195,7 +198,7 @@ def share_max(values, exclude=()):
     """{cell: figure} with every client count of one test at the largest figure among them. A count left out of the pass (`exclude`, which takes its A/A
     copy with it) lends none."""
     left_out = set(exclude)
-    eligible = [c for c in values if c not in left_out and c.removesuffix("~aa") not in left_out]
+    eligible = [c for c in values if c not in left_out and _CONTROL.sub("", c) not in left_out]
     return {c: max((values[o] for o in client_group(c, eligible)), default=values[c]) for c in values}
 
 

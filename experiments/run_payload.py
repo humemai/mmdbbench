@@ -348,9 +348,10 @@ def figure_stats(lane, cid, cell):
             stats[high] = {"median": value["max"]}
     tail = cell.get("tail")  # a timed client cell: its latency is no metric of the verdict
     if tail and stats:
-        latency = tail.get("median_ms")
+        key = "p50_ms" if "p50_ms" in tail else "median_ms"  # the vector lane names its median p50
+        latency = tail.get(key)
         if latency:
-            median, low, high = column_names("median_ms")
+            median, low, high = column_names(key)
             stats[median] = {**median_stat(latency), "n": cell.get("n")}
             stats[low] = {"median": latency["min"]}
             stats[high] = {"median": latency["max"]}
@@ -1196,7 +1197,7 @@ def vector_tables(verdict, versions, source, *, scale="small", legacy=False):
         if any(schedule.cell_id(name, d) in found for d in with_changes)
     }
     main_columns = [name for key in VECTOR_METRICS for name in column_names(key)]
-    main_columns += [COLD_COLUMN, RECALL_MIN, RECALL_MEDIAN]
+    main_columns += [P95_COLUMN, P99_COLUMN, OPS_COLUMN, COLD_COLUMN, RECALL_MIN, RECALL_MEDIAN]
     change_columns = [
         column
         for s in CHANGE_SPEEDS
@@ -1239,6 +1240,8 @@ def vector_tables(verdict, versions, source, *, scale="small", legacy=False):
                         if column != COLD_COLUMN or column in stats:
                             stats[column] = {"text": speed_word}
                 e = entry(label, name, deployment, cid, versions, group, stats, row_label=row_label)
+                if cell.get("tail"):  # a timed client cell: no database is best by its latency
+                    e["not_ranked"] = {col: "latency" for col in column_names("p50_ms")}
                 e["runs"] = runs_stat(cell)
                 return e, word
 

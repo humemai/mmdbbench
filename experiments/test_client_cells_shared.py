@@ -17,6 +17,7 @@ import shared_queue as sq  # noqa: E402
 import table_analyze as analyze  # noqa: E402
 import table_core as core  # noqa: E402
 import table_driver as driver  # noqa: E402
+from vector_lane import schedule, verdict  # noqa: E402
 
 
 class _Slow:
@@ -101,3 +102,19 @@ def test_every_client_count_of_a_test_is_booked_with_the_largest_peak():
     assert sq.share_max({ids[0]: 10, ids[2]: 90, copy: 90}, exclude=[ids[2]])[ids[0]] == 10
     assert sq.client_group("sqlite/table/s/q@-", cells) == []
     assert sq.client_group(f"table|{ids[1]}", [f"table|{c}" for c in cells]) == [f"table|{c}" for c in cells[:4]]
+
+
+def test_the_vector_client_cells_follow_the_same_rules():
+    def row(ms):
+        return {"clients": 2, "p50_ms": ms, "p95_ms": 2 * ms, "p99_ms": None, "ops": 500, "qps": 100.0, "recall10": 0.99, "outcome": "reached"}
+
+    rows = [row(ms) for ms in (1.0, 2.0, 4.0)]
+    assert len({verdict.run_figure(r) for r in rows}) == 1
+    cell = verdict.cell_figure(rows)
+    assert "p50_ms" not in cell and cell["index_sd"] == 0
+    stats = rp.figure_stats("vector", "c", cell)
+    assert stats[rp.column_names("p50_ms")[0]]["median"] == 2.0 and stats[rp.P95_COLUMN]["median"] == 4.0
+    assert stats[rp.P99_COLUMN] == {"text": "under 1,000 operations"} and stats[rp.OPS_COLUMN]["median"] == 500
+    cells = [schedule.cell_id("sqlite", client_runner.with_clients("sift", n)) for n in (1, 2)]
+    copy = cells[0] + schedule.CONTROL_SUFFIX
+    assert sq.share_max({cells[0]: 1, cells[1]: 3, copy: 1}) == dict.fromkeys([*cells, copy], 3)

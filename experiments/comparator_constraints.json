@@ -149,6 +149,14 @@
       "decided_by": "humemai/mmdbbench#796 (2026-12-18): both must run the same SQLite version in every lane"
     },
     {
+      "backend": "HumemDB in the LDBC SNB graph suites (HUMEMDB_SNB_VERSION in humemdb.env)",
+      "pinned": "0.11.0",
+      "latest_release": "0.12.0 (2027-01-01)",
+      "reason": "0.12.0 removed CREATE PROPERTY GRAPH, and no other mapping of 0.12.0 that Python or the server can declare gives a node two labels (Post is also Message), which the SNB schema needs. Every other lane runs the latest release",
+      "date": "2027-01-01",
+      "decided_by": "humemai/mmdbbench#1301"
+    },
+    {
       "backend": "SurrealDB server (surrealdb_graph_server, _tpc_server, _e2_server)",
       "pinned": "v4.1.5",
       "latest_release": "4.1.6 (a Docker Hub tag pushed 2026-12-30; no changelog page, not named on surrealdb.com/releases, no GitHub tag)",

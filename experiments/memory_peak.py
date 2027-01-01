@@ -200,7 +200,7 @@ def container_java_oom(name, run=None):
     limit of time: the watchdog asks this before it stops a run."""
     try:
         p = (run or subprocess.run)(
-            ["docker", "logs", "--tail", "20000", name], capture_output=True, text=True, errors="replace", timeout=60
+            ["docker", "logs", "--tail", "20000", name], capture_output=True, text=True, errors="replace", timeout=10
         )
     except (OSError, subprocess.SubprocessError):
         return False

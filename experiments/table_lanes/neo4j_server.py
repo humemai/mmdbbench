@@ -96,6 +96,8 @@ class Neo4jServer(mongo_server.MongoServer):
             handle, self.server_log = tempfile.mkstemp(prefix="neo4j-", suffix=".log")  # the container's own /tmp
             os.close(handle)
             memory_peak.watch_java_log(self.server_log)
+            # a request that failed may be logged here only
+            memory_peak.watch_java_log(os.path.join(environment["NEO4J_HOME"], "logs", "debug.log"))
         mongo_server.wait_port_free(PORT)  # a server ended with its forked child may still hold it
         with open(self.server_log, "ab") as log:
             self.server = subprocess.Popen(

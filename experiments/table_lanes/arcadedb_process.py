@@ -25,7 +25,9 @@ import surreal_server
 
 PORT = 2480  # the server takes the next free one of 2480 to 2489, so a start waits for this one
 START_S = 600
-HOME = "/" + "/".join(("home", "arcadedb"))  # the image's own folder (in parts: the repository test refuses a literal home path)
+HOME = "/" + "/".join(
+    ("home", "arcadedb")
+)  # the image's own folder (in parts: the repository test refuses a literal home path)
 apparent_bytes = surreal_server.apparent_bytes
 
 
@@ -66,7 +68,9 @@ class ArcadeChild(tl.ChildServer):
     run folder)."""
 
     DATA_DIR = "arcadedata"
-    STOP_S = 120  # the wait of a run's clean stop before the kill, as the `docker stop -t` of the server's container was
+    STOP_S = (
+        120  # the wait of a run's clean stop before the kill, as the `docker stop -t` of the server's container was
+    )
     server_log = server_root = None
     opts = ""  # the `java_opts` of the last start, for the row
     _running = None  # the engine of this process whose server holds the port

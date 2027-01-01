@@ -685,9 +685,7 @@ def test_the_native_server_runs_the_native_image_and_takes_the_class_as_command_
     server, _, _ = cls.child("strict", 4)
     argv, env = arcadedb_process.launch_line(server.ARCADEDB_BUILD, server.java_opts(), "/w/data", "/tmp/root")
     assert cls.IMAGE == ab.image("native") and server.ARCADEDB_BUILD == "native" and "JAVA_OPTS" not in env
-    assert (
-        "-Darcadedb.txWalFlush=1" in argv and "-Xmx2g" in argv and not any(t.startswith("-XX:") for t in argv)
-    )
+    assert "-Darcadedb.txWalFlush=1" in argv and "-Xmx2g" in argv and not any(t.startswith("-XX:") for t in argv)
     jvm, _, _ = le.ENGINES["arcadedb"].child("bounded", 4)
     argv, env = arcadedb_process.launch_line("jvm", jvm.java_opts(), "/w/data", "/tmp/root")
     assert len(argv) == 1 and "-Darcadedb.txWalFlush=0" in env["JAVA_OPTS"]

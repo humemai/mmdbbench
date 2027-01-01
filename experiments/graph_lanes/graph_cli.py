@@ -325,6 +325,23 @@ def cmd_readback(a):
         lock.close()
 
 
+SMOKE_LOCK_ENV = "MMDB_SMOKE_HOLDS_LOCK"  # the lock a smoke holds, told to its step in another container
+
+
+def _lock_mount(a):
+    """The lock file of the work folder, which sits beside it, for a step that runs in a container (`core.STEP_FILES`). A symlink there is refused before the
+    container starts, as `_lock` refuses it: inside, the step would lock a file of its own."""
+    path = _lock_path(a.work)
+    try:
+        os.close(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW, 0o666))
+    except OSError as e:
+        raise SystemExit(f"cannot use the lock file {path}: {e}") from None
+    return path
+
+
+core.STEP_FILES.append(_lock_mount)
+
+
 def cmd_qualify(a, held_lock=None):
     """Qualify under the cap of one execution. The work runs in a child process (`_qualify_once`): a form that passes the cap is written as `over cap` and
     ends the child (an embedded engine's query runs on the calling thread and cannot be stopped), and the loop starts a new child, which reopens the engine
@@ -333,6 +350,7 @@ def cmd_qualify(a, held_lock=None):
     if core.load_over_cap_for_qualify(a.work, a.backend):
         print(a.backend, "load over cap: no queries to check")
         return 0
+    held_lock = held_lock or (os.environ.get(SMOKE_LOCK_ENV) == _lock_path(a.work) or None)
     try:
         lock = held_lock or _lock(a.work)
     except BlockingIOError:
@@ -585,7 +603,9 @@ def _resources_path(a):
 
 def _gone(kind, name):
     """True only when docker lists no object of this exact name and exits 0 (the adapters' `close` ignores a failed removal, so the parent checks). A non-zero
-    exit (docker unreachable) is unknown, which counts as present."""
+    exit (docker unreachable) is unknown, which counts as present. The data of a server in the test's container is a folder, named by its path."""
+    if os.path.isabs(name):
+        return not os.path.exists(name)
     fmt = "{{.Names}}" if kind == "container" else "{{.Name}}"
     cmd = [
         "docker",
@@ -609,6 +629,11 @@ def _release_killed(a):
     if not os.path.exists(rpath):
         return
     names = read_json(rpath)
+    run = names.get("run_vol")  # a folder, for a server in the test's container: `close` removes it
+    if run and os.path.isabs(run) and not os.path.realpath(run).startswith(os.path.realpath(p(a.work, "run")) + os.sep):
+        raise RuntimeError(
+            f"{a.backend}: the record {rpath} names a run folder outside this work folder ({run}): nothing was removed"
+        )
     eng = make_engine(a.backend, a)
     for k, v in names.items():
         setattr(eng, k, v)
@@ -1091,11 +1116,16 @@ def _smoke(a, lock):
         sub.backend = b
         rc = 0
         try:
-            rc = _load_in_child(sub)
+            rc = core.smoke_step(parser(), sub, "load", lambda: _load_in_child(sub))
             if rc:  # a failed or crashed load: the qualify would run on a missing or partial store
                 print(f"{b}: load stopped with code {rc}")
                 return 1
-            rc = cmd_qualify(sub, held_lock=lock)
+            # A database in one container qualifies in that container, which is told that this smoke holds the lock
+            os.environ[SMOKE_LOCK_ENV] = _lock_path(sub.work)
+            try:
+                rc = core.smoke_step(parser(), sub, "qualify", lambda: cmd_qualify(sub, held_lock=lock))
+            finally:
+                del os.environ[SMOKE_LOCK_ENV]
         except Exception as e:  # a failed prerequisite: the solo pass would run on missing forms
             smoke_check.note(errors, f"{b}: qualify stopped: {type(e).__name__}: {str(e)[:300]}")
             return 1

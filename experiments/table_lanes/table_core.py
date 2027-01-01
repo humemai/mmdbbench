@@ -617,6 +617,10 @@ def _exit_code(code):
     return code if code >= 0 else 128 - code  # a shell's 128 + signal
 
 
+# Files beside the work folder that a lane's step writes: each function takes the command's arguments and gives a path, or None.
+STEP_FILES = []
+
+
 def _step_container(a, limit, image, cidfile, argv):
     """The command and environment of a step as the one container of its test (`one_container`)."""
     import table_engines as engines
@@ -637,7 +641,7 @@ def _step_container(a, limit, image, cidfile, argv):
         memory_mib=limit,
         python=sys.executable,
         env=env,
-        rw=[a.work],
+        rw=[a.work, *(f for f in (fn(a) for fn in STEP_FILES) if f)],
         ro=ro,
         labels=(engines.LABEL, engines.RUN_LABEL),
         shm_bytes=engines.PG_TABLE_SHM_BYTES,

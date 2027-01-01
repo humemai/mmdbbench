@@ -2,12 +2,14 @@
 
 import argparse
 import csv
+import glob
 import importlib
 import json
 import os
 import platform
 import shlex
 import signal
+import socket
 import subprocess
 import sys
 import time
@@ -259,7 +261,7 @@ def test_a_smoke_step_of_postgresql_runs_the_lane_command_in_the_container(monke
 @pytest.mark.parametrize("cli", one_container.POSTGRES_CLIS)
 def test_postgresql_has_moved_in_the_lanes_that_share_its_class(cli):
     assert one_container.image_for("/x/" + cli, "postgresql") == table_engines.PG_IMAGE
-    assert one_container.image_for("/x/" + cli, "mongodb") is None
+    assert one_container.image_for("/x/vector_cli.py", "mongodb") is None
 
 
 def test_another_lane_keeps_its_own_launch():
@@ -281,8 +283,8 @@ def test_a_volume_of_an_earlier_harness_is_refused(tmp_path):
 def test_a_test_in_one_container_is_charged_once():
     import table_driver
 
-    ctx = {"served_backends": ["postgresql", "mongodb"]}
-    cells = {"a": {"backend": "postgresql"}, "b": {"backend": "mongodb"}}
+    ctx = {"served_backends": ["postgresql", "arangodb"]}
+    cells = {"a": {"backend": "postgresql"}, "b": {"backend": "arangodb"}}
     assert table_driver.queue_weights(ctx, cells) == {"b": 2}
 
 
@@ -615,3 +617,62 @@ def test_the_sync_check_of_a_served_engine_needs_no_container(monkeypatch):
     monkeypatch.setattr(core, "write_step_record", lambda a, rc: None)
     a = argparse.Namespace(cmd="sync-check", backend="redis", mem_gb=2, f=lambda ns: 7)
     assert core.run_step(a) == 7
+
+
+def test_a_server_that_does_not_stop_is_killed_with_what_it_started(tmp_path):
+    pidfile = tmp_path / "child"
+    script = f"trap '' TERM; sleep 60 & echo $! > {pidfile}; wait"
+    server = subprocess.Popen(["bash", "-c", script])
+    deadline = time.time() + 10
+    while not (pidfile.exists() and pidfile.read_text().strip()):
+        assert time.time() < deadline
+        time.sleep(0.01)
+    child = int(pidfile.read_text())
+    assert one_container.stop_server(server, timeout=0.2) is False
+    assert server.poll() is not None
+    assert (one_container._stat(child) or ("Z",))[0] in "ZX"
+
+
+def test_the_port_wait_returns_when_nothing_listens_and_says_so_when_something_does():
+    import table_engines  # noqa: F401  (before `mongo_server`: its MongoDB class imports that module)
+    import mongo_server
+
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        s.listen()
+        port = s.getsockname()[1]
+        with pytest.raises(RuntimeError, match="still taken"):
+            mongo_server.wait_port_free(port, seconds=0.2)
+    mongo_server.wait_port_free(port, seconds=0.2)
+
+
+@pytest.mark.parametrize("cli", one_container.MONGO_CLIS)
+def test_every_lane_that_runs_mongodb_runs_it_in_the_one_container(cli, monkeypatch):
+    registry = one_container.MONGO_CLIS[cli]
+    (found,) = glob.glob(os.path.join(HERE, "*", registry + ".py"))
+    monkeypatch.syspath_prepend(os.path.join(HERE, "table_lanes"))
+    monkeypatch.syspath_prepend(os.path.dirname(found))
+    module = importlib.import_module(registry)
+    names = [n for n in one_container.MONGO_BACKENDS if getattr(module.ENGINES.get(n), "IMAGE", None)]
+    assert names
+    for name in names:
+        assert one_container.image_for(f"/x/{cli}", name) == module.ENGINES[name].IMAGE
+
+
+def test_mongod_gets_the_memory_defaults_of_a_server_under_the_tests_own_limit():
+    """The values that `getParameter` gave for mongod 9.0.9 in a container with a cgroup namespace of its own, at these limits."""
+    import table_engines  # noqa: F401  (before `mongo_server`: its MongoDB class imports that module)
+    import mongo_server
+
+    for mib, sort_bytes, cpu_cache in (
+        (1024, 2**30, 2**24),
+        (2048, 2**30, 2**25),
+        (8192, 1717986918, 2**26),
+        (24576, 5153960755, 2**26),
+    ):
+        got = mongo_server.memory_params(mib, 65536)
+        assert got["internalQueryMaxMemoryUsageBytesPerOperation"] == sort_bytes
+        assert got["tcmallocMaxPerCPUCacheSize"] == cpu_cache
+    got = mongo_server.memory_params(2048, 65536)
+    assert got["planCacheSize"] == "102.4MB" and got["spillWiredTigerCacheSizeMaxMB"] == 100
+    assert got["queryMemoryLoadSheddingHighMarkPercent"] == 3 and got["maxIteratorsMemoryUsagePercentage"] == 0.003125

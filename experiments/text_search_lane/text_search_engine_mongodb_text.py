@@ -1,8 +1,8 @@
 """MongoDB `$text` in the text-search lane: the engine class `TextMongoText` (backend `mongodb_text`; registered by `text_search_engines.py`, which imports this file at its end).
 
 What runs
-  mongod 9.0.9 from the table lanes' pinned image (`table_engine_mongodb.MONGO_IMAGE`, a single-node replica set since #547), one container per run on a copy of the loaded volume, `--cpuset-cpus` and `--memory` of the
-  cell, client `pymongo`. One collection `docs` in the database `text`: `id`, `share` and the indexed text. The `$text` operator ranks by its own `textScore`, which is not BM25 (the design shows this
+  mongod 9.0.9 from the table lanes' pinned image (`table_engine_mongodb.MONGO_IMAGE`, a single-node replica set since #547), a child of the driver in the test's one container (`mongo_server`, #1112), one per run on a copy of the loaded data directory,
+  client `pymongo`. One collection `docs` in the database `text`: `id`, `share` and the indexed text. The `$text` operator ranks by its own `textScore`, which is not BM25 (the design shows this
   arm as `not BM25`, never in a comparison of equal settings); the lane never compares scores or order, only the sets and counts, and those are checked.
 
 Configurations (design 3.7)
@@ -24,10 +24,7 @@ Durability (design 3.0 and 6.6): `bounded` is write concern `{w: 1, j: false}` w
 
 import json
 import os
-import shutil
-import subprocess
 import time
-import uuid
 
 import text_search_engines as te  # noqa: E402
 import memory_peak  # noqa: E402
@@ -42,7 +39,7 @@ COLL = "docs"
 DOC = "https://www.mongodb.com/docs/manual/reference/operator/query/text/"
 
 
-class TextMongoText(te.TextMixin, tl.Engine):
+class TextMongoText(te.TextMixin, tm.mongo_server.MongoServer, tl.Engine):
     name = "mongodb_text"
     klass = "served"
     DESIGN_ROW = "mongodb"
@@ -50,7 +47,7 @@ class TextMongoText(te.TextMixin, tl.Engine):
     CLASS_SETTINGS = tm.MongoEngine.CLASS_SETTINGS
     REPLSET = (
         tm.MongoEngine.REPLSET
-    )  # `tm.MongoEngine._start` (called from `_up`) starts a one-member replica set and reads these two from `self`
+    )  # `tm.MongoEngine._start` (called from `_up`) starts a one-member replica set and reads it from `self`
     _initiate = tm.MongoEngine._initiate
     ANALYZER = {
         "aligned": {
@@ -71,21 +68,13 @@ class TextMongoText(te.TextMixin, tl.Engine):
     def __init__(self, cpus="0-5", mem_gb=6, durability=bc.DEFAULT_CLASS, config="aligned", dataset="nq"):
         super().__init__(cpus, mem_gb, durability)
         self.config, self.dataset = config, dataset
-        self.cl = self.db = self.coll = self.cname = self.run_vol = self.golden_vol = self.store_dir = None
+        self.cl = self.db = self.coll = self.run_vol = self.golden_vol = self.store_dir = None
         self._loaded = False
 
     @classmethod
     def unavailable_reason(cls):
-        import importlib.util
+        return tm.mongo_server.unavailable_reason(cls.IMAGE)
 
-        if importlib.util.find_spec("pymongo") is None:
-            return "the pymongo package is not installed in this environment"
-        if not shutil.which("docker"):
-            return "docker is not available"
-        r = subprocess.run(["docker", "image", "inspect", cls.IMAGE], capture_output=True, text=True)
-        return None if r.returncode == 0 else f"the image {cls.IMAGE} is not present (docker pull it)"
-
-    # -- container
     def _up(self, volume):
         tm.MongoEngine._start(self, volume)
         self.db = self.cl[DBNAME]
@@ -107,23 +96,14 @@ class TextMongoText(te.TextMixin, tl.Engine):
     def client_close(self):
         self.cl.close()
 
-    def _stop(self):
-        tl._sh("docker", "stop", "-t", "300", self.cname, check=False)
-        tl.remove_container(self.cname, check=False)
-
     def open(self, store, run_dir, writable):
         if self.fresh:
             os.makedirs(run_dir, exist_ok=True)
             self.store_dir = run_dir
-            self.golden_vol = f"tx_mongo_golden_{uuid.uuid4().hex[:8]}"
-            tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, self.golden_vol)
+            self.golden_vol = self.new_golden(run_dir, "tx_mongo_golden")
             self._up(self.golden_vol)
             return
-        vol = json.load(open(os.path.join(store, "store.json")))["volume"]
-        self.run_vol = f"tx_mongo_run_{uuid.uuid4().hex[:10]}"
-        tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, self.run_vol)
-        r = tl.copy_volume(vol, self.run_vol, self.IMAGE, self.mem_gb)
-        self.clone_checked(r)
+        self.run_vol = self.clone_store(store, run_dir)
         self._up(self.run_vol)
 
     def close(self):
@@ -131,19 +111,14 @@ class TextMongoText(te.TextMixin, tl.Engine):
             if self.fresh and self._loaded and self.cl is not None:
                 self.cl.close()
                 self.cl = None
-                self._stop()
-                with open(os.path.join(self.store_dir, "store.json"), "w") as fh:
-                    json.dump({"volume": self.golden_vol, "image": self.IMAGE}, fh)
+                self.stop_server()
+                self.save_store(self.store_dir, self.golden_vol, self.IMAGE)
                 self._loaded = False
             if self.cl is not None:
                 self.cl.close()
         finally:
             self.cl = self.db = self.coll = self.cx = None
-            if self.cname:
-                tl.remove_container(self.cname, check=False)
-            if self.run_vol:
-                tl._sh("docker", "volume", "rm", "-f", self.run_vol, check=False)
-                self.run_vol = None
+            self.close_server()
 
     run_stats_container = tl.PostgresEngine.run_stats
 
@@ -207,7 +182,7 @@ class TextMongoText(te.TextMixin, tl.Engine):
                 for r in self.with_tokens(rows[i : i + 5000]):
                     fh.write(json.dumps(r, separators=(",", ":")) + "\n")
         memory_peak.stage("data")
-        mb.import_files(self.cname, DBNAME, {COLL: path}, self.cpus, False)
+        mb.import_files(DBNAME, {COLL: path}, self.cpus, False)
         t1 = time.perf_counter()
         memory_peak.stage("index")
         self._create_index()

@@ -1348,7 +1348,7 @@ MONGO_IMAGE = os.environ.get(
 
 
 class MongoLife(ServedLife):
-    """MongoDB in a container as a single-node replica set (a multi-document transaction needs one, and one write transaction here is one: the record, its index entries and the
+    """MongoDB in the test's container as a single-node replica set (a multi-document transaction needs one, and one write transaction here is one: the record, its index entries and the
     ledger move commit together). `bounded` is write concern `{w: 1, j: false}` with `--journalCommitInterval 100` (the window of 6.6 is 100 ms), `strict` is `{w: 1, j: true}`;
     the write concern of the commit is that of the collection handle and the interval is read back from the server (`getParameter`). One collection `cases` with indexes on the court and
     the date (the `_id` index is the key), one `ledger`. The vector part is `does not apply` here (`mongot`, which the vector lane builds, is not in this class yet)."""
@@ -1373,33 +1373,33 @@ class MongoLife(ServedLife):
     }
 
     @classmethod
-    def container(cls, durability, mem_gb):
+    def child(cls, durability, mem_gb):
+        """The server of the lanes (`mongo_server`): a one-member replica set in the test's container, the same settings at both classes."""
         require_class(durability)
+        if os.path.join(EXPERIMENTS, "table_lanes") not in sys.path:
+            sys.path.insert(0, os.path.join(EXPERIMENTS, "table_lanes"))
+        import table_engines  # noqa: F401  (before `mongo_server`: its MongoDB class imports that module)
+        import mongo_server
+
+        server = mongo_server.MongoServer()
+        server.mem_gb = mem_gb or 2
         cache = max(
-            0.25, round(0.5 * ((mem_gb or 2) - 1), 3)
+            0.25, round(0.5 * (server.mem_gb - 1), 3)
         )  # the vendor's default proportion of the budget, as in the document lanes
-        return {
-            "image": cls.IMAGE,
-            "port": 27017,
-            "mount": "/data/db",
-            "env": {},
-            "host_user": True,
-            "extra": ["--tmpfs", "/data/configdb"],
-            "args": [
-                "mongod",
-                "--replSet",
-                "rs0",
-                "--bind_ip_all",
-                "--nounixsocket",
-                "--wiredTigerCacheSizeGB",
-                str(cache),
-                "--journalCommitInterval",
-                str(cls.JOURNAL_MS),
-                "--oplogSize",
-                "128",
-                *time_limits.MONGO_SERVER_ARGS,
-            ],
-        }
+        args = [
+            "--replSet",
+            "rs0",
+            "--bind_ip_all",
+            "--nounixsocket",
+            "--wiredTigerCacheSizeGB",
+            str(cache),
+            "--journalCommitInterval",
+            str(cls.JOURNAL_MS),
+            "--oplogSize",
+            "128",
+            *time_limits.MONGO_SERVER_ARGS,
+        ]
+        return server, lambda data: server._launch(data, args), mongo_server.PORT
 
     @classmethod
     def expected_settings(cls, durability=DEFAULT_CLASS):

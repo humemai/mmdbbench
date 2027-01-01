@@ -1,5 +1,5 @@
 """The documented bulk loader of MongoDB for the lane classes that store their data in collections: `mongoimport` (the database tools shipped in the pinned image) fed with
-newline-delimited Extended JSON on its standard input through `docker exec -i`. Shared by the time-series and graph lane classes (humemai/mmdbbench#333, #330)."""
+newline-delimited Extended JSON on its standard input. The tool runs beside the server, in the test's one container (#1112). Shared by the time-series and graph lane classes (humemai/mmdbbench#333, #330)."""
 
 import subprocess
 import hostjob
@@ -16,7 +16,7 @@ def write_concern(strict):
     return "{w: 1, j: %s}" % ("true" if strict else "false")
 
 
-def import_files(cname, db, files, cpus, strict, auth=()):
+def import_files(db, files, cpus, strict, auth=()):
     """`files` is {collection: path of an NDJSON file}. One `mongoimport` process per collection runs at once; raises with the tail of the tool's output when one fails. `auth` is extra arguments of the tool (the user, password and `--authenticationDatabase` of a server with access control)."""
     procs = {}
     handles = []
@@ -26,10 +26,6 @@ def import_files(cname, db, files, cpus, strict, auth=()):
             handles.append(fh)
             procs[coll] = subprocess.Popen(
                 [
-                    "docker",
-                    "exec",
-                    "-i",
-                    cname,
                     "mongoimport",
                     "--db",
                     db,

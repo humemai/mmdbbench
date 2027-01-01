@@ -3,8 +3,8 @@ It is a subclass of the `$text` class (`text_search_engine_mongodb_text.py`): th
 instead of a text index. MongoDB `$text` and Search are one server and one row of design 6.6.
 
 What runs
-  `dbbench:mongo-search` (`Dockerfile.mongosearch`, mongod 9.0.9 and mongot 1.80.0 by digest) with access control on, one container per run on clones of the two volumes of the loaded store
-  (`/data/db` and `/mongot-state`, `mongo_search_common.py`), `--cpuset-cpus` and `--memory` of the cell, client `pymongo`. A search index is built by `mongot` out of band from the oplog: the index
+  `dbbench:mongo-search` (`Dockerfile.mongosearch`, mongod 9.0.9 and mongot 1.80.0 by digest) with access control on, both processes children of the driver in the test's one container, per run on a
+  copy of the loaded store's directory (`db` and `state`, `mongo_search_common.py`), client `pymongo`. A search index is built by `mongot` out of band from the oplog: the index
   build of the load is the wait until the index is READY and queryable, and a write is searchable after `mongot` has applied it (T09 measures that; `settle` waits for it outside the clock).
 
 Configurations (design 3.7)
@@ -32,7 +32,6 @@ import time
 import text_search_engines as te  # noqa: E402
 import memory_peak  # noqa: E402
 import text_search_data as data  # noqa: E402
-import table_engines as tl  # noqa: E402
 import mongo_bulk as mb  # noqa: E402
 import mongo_search_common as msc  # noqa: E402
 import text_search_engine_mongodb_text as mt  # noqa: E402
@@ -51,7 +50,7 @@ ALIGNED_ANALYZER = {
 }
 
 
-class TextMongoSearch(mt.TextMongoText):
+class TextMongoSearch(msc.MongoSearchServer, mt.TextMongoText):
     name = "mongodb_search"
     VECTOR_TARGET = 0.95  # `$vectorSearch` is approximate: set at the load to a recall of 0.95 at the depth of T08 (`te.TextMixin.calibrate_vectors`)
     klass = "served"
@@ -79,10 +78,9 @@ class TextMongoSearch(mt.TextMongoText):
     def unavailable_reason(cls):
         return msc.unavailable_reason()
 
-    # -- container: two volumes, access control on
-    def _up(self, vols):
-        msc.start(self, vols, "tx-mongosearch")
-        self.vols = vols
+    # -- server: access control on
+    def _up(self, data):
+        self.start_search(data)
         self.db = self.cl[DBNAME]
         from pymongo import WriteConcern
 
@@ -101,39 +99,31 @@ class TextMongoSearch(mt.TextMongoText):
         self.db = self.cl[DBNAME]
         self.coll = self.db.get_collection(COLL, write_concern=WriteConcern(w=1, j=(self.durability == bc.STRICT)))
 
-    def _stop(self):
-        msc.stop(self)
-
     def open(self, store, run_dir, writable):
         import os
 
         if self.fresh:
             os.makedirs(run_dir, exist_ok=True)
             self.store_dir = run_dir
-            self.golden = msc.new_volumes("tx_mongosearch_golden")
+            self.golden = self.new_golden(run_dir, "tx_mongosearch_golden")
             self._up(self.golden)
             return
-        self.run_vols = msc.clone_volumes(os.path.join(store, "store.json"), "tx_mongosearch_run", self.mem_gb)
-        self._up(self.run_vols)
+        self.run_vol = self.clone_store(store, run_dir)
+        self._up(self.run_vol)
 
     def close(self):
         try:
             if self.fresh and self._loaded and self.cl is not None:
                 self.cl.close()
                 self.cl = None
-                self._stop()
-                with open(os.path.join(self.store_dir, "store.json"), "w") as fh:
-                    json.dump({**self.golden, "image": self.IMAGE}, fh)
+                self.stop_server()
+                self.save_store(self.store_dir, self.golden, self.IMAGE)
                 self._loaded = False
             if self.cl is not None:
                 self.cl.close()
         finally:
             self.cl = self.db = self.coll = self.cx = None
-            if self.cname:
-                tl.remove_container(self.cname, check=False)
-            if getattr(self, "run_vols", None):
-                msc.remove_volumes(self.run_vols)
-                self.run_vols = None
+            self.close_server()
 
     def version(self):
         return f"mongodb {self.cl.server_info()['version']} + mongot {msc.mongot_version(self.cl)} image {self.IMAGE}"
@@ -184,7 +174,6 @@ class TextMongoSearch(mt.TextMongoText):
         memory_peak.stage("data")
         t0 = time.perf_counter()
         mb.import_files(
-            self.cname,
             DBNAME,
             {COLL: path},
             self.cpus,

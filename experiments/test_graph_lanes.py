@@ -435,6 +435,20 @@ def test_a_resource_record_is_deleted_only_when_the_removal_is_confirmed(root, t
     assert not os.path.exists(rpath)
 
 
+def test_a_resource_record_never_removes_a_folder_outside_its_own_work_folder(root, tmp_path, lanes, monkeypatch):
+    work = str(tmp_path / "study")
+    a = args(root, work)
+    os.makedirs(work)
+    other = tmp_path / "elsewhere" / "run" / "data"  # the record of a copied work folder names the original's run
+    other.mkdir(parents=True)
+    rpath = graph_cli._resources_path(a)
+    json.dump({"run_vol": str(other)}, open(rpath, "w"))
+    monkeypatch.setattr(graph_cli, "make_engine", lambda *_: pytest.fail("the record was used"))
+    with pytest.raises(RuntimeError, match="outside this work folder"):
+        graph_cli._release_killed(a)
+    assert other.is_dir() and os.path.exists(rpath)
+
+
 def test_gone_needs_a_clean_listing_without_the_exact_name(monkeypatch):
     import subprocess
 

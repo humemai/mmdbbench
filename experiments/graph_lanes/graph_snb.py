@@ -28,7 +28,6 @@ import statistics
 import sys
 import tempfile
 import time
-import uuid
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 for p_ in (HERE, os.path.dirname(HERE), os.path.join(os.path.dirname(HERE), "table_lanes")):
@@ -1206,21 +1205,19 @@ class SnbMongo(_Own):
         tmp = os.path.join(store, "ndjson")
         shutil.rmtree(tmp, ignore_errors=True)
         os.makedirs(tmp)
-        tl = mongo.tl
-        vol = f"gl_mongo_golden_{uuid.uuid4().hex[:8]}"
+        golden = self.new_golden(store, "gl_mongo_golden")
         ok = False
         try:
             t_prepare = time.time()
             files = self._write_ndjson(data_dir, tmp)
             prepare_s = time.time() - t_prepare  # the to-one fields joined to their documents, outside `build_s`
-            tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, vol)
             t_start = time.time()
-            self._up(vol)
+            self._up(golden)
             container_start_s = time.time() - t_start
             t0 = time.time()
             memory_peak.stage("data")
             version = self.cl.server_info()["version"]
-            mongo.mb.import_files(self.cname, mongo.DBNAME, files, self.cpus, False)
+            mongo.mb.import_files(mongo.DBNAME, files, self.cpus, False)
             memory_peak.stage("index")
             for coll, keys, opts in self.indexes():
                 self.db[coll].create_index([(k, 1) for k in keys], **opts)
@@ -1231,16 +1228,14 @@ class SnbMongo(_Own):
             check_counts("mongodb load", counts, manifest_counts(data_dir))
             self.cl.close()
             self.cl = self.db = None
-            self._stop()
+            self.stop_server()
             ok = True
-        finally:  # a failed load must not leave its container or its volume behind
+        finally:  # a failed load must not leave its server or its data directory behind
             shutil.rmtree(tmp, ignore_errors=True)
             if not ok:
                 self.cl = self.db = None
-                tl.remove_container(self.cname or "none", check=False)
-                tl._sh("docker", "volume", "rm", "-f", vol, check=False)
-        with open(os.path.join(store, "store.json"), "w") as fh:
-            json.dump({"volume": vol, "image": self.IMAGE}, fh)
+                self.drop_golden(golden)
+        self.save_store(store, golden, self.IMAGE)
         return {
             "build_s": build,
             "prepare_s": prepare_s,
@@ -1248,7 +1243,6 @@ class SnbMongo(_Own):
             "rows": counts,
             "bulk_path": self.BULK_PATH,
             "indexes": self.index_plan(),
-            "volume": vol,
             "server_version": version,
         }
 

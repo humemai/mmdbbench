@@ -2,7 +2,7 @@
 
 What runs
   `dbbench:mongo-search` (`Dockerfile.mongosearch`: mongod 9.0.9 and mongot 1.80.0, both by digest; the adapter smoke builds it), one replica set of one member with access control on (what `mongot` needs, and what
-  the multi-document transactions of the lane need), client `pymongo`. One container per run on clones of the two volumes of the loaded store (`/data/db` and `/mongot-state`, `mongo_search_common.py`).
+  the multi-document transactions of the lane need), client `pymongo`. Both processes are children of the driver in the test's one container, per run on a copy of the loaded store's directory (`db` and `state`, `mongo_search_common.py`).
 
 The corpus in MongoDB's own form
   `records`: one document per case, `_id` the case id, the fields `title`, `year`, `court`, `cites`, `views`, `valid` and the vector in `embedding` (the record and its vector are one write).
@@ -47,7 +47,7 @@ VSEARCH = "https://www.mongodb.com/docs/atlas/atlas-vector-search/vector-search-
 FIELDS = {"id": "$_id", "title": "$title", "year": "$year", "court": "$court", "cites": "$cites"}
 
 
-class CmMongo(ceff.EffortMixin, tl.Engine):
+class CmMongo(ceff.EffortMixin, msc.MongoSearchServer, tl.Engine):
     name = "mongodb"
     EFFORT_KNOB = "numCandidates"
     EFFORT_OPS = (
@@ -94,7 +94,7 @@ class CmMongo(ceff.EffortMixin, tl.Engine):
     def __init__(self, cpus="0-5", mem_gb=6, durability=tl.CLASS_BOUNDED):
         super().__init__(cpus, mem_gb, durability)
         self.cl = self.db = self.rec = self.edges = self.rec_wc = None
-        self.cname = self.run_vols = None
+        self.run_vol = None
 
     @classmethod
     def unavailable_reason(cls):
@@ -107,10 +107,9 @@ class CmMongo(ceff.EffortMixin, tl.Engine):
             f"records.embedding: `vectorSearch` search index (cosine, index defaults, no quantization), filter fields year (CM02) and _id (CM11), one index for every operation, built by mongot after the load; approximate form numCandidates {CANDIDATES}",
         ]
 
-    # -- container
-    def _up(self, vols):
-        msc.start(self, vols, "cm-mongosearch")
-        self.vols = vols
+    # -- server
+    def _up(self, data):
+        self.start_search(data)
         self.db = self.cl[DBNAME]
         self._handles()
 
@@ -130,11 +129,7 @@ class CmMongo(ceff.EffortMixin, tl.Engine):
                 self.cl.close()
         finally:
             self.cl = self.db = self.rec = self.edges = self.rec_wc = self.cx = None
-            if self.cname:
-                tl.remove_container(self.cname, check=False)
-            if self.run_vols:
-                msc.remove_volumes(self.run_vols)
-                self.run_vols = None
+            self.close_server()
 
     # -- load and open
     def load(self, data_dir, store):
@@ -164,7 +159,7 @@ class CmMongo(ceff.EffortMixin, tl.Engine):
         with open(files["edges"], "w") as fh:
             for a, b in edges:
                 fh.write(json.dumps({"src": a, "dst": b}, separators=(",", ":")) + "\n")
-        golden = msc.new_volumes("cm_mongosearch_golden")
+        golden = self.new_golden(store, "cm_mongosearch_golden")
         ok = False
         try:
             t_start = time.time()
@@ -174,7 +169,6 @@ class CmMongo(ceff.EffortMixin, tl.Engine):
             memory_peak.stage("data")
             version = f"mongodb {self.cl.server_info()['version']} + mongot {msc.mongot_version(self.cl)}"
             mb.import_files(
-                self.cname,
                 DBNAME,
                 files,
                 self.cpus,
@@ -215,7 +209,7 @@ class CmMongo(ceff.EffortMixin, tl.Engine):
             size += msc.state_bytes(self)
             self.cl.close()
             self.cl = None
-            msc.stop(self)
+            self.stop_server()
             ok = True
         finally:
             for f in files.values():
@@ -223,18 +217,14 @@ class CmMongo(ceff.EffortMixin, tl.Engine):
                     os.remove(f)
             if not ok:
                 self.cl = None
-                tl.remove_container(self.cname or "none", check=False)
-                msc.remove_volumes(golden)
-        with open(os.path.join(store, "store.json"), "w") as fh:
-            json.dump({**golden, "image": self.IMAGE}, fh)
+                self.drop_golden(golden)
+        self.save_store(store, golden, self.IMAGE)
         return {
             "build_s": build_s,
             "container_start_s": container_start_s,
             "load_s": t_load,
             "index_s": index_s,
             "rows": counts,
-            "volume": golden["volume"],
-            "state_volume": golden["state_volume"],
             "store_apparent_bytes": size,
             "indexes": self.index_plan(),
             "bulk_path": self.BULK_PATH,
@@ -242,8 +232,8 @@ class CmMongo(ceff.EffortMixin, tl.Engine):
         }
 
     def open(self, store, run_dir, writable):
-        self.run_vols = msc.clone_volumes(os.path.join(store, "store.json"), "cm_mongosearch_run", self.mem_gb)
-        self._up(self.run_vols)
+        self.run_vol = self.clone_store(store, run_dir)
+        self._up(self.run_vol)
 
     # -- the class, read back
     def version(self):

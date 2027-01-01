@@ -18,10 +18,8 @@ Analytics option (#272): `graph_options.py` (`mongodb` row).
 import json
 import os
 import shutil
-import subprocess
 import sys
 import time
-import uuid
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TL = os.path.join(os.path.dirname(HERE), "table_lanes")
@@ -37,6 +35,7 @@ import graph_data as data  # noqa: E402
 import mongo_bulk as mb  # noqa: E402
 import table_engine_mongodb as tm  # noqa: E402
 import table_engines as tl  # noqa: E402
+import mongo_server  # noqa: E402
 
 DBNAME = "graph"
 DEPTH = data.MAX_DEPTH
@@ -161,7 +160,7 @@ def rows_of(qid, docs):
     return [tuple(int(d[k]) for k in ("a", "b", "c") if k in d) for d in docs]
 
 
-class GraphMongoDB(graph_base.GraphBase, tl.Engine):
+class GraphMongoDB(graph_base.GraphBase, mongo_server.MongoServer, tl.Engine):
     name = "mongodb"
     klass = "served"
     DESIGN_ROW = "mongodb"
@@ -176,7 +175,7 @@ class GraphMongoDB(graph_base.GraphBase, tl.Engine):
     CLASS_SETTINGS = tm.MongoEngine.CLASS_SETTINGS
     REPLSET = (
         tm.MongoEngine.REPLSET
-    )  # `tm.MongoEngine._start` (called from `_up`) starts a one-member replica set and reads these two from `self`
+    )  # `tm.MongoEngine._start` (called from `_up`) starts a one-member replica set and reads it from `self`
     _initiate = tm.MongoEngine._initiate
     INDEXES = [
         ("person", [("id", 1)], {"unique": True, "name": "ix_person_id"}),
@@ -187,18 +186,11 @@ class GraphMongoDB(graph_base.GraphBase, tl.Engine):
 
     def __init__(self, cpus="0-5", mem_gb=6, durability=bc.DEFAULT_CLASS, **kw):
         super().__init__(cpus, mem_gb, durability=durability, **kw)
-        self.cname = self.run_vol = self.cl = self.db = None
+        self.run_vol = self.cl = self.db = None
 
     @classmethod
     def unavailable_reason(cls):
-        import importlib.util
-
-        if importlib.util.find_spec("pymongo") is None:
-            return "the pymongo package is not installed in this environment"
-        if not shutil.which("docker"):
-            return "docker is not available"
-        r = subprocess.run(["docker", "image", "inspect", cls.IMAGE], capture_output=True, text=True)
-        return None if r.returncode == 0 else f"the image {cls.IMAGE} is not present (docker pull it)"
+        return mongo_server.unavailable_reason(cls.IMAGE)
 
     def index_plan(self):
         return [
@@ -209,14 +201,10 @@ class GraphMongoDB(graph_base.GraphBase, tl.Engine):
             "created after the load, inside the clock of the load",
         ]
 
-    # -- container (the table lane's start, in this lane's database)
+    # -- server (the table lane's start, in this lane's database)
     def _up(self, volume):
         tm.MongoEngine._start(self, volume)
         self.db = self.cl[DBNAME]
-
-    def _stop(self):
-        tl._sh("docker", "stop", "-t", "300", self.cname, check=False)
-        tl.remove_container(self.cname, check=False)
 
     def close(self):
         try:
@@ -224,11 +212,7 @@ class GraphMongoDB(graph_base.GraphBase, tl.Engine):
                 self.cl.close()
         finally:
             self.cl = self.db = self.cx = None
-            if self.cname:
-                tl.remove_container(self.cname, check=False)
-            if self.run_vol:
-                tl._sh("docker", "volume", "rm", "-f", self.run_vol, check=False)
-                self.run_vol = None
+            self.close_server()
 
     # -- load and open
     def load(self, data_dir, store):
@@ -242,17 +226,16 @@ class GraphMongoDB(graph_base.GraphBase, tl.Engine):
             with open(files[t], "w") as fh:
                 for r in rows:
                     fh.write(json.dumps(dict(zip(data.TABLES[t], r)), separators=(",", ":")) + "\n")
-        vol = f"gl_mongo_golden_{uuid.uuid4().hex[:8]}"
-        tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, vol)
+        golden = self.new_golden(store, "gl_mongo_golden")
         ok = False
         try:
             t_start = time.time()
-            self._up(vol)
+            self._up(golden)
             container_start_s = time.time() - t_start  # the container start is apart from the clock of the load (#883)
             t0 = time.time()
             memory_peak.stage("data")
             version = self.cl.server_info()["version"]
-            mb.import_files(self.cname, DBNAME, files, self.cpus, False)
+            mb.import_files(DBNAME, files, self.cpus, False)
             memory_peak.stage("index")
             for coll, keys, opts in self.INDEXES:
                 self.db[coll].create_index(keys, **opts)
@@ -261,32 +244,25 @@ class GraphMongoDB(graph_base.GraphBase, tl.Engine):
             counts = {t: int(self.db[t].count_documents({})) for t in data.TABLES}
             self.cl.close()
             self.cl = self.db = None
-            self._stop()
+            self.stop_server()
             ok = True
-        finally:  # a failed load must not leave its container or its volume behind
+        finally:  # a failed load must not leave its server or its data directory behind
             shutil.rmtree(tmp, ignore_errors=True)
             if not ok:
                 self.cl = self.db = None
-                tl.remove_container(self.cname or "none", check=False)
-                tl._sh("docker", "volume", "rm", "-f", vol, check=False)
-        with open(os.path.join(store, "store.json"), "w") as fh:
-            json.dump({"volume": vol, "image": self.IMAGE}, fh)
+                self.drop_golden(golden)
+        self.save_store(store, golden, self.IMAGE)
         return {
             "build_s": build,
             "container_start_s": container_start_s,
             "rows": counts,
             "bulk_path": self.BULK_PATH,
             "indexes": self.index_plan(),
-            "volume": vol,
             "server_version": version,
         }
 
     def open(self, store, run_dir, writable):
-        vol = json.load(open(os.path.join(store, "store.json")))["volume"]
-        self.run_vol = f"gl_mongo_run_{uuid.uuid4().hex[:10]}"
-        tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, self.run_vol)
-        r = tl.copy_volume(vol, self.run_vol, self.IMAGE, self.mem_gb)
-        self.clone_checked(r)
+        self.run_vol = self.clone_store(store, run_dir)
         self._up(self.run_vol)
         self.cx = self.db
 

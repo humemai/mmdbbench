@@ -354,15 +354,18 @@ def test_mongodb_is_a_served_class_at_the_pin_of_the_document_lanes():
 @pytest.mark.parametrize("klass,j", [("bounded", False), ("strict", True)])
 def test_mongodb_class_is_a_write_concern_and_a_journal_interval_that_are_read_back(klass, j):
     cls = le.ENGINES["mongodb"]
-    spec = cls.container(klass, 3)
-    args = spec["args"]
+    server, launch, port = cls.child(klass, 3)
+    seen = []
+    server._launch = lambda data, args: seen.append(args)
+    launch("/data")
+    args = seen[0]
     assert (
-        args[0] == "mongod"
+        port == 27017
+        and server.mem_gb == 3
         and args[args.index("--replSet") + 1] == "rs0"
         and args[args.index("--journalCommitInterval") + 1] == "100"
     )
     assert cls.expected_settings(klass) == {"write_concern_w": 1, "write_concern_j": j, "journalCommitInterval": 100}
-    assert spec["mount"] == "/data/db" and spec["extra"] == ["--tmpfs", "/data/configdb"]
     assert le.BOUNDED_BY_KEY["mongodb"]["setting"].startswith("write concern {w: 1, j: false}")
 
 

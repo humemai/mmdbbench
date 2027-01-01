@@ -15,7 +15,8 @@
 set -eu
 
 MONGOT_DIR=/mongot-community
-STATE=/mongot-state
+STATE=${MONGOT_STATE:-/mongot-state}
+CONFIG=$MONGOT_DIR/config.default.yml
 ROOT_USER=${MONGO_BENCH_USER:-root}
 ROOT_PW=${MONGO_BENCH_PASSWORD:-dbbenchpass}
 MONGOT_USER=mongotUser
@@ -23,6 +24,18 @@ MONGOT_PW=${MONGOT_PASSWORD:-dbbenchmongot}
 RS=${MONGO_BENCH_REPLSET:-rs0}
 
 mkdir -p "$STATE/data"
+# A state folder in the test's store (humemai/mmdbbench#1112): the config names it, and the two files of an earlier start (mode 400) go first.
+if [ "$STATE" != /mongot-state ]; then
+    # both paths as double-quoted YAML strings (a work path may hold `#` or `&`); the quoted replacements keep them literal
+    state=${STATE//\\/\\\\}
+    state=${state//\"/\\\"}
+    config=$(<"$CONFIG")
+    config=${config//'"/mongot-state/data"'/"\"$state/data\""}
+    config=${config//'/mongot-state/passwordFile'/"\"$state/passwordFile\""}
+    printf '%s\n' "$config" > /tmp/mongot.yml
+    CONFIG=/tmp/mongot.yml
+fi
+rm -f "$STATE/keyfile" "$STATE/passwordFile"
 # The key file is internal replica-set auth, which mongod requires as soon as
 # access control is on. Generated per container: a key baked into the image
 # would be a credential in a public repository.
@@ -41,6 +54,15 @@ mongod --replSet "$RS" --bind_ip_all --keyFile "$STATE/keyfile" \
        --setParameter useGrpcForSearch=true \
        "$@" &
 MONGOD_PID=$!
+MONGOT_PID=
+# However this script ends, both processes end before it does: the next server takes the same port.
+_end_both() {
+    for pid in $MONGOT_PID $MONGOD_PID; do  # search first: it syncs from mongod
+        kill -TERM "$pid" 2>/dev/null || true
+        wait "$pid" 2>/dev/null || true
+    done
+}
+trap _end_both EXIT
 
 mongosh_try() {  # mongosh with the localhost exception, before any user exists
     mongosh --quiet --host 127.0.0.1 --port 27017 --eval "$1" 2>&1
@@ -69,7 +91,7 @@ done
 mongosh_try "db.getSiblingDB('admin').createUser({user:'$ROOT_USER', pwd:'$ROOT_PW', roles:[{role:'root', db:'admin'}]})" >/dev/null 2>&1 || true
 mongosh_auth "db.getSiblingDB('admin').createUser({user:'$MONGOT_USER', pwd:'$MONGOT_PW', roles:[{role:'searchCoordinator', db:'admin'}]})" >/dev/null 2>&1 || true
 
-"$MONGOT_DIR/mongot" --config "$MONGOT_DIR/config.default.yml" &
+"$MONGOT_DIR/mongot" --config "$CONFIG" &
 MONGOT_PID=$!
 
 # HEALTH OVER bash's /dev/tcp, NOT curl. The mongo image ships no curl and no
@@ -111,12 +133,5 @@ echo "DBBENCH mongod+mongot ready"
 # docker killed them when its grace ran out. Forward it, search first (it syncs
 # from mongod), so both shut down cleanly; the restart lane (l6_restart.py)
 # times exactly that shutdown, and every other lane never stops the server.
-_stop() {
-    kill -TERM "$MONGOT_PID" 2>/dev/null || true
-    wait "$MONGOT_PID" 2>/dev/null || true
-    kill -TERM "$MONGOD_PID" 2>/dev/null || true
-    wait "$MONGOD_PID" 2>/dev/null || true
-    exit 0
-}
-trap _stop TERM INT
+trap 'exit 0' TERM INT  # the exit ends both (`_end_both`)
 wait -n "$MONGOD_PID" "$MONGOT_PID"

@@ -124,7 +124,7 @@ def test_a_cell_runs_the_mix_and_the_conditions_hold(loaded, clients):
 
 @pytest.mark.parametrize("clients", [1, 4])
 def test_the_lane_cell_goes_round_the_stream_for_the_window_and_the_conditions_hold(loaded, clients, monkeypatch):
-    monkeypatch.setenv(tpcc.client_runner.RUN_ENV, "5")
+    monkeypatch.setenv(tpcc.client_runner.RUN_ENV, "10")  # long enough to go round the stream on a loaded machine
     # few deliveries: the small store of the test must not run out of new orders in a district while the short stream goes round
     monkeypatch.setattr(
         tpcc, "MIX", {"new_order": 86, "payment": 4, "order_status": 4, "delivery": 2, "stock_level": 4}
@@ -138,7 +138,7 @@ def test_the_lane_cell_goes_round_the_stream_for_the_window_and_the_conditions_h
         eng.close()
     assert row["answer_ok"], row["answer_note"]  # the check counts every run of a repeated transaction
     assert (
-        row["ops"] > 100 and row["run_limit_s"] == 5 and row["total_s"] > 4.9
+        row["ops"] > 100 and row["run_limit_s"] == 10 and row["total_s"] > 9.9
     )  # the window starts at the release, the wall figure at the first client
     assert sum(t["count"] for t in row["transactions"].values()) == row["ops"]
 

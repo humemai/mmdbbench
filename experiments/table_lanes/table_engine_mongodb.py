@@ -6,8 +6,8 @@ the same answer) and the OLTP statements are the driver's own calls (`find_one`,
 design says document engines run the TPC tables as collections with `$lookup` (docs/next-design.md, section 2). Every query has a form, so no query of this class is `cannot express`.
 
   image       the pinned `mongo@sha256:d1abe5d5...` (9.0.9, the pin of the document lanes and of the durability audit), `mongod` as a single-node replica set (`--replSet rs0`, one member
-              `127.0.0.1:27017`, initiated at the first start; a multi-document transaction needs a replica set, see below), `--wiredTigerCacheSizeGB` the vendor's own default proportion of the cap (50 percent of the memory minus 1 GB, at least 0.25 GB), `--memory`
-              = the cap, the cell's cpuset. The container's port is published on 127.0.0.1 only; no access control (as in every other lane).
+              `127.0.0.1:27017`, initiated at the first start; a multi-document transaction needs a replica set, see below), `--wiredTigerCacheSizeGB` the vendor's own default proportion of the cap (50 percent of the memory minus 1 GB, at least 0.25 GB), the server
+              a child of the driver in the test's one container (`mongo_server`, #1112), under that container's limit and cpuset; no access control (as in every other lane).
   collections one per TPC-H table in the database `tpch`, one document per row with the table's column names as fields, no `_id` of our own (the server adds an ObjectId). money is `Decimal128` and
               a `date` column is a BSON date (the midnight of the day, UTC), the types the vendor gives for them (`VALUES`, the links there).
   indexes     the lane's one list (`table_tpch.INDEXES`): the unique ones are unique indexes (compound for `partsupp` and `lineitem`), the others plain indexes, all built after the load.
@@ -24,17 +24,14 @@ design says document engines run the TPC tables as collections with `$lookup` (d
               adapter job run a `read_modify_write` whose second write fails and check that the first one is gone.
 """
 
-import json
 import os
 from decimal import Decimal
 
-import subprocess
 import time
-import uuid
 
 import table_engines as tl
+import mongo_server  # noqa: E402
 import memory_peak  # noqa: E402
-import hostjob  # noqa: E402
 import time_limits  # noqa: E402
 import table_mongo_queries as mq
 import table_native as nat
@@ -71,7 +68,7 @@ def exact_codec():
     return CodecOptions(type_registry=TypeRegistry([Money()]))
 
 
-class MongoEngine(nat.NativeMixin, tl.Engine):
+class MongoEngine(nat.NativeMixin, mongo_server.MongoServer, tl.Engine):
     name = "mongodb"
     klass = "served"
     has_txn = True
@@ -85,7 +82,8 @@ class MongoEngine(nat.NativeMixin, tl.Engine):
     read_concern = (
         None  # `begin` asks for it: `snapshot` in a TPC-C cell (table_tpcc_docs.py), the server's default elsewhere
     )
-    REPLSET = "rs0"
+    REPLSET = mongo_server.REPLSET
+    IMAGE = MONGO_IMAGE
     FORM = "mql"
     DESIGN_ROW = "mongodb"
     CLASS_SETTINGS = {
@@ -96,7 +94,7 @@ class MongoEngine(nat.NativeMixin, tl.Engine):
         },
         tl.CLASS_STRICT: {"write_concern_w": 1, "write_concern_j": True, "journalCommitInterval": JOURNAL_INTERVAL_MS},
     }
-    run_stats = tl.PostgresEngine.run_stats  # the container's cgroup counters (reads `self.cname`)
+    run_stats = tl.PostgresEngine.run_stats  # a server in the test's container: only an out-of-memory kill there
 
     def __init__(self, *a, **kw):
         super().__init__(*a, **kw)
@@ -107,75 +105,39 @@ class MongoEngine(nat.NativeMixin, tl.Engine):
     def index_plan(self):
         return [f"{t}({', '.join(c)}){' unique' if u else ''}" for t, c, u in self.schema.INDEXES]
 
-    # ------------------------------------------------------------ the container
-    def _start(self, volume):
-        cname = f"tl-mongo-{uuid.uuid4().hex[:10]}"
-        args = [
-            "docker",
-            "run",
-            *tl.JOB_LABEL,
-            "-d",
-            "--name",
-            cname,
-            "--label",
-            tl.LABEL,
-            "--label",
-            tl.RUN_LABEL,
-            *hostjob.container_cpu_flags(self.cpus),
-            *tl.memory_flags(tl.docker_memory(self.mem_gb)),
-            "-v",
-            f"{volume}:/data/db",
-            "--tmpfs",
-            "/data/configdb",
-            "-p",
-            "127.0.0.1::27017",
-            MONGO_IMAGE,
-            "mongod",
-            "--bind_ip_all",
-            "--nounixsocket",
-            "--replSet",
-            self.REPLSET,
-            "--wiredTigerCacheSizeGB",
-            str(cache_gb(self.mem_gb)),
-            "--journalCommitInterval",
-            str(JOURNAL_INTERVAL_MS),
-            *time_limits.MONGO_SERVER_ARGS,
-        ]
-        self.cname = cname  # recorded before the container exists, so close() removes it however `docker run -d` ends
-        with tl.term_deferred():
-            r = subprocess.run(args, capture_output=True, text=True)
-        if r.returncode:
-            raise RuntimeError("docker run failed: " + r.stderr.strip()[:300])
-        try:  # a refusal after `docker run` removes the container with its anonymous volumes, so a caller that never reaches `close` leaves nothing running (humemai/mmdbbench#607)
-            self.port = int(tl._sh("docker", "port", cname, "27017/tcp").stdout.split()[0].split(":")[-1])
-            import pymongo
+    # ------------------------------------------------------------ the server
+    def _start(self, data):
+        """A one-member replica set on the data directory `data`, and `self.cl` and `self.db` on it."""
+        import pymongo
 
-            deadline = time.time() + 600
-            while True:
-                try:
-                    cl = pymongo.MongoClient(
-                        f"mongodb://127.0.0.1:{self.port}/?directConnection=true",
-                        serverSelectionTimeoutMS=3000,
-                        retryReads=False,
-                        retryWrites=False,
-                    )
-                    cl.admin.command("ping")
-                    break
-                except pymongo.errors.PyMongoError:
-                    if time.time() > deadline:
-                        raise RuntimeError(
-                            "mongod did not start: "
-                            + tl._sh("docker", "logs", "--tail", "5", cname, check=False).stderr[-300:]
-                        )
-                    time.sleep(0.5)
-            cl = self._initiate(cl, cname)
-            self.cl = cl
-            self.db = cl[DBNAME]
+        try:
+            self.start_server(
+                data,
+                [
+                    "--bind_ip_all",
+                    "--nounixsocket",
+                    "--replSet",
+                    self.REPLSET,
+                    "--wiredTigerCacheSizeGB",
+                    str(cache_gb(self.mem_gb)),
+                    "--journalCommitInterval",
+                    str(JOURNAL_INTERVAL_MS),
+                    *time_limits.MONGO_SERVER_ARGS,
+                ],
+            )
+            cl = pymongo.MongoClient(
+                f"mongodb://127.0.0.1:{self.port}/?directConnection=true",
+                serverSelectionTimeoutMS=3000,
+                retryReads=False,
+                retryWrites=False,
+            )
+            self.cl = self._initiate(cl)
+            self.db = self.cl[DBNAME]
         except BaseException:
-            self._stop()
+            self.close_server()
             raise
 
-    def _initiate(self, cl, cname):
+    def _initiate(self, cl):
         """A one-member replica set (the vendor's documentation, "Deploy a Replica Set": `rs.initiate()` on the first start; a store that was loaded this way already has its configuration)."""
         import pymongo
 
@@ -189,10 +151,7 @@ class MongoEngine(nat.NativeMixin, tl.Engine):
         deadline = time.time() + 600
         while not cl.admin.command("hello").get("isWritablePrimary"):
             if time.time() > deadline:
-                raise RuntimeError(
-                    "the replica set has no primary: "
-                    + tl._sh("docker", "logs", "--tail", "5", cname, check=False).stderr[-300:]
-                )
+                raise RuntimeError("the replica set has no primary: " + self.log_tail())
             time.sleep(0.2)
         # the driver learns that the member supports sessions from its next heartbeat, which can be seconds away: a transaction opened before it fails with "Sessions are not supported by this MongoDB deployment" (humemai/mmdbbench#593). A fresh client reads it on its first connection.
         cl.close()
@@ -207,30 +166,21 @@ class MongoEngine(nat.NativeMixin, tl.Engine):
             if cl.topology_description.logical_session_timeout_minutes is not None:
                 return cl
             if time.time() > deadline:
-                raise RuntimeError(
-                    "the replica set member does not report session support: "
-                    + tl._sh("docker", "logs", "--tail", "5", cname, check=False).stderr[-300:]
-                )
+                raise RuntimeError("the replica set member does not report session support: " + self.log_tail())
             time.sleep(0.2)
-
-    def _stop(self):
-        if getattr(self, "cname", None):
-            tl._sh("docker", "stop", "-t", "300", self.cname, check=False)
-            tl.remove_container(self.cname, check=False)
 
     # ------------------------------------------------------------ load and open
     def load(self, data_dir, store):
         import pymongo
 
         os.makedirs(store, exist_ok=True)
-        vol = f"tl_mongo_golden_{uuid.uuid4().hex[:8]}"
-        tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, vol)
+        golden = self.new_golden(store, "tl_mongo_golden")
         t0 = time.time()
         memory_peak.stage("data")
         ok = False
         counts = {}
         try:
-            self._start(vol)
+            self._start(golden)
             version = self.cl.server_info()["version"]
             for t in self.schema.LOAD_ORDER:
                 coll = self.db.get_collection(
@@ -261,9 +211,9 @@ class MongoEngine(nat.NativeMixin, tl.Engine):
             memory_peak.stage("check")
             self.cl.close()
             self.cl = self.db = None
-            self._stop()
+            self.stop_server()
             ok = True
-        finally:  # a failed load must not leave its container or its volume behind
+        finally:  # a failed load must not leave its server or its data directory behind
             if not ok:
                 if self.cl is not None:
                     try:
@@ -271,15 +221,12 @@ class MongoEngine(nat.NativeMixin, tl.Engine):
                     except Exception:
                         pass
                 self.cl = self.db = None
-                tl.remove_container(getattr(self, "cname", "none"), check=False)
-                tl._sh("docker", "volume", "rm", "-f", vol, check=False)
-        with open(os.path.join(store, "store.json"), "w") as fh:
-            json.dump({"volume": vol, "image": MONGO_IMAGE}, fh)
+                self.drop_golden(golden)
+        self.save_store(store, golden, MONGO_IMAGE)
         return {
             "build_s": time.time() - t0,
             "index_s": index_s,
             "rows": counts,
-            "volume": vol,
             "indexes": self.index_plan(),
             "server_version": version,
             "ingest_path": f"pymongo `insert_many(ordered=False)`, {BATCH} documents per call, write concern {{w: 1, j: false}}, one collection per table; indexes after the load; "
@@ -287,15 +234,11 @@ class MongoEngine(nat.NativeMixin, tl.Engine):
         }
 
     def open(self, store, run_dir, writable):
-        vol = json.load(open(os.path.join(store, "store.json")))["volume"]
-        self.run_vol = f"tl_mongo_run_{uuid.uuid4().hex[:10]}"
-        tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, self.run_vol)
-        r = tl.copy_volume(vol, self.run_vol, MONGO_IMAGE, self.mem_gb)
-        self.clone_checked(r)
+        self.run_vol = self.clone_store(store, run_dir)
         try:
             self._start(self.run_vol)
         except BaseException:
-            self.close()  # also drops the cloned run volume
+            self.close()  # also drops the copied data directory
             raise
         self._handles()
 
@@ -311,13 +254,7 @@ class MongoEngine(nat.NativeMixin, tl.Engine):
         finally:
             self.cl = self.db = None
             self.handles = {}
-            if getattr(self, "cname", None):
-                if self.keep_store:
-                    self._stop()  # a clean stop: the journal is on disk when the check's server starts on the volume
-                else:
-                    tl.remove_container(self.cname, check=False)
-            if getattr(self, "run_vol", None) and not self.keep_store:
-                tl._sh("docker", "volume", "rm", "-f", self.run_vol, check=False)
+            self.close_server()  # a kept store gets a clean stop: the journal is on disk when the check's server starts on it
 
     def version(self):
         return "mongodb " + self.cl.server_info()["version"] + " image " + MONGO_IMAGE.split("@")[-1][:19]

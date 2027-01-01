@@ -8,11 +8,14 @@ No JVM and no server here, and docker only for the MongoDB comparison (skipped w
 import argparse
 import json
 import os
+import subprocess
 import shutil
 import sys
 from types import SimpleNamespace
 
 import pytest
+
+import one_container
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 GL = os.path.join(HERE, "graph_lanes")
@@ -76,12 +79,41 @@ def _with_rows(sqlite):
     yield from cases.items()
 
 
+def _run_in_the_image(image, test, work):
+    """Run `test` as the one container of a test of the database in `image`, and remove that container."""
+    cidfile = str(work / "container.cid")
+    cmd = one_container.command(
+        [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", test],
+        image=image,
+        cidfile=cidfile,
+        cpus="0-1",
+        cores=2,
+        memory_mib=4096,
+        python=sys.executable,
+        env={**os.environ, "TABLELANES_MEM_LIMIT_MB": "4096"},  # the limit the driver records for its container
+        rw=[str(work)],
+    )
+    try:
+        done = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
+        assert done.returncode == 0 and "1 passed" in done.stdout, done.stdout[-4000:] + done.stderr[-2000:]
+    finally:
+        cid = one_container.container_id(cidfile)
+        if cid:
+            subprocess.run(["docker", "rm", "-f", "-v", cid], capture_output=True)
+
+
 def test_mongodb_answers_as_the_reference(tmp_path):
-    """Every binding of every query, compared with the SQLite reference on a stand-in, in a MongoDB container."""
-    mongo, sqlite = bi.ENGINES["mongodb"], bi.ENGINES["sqlite"](cpus="0-1", mem_gb=2)
+    """Every binding of every query, compared with the SQLite reference on a stand-in. The server starts only in a test's one container, so the test runs itself in
+    the MongoDB image (#1112)."""
+    mongo = bi.ENGINES["mongodb"]
     why = mongo.unavailable_reason()
     if why:
         pytest.skip(why)
+    if not one_container.inside():
+        _run_in_the_image(mongo.IMAGE, f"{__file__}::test_mongodb_answers_as_the_reference", tmp_path)
+        return
+    one_container.adopt()
+    sqlite = bi.ENGINES["sqlite"](cpus="0-1", mem_gb=2)
     root = str(tmp_path / "root")
     bi.generate(root, "smoke")
     sqlite.load(root, str(tmp_path / "sqlite"))
@@ -97,8 +129,6 @@ def test_mongodb_answers_as_the_reference(tmp_path):
             assert getattr(eng, eng.form(q))(q, p) == want, (q, p)
     finally:
         eng.close()
-        with open(os.path.join(store, "store.json")) as fh:
-            snb.mongo.tl._sh("docker", "volume", "rm", "-f", json.load(fh)["volume"], check=False)
         sqlite.close()
 
 

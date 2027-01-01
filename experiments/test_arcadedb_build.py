@@ -10,6 +10,7 @@ sys.path.insert(0, HERE)
 
 import adapter_ci as ci  # noqa: E402
 import arcadedb_build as ab  # noqa: E402
+import arcadedb_image  # noqa: E402
 
 
 def test_the_native_server_gets_the_tokens_it_can_take_and_the_rest_are_named():
@@ -72,8 +73,8 @@ def test_the_matrix_selects_the_four_versions_on_their_own():
     four = {(j["lane"], j["name"]) for j in jobs if j["name"] in ab.names(j["lane"], "four")}
     assert len(four) == 28  # seven lanes (the lifecycle lane too; the table lane has no ArcadeDB class), four versions
     server_native = [j for j in jobs if j["name"] == ab.VERSIONS[j["lane"]][("server", "native")]]
-    # the native server job pulls the JVM image too (the volume copy and the size check run in it), except the vector lane, which copies no volume
-    both = f"{ab.image('native')} {ab.image('jvm')}"
+    # a served job pulls the glibc image its one container is built with too (`arcadedb_image`), except the vector lane, whose server has a container of its own
+    both = f"{ab.image('native')} {arcadedb_image.glibc_image()}"
     assert len(server_native) == 7
     assert all(j["pull_image"] == (ab.image("native") if j["lane"] == "vector" else both) for j in server_native)
 
@@ -118,6 +119,9 @@ def test_the_availability_check_names_the_jvm_image_the_copy_needs(monkeypatch):
 
 def test_a_job_whose_image_is_missing_fails_at_the_start_with_the_reason(monkeypatch, tmp_path):
     """The load of a served class skips with exit 0 when its image is absent; the job names the reason before the first step instead of failing three steps later."""
-    monkeypatch.setattr(ab, "images_reason", lambda ref: f"the image {ref} is not present")
+    ci.registry("key_value")  # puts the folder of `arcadedb_process` on the path
+    import arcadedb_process
+
+    monkeypatch.setattr(arcadedb_process, "unavailable_reason", lambda ref: f"the image {ref} is not present")
     monkeypatch.setattr(ci, "uv", lambda *a, **k: pytest.fail("a step ran although the image is missing"))
     assert ci.run_job("key_value", ["arcadedb_server_native"], str(tmp_path), False, "0", 3) != 0

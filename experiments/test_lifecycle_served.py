@@ -586,13 +586,14 @@ def test_arcadedb_is_a_served_class_at_the_pin_of_the_other_served_lanes_and_is_
 @pytest.mark.parametrize("klass,flush", [("bounded", 0), ("strict", 1)])
 def test_arcadedb_class_is_tx_wal_flush_in_java_opts_and_is_read_back(klass, flush):
     cls = le.ENGINES["arcadedb"]
-    spec = cls.container(klass, 4)
-    assert spec["mount"].endswith("/arcadedb/databases") and spec["port"] == 2480 and spec["world_writable"]
+    server, _, port = cls.child(klass, 4)
+    opts = server.java_opts()
+    assert port == 2480
     assert (
-        spec["env"]["JAVA_OPTS"].count("-Darcadedb.txWalFlush=") == 1
-        and f"-Darcadedb.txWalFlush={flush} " in spec["env"]["JAVA_OPTS"] + " "
-        and "-Xmx2g" in spec["env"]["JAVA_OPTS"]
-        and "-Xms" not in spec["env"]["JAVA_OPTS"]
+        opts.count("-Darcadedb.txWalFlush=") == 1
+        and f"-Darcadedb.txWalFlush={flush} " in opts + " "
+        and "-Xmx2g" in opts
+        and "-Xms" not in opts
     )
     assert cls.expected_settings(klass) == {"txWalFlush": flush}
     assert le.BOUNDED_BY_KEY["arcadedb"]["setting"].startswith("arcadedb.txWalFlush=0, set explicitly at process start")
@@ -679,15 +680,15 @@ def test_the_native_server_runs_the_native_image_and_takes_the_class_as_command_
     import arcadedb_build as ab
 
     cls = le.ENGINES["arcadedb_server_native"]
-    spec = cls.container("strict", 4)
-    assert cls.IMAGE == ab.image("native") and spec["image"] == ab.image("native") and spec["env"] == {}
-    assert (
-        "-Darcadedb.txWalFlush=1" in spec["args"]
-        and "-Xmx2g" in spec["args"]
-        and not any(t.startswith("-XX:") for t in spec["args"])
-    )
-    jvm = le.ENGINES["arcadedb"].container("bounded", 4)
-    assert jvm["args"] == [] and "-Darcadedb.txWalFlush=0" in jvm["env"]["JAVA_OPTS"]
+    import arcadedb_process
+
+    server, _, _ = cls.child("strict", 4)
+    argv, env = arcadedb_process.launch_line(server.ARCADEDB_BUILD, server.java_opts(), "/w/data", "/tmp/root")
+    assert cls.IMAGE == ab.image("native") and server.ARCADEDB_BUILD == "native" and "JAVA_OPTS" not in env
+    assert "-Darcadedb.txWalFlush=1" in argv and "-Xmx2g" in argv and not any(t.startswith("-XX:") for t in argv)
+    jvm, _, _ = le.ENGINES["arcadedb"].child("bounded", 4)
+    argv, env = arcadedb_process.launch_line("jvm", jvm.java_opts(), "/w/data", "/tmp/root")
+    assert len(argv) == 1 and "-Darcadedb.txWalFlush=0" in env["JAVA_OPTS"]
 
 
 def test_the_embedded_arcadedb_runs_a_write_a_ledger_move_and_a_reopen_where_the_wheel_is_installed(

@@ -42,7 +42,7 @@ def test_no_initial_heap_on_the_arcadedb_server_options():
 
 
 def test_the_image_collector_default_is_cleared():
-    for f in FILES:
+    for f in ("table_lanes/arcadedb_process.py",):  # the one launch of the single-client lanes' servers
         tree = ast.parse((HERE / f).read_text())
         dicts = [n for n in ast.walk(tree) if isinstance(n, ast.Dict)]
         keys = {id(k) for d in dicts for k in d.keys}

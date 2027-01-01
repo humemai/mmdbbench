@@ -632,6 +632,8 @@ def _step_container(a, limit, image, cidfile, argv):
     if getattr(a, "manifest", None):
         ro.append(os.path.dirname(os.path.abspath(a.manifest)))
     os.makedirs(a.work, exist_ok=True)
+    run = os.environ.get("LIFELANE_RUN_ID")  # the lifecycle lane's runs (`adapter_ci.remove_lifecycle_containers`)
+    lifecycle_label = [f"mmdb.lifecycle.run={run}"] if run else []
     cmd = one_container.command(
         [sys.executable, *argv],
         image=image,
@@ -643,7 +645,7 @@ def _step_container(a, limit, image, cidfile, argv):
         env=env,
         rw=[a.work, *(f for f in (fn(a) for fn in STEP_FILES) if f)],
         ro=ro,
-        labels=(engines.LABEL, engines.RUN_LABEL),
+        labels=(engines.LABEL, engines.RUN_LABEL, *lifecycle_label),
         shm_bytes=engines.PG_TABLE_SHM_BYTES,
     )
     return cmd, env

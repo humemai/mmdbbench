@@ -67,7 +67,7 @@ def test_neo4j_start_error_about_memory_counts_as_needing_the_cap():
 # ---------------------------------------------------------------- server memory on the row, and no limit learned without it
 
 
-@pytest.mark.parametrize("name", ["arangodb", "arcadedb_server", "arcadedb_server_native", "neo4j", "mongodb"])
+@pytest.mark.parametrize("name", ["arangodb", "neo4j", "mongodb"])
 def test_a_served_graph_engine_reports_its_container(name, monkeypatch):
     cls = ge.ENGINES[name]
     seen = []

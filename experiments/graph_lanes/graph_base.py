@@ -87,9 +87,11 @@ class GraphBase:
         return vendor_memory.container_memory(self, limit, int(self.mem_gb * 1024))
 
     def server_stats(self):
-        """The container's peak memory and whether the kernel ended it for memory, for an engine that runs in a container of its own (`tl.PostgresEngine.run_stats`): the
-        calibration learns a served engine's limit from them, and a row without them is never used for it."""
-        return tl.PostgresEngine.run_stats(self) if getattr(self, "cname", None) else {}
+        """The server's figures (`tl.PostgresEngine.run_stats`): of a container of its own, its peak memory and whether the kernel ended it for memory (the
+        calibration learns a served engine's limit from them, and a row without them is never used for it); of a server in the test's container, only an
+        out-of-memory kill there."""
+        served_here = getattr(self, "cname", None) or getattr(self, "server_in_scope", False)
+        return tl.PostgresEngine.run_stats(self) if served_here else {}
 
     def run_stats(self):
         out = self.durability_fields()

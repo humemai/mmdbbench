@@ -23,6 +23,7 @@ if TL not in sys.path:
     sys.path.insert(0, TL)
 
 import table_engine_humemdb as th  # noqa: E402
+import humemdb_server  # noqa: E402
 import time_series_data as data  # noqa: E402
 
 PINNED = th.PINNED
@@ -100,4 +101,9 @@ class TsHumemDB(te.TsKeyedLayout, te.TsBase, th.HumemDBEngine):
         }
 
 
+class TsHumemDBServer(humemdb_server.HumemDBServedSQL, TsHumemDB):
+    """The same class against `humemdb serve` (humemdb_server.py): the load, the queries and the writes go over HTTP."""
+
+
 te.ENGINES[TsHumemDB.name] = TsHumemDB
+te.ENGINES[TsHumemDBServer.name] = TsHumemDBServer

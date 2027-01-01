@@ -124,3 +124,64 @@ def test_a_document_row_names_the_server_setting():
     eng = de.ENGINES["humemdb_server"]()
     eng.settings = lambda: {"journal_mode": "WAL", "synchronous": "NORMAL"}
     assert "humemdb serve --durability relaxed" in eng.durability_fields()["durability_setting"]
+
+
+def _module(lane, name):
+    sys.path.insert(0, os.path.join(HERE, lane))
+    return pytest.importorskip(name)
+
+
+def test_the_table_server_class_runs_transactions_and_reads_its_settings_back(in_container, tmp_path):
+    import table_engines as tl
+    import table_tpcc
+
+    eng = tl.ENGINES["humemdb_server"]()
+    eng.probe_open(str(tmp_path))
+    try:
+        eng.begin()
+        eng.exec("INSERT INTO probe VALUES (1, 'a')")
+        eng.rollback()
+        eng.begin()
+        eng.many("INSERT INTO probe VALUES (?, ?)", [(2, "b"), (3, "c")])
+        eng.commit()
+        assert [list(r) for r in eng.query("SELECT id FROM probe ORDER BY id")] == [[2], [3]]
+        assert eng.settings_ok()[0] and "humemdb serve" in eng.version()
+        assert "humemdb serve --durability" in eng.durability_fields()["durability_setting"]
+    finally:
+        eng.close()
+    assert eng.server is None
+    assert type(table_tpcc.dialect("humemdb_server")) is type(table_tpcc.dialect("humemdb"))
+    assert tl.RULES["humemdb_server"] == tl.RULES["humemdb"]
+
+
+def test_the_time_series_server_class_has_a_server_for_a_fresh_store(in_container, tmp_path):
+    ts = _module("time_series_lane", "time_series_engines")
+    eng = ts.ENGINES["humemdb_server"]()
+    eng.fresh = True
+    eng.open(None, str(tmp_path), True)
+    try:
+        assert eng.url and eng.settings_ok()[0]
+    finally:
+        eng.close()
+    assert eng.server is None
+
+
+@pytest.mark.parametrize("config", ["aligned", "vendor"])
+def test_the_text_server_class_searches_over_http(in_container, tmp_path, config):
+    text = _module("text_search_lane", "text_search_engines")
+    eng = text.ENGINES["humemdb_server"](config=config)
+    eng.fresh = True
+    eng.open(None, str(tmp_path), True)
+    try:
+        server = eng.server
+        eng.insert_batch([{"id": "d1", "share": 0, "title": "a title", "text": "quick brown fox"}])
+        state = client_runner.picklable_state(eng)
+        assert state["url"] == eng.url
+        eng.client_close()
+        eng.client_connect(True)
+        if config == "vendor":
+            eng._create_index()
+        assert eng.q_term({"op": "or", "terms": ["fox"], "k": 10})["ids"] == ["d1"] and eng.server is server
+    finally:
+        eng.close()
+    assert server.poll() == 0

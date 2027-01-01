@@ -19,6 +19,7 @@ import time
 import cell_budget
 import one_container
 import table_engines as tl
+import table_engine_humemdb as th
 import time_limits
 
 # The Python base image of the shared pilots (`shared_pilot.BASE`).
@@ -117,11 +118,11 @@ class HumemDBServed(tl.ChildServer):
     def server_connect(self):
         return connect(self.url, self.token, time_limits.INDEX_WAIT_S if self.loading else time_limits.CLIENT_WAIT_S)
 
-    def load(self, data_dir, store):
+    def load(self, data_dir, store, **kwargs):
         """The embedded class's load, through a server that ends with it: a run serves its own copy."""
         self.loading = True
         try:
-            return super().load(data_dir, store)
+            return super().load(data_dir, store, **kwargs)  # the text lane's load takes its vectors too
         finally:
             self.close_server()
             self.loading = False
@@ -157,3 +158,10 @@ class HumemDBServedSQL(HumemDBServed):
         """As the embedded class's row of design 6.6, with the setting as a server takes it."""
         setting = f"`humemdb serve --durability {self.DURABILITY[self.durability]}`; read back PRAGMA journal_mode and synchronous over HTTP"
         return {**super().durability_fields(), "durability_setting": setting}
+
+
+class HumemDBTableServer(HumemDBServedSQL, th.HumemDBEngine):
+    """The table lane's class against `humemdb serve`: the load, the queries and the transactions go over HTTP."""
+
+
+tl.ENGINES[HumemDBTableServer.name] = HumemDBTableServer

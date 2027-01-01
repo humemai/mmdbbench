@@ -47,7 +47,14 @@ ELASTIC_CLIS = {
 LIFECYCLE_CLI = "lifecycle_cli.py"  # its own engine registry (`lifecycle_engines`): a class with `child` starts its server in the test's container
 REDIS_CLIS = {"key_value_cli.py": "key_value_engines", "time_series_cli.py": "time_series_engines"}
 # The lane CLIs that run the HumemDB server setup (`humemdb_server`).
-HUMEMDB_SERVER_CLIS = ("document_cli.py", "key_value_cli.py", "graph_cli.py")
+HUMEMDB_SERVER_CLIS = (
+    "document_cli.py",
+    "key_value_cli.py",
+    "graph_cli.py",
+    "table_cli.py",
+    "time_series_cli.py",
+    "text_search_cli.py",
+)
 POSTGRES_CLIS = ("table_cli.py", "document_cli.py", "time_series_cli.py", "text_search_cli.py")
 
 

@@ -107,6 +107,7 @@ RULES = {
         "derived-column-names",
     ],  # SQLite SQL on a SQLite file
 }
+RULES["humemdb_server"] = RULES["humemdb"]
 
 
 def _sh(*args, check=True, **kw):
@@ -1203,3 +1204,6 @@ ENGINES = {
         HumemDBEngine,
     )
 }
+
+# Last: it builds on this module and adds its class (`humemdb_server`) to `ENGINES`.
+import humemdb_server  # noqa: E402,F401

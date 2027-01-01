@@ -52,7 +52,12 @@ SUITES = {
     },
 }
 BASE_CELLS = (*graph.CELLS, graph.ANALYTICS)
-ARCADE_EMBEDDED = ("arcadedb_embedded", "arcadedb_embedded_native", "arcadedb_embedded_nogav", "arcadedb_embedded_native_nogav")
+ARCADE_EMBEDDED = (
+    "arcadedb_embedded",
+    "arcadedb_embedded_native",
+    "arcadedb_embedded_nogav",
+    "arcadedb_embedded_native_nogav",
+)
 ARCADE_SERVER = ("arcadedb_server", "arcadedb_server_native", "arcadedb_server_nogav", "arcadedb_server_native_nogav")
 EMBEDDED = (*ARCADE_EMBEDDED, "surrealdb_embedded")
 BACKENDS = (*EMBEDDED, *ARCADE_SERVER, "arangodb", "surrealdb_server", "neo4j")

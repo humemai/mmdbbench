@@ -102,7 +102,12 @@ ARCADE_TS = ("arcadedb_embedded", "arcadedb_embedded_native")
 ARCADE_TS_SERVER = ("arcadedb_server", "arcadedb_server_native")
 READ_ONLY = {"OLAP", "LSQB", "SNB BI"}
 # ArcadeDB without its Graph Analytical View, every build.
-ARCADE_NOGAV = ("arcadedb_embedded_nogav", "arcadedb_embedded_native_nogav", "arcadedb_server_nogav", "arcadedb_server_native_nogav")
+ARCADE_NOGAV = (
+    "arcadedb_embedded_nogav",
+    "arcadedb_embedded_native_nogav",
+    "arcadedb_server_nogav",
+    "arcadedb_server_native_nogav",
+)
 # The deployments whose LSQB and SNB reads `multi_client_graph_queries` checks. SNB Interactive has no views-off arm.
 GRAPH_QUERIES = (
     "arcadedb_embedded",

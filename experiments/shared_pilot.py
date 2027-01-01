@@ -73,7 +73,12 @@ DOCUMENT_NATIVE = ("arangodb", *ARCADE_DOCUMENTS, *ARCADE_TS)
 DOCUMENT_PILOTS = ("surrealdb", "surrealdb_embedded", *DOCUMENT_SERVERS, *DOCUMENT_NATIVE)
 MEMORY_MIB = 2048
 # The names of the graph lane's embedded ArcadeDB arms, which only `--graph-suite` runs.
-GRAPH_ARCADE_EMBEDDED = ("arcadedb_embedded", "arcadedb_embedded_native", "arcadedb_embedded_nogav", "arcadedb_embedded_native_nogav")
+GRAPH_ARCADE_EMBEDDED = (
+    "arcadedb_embedded",
+    "arcadedb_embedded_native",
+    "arcadedb_embedded_nogav",
+    "arcadedb_embedded_native_nogav",
+)
 
 
 class Cell:

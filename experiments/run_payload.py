@@ -241,7 +241,9 @@ def registered_cells(kit, *, sealed=False):
     """{cell id: cell} of a kit, for the engines of the roster; `sealed` for run 26.12.1, without the engines added after its kit."""
     _, cell_list, scales = KITS[kit]
     names = [name for name, _ in small_pass.ROSTER[lane_of(kit)]]
-    if kit == "graph_snb" or (sealed and kit in SNB_KITS):  # SNB Interactive builds no view; the sealed BI had no off arm
+    if kit == "graph_snb" or (
+        sealed and kit in SNB_KITS
+    ):  # SNB Interactive builds no view; the sealed BI had no off arm
         names = [name for name in names if not name.endswith("_nogav")]
     if sealed:
         names = [name for name in names if name not in small_pass.AFTER_SEAL]
@@ -456,7 +458,11 @@ def table_of(table_id, title, dataset, source, rows, column_order, conditions=()
         {c: "down" for c in columns if c.endswith((" p50 ms", " p99 ms")) and not c.startswith(("min ", "max "))}
     )
     directions.update(
-        {c: "down" for c in (LOAD_MEMORY["load"], MEMORY_COLUMN, CPU_COLUMN, DISK_COLUMN, *VIEW_COLUMNS) if c in columns}
+        {
+            c: "down"
+            for c in (LOAD_MEMORY["load"], MEMORY_COLUMN, CPU_COLUMN, DISK_COLUMN, *VIEW_COLUMNS)
+            if c in columns
+        }
     )
     for column, direction in directions.items():
         if column in up:  # a quality score between 0 and 1: the ratio rule would mark nearly every database

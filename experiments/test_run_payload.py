@@ -61,7 +61,12 @@ def write_fields(lane, engine, klass):
 def view_fields(cell):
     """What the row of an ArcadeDB `on` arm holds about its Graph Analytical View: the graph, LSQB, and SNB BI reads (not SNB Interactive, not writes)."""
     b, scale = cell["backend"], cell["scale"]
-    has = cell["lane"].startswith("graph") and b.startswith("arcadedb") and not b.endswith("_nogav") and not scale.startswith("snbiv1_")
+    has = (
+        cell["lane"].startswith("graph")
+        and b.startswith("arcadedb")
+        and not b.endswith("_nogav")
+        and not scale.startswith("snbiv1_")
+    )
     return {"gav_build_s": 4.0, "gav_memory_bytes": 2 * 1048576} if has else {}
 
 
@@ -726,7 +731,9 @@ def test_the_cells_are_the_ones_the_kit_runs():
         later = {c["backend"] for c in rp.registered_cells(kit).values()} - ran
         expected = {"humemdb_server"} if "humemdb" in ran else set()
         if kit in ("graph", "graph_lsqb", "graph_snb_bi"):  # every ArcadeDB build also without its view (#1346)
-            expected |= {f"arcadedb_{v}_nogav" for v in ("embedded", "embedded_native", "server", "server_native")} - ran
+            expected |= {
+                f"arcadedb_{v}_nogav" for v in ("embedded", "embedded_native", "server", "server_native")
+            } - ran
         assert later == expected, kit
     for legacy in (True, False):
         arms = {c.split("/")[0] for c in rp.registered_vector_cells(legacy=legacy)}
@@ -1285,6 +1292,8 @@ def test_the_view_arms_are_in_the_graph_lsqb_and_bi_reads_only():
     for kit in ("graph", "graph_lsqb", "graph_snb_bi"):
         cells = rp.registered_cells(kit).values()
         assert off <= {c["backend"] for c in cells}, kit
-        assert not any(c["backend"] in off and c["workload"].split(".")[0] in rp.graph_cells.writes.IDS for c in cells), kit
+        assert not any(
+            c["backend"] in off and c["workload"].split(".")[0] in rp.graph_cells.writes.IDS for c in cells
+        ), kit
     assert not off & {c["backend"] for c in rp.registered_cells("graph_snb").values()}
     assert not any(c["backend"].endswith("_nogav") for c in rp.registered_cells("graph_snb_bi", sealed=True).values())

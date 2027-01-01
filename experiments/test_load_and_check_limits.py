@@ -454,17 +454,30 @@ sys.exit(step.wait())
 """
     )
     env = {k: v for k, v in os.environ.items() if k != core.STEP_LIMIT_ENV}
-    cmd = [*core.step_scope_prefix(300, f"mmdb-test-session-{os.getpid()}-{own_scope}"), sys.executable, str(session)]
-    p = subprocess.run([*cmd, str(tmp_path)], env=env, capture_output=True, text=True, timeout=90)
-    record = tmp_path / "step_load_e.json"
+    # While the memory of the killed process is still being freed, the kernel can pick a second one (the session, the supervisor, or the step), and then the
+    # scenario did not happen (seen in about 1 run in 50 on the CI runner). Such an attempt is not judged: it is run again in a folder of its own.
+    for attempt in range(5):
+        work = tmp_path / str(attempt)
+        work.mkdir()
+        cmd = [
+            *core.step_scope_prefix(300, f"mmdb-test-session-{os.getpid()}-{own_scope}-{attempt}"),
+            sys.executable,
+            str(session),
+        ]
+        p = subprocess.run([*cmd, str(work)], env=env, capture_output=True, text=True, timeout=90)
+        if (
+            p.returncode not in (-9, 247) and "the adapter's own bug" in p.stderr
+        ):  # 247: the session's code for a killed supervisor
+            break
+    record = work / "step_load_e.json"
     assert record.is_file(), (
         f"Missing {record} after session exit {p.returncode} (own_scope={own_scope}).\n"
         f"stdout:\n{p.stdout}\nstderr:\n{p.stderr}"
     )
     rec = json.loads(record.read_text())
-    over = core.load_over_cap(str(tmp_path), "e")
+    over = core.load_over_cap(str(work), "e")
     if own_scope:
-        assert p.returncode == 1 and over is None and (tmp_path / "store").exists(), p.stdout + p.stderr
+        assert p.returncode == 1 and over is None and (work / "store").exists(), p.stdout + p.stderr
         assert rec["oom_kills_counted_in"] == "step"
     else:
         assert over["outcome"] == "out of memory", p.stdout + p.stderr

@@ -369,7 +369,11 @@ def run_write_clients(eng, cell, params, golden, row, on_cap):
     used up. The state is then compared with the loaded one changed by exactly the operations that were acknowledged."""
     q, clients = client_runner.split(cell["workload"])
     repeat = q in REPEATABLE
-    old = any("then" not in e for e in golden[q]) if q == "G12" else q not in REPEATABLE and "client_deletes" not in params
+    old = (
+        any("then" not in e for e in golden[q])
+        if q == "G12"
+        else q not in REPEATABLE and "client_deletes" not in params
+    )
     if old:
         raise RuntimeError("these write operations were prepared by an older harness: run prepare again")
     source = (params, golden) if repeat else (params["client_deletes"], golden["client_deletes"])

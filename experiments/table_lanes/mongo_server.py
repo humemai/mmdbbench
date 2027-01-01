@@ -9,6 +9,7 @@ import multiprocessing
 import os
 import shutil
 import signal
+import socket
 import subprocess
 import tempfile
 import threading
@@ -20,6 +21,7 @@ import table_engines as tl
 
 PORT = 27017
 START_S = 600
+PORT_FREE_S = 120
 REPLSET = "rs0"
 
 
@@ -54,6 +56,20 @@ def limit_mib(mem_gb):
 def memory_args(mem_gb, total_mib=None):
     params = memory_params(limit_mib(mem_gb), total_mib or host_mib())
     return [x for k, v in params.items() for x in ("--setParameter", f"{k}={v}")]
+
+
+def wait_port_free(port=PORT, seconds=PORT_FREE_S):
+    """Wait until nothing listens on `port`. A server that was killed with the child that started it (`_tie_to_caller`) ends a moment later, and the next
+    one would fail to start, or its readiness check would reach the old one."""
+    deadline = time.time() + seconds
+    while True:
+        with socket.socket() as s:
+            s.settimeout(1)
+            if s.connect_ex(("127.0.0.1", port)):
+                return
+        if time.time() > deadline:
+            raise RuntimeError(f"port {port} is still taken after {seconds} s: an earlier server has not ended")
+        time.sleep(0.1)
 
 
 def unavailable_reason(image):
@@ -126,6 +142,7 @@ class MongoServer(tl.ChildServer):
         if not one_container.inside():
             raise RuntimeError("a MongoDB server of this lane starts inside the test's one container (`one_container`)")
         argv, env = self.command(data, [*args, *memory_args(self.mem_gb)])
+        wait_port_free()
         self.server_log = os.path.join(tempfile.gettempdir(), "mongod.log")  # the container's own /tmp
         with open(self.server_log, "ab") as log:
             self.server = subprocess.Popen(

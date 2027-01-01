@@ -365,7 +365,8 @@ def stop_server(process, sig=signal.SIGTERM, timeout=600):
     try:
         process.wait(timeout)
     except subprocess.TimeoutExpired:
-        process.kill()
+        if process.poll() is None:
+            kill_tree(process)  # and what it started: the server may be a script that runs two processes
         process.wait()
         return False
     return True

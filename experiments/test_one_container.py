@@ -9,6 +9,7 @@ import os
 import platform
 import shlex
 import signal
+import socket
 import subprocess
 import sys
 import time
@@ -616,6 +617,33 @@ def test_the_sync_check_of_a_served_engine_needs_no_container(monkeypatch):
     monkeypatch.setattr(core, "write_step_record", lambda a, rc: None)
     a = argparse.Namespace(cmd="sync-check", backend="redis", mem_gb=2, f=lambda ns: 7)
     assert core.run_step(a) == 7
+
+
+def test_a_server_that_does_not_stop_is_killed_with_what_it_started(tmp_path):
+    pidfile = tmp_path / "child"
+    script = f"trap '' TERM; sleep 60 & echo $! > {pidfile}; wait"
+    server = subprocess.Popen(["bash", "-c", script])
+    deadline = time.time() + 10
+    while not (pidfile.exists() and pidfile.read_text().strip()):
+        assert time.time() < deadline
+        time.sleep(0.01)
+    child = int(pidfile.read_text())
+    assert one_container.stop_server(server, timeout=0.2) is False
+    assert server.poll() is not None
+    assert (one_container._stat(child) or ("Z",))[0] in "ZX"
+
+
+def test_the_port_wait_returns_when_nothing_listens_and_says_so_when_something_does():
+    import table_engines  # noqa: F401  (before `mongo_server`: its MongoDB class imports that module)
+    import mongo_server
+
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        s.listen()
+        port = s.getsockname()[1]
+        with pytest.raises(RuntimeError, match="still taken"):
+            mongo_server.wait_port_free(port, seconds=0.2)
+    mongo_server.wait_port_free(port, seconds=0.2)
 
 
 @pytest.mark.parametrize("cli", one_container.MONGO_CLIS)

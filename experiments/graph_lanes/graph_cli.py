@@ -329,12 +329,13 @@ SMOKE_LOCK_ENV = "MMDB_SMOKE_HOLDS_LOCK"  # the lock a smoke holds, told to its 
 
 
 def _lock_mount(a):
-    """The lock file of the work folder, which sits beside it, for a step that runs in a container (`core.STEP_FILES`). None for a symlink: it is not followed."""
+    """The lock file of the work folder, which sits beside it, for a step that runs in a container (`core.STEP_FILES`). A symlink there is refused before the
+    container starts, as `_lock` refuses it: inside, the step would lock a file of its own."""
     path = _lock_path(a.work)
-    if os.path.islink(path):
-        return None
-    with open(path, "a"):
-        pass
+    try:
+        os.close(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW, 0o666))
+    except OSError as e:
+        raise SystemExit(f"cannot use the lock file {path}: {e}") from None
     return path
 
 

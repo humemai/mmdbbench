@@ -26,8 +26,13 @@ RS=${MONGO_BENCH_REPLSET:-rs0}
 mkdir -p "$STATE/data"
 # A state folder in the test's store (humemai/mmdbbench#1112): the config names it, and the two files of an earlier start (mode 400) go first.
 if [ "$STATE" != /mongot-state ]; then
+    # both paths as double-quoted YAML strings (a work path may hold `#` or `&`); the quoted replacements keep them literal
+    state=${STATE//\\/\\\\}
+    state=${state//\"/\\\"}
     config=$(<"$CONFIG")
-    printf '%s\n' "${config//\/mongot-state/"$STATE"}" > /tmp/mongot.yml  # the quotes keep `&` literal
+    config=${config//'"/mongot-state/data"'/"\"$state/data\""}
+    config=${config//'/mongot-state/passwordFile'/"\"$state/passwordFile\""}
+    printf '%s\n' "$config" > /tmp/mongot.yml
     CONFIG=/tmp/mongot.yml
 fi
 rm -f "$STATE/keyfile" "$STATE/passwordFile"

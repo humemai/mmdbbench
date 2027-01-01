@@ -1592,11 +1592,11 @@ def run_update_clients(eng, cell, params, row, on_cap):
         mine = mine * -(-clients // len(mine))  # every client has one, each with ids of its own
         n = len(mine)
 
-        def versions(part):  # ids above every id of the data, never the same twice (`part`: the warm-up, then the window)
+        def versions(
+            part,
+        ):  # ids above every id of the data, never the same twice (`part`: the warm-up, then the window)
             return [
-                graph_writes.FreshIds(
-                    (q,), {**o["p"], _MADE[q]: FRESH_ID + part * n + i}, _MADE[q], 2 * n
-                )
+                graph_writes.FreshIds((q,), {**o["p"], _MADE[q]: FRESH_ID + part * n + i}, _MADE[q], 2 * n)
                 for i, o in enumerate(mine)
             ]
 

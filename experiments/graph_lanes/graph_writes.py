@@ -422,7 +422,9 @@ def _versions(q, items):
     """What the clients send for one (operation, expected): the argument list, or for a repeated cell its versions."""
     if q in ("G10", "G11"):
         field = "m" if q == "G10" else "id"
-        stride = len({o[field] for o, _ in items})  # the ids of the list are consecutive: a stride per round keeps them new
+        stride = len(
+            {o[field] for o, _ in items}
+        )  # the ids of the list are consecutive: a stride per round keeps them new
         return lambda o, e: FreshIds((), o, field, stride)
     if q == "G12":  # the new values, then the loaded ones, in turn
         return lambda o, e: ((o,), ({**o, "city": e["was"][0], "since": e["was"][1]},))

@@ -90,6 +90,27 @@ def check(name, cond):
     return 0 if cond else 1
 
 
+def test_the_client_socket_sends_no_keepalive_ping():
+    """The SDK passes its own ping_interval and ping_timeout on every connect, so the patch has to override them, on a real socket of the installed SDK."""
+    pytest = __import__("pytest")
+    surrealdb = pytest.importorskip("surrealdb")
+    import threading
+
+    import websockets
+    from websockets.sync.server import serve
+
+    assert surreal_common._apply_ws_options()
+    with serve(lambda ws: ws.recv(), "127.0.0.1", 0, subprotocols=[websockets.Subprotocol("cbor")]) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        client = surrealdb.Surreal(f"ws://127.0.0.1:{server.socket.getsockname()[1]}/rpc")
+        socket = client._connect_socket()
+        try:
+            assert socket.ping_interval is None
+        finally:
+            socket.close()
+            server.shutdown()
+
+
 def main():
     bad = 0
     print("=== the dropped-connection test ===")

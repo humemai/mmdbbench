@@ -229,6 +229,8 @@ Before timing, [#1081](https://github.com/humemai/mmdbbench/issues/1081) superse
 
 For new runs, [#1104](https://github.com/humemai/mmdbbench/issues/1104) supersedes the earlier HumemDB pin with 0.10.0. The [registered 0.8.1 study](../../research/studies/small-pass-20261227/README.txt) retains its original inputs. Qualify the new release separately before timing.
 
+For new runs, [#1102](https://github.com/humemai/mmdbbench/issues/1102) moves the HumemDB pin to 0.11.0, with vector indexes at 8 bits per dimension. Qualify the new release before timing.
+
 ## Amendment of 2026-12-28 for new runs
 
 For new measurements, the [JVM heap policy](../../docs/methodology.md#jvm-heap-policy-for-new-runs) sets `-Xmx` to half the nominal per-cell budget rounded down to whole MiB, capped at 26 GiB. ArcadeDB uses this ceiling in embedded and served deployments, including the native builds for parity. Neo4j uses the same ceiling and retains its page cache policy. The harness leaves `-Xms` unset. Earlier measurements retain their original settings. All other protocol settings stay in force.

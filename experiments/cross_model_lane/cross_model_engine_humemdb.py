@@ -93,7 +93,7 @@ class CmHumemDB(cm.CmBase, th.HumemDBEngine):
     def create_vector_index(self):
         self.cx.cypher(
             f"CREATE VECTOR INDEX {self.INDEX} IF NOT EXISTS FOR (d:vectors) ON d.v "
-            f"OPTIONS {{indexConfig: {{`vector.dimensions`: {int(self.dim)}, `vector.similarity_function`: 'cosine'}}}}"
+            f"OPTIONS {{indexConfig: {{`vector.dimensions`: {int(self.dim)}, `vector.similarity_function`: 'cosine', `vector.quantization.bits`: 8}}}}"
         )
 
     def rollback(self):

@@ -702,3 +702,7 @@ Kept, with the reason:
 | A small test may use up to 24 GiB | Nobody recorded a reason when it was set. It stays because the EX63 has 62 GB, so two of the heaviest tests still run side by side, and most tests use about 2 GiB. |
 | A timed run books 1.2 times its measured peak | Our own margin. A run that ends for memory below the full limit is run again at the full limit, and that run does not count as one of the test's invalid runs. |
 | 1, 2, and 4 clients | Doubling, up to twice the 2 cores of a test. |
+
+## HumemDB 0.11.0 (2027-01-01)
+
+The [active harness](../experiments/humemdb.env) uses HumemDB 0.11.0 for all lanes ([#1102](https://github.com/humemai/mmdbbench/issues/1102)): every database runs its latest release. SQLite stays at 3.55.0. Vector indexes keep 8 bits per dimension, the default, which the adapters now set explicitly; the 1, 2, and 4 bit codes are experimental and are not measured. The registered study keeps 0.8.1. Before timing, rebuild the stores and repeat qualification and calibration.

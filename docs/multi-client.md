@@ -76,7 +76,7 @@ Use uv-managed CPython 3.13. Have the [pinned server images](../experiments/key_
 set -e
 for engine in sqlite redis humemdb humemdb_http surrealdb_embedded surrealdb postgresql arangodb
 do
-    MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with sqlean.py==3.55.0 --with humemdb==0.10.0 --with redis==8.2.1 --with 'surrealdb[embedded]==3.0.0' --with 'psycopg[binary]==3.3.11' --with python-arango==8.4.0 python -I experiments/shared_pilot.py "$engine"
+    MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with sqlean.py==3.55.0 --with humemdb==0.11.0 --with redis==8.2.1 --with 'surrealdb[embedded]==3.0.0' --with 'psycopg[binary]==3.3.11' --with python-arango==8.4.0 python -I experiments/shared_pilot.py "$engine"
 done
 ```
 
@@ -220,9 +220,9 @@ This pilot produces correctness and overlap records only. The driver uses thread
 These untimed checks use one, two, and four independent connections to one store per trial. Each connection checks the complete fixture before and after the reads. Writes, HTTP, and full-size runs need separate verification.
 
 ```sh
-uv run --no-project --with humemdb==0.10.0 python -I experiments/multi_client_graph.py
+uv run --no-project --with humemdb==0.11.0 python -I experiments/multi_client_graph.py
 uv run --no-project --with ladybug==0.24.1 python -I experiments/multi_client_graph.py --backend ladybugdb
-uv run --no-project --with humemdb==0.10.0 --with numpy==2.6.0 python -I experiments/multi_client_vector.py
+uv run --no-project --with humemdb==0.11.0 --with numpy==2.6.0 python -I experiments/multi_client_vector.py
 uv run --no-project --with apsw==3.55.0.0 --with numpy==2.6.0 python -I experiments/multi_client_vector.py --backend sqlite_vec1
 ```
 
@@ -288,7 +288,7 @@ The vec1 command downloads and verifies the pinned SQLite source and needs a C c
 Each client runs the complex reads `IC1` through `IC14` and the short reads `IS1` through `IS7` on a shared generated micro graph. The SQLite reference supplies answers for the loaded state. HumemDB uses the lane’s SQL traversal for `IC14`. LadybugDB uses a separate connection per thread to one read-only database.
 
 ```sh
-MMDB_CELL_CORES=2 uv run --no-project --with sqlean.py==3.55.0 --with humemdb==0.10.0 python -I experiments/multi_client_snb_reads.py --backend humemdb --clients 1 2 4
+MMDB_CELL_CORES=2 uv run --no-project --with sqlean.py==3.55.0 --with humemdb==0.11.0 python -I experiments/multi_client_snb_reads.py --backend humemdb --clients 1 2 4
 MMDB_CELL_CORES=2 uv run --no-project --with sqlean.py==3.55.0 --with ladybug==0.24.1 python -I experiments/multi_client_snb_reads.py --backend ladybugdb --clients 1 2 4
 ```
 
@@ -301,7 +301,7 @@ The examples assume a separate two-CPU quota. `MMDB_CELL_CORES` sets LadybugDB�
 Each connection checks all three micro bindings per included query against SQLite. The pinned adapters cannot execute the graph procedure calls in `BI15` on either engine or in `BI19` and `BI20` on HumemDB. The pilot lists these requests in `excluded_queries` before counting attempts. A pass covers only the listed `forms`. Any failure within that set fails the check.
 
 ```sh
-MMDB_CELL_CORES=2 uv run --no-project --with sqlean.py==3.55.0 --with humemdb==0.10.0 python -I experiments/multi_client_snb_reads.py --suite bi --backend humemdb --clients 1 2 4
+MMDB_CELL_CORES=2 uv run --no-project --with sqlean.py==3.55.0 --with humemdb==0.11.0 python -I experiments/multi_client_snb_reads.py --suite bi --backend humemdb --clients 1 2 4
 MMDB_CELL_CORES=2 uv run --no-project --with sqlean.py==3.55.0 --with ladybug==0.24.1 python -I experiments/multi_client_snb_reads.py --suite bi --backend ladybugdb --clients 1 2 4
 ```
 
@@ -312,7 +312,7 @@ The `reference_rows` field gives the expected row count for each binding. On thi
 Run `--suite bi-positive` separately to check for missing rows. It reuses the graph fixture and picks a tag and day with matching messages for `BI16`, a tag with a match at zero delta for `BI17`, and a reachable employee for LadybugDB’s `BI20`. Setup fails if any selected reference answer is empty. These extra bindings stay outside the standard draw and its counts.
 
 ```sh
-MMDB_CELL_CORES=2 uv run --no-project --with sqlean.py==3.55.0 --with humemdb==0.10.0 python -I experiments/multi_client_snb_reads.py --suite bi-positive --backend humemdb --clients 1 2 4
+MMDB_CELL_CORES=2 uv run --no-project --with sqlean.py==3.55.0 --with humemdb==0.11.0 python -I experiments/multi_client_snb_reads.py --suite bi-positive --backend humemdb --clients 1 2 4
 MMDB_CELL_CORES=2 uv run --no-project --with sqlean.py==3.55.0 --with ladybug==0.24.1 python -I experiments/multi_client_snb_reads.py --suite bi-positive --backend ladybugdb --clients 1 2 4
 ```
 
@@ -326,7 +326,7 @@ Append `--writers` to either command to give every client one write in each roun
 
 ```sh
 uv run --no-project --python 3.13 --with numpy==2.6.0 --with sqlean.py==3.55.0 python -I experiments/multi_client_lifecycle.py --backend sqlite --clients 1 2 4
-uv run --no-project --python 3.13 --with numpy==2.6.0 --with humemdb==0.10.0 python -I experiments/multi_client_lifecycle.py --backend humemdb --clients 1 2 4
+uv run --no-project --python 3.13 --with numpy==2.6.0 --with humemdb==0.11.0 python -I experiments/multi_client_lifecycle.py --backend humemdb --clients 1 2 4
 ```
 
 The PostgreSQL reference uses the same schedule with a private server and a separate connection per client. The host checks that the driver, server, and each connection process share the same CPU and memory limits before releasing the connection. Each trial has a fresh store. A final connection verifies the committed state on the same live server. This checks visibility across sessions without restarting PostgreSQL.
@@ -352,7 +352,7 @@ SQLite and HumemDB use separate connections to the same store. DuckDB uses one c
 
 ```sh
 uv run --no-project --with sqlean.py==3.55.0 python -I experiments/multi_client_ts.py --backend sqlite --clients 1 2 4
-uv run --no-project --with humemdb==0.10.0 python -I experiments/multi_client_ts.py --backend humemdb --clients 1 2 4
+uv run --no-project --with humemdb==0.11.0 python -I experiments/multi_client_ts.py --backend humemdb --clients 1 2 4
 MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with duckdb==2.0.1 python -I experiments/multi_client_ts.py --backend duckdb --clients 1 2 4
 MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with 'surrealdb[embedded]==3.0.0' python -I experiments/multi_client_ts.py --backend surrealdb_embedded --clients 1 2 4
 ```
@@ -418,7 +418,7 @@ answers="$HOME/datasets/tpch-standin-001-streams.json"
 MMDB_CELL_CORES=1 uv run --no-project --python 3.13 --managed-python --with duckdb==2.0.1 python -I experiments/tpch_streams.py "$KIT" "$tables" "$answers"
 for engine in sqlite humemdb humemdb_http duckdb
 do
-    MMDB_CELL_CORES=1 uv run --no-project --python 3.13 --managed-python --with duckdb==2.0.1 --with sqlean.py==3.55.0 --with humemdb==0.10.0 python -I experiments/shared_pilot.py "$engine" --tpch-streams "$tables" "$answers"
+    MMDB_CELL_CORES=1 uv run --no-project --python 3.13 --managed-python --with duckdb==2.0.1 --with sqlean.py==3.55.0 --with humemdb==0.11.0 python -I experiments/shared_pilot.py "$engine" --tpch-streams "$tables" "$answers"
 done
 MMDB_CELL_CORES=1 uv run --no-project --python 3.13 --managed-python --with 'psycopg[binary]==3.3.11' python -I experiments/shared_pilot.py postgresql --tpch-streams "$tables" "$answers"
 ```
@@ -476,7 +476,7 @@ The first SF1 Q16 answer exceeds the HumemDB HTTP server’s default row limit. 
 Pick a template from 1 through 22. For example, this checks Q15.
 
 ```sh
-MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with duckdb==2.0.1 --with sqlean.py==3.55.0 --with humemdb==0.10.0 python -I experiments/shared_pilot.py humemdb_http --tpch-streams "$tables" "$answers" --clients 1 --store-parent "$HOME/build-scratch" --cold-query 15
+MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with duckdb==2.0.1 --with sqlean.py==3.55.0 --with humemdb==0.11.0 python -I experiments/shared_pilot.py humemdb_http --tpch-streams "$tables" "$answers" --clients 1 --store-parent "$HOME/build-scratch" --cold-query 15
 ```
 
 The check supports `sqlite`, `duckdb`, `humemdb`, `humemdb_http`, and `postgresql`. Each invocation loads a fresh store. The HTTP loader imports through the server and checkpoints the WAL before shutdown. The host checks both the loader and the replacement query server. The table executor copies the store, evicts the copy’s file pages, verifies zero resident pages before open, and checks cold and repeated answers against DuckDB. Opening the database can bring pages back into memory.
@@ -503,7 +503,7 @@ Use the [single-container setup](#single-container-key-value-pilot) with the ori
 set -e
 for engine in sqlite humemdb humemdb_http
 do
-    MMDB_CELL_CORES=1 uv run --no-project --python 3.13 --managed-python --with sqlean.py==3.55.0 --with humemdb==0.10.0 python -I experiments/shared_pilot.py "$engine" --tpch-dir "$HOME/datasets/tpch-official-3.0.1/queries-validation"
+    MMDB_CELL_CORES=1 uv run --no-project --python 3.13 --managed-python --with sqlean.py==3.55.0 --with humemdb==0.11.0 python -I experiments/shared_pilot.py "$engine" --tpch-dir "$HOME/datasets/tpch-official-3.0.1/queries-validation"
 done
 ```
 
@@ -532,7 +532,7 @@ The [transaction pilot](../experiments/multi_client_tpcc.py) runs the table lane
 MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --with sqlean.py==3.55.0 --with numpy==2.6.0 python -I experiments/multi_client_tpcc.py --backend sqlite
 ```
 
-Replace `sqlean.py==3.55.0` and `sqlite` with `humemdb==0.10.0` and `humemdb`, `duckdb==2.0.1` and `duckdb`, or `'surrealdb[embedded]==3.0.0'` and `surrealdb_embedded`. Each count gets a fresh copy of the same load. The [smoke test](../experiments/test_table_tpcc.py) uses one warehouse, 20 warm-up transactions, and 200 more. Add `--warehouses 2 --full` for cross-warehouse requests and the [lane’s full stream](../experiments/table_lanes/table_tpcc.py) of 500 warm-up and 10,000 main transactions. Both fixtures are untimed and smaller than the study sizes.
+Replace `sqlean.py==3.55.0` and `sqlite` with `humemdb==0.11.0` and `humemdb`, `duckdb==2.0.1` and `duckdb`, or `'surrealdb[embedded]==3.0.0'` and `surrealdb_embedded`. Each count gets a fresh copy of the same load. The [smoke test](../experiments/test_table_tpcc.py) uses one warehouse, 20 warm-up transactions, and 200 more. Add `--warehouses 2 --full` for cross-warehouse requests and the [lane’s full stream](../experiments/table_lanes/table_tpcc.py) of 500 warm-up and 10,000 main transactions. Both fixtures are untimed and smaller than the study sizes.
 
 The driver checks every position and expected rollback, then reopens the store to check consistency. Overlap describes client intervals including waits. It does not establish parallel execution inside the engine.
 
@@ -563,7 +563,7 @@ Add `--changes` to either command for separate insert, update, and delete trials
 
 ```sh
 uv run --no-project --with sqlean.py==3.55.0 python -I experiments/multi_client_text_reads.py --backend sqlite --clients 1 2 4
-uv run --no-project --with humemdb==0.10.0 python -I experiments/multi_client_text_reads.py --backend humemdb --clients 1 2 4
+uv run --no-project --with humemdb==0.11.0 python -I experiments/multi_client_text_reads.py --backend humemdb --clients 1 2 4
 ```
 
 Both SurrealDB deployments and ArangoDB run the same reads and writes through the [shared pilot](../experiments/shared_pilot.py), with the text lane's aligned analyzer, indexes, and statements. SurrealDB has no phrase or prefix operator, so `T04` and `T07` use the lane's labelled rewrites. Its embedded clients share one SDK handle. Served clients have their own connections. SurrealDB writes are searchable at commit. An ArangoDB view applies writes at its next commit, so each match-set check first runs the lane's `OPTIONS {waitForSync: true}` query and does not measure that delay. A failed write stays failed, and the live and reopened stores must still hold exactly the acknowledged writes. Served engines restart before the last check.
@@ -589,7 +589,7 @@ MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with elas
 The [HumemDB pilot](../experiments/multi_client_cross_model.py) gives each client a separate connection to the same 240 synthetic records, vectors, and citation graph. Each client runs all three bindings of CM01 to CM04, CM11, and CM12 in a rotated order. The driver checks every table against the generated input before and after the reads, then verifies it again on a new connection.
 
 ```sh
-MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --with humemdb==0.10.0 --with numpy==2.6.0 python -I experiments/multi_client_cross_model.py --clients 1 2 4
+MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --with humemdb==0.11.0 --with numpy==2.6.0 python -I experiments/multi_client_cross_model.py --clients 1 2 4
 ```
 
 The [lane grader](../experiments/cross_model_lane/cross_model_cells.py) checks the returned IDs and the rows linked to them. CM11 ranks the reachable set exactly. Each client must meet the lane’s mean recall floor of 0.95 for each operation separately, at 100 neighbors for CM12 and 10 otherwise. This checks only the first query form on a fixed snapshot. It does not tune the index, try the CM02 fallback, or exercise concurrent writes.
@@ -631,7 +631,7 @@ The SQLite and HumemDB pilots run `D08` through `D19` on a shared store of synth
 
 ```sh
 uv run --no-project --with sqlean.py==3.55.0 python -I experiments/multi_client_document_reads.py --backend sqlite --clients 1 2 4
-uv run --no-project --with humemdb==0.10.0 python -I experiments/multi_client_document_reads.py --backend humemdb --clients 1 2 4
+uv run --no-project --with humemdb==0.11.0 python -I experiments/multi_client_document_reads.py --backend humemdb --clients 1 2 4
 ```
 
 The other nine deployments run the same reads in the shared pilot's container, with `--analytics` added to the [document commands](#document-oltp) below. Each trial loads a fresh store with the lane's loader and indexes, computes the reference answers from the input files, and compares every stored document before and after the reads and again after a restart or reopen. These databases do not return the input text, so documents are compared by the lane's rule: an absent field equals a null one, and an integer equals a float of the same value.
@@ -640,7 +640,7 @@ The other nine deployments run the same reads in the shared pilot's container, w
 
 ```sh
 uv run --no-project --with sqlean.py==3.55.0 python -I experiments/multi_client_document.py --backend sqlite
-uv run --no-project --with humemdb==0.10.0 python -I experiments/multi_client_document.py --backend humemdb
+uv run --no-project --with humemdb==0.11.0 python -I experiments/multi_client_document.py --backend humemdb
 ```
 
 The pilot uses each engine’s document loader, indexes, and operations. Both store the JSON in SQLite. The driver checks the bundled SQLite version before each load and the engine version on each connection. Each case starts with a fresh WAL store of 256 synthetic works and 32 additional keys reserved for inserts. The first work has four authors so each writer can modify a separate array position. One, two, or four threads each open an independent connection with `synchronous=NORMAL` and a 300 s busy timeout. Each client issues 16 requests without retries.

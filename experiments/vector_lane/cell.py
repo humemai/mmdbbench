@@ -370,6 +370,7 @@ def build_cell(
             for k, v in engine.row_fields().items()
             if k in ("engine_version", "engine_backend", "durability_class_engine", "durability_readback")
             or k.startswith("surrealdb_settle_")
+            or k.endswith(("_index_settings", "_index_definition"))  # what the engine reports of its index
         }
         memory_peak.stage("finish")  # the close: a checkpoint, a flush
     finally:
@@ -562,6 +563,8 @@ def run_cell(
                 raise store.StoreError(f"{arm} has no store copy, so its cell is one claim: {eng_cls.COPY_NOTE}")
             sdir = store.store_dir(store_root, arm, ds_id)
             meta = store.check_store(sdir, arm, ds_id, ds.base, spec.engine_metric, eng_cls)
+            if arm.startswith("arcadedb") and "arcadedb_index_settings" not in meta:
+                raise store.StoreError(f"{sdir}: built without a read-back of its index settings: build it again")
             copy_dir = os.path.join(workdir, f"measure-{run_id}")
             cfg.path = os.path.join(copy_dir, store.DB)
             row["store_copy_s"] = store.copy_store(os.path.join(sdir, store.DB), cfg.path)
@@ -595,6 +598,7 @@ def run_cell(
                     "store_engine_version": meta.get("engine_version"),
                     **{k: v for k, v in meta.items() if k in ("load_mem_owned_mib", "load_stages")},
                     **{k: v for k, v in meta.items() if k.startswith("surrealdb_settle_")},
+                    **{k: v for k, v in meta.items() if k.endswith(("_index_settings", "_index_definition"))},
                 }
             )
         row["index_metric_readback"] = index_readback.check(

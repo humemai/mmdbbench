@@ -1607,10 +1607,15 @@ class CmArcadeMixin(EffortMixin):
             f'CREATE INDEX ON Paper (embedding) LSM_VECTOR METADATA {{"dimensions": {self.dim}, "similarity": "COSINE", {index_settings.ARCADE_METADATA}}}',
         )
 
+    def load(self, data_dir, store):
+        return {**super().load(data_dir, store), "vector_index": self.vector_index}
+
     def verify_load(self):
         got = self.counts()
         if got != self.loaded:
             raise SystemExit(f"the load lost records: stored {got}, files {self.loaded}")
+        rows = self.run("sql", "SELECT FROM schema:indexes")  # here, after the clock of the load has stopped
+        self.vector_index = index_settings.arcadedb_index_settings(rows, "Paper[embedding]")
         return got
 
     def _q(self, b):

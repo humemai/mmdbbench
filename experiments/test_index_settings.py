@@ -107,3 +107,41 @@ def test_no_vector_index_is_created_without_the_settings():
             creating.append(name)
             assert "index_settings import" in text or "import index_settings" in text, name
     assert creating
+
+
+def test_an_arcadedb_index_built_otherwise_is_an_error():
+    meta = {"maxConnections": 32, "beamWidth": 100, "quantization": "NONE", "encoding": "FLOAT32"}
+    rows = [{"name": "Article_0_1", "metadata": {}}, {"name": "Article[embedding]", "metadata": meta}]
+    assert index_settings.arcadedb_index_settings(rows, "Article[embedding]")["maxConnections"] == "32"
+    for key, other in (("maxConnections", 16), ("beamWidth", 200), ("quantization", "INT8"), ("encoding", None)):
+        bad = [{"name": "Article[embedding]", "metadata": {**meta, key: other}}]
+        with pytest.raises(RuntimeError, match="read back as"):
+            index_settings.arcadedb_index_settings(bad, "Article[embedding]")
+    with pytest.raises(RuntimeError, match="no settings"):
+        index_settings.arcadedb_index_settings(rows, "Paper[embedding]")
+
+
+class _Listing:
+    """A connection that answers `SHOW_INDEXES` and `TABLE_INFO` as LadybugDB 0.24.1 does."""
+
+    def __init__(self, definition, column_type="FLOAT[4]"):
+        self.answers = {
+            "SHOW_INDEXES": [["Doc", "ix", ["embedding"], definition]],
+            "TABLE_INFO": [[column_type, "embedding"]],
+        }
+
+    def execute(self, statement):
+        left = list(next(v for k, v in self.answers.items() if k in statement))
+        return type("R", (), {"has_next": lambda _: bool(left), "get_next": lambda _: left.pop(0)})()
+
+
+def test_a_ladybug_index_built_otherwise_is_an_error():
+    good = "CALL CREATE_VECTOR_INDEX('Doc', 'ix', 'embedding', mu := 16, ml := 32, pu := 0.05, metric := 'cosine', efc := 100);"
+    assert index_settings.ladybug_index_settings(_Listing(good), "Doc", "ix")["ml"] == 32
+    for bad in (
+        _Listing(good.replace("mu := 16", "mu := 30")),
+        _Listing(good.replace(", efc := 100", "")),
+        _Listing(good, "DOUBLE[4]"),
+    ):
+        with pytest.raises(RuntimeError, match="read back as"):
+            index_settings.ladybug_index_settings(bad, "Doc", "ix")

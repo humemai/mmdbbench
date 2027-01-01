@@ -187,6 +187,7 @@ class CmLadybug(EffortMixin, tl.Engine):
         )
         index_s = time.time() - t1
         memory_peak.stage("check")
+        vector_index = index_settings.ladybug_index_settings(self.cx, "Doc", "ix")
         rows = self.counts()
         self.close()
         return {
@@ -196,6 +197,7 @@ class CmLadybug(EffortMixin, tl.Engine):
             "rows": rows,
             "store_apparent_bytes": os.path.getsize(path),
             "indexes": self.index_plan(),
+            "vector_index": vector_index,
             "bulk_path": self.BULK_PATH,
         }
 

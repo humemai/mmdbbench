@@ -791,6 +791,8 @@ def child_state(path):
     except OSError:
         gone = True
     with open(log, "rb") as fh:
+        # a wait for a server asks this again and again inside the measured recovery: read the end only
+        fh.seek(max(0, os.fstat(fh.fileno()).st_size - 65536))
         tail = fh.read().decode(errors="replace").strip().splitlines()[-30:]
     return (f"{pid} {'Exited' if gone else 'Up'}; " + " | ".join(tail))[:2600]
 

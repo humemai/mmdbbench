@@ -227,3 +227,40 @@ def test_the_lifecycle_server_is_killed_and_restarts_with_what_it_acknowledged(i
         box.stop()
     finally:
         box.remove()
+
+
+def test_a_fresh_store_gets_the_long_limits_of_a_load():
+    eng = ke.ENGINES["humemdb_server"]()
+    assert not eng.long_limits
+    eng.fresh = True
+    assert eng.long_limits
+
+
+def test_the_checks_of_a_whole_table_go_by_pages(in_container, tmp_path):
+    text = _module("text_search_lane", "text_search_engines")
+    ts = _module("time_series_lane", "time_series_engines")
+    docs = [{"id": f"d{i}", "share": i, "title": "t", "text": f"word{i}"} for i in range(5)]
+    eng = text.ENGINES["humemdb_server"](config="vendor")
+    eng.fresh = True
+    eng.open(None, str(tmp_path / "text"), True)
+    try:
+        eng.insert_batch(docs)
+        whole = text.data.table_digest((d["id"], d["share"], "t\n" + d["text"]) for d in docs)
+        eng.PAGE = 2
+        assert eng.digest() == whole
+    finally:
+        eng.close()
+
+    eng = ts.ENGINES["humemdb_server"]()
+    eng.fresh = True
+    eng.open(None, str(tmp_path / "ts"), True)
+    try:
+        eng.exec('CREATE TABLE m (hostname TEXT, "time" INTEGER, v REAL, PRIMARY KEY (hostname, "time")) WITHOUT ROWID')
+        eng.many("INSERT INTO m VALUES (?, ?, ?)", [(h, t, 1.5) for h in ("a", "b") for t in range(3)])
+        eng.schema = type("S", (), {"m": ["m"], "columns": lambda self, m: ["hostname", "time", "v"]})()
+        eng.PAGE = 4
+        paged = eng.state_digests()
+        eng.PAGE = 100
+        assert paged == eng.state_digests() and paged["m"]["rows"] == 6
+    finally:
+        eng.close()

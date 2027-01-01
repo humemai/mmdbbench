@@ -18,8 +18,8 @@ KIT = os.path.join(base.HERE, "..", "research", "studies", "small-pass-20261227"
 def test_the_change_cells_are_those_of_the_backends_of_the_pass():
     with open(KIT, encoding="utf-8") as fh:
         pass_backends = re.search(r"^TX_BACKENDS=(\S+)", fh.read(), re.M).group(1).split(",")
-    assert tc.CHANGE_BACKENDS == set(pass_backends)
-    for b in pass_backends:
+    assert tc.CHANGE_BACKENDS == set(pass_backends) | {"humemdb_server"}  # the server class runs when named
+    for b in sorted(tc.CHANGE_BACKENDS):
         cls = te.ENGINES[b]
         assert cls.update_one is not te.TextMixin.update_one and cls.delete_one is not te.TextMixin.delete_one, b
         assert [w for w in tc.write_classes(b) if w in tc.CHANGES] == ["T10", "T11"]

@@ -57,6 +57,12 @@ class HumemDBServed(tl.ChildServer):
     DURABILITY = {tl.CLASS_BOUNDED: "relaxed", tl.CLASS_STRICT: "strict"}
     url = token = server_log = _owner = None
     loading = False
+    PAGE = 100_000  # rows of one answer where a check reads a whole table: one answer has a limit (`--answer-limit`)
+
+    @property
+    def long_limits(self):
+        """A load, or a cell that fills an empty store (`fresh`): the harness's cap on it ends a slow one, not a limit of the server."""
+        return self.loading or getattr(self, "fresh", False)
 
     @classmethod
     def unavailable_reason(cls):
@@ -86,7 +92,7 @@ class HumemDBServed(tl.ChildServer):
         os.close(handle)
         argv = [sys.executable, "-m", "humemdb", "serve", os.path.abspath(path), "--listen", listen]
         argv += ["--durability", self.DURABILITY[self.durability]]
-        argv += [str(x) for limit in limits(self.loading) for x in limit]
+        argv += [str(x) for limit in limits(self.long_limits) for x in limit]
         with open(self.server_log, "ab") as log:
             self.server = subprocess.Popen(
                 argv,
@@ -124,7 +130,9 @@ class HumemDBServed(tl.ChildServer):
             self.start_server(path)
 
     def server_connect(self):
-        return connect(self.url, self.token, time_limits.INDEX_WAIT_S if self.loading else time_limits.CLIENT_WAIT_S)
+        return connect(
+            self.url, self.token, time_limits.INDEX_WAIT_S if self.long_limits else time_limits.CLIENT_WAIT_S
+        )
 
     def load(self, data_dir, store, **kwargs):
         """The embedded class's load, through a server that ends with it: a run serves its own copy."""

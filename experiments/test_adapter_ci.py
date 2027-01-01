@@ -139,6 +139,7 @@ def test_table_lane_has_a_job_for_the_served_class_and_one_for_the_reference_eng
         "surrealdb",
         "surrealdb_embedded",
         "humemdb",
+        "humemdb_server",
         "reference",
     }
     assert next(j for j in jobs if j["name"] == "reference")["backends"] == "sqlite,duckdb"

@@ -209,13 +209,14 @@ class TextHumemDB(te.TextMixin, tl.Engine):
     def count(self):
         return int(self.cx.execute(f"SELECT count(*) FROM {self._table}").fetchall()[0][0])
 
+    def _flat(self):
+        """The column, or the expression, of a document's flat text."""
+        if self.config == "aligned":
+            return "contents"
+        return "CASE WHEN title = '' THEN text ELSE title || char(10) || text END"
+
     def digest(self):
-        flat = (
-            "contents"
-            if self.config == "aligned"
-            else "CASE WHEN title = '' THEN text ELSE title || char(10) || text END"
-        )
-        return data.table_digest(self.cx.execute(f"SELECT id, share, {flat} FROM {self._table}").fetchall())
+        return data.table_digest(self.cx.execute(f"SELECT id, share, {self._flat()} FROM {self._table}").fetchall())
 
     # queries ----------------------------------------------------------
     def _match(self, b):
@@ -392,6 +393,18 @@ class TextHumemDB(te.TextMixin, tl.Engine):
 
 class TextHumemDBServer(humemdb_server.HumemDBServedSQL, TextHumemDB):
     """The same class against `humemdb serve` (humemdb_server.py): the load, the searches and the writes go over HTTP."""
+
+    def digest(self):
+        return data.table_digest(self._pages())
+
+    def _pages(self):
+        """Every document, by pages of rowid: a whole corpus is more than one answer holds."""
+        sql = f"SELECT rowid, id, share, {self._flat()} FROM {self._table} WHERE rowid > ? ORDER BY rowid LIMIT ?"
+        last = 0
+        while rows := self.cx.execute(sql, (last, self.PAGE)).fetchall():
+            last = rows[-1][0]
+            for row in rows:
+                yield row[1:]
 
 
 te.ENGINES["humemdb"] = TextHumemDB

@@ -319,6 +319,9 @@ class VectorLane:
     def setup(self):
         pass
 
+    def refuse_client_cells(self, cells):
+        """Nothing to refuse: every served arm of this lane has its server inside the test's one container (#1112)."""
+
     def missing_stores(self):
         """{path: the lane step that makes it} of the built stores (`--store-root`) of the cells that have a store copy; a cell with none runs as one claim."""
         root = getattr(self.a, "store_root", None)

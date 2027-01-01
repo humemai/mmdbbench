@@ -109,23 +109,30 @@ class Answers:
     def _range(c):
         return c if isinstance(c, tuple) else (c, c + 1)
 
+    def one(self, base, queries, i, ids, tol):
+        """(recall, fewer rows than the scope allows, returned rows outside the scope) of one answer to query `i`."""
+        lo, hi = self._range(self.conds[i])
+        seen, outside = [], 0
+        for v in ids:
+            v = int(v)
+            if not (0 <= v < len(self.values) and lo <= self.values[v] < hi):
+                outside += 1
+            elif v not in seen:
+                seen.append(v)
+        short = len(ids) < self.want[i]
+        seen = seen[: self.want[i]]
+        hit = 0.0
+        if seen:
+            sc = scoring.exact_scores_matrix(self.metric, base[np.array(seen)], queries[i])
+            hit = int(np.sum(sc <= self.threshold[i] + tol)) / self.want[i]
+        return hit, int(short), outside
+
     def recall(self, base, queries, returned, tol):
         """(mean recall, answers with fewer rows than the scope allows, returned rows outside the scope). A row outside the scope, a repeat and a missing row are misses."""
         hits, short, outside = 0.0, 0, 0
         for i, ids in enumerate(returned):
-            lo, hi = self._range(self.conds[i])
-            seen = []
-            for v in ids:
-                v = int(v)
-                if not (0 <= v < len(self.values) and lo <= self.values[v] < hi):
-                    outside += 1
-                elif v not in seen:
-                    seen.append(v)
-            short += len(ids) < self.want[i]
-            seen = seen[: self.want[i]]
-            if seen:
-                sc = scoring.exact_scores_matrix(self.metric, base[np.array(seen)], queries[i])
-                hits += int(np.sum(sc <= self.threshold[i] + tol)) / self.want[i]
+            hit, few, out = self.one(base, queries, i, ids, tol)
+            hits, short, outside = hits + hit, short + few, outside + out
         return hits / len(returned), short, outside
 
 

@@ -11,6 +11,7 @@ default), and stamped on the row by `row_fields()` with the loss window of 6.6 a
 engine's bulk path and takes no class of its own: it runs in the setting the engine was opened in.
 """
 
+import copy
 import math
 import os
 import sys
@@ -163,6 +164,19 @@ class Engine:
     def close(self):
         pass
 
+    # Several clients at the same time (#1065, `client_cells`). A "processes" arm is an engine object made again in each client process with the open one's
+    # state and its own connection (`client_connect`); a "threads" arm is a copy of the open engine that shares its store (`client_thread_copy`).
+    client_mode = "processes"
+
+    def client_connect(self):
+        raise NotInstalled(f"{self.arm} has no way to open a second client")
+
+    def client_thread_copy(self):
+        return copy.copy(self)  # its own search condition and settings, the same store
+
+    def client_close(self):
+        pass
+
     def durability_readback(self):
         """The setting of the class as the RUNNING engine reports it. Overridden by an engine that has a setting or a read-back command (design 6.6)."""
         raise NotImplementedError
@@ -238,6 +252,7 @@ class ArcadeDB(Engine):
     }  # design 6.6: `txWalFlush=0` is bounded (no flush at commit), `1` is strict (a data-only sync at every commit)
     COPY_KIND = "directory"
     COPY_NOTE = "the database directory, copied whole after a clean close"
+    client_mode = "threads"  # one JVM or native library, one open database
 
     def open(self, existing=False):
         sys.path.insert(0, os.path.dirname(HERE))
@@ -385,6 +400,12 @@ class SqliteBase(Engine):
 
     def row_count(self):
         return int(self.cx.execute("SELECT count(*) FROM v").fetchone()[0])
+
+    def client_connect(self):
+        self.open(existing=True)
+
+    def client_close(self):
+        self.cx.close()  # never the checkpoint of `close`, which needs the file alone
 
     def index_facts(self):
         return self.facts(
@@ -589,6 +610,7 @@ class SurrealDB(Engine):
     COPY_KIND = "directory"
     COPY_NOTE = "the SurrealKV directory, copied after a clean close"
     DIST = {"l2": "EUCLIDEAN", "cosine": "COSINE"}
+    client_mode = "threads"  # the clients share the one embedded connection, as in the other lanes
     TABLE = "items"
     BATCH = 1000
     SYNC = {bc.BOUNDED: "1s", bc.STRICT: "every"}  # design 6.6: `sync=1s` is bounded, `sync=every` is strict
@@ -696,6 +718,7 @@ class ServedEngine(Engine):
         False  # True: the image has no glibc, so the one container has a runtime beside the server (`glibc_image`)
     )
     NEEDS_LIBZ = False  # True: the image has its own glibc and lacks only zlib, which `h5py` links against
+    client_mode = "processes"
     server = None  # a `table_engines.ChildServer`
     member = None  # what `cell_budget.scoped_pair` read of the running server
     restarting = False
@@ -797,6 +820,9 @@ class ServedEngine(Engine):
     def close_client(self):
         pass
 
+    def client_close(self):
+        self.close_client()
+
 
 class PgVector(ServedEngine):
     """PostgreSQL 19 with pgvector 1.0.0 (the image pinned by digest), in one container with its client; HNSW at the extension's defaults."""
@@ -860,21 +886,13 @@ class PgVector(ServedEngine):
     def open(self, existing=False):
         if existing:
             raise NotInstalled("pgvector has no store copy yet (see COPY_NOTE)")
-        import psycopg
         import table_engines
 
         if self.server is None:
             self.server = table_engines.PostgresEngine(mem_gb=self.cfg.mem_gib)
             self.server.memory_flags = list  # this lane's own memory settings are in `server_flags`
         self.server._launch(self.data_dir(), None, self.server_flags())
-
-        def connect():
-            return psycopg.connect(
-                f"host=127.0.0.1 port={table_engines.PG_PORT} dbname=postgres user=postgres password=bench",
-                autocommit=True,
-            )
-
-        self.cx = self.wait_for(connect, "postgres")
+        self.cx = self.wait_for(self._connect, "postgres")
         self.check_member()
         from pgvector.psycopg import register_vector
 
@@ -888,6 +906,30 @@ class PgVector(ServedEngine):
         self.verify_durability()
         self.version = f"pgvector {ev} on PostgreSQL {pv}"
         self.extra["image_id"] = self.image_id()
+
+    @staticmethod
+    def _connect():
+        import psycopg
+        import table_engines
+
+        return psycopg.connect(
+            f"host=127.0.0.1 port={table_engines.PG_PORT} dbname=postgres user=postgres password=bench",
+            autocommit=True,
+        )
+
+    def client_connect(self):
+        from pgvector.psycopg import register_vector
+
+        self.cx = self._connect()
+        register_vector(self.cx)
+        # the settings of the open engine's session that shape a search
+        if getattr(self, "ef", None) is not None:
+            self.set_breadth(self.ef)
+        with self.cx.cursor() as c:
+            if getattr(self, "scope", None) == "filtered":
+                c.execute("SET hnsw.iterative_scan = strict_order")
+            if getattr(self, "exact", False):
+                c.execute("SET enable_indexscan = off")
 
     def row_count(self):
         with self.cx.cursor() as c:
@@ -929,6 +971,7 @@ class PgVector(ServedEngine):
         )
 
     def set_breadth(self, value):
+        self.ef = int(value)
         with self.cx.cursor() as c:
             c.execute(f"SET hnsw.ef_search = {int(value)}")
 
@@ -995,6 +1038,9 @@ class ArcadeServer(ServedEngine):
         if self.sess is not None:
             self.sess.close()
             self.sess = None
+
+    def client_connect(self):
+        self.sess = None  # its own kept-alive session, made by its first request
 
     reply_wait_s = None  # set where one reply has a shorter limit than a load or a build (the multi-client pilot)
 
@@ -1152,25 +1198,35 @@ class Qdrant(ServedEngine):
         return LARGE_RUN_CAP_S if self.cfg.large else RUN_CAP_S
 
     def open(self):
-        from qdrant_client import QdrantClient
         import table_engines  # noqa: F401  (before `qdrant_server`: its classes import that module)
         import qdrant_server
 
         if self.server is None:
             self.server = qdrant_server.QdrantServer()
         self.server._launch(self.data_dir(), time_limits.QDRANT_SERVER_ENV)
-        self.cl = QdrantClient(
+        self.cl = self._client()
+        self.wait_for(self.cl.get_collections, "qdrant")
+        self.check_member()
+        self.version = f"qdrant v{self.cl.info().version}"
+        self.extra["image_id"] = self.image_id()
+        self.extra["qdrant_transport"] = "grpc"
+
+    @staticmethod
+    def _client():
+        from qdrant_client import QdrantClient
+        import table_engines  # noqa: F401
+        import qdrant_server
+
+        return QdrantClient(
             host="127.0.0.1",
             port=qdrant_server.PORT,
             grpc_port=qdrant_server.GRPC_PORT,
             prefer_grpc=True,
             timeout=600,
         )
-        self.wait_for(self.cl.get_collections, "qdrant")
-        self.check_member()
-        self.version = f"qdrant v{self.cl.info().version}"
-        self.extra["image_id"] = self.image_id()
-        self.extra["qdrant_transport"] = "grpc"
+
+    def client_connect(self):
+        self.cl = self._client()
 
     def row_count(self):
         return int(self.cl.count(self.COLLECTION, exact=True).count)
@@ -1382,6 +1438,9 @@ class SurrealDBServer(SurrealDB, ServedEngine):
     DESIGN_ROW = "surrealdb_served"
     COPY_KIND = None
     COPY_NOTE = "served: the store is not copied; its cells build and measure in one claim"
+    client_mode = (
+        "processes"  # over the network, one connection each (the embedded class it inherits shares one between threads)
+    )
     SYNC_WORDS = {
         bc.BOUNDED: "background syncing on interval",
         bc.STRICT: "every transaction commit",
@@ -1395,6 +1454,21 @@ class SurrealDBServer(SurrealDB, ServedEngine):
 
         mode, _interval = surreal_common.sync_readback(self.server._log())  # 3.x and 4.x wording
         return {"sync_mode": mode, "via": "the startup log of the server (`Sync mode:`)"}
+
+    def client_connect(self):
+        import surreal_common
+        import table_engines  # noqa: F401  (before `surreal_server`: its classes import that module)
+        import surreal_server
+
+        self.db = surreal_common.served_client(
+            url=f"ws://127.0.0.1:{surreal_server.PORT}/rpc",
+            ns="bench",
+            db="vector",
+            reply_timeout_s=surreal_common.REPLY_TIMEOUT_S,
+        )
+
+    def client_close(self):
+        self.close_client()
 
     def open(self, existing=False):
         import surreal_common
@@ -1532,6 +1606,12 @@ class ArangoDB(ServedEngine):
             raise RuntimeError(
                 f"arangodb memory pools read back as {got}: the sum {pools} is not inside the budget {budget} (the memory override did not take)"
             )
+
+    def client_connect(self):
+        import arango_common
+
+        self.cl = arango_common.client(f"http://127.0.0.1:{self.port}")
+        self.db = self.cl.db(self.DB, username="root", password=self.PASSWORD)
 
     def row_count(self):
         return int(self.db.collection(self.COLLECTION).count())

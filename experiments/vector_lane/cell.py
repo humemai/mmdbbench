@@ -4,6 +4,7 @@ Two ways to run it: monolithic (`run_cell` with no `store_root`: load and build 
 the store in an earlier claim, see store.py, #326). The timed pass, the recall and the operating point are the same code in both."""
 
 import dataclasses
+import functools
 import hashlib
 import json
 import os
@@ -14,12 +15,25 @@ import time
 import uuid
 
 import cell_budget  # noqa: E402
+import client_runner  # noqa: E402
 import memory_peak  # noqa: E402
 import one_container  # noqa: E402
 import shared_queue as sq  # noqa: E402
 import numpy as np
 
-from . import changes, containers, covariates, datasets, index_readback, limits, scoped, scoring, store, verdict
+from . import (
+    changes,
+    client_cells,
+    containers,
+    covariates,
+    datasets,
+    index_readback,
+    limits,
+    scoped,
+    scoring,
+    store,
+    verdict,
+)
 from .engines import bc
 from .engines import ENGINES, CannotExpress, Config, NotInstalled
 from .schedule import SEED
@@ -182,7 +196,7 @@ def answers_sha256(ids):
     return hashlib.sha256(json.dumps([[int(x) for x in r] for r in ids], separators=(",", ":")).encode()).hexdigest()
 
 
-def _measure_scoped(row, engine, spec, ds, cell, calibrate, calibrate_if_missing, oppoints_path):
+def _measure_scoped(row, engine, spec, ds, cell, calibrate, calibrate_if_missing, oppoints_path, clients=None):
     """The passes of a search within a scope (scoped.py, #899): the effort on tuning queries, else the exact search within the scope; then warm and timed passes on other queries."""
     n, queries = ds.n_base, ds.queries
     values = scoped.field_values(spec.scope, n)
@@ -247,6 +261,20 @@ def _measure_scoped(row, engine, spec, ds, cell, calibrate, calibrate_if_missing
             "calibration_tried": point["tried"] or None,
         }
     )
+    if clients:
+        client_cells.measure(
+            row,
+            engine,
+            clients,
+            qs,
+            cs,
+            lambda i, ids: answers.one(ds.base, qs, i, ids, spec.tol),
+        )
+        row["outcome"] = (
+            "wrong" if row["rows_outside_scope"] else "reached" if row["recall10"] >= scoring.TARGET else "not reached"
+        )
+        row["best_recall10"] = row["recall10"]
+        return
     warm = slice(EXACT_WARM) if exact_scan else slice(None)
     first_ids, first = run_search_pass(engine, qs[warm], conds=cs[warm])  # warm pass; its median is the cold figure
     first_recall, _, outside = answers.recall(ds.base, qs[warm], first_ids, spec.tol)
@@ -394,13 +422,18 @@ def run_cell(
     durability=bc.DEFAULT_CLASS,
     store_root=None,
     after=None,
+    clients=None,
 ):
     """`after(engine, row, data set)`: called for the unfiltered text embedding cell with its row complete, while the engine is still open (changes.py, #907)."""
     extra = dict(extra or {})
     if smoke_base or n_base:
         extra["smoke"] = True
+    if clients:  # the search effort is the one the one-client cell chose (same key below): never chosen again where one is stored (#1065)
+        calibrate, calibrate_if_missing = False, True
     cell = f"{arm}/{ds_id}"
     row = base_row(arm, ds_id, rep, mode, extra)
+    if clients:
+        row.update(workload=client_runner.with_clients(row["workload"], clients), clients=clients)
     row["mem_cap"] = f"{mem_gib}g"
     spec = datasets.SPECS[ds_id]
     cpuset = os.environ.get("VECLANE_CPUS")
@@ -586,7 +619,7 @@ def run_cell(
         if (
             spec.scope
         ):  # a search within a scope has its own passes (#899); the `finally` below ends its run like every other
-            _measure_scoped(row, engine, spec, ds, cell, calibrate, calibrate_if_missing, oppoints_path)
+            _measure_scoped(row, engine, spec, ds, cell, calibrate, calibrate_if_missing, oppoints_path, clients)
             row.update(meter.cpu_fields())
             require_cpu_reading(row)
             row.update(engine.row_fields())
@@ -618,6 +651,23 @@ def run_cell(
         row["calibration_tried"] = point["tried"] or None
         if engine.breadth_kind is not None:
             engine.set_breadth(point["breadth"])
+        if clients:
+            scored = functools.partial(scoring.recall_by_score, spec.score_metric, ds.base)
+            client_cells.measure(
+                row,
+                engine,
+                clients,
+                ds.queries,
+                None,
+                lambda i, ids: (scored(ds.queries[i : i + 1], [ids], ds.gt_scores[i : i + 1], spec.tol)[0], 0, 0),
+            )
+            row.update(meter.cpu_fields())
+            rec = row["recall10"]
+            row["outcome"] = "reached" if point["outcome"] == "reached" and rec >= scoring.TARGET else "not reached"
+            row["best_recall10"] = point["recall"] if point["outcome"] != "reached" else rec
+            require_cpu_reading(row)
+            row.update(engine.row_fields())
+            return row
         n_warm = row["query_subset"]["warm"] if "query_subset" in row else len(ds.queries)
         first_ids, first = run_search_pass(engine, ds.queries[:n_warm])  # warm pass; its median is the cold figure
         first_recall, _ = scoring.recall_by_score(

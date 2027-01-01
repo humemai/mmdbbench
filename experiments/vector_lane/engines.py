@@ -1556,9 +1556,7 @@ class HumemDBServer(HumemDB, ServedEngine):
         import humemdb_server
 
         self.humemdb = humemdb
-        self.version = (
-            f"humemdb {humemdb.__version__} (bundled SQLite, its own vector index), {humemdb_server.FORM}"
-        )
+        self.version = f"humemdb {humemdb.__version__} (bundled SQLite, its own vector index), {humemdb_server.FORM}"
         self.path = os.path.join(self.data_dir(), "humemdb.db")
         server = humemdb_server.HumemDBServed()
         server.durability, server.search_list_size = self.durability, self.ef

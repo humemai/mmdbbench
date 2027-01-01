@@ -516,7 +516,7 @@ def run_olap_clients(eng, cell, n, stmts, ref, row, full=None):
     row.update(
         {
             "warm_ops": many["warm_ops"],
-            "answer_rows": len(many["answers"][-1][1]),
+            "answer_rows": len((many["warm_answers"] + many["answers"])[-1][1]),
             **client_runner.row_fields(many, mode, eng.klass == "in-process", ok, note),
         }
     )

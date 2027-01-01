@@ -30,6 +30,12 @@ def quick(monkeypatch):
     monkeypatch.setattr(core, "LOAD_CAP_S_BY_SIZE", {"small": 1})
 
 
+@pytest.fixture
+def roomy_step(monkeypatch):
+    """For the checks whose queries end at their own caps: the quick 1 s step limit of this file must not end their child first on a slow runner."""
+    monkeypatch.setattr(core, "LOAD_CAP_S_BY_SIZE", {"small": 60})
+
+
 def test_a_step_that_holds_the_interpreter_is_ended_from_outside(tmp_path):
     def target():
         core.arm_cap(0.3)
@@ -41,6 +47,7 @@ def test_a_step_that_holds_the_interpreter_is_ended_from_outside(tmp_path):
     assert not any(f.startswith("x.cap") for f in os.listdir(tmp_path))  # the slot files go with it
 
 
+@pytest.mark.usefixtures("roomy_step")
 def test_a_query_past_its_cap_is_on_file_as_over_cap_and_the_next_query_runs(tmp_path):
     fpath = str(tmp_path / "forms_e.json")
 
@@ -147,6 +154,7 @@ def test_an_engine_with_a_load_over_cap_is_over_cap_in_the_study_cells_and_the_a
     )
 
 
+@pytest.mark.usefixtures("roomy_step")
 def test_an_error_in_the_supervised_step_is_a_failed_step(tmp_path):
     """The step runs in a child, so its exception cannot reach the caller: the return value must say that it failed, and the smoke records it."""
 
@@ -174,6 +182,7 @@ def test_a_load_that_returns_after_its_limit_but_before_the_kill_is_over_cap(tmp
     assert rc == 0 and not store.exists() and core.load_over_cap(str(tmp_path), "e")["cap_s"] == 1
 
 
+@pytest.mark.usefixtures("roomy_step")
 def test_a_query_that_answers_after_its_cap_is_over_cap(tmp_path, monkeypatch):
     monkeypatch.setattr(core, "CAP_GRACE_S", 30.0)
     fpath = str(tmp_path / "forms_e.json")

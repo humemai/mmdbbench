@@ -124,3 +124,108 @@ def test_a_document_row_names_the_server_setting():
     eng = de.ENGINES["humemdb_server"]()
     eng.settings = lambda: {"journal_mode": "WAL", "synchronous": "NORMAL"}
     assert "humemdb serve --durability relaxed" in eng.durability_fields()["durability_setting"]
+
+
+def _module(lane, name):
+    sys.path.insert(0, os.path.join(HERE, lane))
+    return pytest.importorskip(name)
+
+
+def test_the_table_server_class_runs_transactions_and_reads_its_settings_back(in_container, tmp_path):
+    import table_engines as tl
+    import table_tpcc
+
+    eng = tl.ENGINES["humemdb_server"]()
+    eng.probe_open(str(tmp_path))
+    try:
+        eng.begin()
+        eng.exec("INSERT INTO probe VALUES (1, 'a')")
+        eng.rollback()
+        eng.begin()
+        eng.many("INSERT INTO probe VALUES (?, ?)", [(2, "b"), (3, "c")])
+        eng.commit()
+        assert [list(r) for r in eng.query("SELECT id FROM probe ORDER BY id")] == [[2], [3]]
+        assert eng.settings_ok()[0] and "humemdb serve" in eng.version()
+        assert "humemdb serve --durability" in eng.durability_fields()["durability_setting"]
+    finally:
+        eng.close()
+    assert eng.server is None
+    assert type(table_tpcc.dialect("humemdb_server")) is type(table_tpcc.dialect("humemdb"))
+    assert tl.RULES["humemdb_server"] == tl.RULES["humemdb"]
+
+
+def test_the_time_series_server_class_has_a_server_for_a_fresh_store(in_container, tmp_path):
+    ts = _module("time_series_lane", "time_series_engines")
+    eng = ts.ENGINES["humemdb_server"]()
+    eng.fresh = True
+    eng.open(None, str(tmp_path), True)
+    try:
+        assert eng.url and eng.settings_ok()[0]
+    finally:
+        eng.close()
+    assert eng.server is None
+
+
+@pytest.mark.parametrize("config", ["aligned", "vendor"])
+def test_the_text_server_class_searches_over_http(in_container, tmp_path, config):
+    text = _module("text_search_lane", "text_search_engines")
+    eng = text.ENGINES["humemdb_server"](config=config)
+    eng.fresh = True
+    eng.open(None, str(tmp_path), True)
+    try:
+        server = eng.server
+        eng.insert_batch([{"id": "d1", "share": 0, "title": "a title", "text": "quick brown fox"}])
+        state = client_runner.picklable_state(eng)
+        assert state["url"] == eng.url
+        eng.client_close()
+        eng.client_connect(True)
+        if config == "vendor":
+            eng._create_index()
+        assert eng.q_term({"op": "or", "terms": ["fox"], "k": 10})["ids"] == ["d1"] and eng.server is server
+    finally:
+        eng.close()
+    assert server.poll() == 0
+
+
+def test_a_fresh_store_gets_the_long_limits_of_a_load():
+    eng = ke.ENGINES["humemdb_server"]()
+    assert not eng.long_limits
+    eng.fresh = True
+    assert eng.long_limits
+
+
+def test_the_checks_of_a_whole_table_go_by_pages(in_container, tmp_path):
+    text = _module("text_search_lane", "text_search_engines")
+    ts = _module("time_series_lane", "time_series_engines")
+    docs = [{"id": f"d{i}", "share": i, "title": "t", "text": f"word{i}"} for i in range(5)]
+    eng = text.ENGINES["humemdb_server"](config="vendor")
+    eng.fresh = True
+    eng.open(None, str(tmp_path / "text"), True)
+    try:
+        eng.insert_batch(docs)
+        whole = text.data.table_digest((d["id"], d["share"], "t\n" + d["text"]) for d in docs)
+        eng.PAGE = 2
+        assert eng.digest() == whole
+    finally:
+        eng.close()
+
+    eng = ts.ENGINES["humemdb_server"]()
+    eng.fresh = True
+    eng.open(None, str(tmp_path / "ts"), True)
+    try:
+        eng.exec('CREATE TABLE m (hostname TEXT, "time" INTEGER, v REAL, PRIMARY KEY (hostname, "time")) WITHOUT ROWID')
+        eng.many("INSERT INTO m VALUES (?, ?, ?)", [(h, t, 1.5) for h in ("a", "b") for t in range(3)])
+        eng.schema = type("S", (), {"m": ["m"], "columns": lambda self, m: ["hostname", "time", "v"]})()
+        eng.PAGE = 4
+        paged = eng.state_digests()
+        eng.PAGE = 100
+        assert paged == eng.state_digests() and paged["m"]["rows"] == 6
+        eng.exec('CREATE TABLE n ("time" INTEGER, v REAL)')  # a measurement without the host tag
+        eng.many("INSERT INTO n VALUES (?, ?)", [(t % 2, 1.5) for t in range(6)])
+        eng.schema = type("S", (), {"m": ["n"], "columns": lambda self, m: ["time", "v"]})()
+        eng.PAGE = 4
+        paged = eng.state_digests()
+        eng.PAGE = 100
+        assert paged == eng.state_digests() and paged["n"]["rows"] == 6
+    finally:
+        eng.close()

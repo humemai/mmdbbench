@@ -1045,7 +1045,7 @@ def run_envelope(
         eng.close()
     except Exception as e:
         row["close_error"] = str(e)[:200]
-    if cell.get("backend") == "humemdb":
+    if cell.get("backend") in ("humemdb", "humemdb_server"):
         row.setdefault(humemdb_engine.FIELD, None)  # null: a cell whose reads are not watched
         row["copy_bytes"] = humemdb_copy.copy_bytes(run_dir)  # after the close, so outside every timed part
     row.update(

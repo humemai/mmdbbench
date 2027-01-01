@@ -324,7 +324,9 @@ def document_engines():
 def dialect(name):
     if name in document_engines():
         return document_engines()[name][0]()
-    return {"duckdb": DuckDB, "humemdb": HumemDB, "postgresql": PostgreSQL}.get(name, Dialect)()
+    return {"duckdb": DuckDB, "humemdb": HumemDB, "humemdb_server": HumemDB, "postgresql": PostgreSQL}.get(
+        name, Dialect
+    )()
 
 
 # ---------------------------------------------------------------- the transactions

@@ -23,6 +23,7 @@ if TL not in sys.path:
     sys.path.insert(0, TL)
 
 import table_engine_humemdb as th  # noqa: E402
+import humemdb_server  # noqa: E402
 import time_series_data as data  # noqa: E402
 
 PINNED = th.PINNED
@@ -100,4 +101,36 @@ class TsHumemDB(te.TsKeyedLayout, te.TsBase, th.HumemDBEngine):
         }
 
 
+class TsHumemDBServer(humemdb_server.HumemDBServedSQL, TsHumemDB):
+    """The same class against `humemdb serve` (humemdb_server.py): the load, the queries and the writes go over HTTP."""
+
+    def state_digests(self):
+        """As the embedded class's, by pages: a whole table is more than one answer holds."""
+        out = {}
+        for m in self.schema.m:
+            d = data.TableDigest()
+            for row in self._pages(m):
+                d.add(row)
+            out[m] = d.to_json()
+        return out
+
+    def _pages(self, m):
+        """Every row of a table: by its key `(hostname, time)`, or by rowid for a table without the host tag, which has one."""
+        columns = self.schema.columns(m)
+        if "hostname" in columns:
+            key, select, skip = ("hostname", "time"), "*", 0
+        else:
+            key, select, skip = ("rowid",), "rowid, *", 1
+        names = ", ".join(f'"{c}"' for c in key)
+        places = [i if skip else columns.index(c) for i, c in enumerate(key)]
+        first = f"SELECT {select} FROM {m} ORDER BY {names} LIMIT ?"
+        after = f"SELECT {select} FROM {m} WHERE ({names}) > ({', '.join('?' * len(key))}) ORDER BY {names} LIMIT ?"
+        rows = self.fetch(first, (self.PAGE,))
+        while rows:
+            for row in rows:
+                yield row[skip:]
+            rows = self.fetch(after, (*(rows[-1][i] for i in places), self.PAGE))
+
+
 te.ENGINES[TsHumemDB.name] = TsHumemDB
+te.ENGINES[TsHumemDBServer.name] = TsHumemDBServer

@@ -49,6 +49,7 @@ APPEND_ENGINES = (
     "surrealdb_embedded",
     "surrealdb_server",
     "humemdb",
+    "humemdb_server",
     "sqlite",
     "duckdb",
     "timescaledb",

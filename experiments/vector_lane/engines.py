@@ -91,7 +91,7 @@ class Engine:
     breadth_note = ""
     engine_backend = None
     container_image = None
-    in_test_container = False  # True: the server runs in one container with its client (`InContainerEngine`)
+    in_test_container = False  # True: the server runs in one container with its client (`ServedEngine`)
     CANNOT = {}  # metric -> the reason this engine's documented interface cannot express it, where the default sentence is not enough
     DESIGN_ROW = None  # the key of this engine's row in design 6.6 (`bounded_class.ROWS`); None: no row there
     COPY_KIND = None  # how a built store is copied for a measure run (store.py): "file", "directory", or None = it cannot be (the cell stays one claim)

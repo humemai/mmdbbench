@@ -116,8 +116,8 @@ GRAPH_QUERIES = (
 # The vector lane's arms whose stores `multi_client_vector_native` opens. The embedded ones share one handle between threads.
 VECTOR_EMBEDDED_ARMS = ("arcadedb_jvm", "arcadedb_native", "surrealdb")
 VECTOR_NATIVE_ARMS = (*VECTOR_EMBEDDED_ARMS, *ARCADE_TS_SERVER, "surrealdb_server", "arangodb")
-# These pinned BI adapters cannot execute the GDS calls in the listed requests.
-BI_EXCLUDED = {"humemdb": ("BI15", "BI19", "BI20"), "ladybugdb": ("BI15",)}
+# The BI requests the read pilots leave out: BI15 writes its weights (HumemDB), or the pinned adapter cannot execute its GDS call (LadybugDB).
+BI_EXCLUDED = {"humemdb": ("BI15",), "ladybugdb": ("BI15",)}
 
 
 def deployment(roster, cls):

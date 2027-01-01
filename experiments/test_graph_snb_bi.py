@@ -132,6 +132,32 @@ def test_mongodb_answers_as_the_reference(tmp_path):
         sqlite.close()
 
 
+def test_humemdb_answers_as_the_reference(tmp_path):
+    """Every binding of every query, compared with the SQLite reference on a stand-in, and rows of BI16, BI17, and BI20, whose drawn answers are empty."""
+    pytest.importorskip("sqlean")
+    pytest.importorskip("humemdb")
+    sqlite = bi.ENGINES["sqlite"](cpus="0-1", mem_gb=2)
+    root = str(tmp_path / "root")
+    bi.generate(root, "smoke")
+    sqlite.load(root, str(tmp_path / "sqlite"))
+    sqlite.open(str(tmp_path / "sqlite"), str(tmp_path / "sqlite" / "run"), False)
+    eng = bi.ENGINES["humemdb"](cpus="0-1", mem_gb=2)
+    eng.load(root, str(tmp_path / "humemdb"))
+    try:
+        eng.open(str(tmp_path / "humemdb"), str(tmp_path / "run"), True)
+        cases = [(q, p) for q, ps in bi.bindings(root).items() for p in ps]
+        cases += list(bi.positive_bindings(sqlite, include_bi20=True).items())
+        # two people without a path: BI15 answers -1
+        cases.append(("BI15", {**bi.bindings(root)["BI15"][0], "person2Id": -1}))
+        for q, p in cases:
+            assert getattr(eng, eng.form(q))(q, p) == sqlite.sql(q, p), (q, p)
+        # BI15 removed the weights it wrote
+        assert eng.query("SELECT count(*) FROM BI15_WEIGHT")[0][0] == 0
+    finally:
+        eng.close()
+        sqlite.close()
+
+
 def test_an_arcadedb_row_says_embedded_or_server():
     """The query language of the cell must not hide the ArcadeDB class's `FORM`, which `identity()` records as `arcadedb_form`."""
     for suite in (bi, snb):

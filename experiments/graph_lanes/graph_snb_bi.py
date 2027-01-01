@@ -881,12 +881,14 @@ class BiLadybug(Bi, snb.SnbLadybug):
 
 
 class BiHumemDB(Bi, humem.GraphHumemDB):
-    """HumemDB: one table per node label and per relationship file, mapped with `CREATE PROPERTY GRAPH` (`Message`, `Place`, and `Organisation` are labels on two or three tables)."""
+    """HumemDB: one table per node label and per relationship file, mapped with `CREATE PROPERTY GRAPH` (`Message`, `Place`, and `Organisation` are labels on two or three tables),
+    and one per weighted graph of BI15, BI19, and BI20, which `CALL apoc.algo.dijkstra` searches."""
 
     PORT = "humemdb"
     QUERY_FORM = "cypher"
     FILE = "graph_snb_bi.humemdb"
-    BULK_PATH = "`executemany` INSERT into one table per node label and relationship file, `CREATE PROPERTY GRAPH` over them, then `ANALYZE`"
+    BULK_PATH = "`executemany` INSERT into one table per node label and relationship file, `CREATE PROPERTY GRAPH` over them, the weighted graphs of BI19 and BI20 in Cypher, then `ANALYZE`"
+    WEIGHTS = ("BI15_WEIGHT", "BI19_WEIGHT", "BI20_WEIGHT")
     CASTS = {
         "creationDate": "TIMESTAMP WITH TIME ZONE",
         "joinDate": "TIMESTAMP WITH TIME ZONE",
@@ -946,6 +948,19 @@ class BiHumemDB(Bi, humem.GraphHumemDB):
             edges.append(
                 f"{name} SOURCE KEY (src) REFERENCES {src} (id) DESTINATION KEY (dst) REFERENCES {dst} (id) LABEL {etype} {listed}"
             )
+        for (
+            name
+        ) in self.WEIGHTS:  # empty at the load of the files; `weight_ddl` fills BI19's and BI20's, and BI15 its own
+            tables.append(
+                (
+                    name,
+                    [],
+                    f"CREATE TABLE {name}(eid INTEGER PRIMARY KEY, src INTEGER REFERENCES Person(id), dst INTEGER REFERENCES Person(id), weight REAL)",
+                )
+            )
+            edges.append(
+                f"{name} SOURCE KEY (src) REFERENCES Person (id) DESTINATION KEY (dst) REFERENCES Person (id) LABEL {name} PROPERTIES (weight)"
+            )
         graph = f"CREATE PROPERTY GRAPH snb VERTEX TABLES ({', '.join(vertices)}) EDGE TABLES ({', '.join(edges)})"
         return tables, graph
 
@@ -962,6 +977,8 @@ class BiHumemDB(Bi, humem.GraphHumemDB):
         memory_peak.stage("data")
         for name, cols, ddl in tables:
             cx.execute(ddl)
+            if name in self.WEIGHTS:
+                continue
             put = f"INSERT INTO {name}({', '.join(cols)}) VALUES ({', '.join('?' * len(cols))})"
             for chunk in sd.batched(sd.rows(data_dir, name)):
                 cx.executemany(put, [[self._value(c, v) for c, v in zip(cols, r)] for r in chunk])
@@ -969,6 +986,8 @@ class BiHumemDB(Bi, humem.GraphHumemDB):
         cx.execute(graph)
         for table in self.DATE_INDEXED:
             self._index_date(table)
+        for q in ("19", "20"):
+            self._rows(cypher_text(f"BI{q}-create-graph", self.PORT)[0])
         memory_peak.stage("finish")
         cx.execute("ANALYZE")
         cx.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchall()
@@ -1032,9 +1051,22 @@ class BiHumemDB(Bi, humem.GraphHumemDB):
                 r":([A-Za-z]\w*)", lambda m: names.append(m[1]) or "?", re.sub(r"(?m)^--.*$", "", form[0])
             )
             return [tuple(r) for r in self.cx.execute(statement, [values[k] for k in names]).fetchall()]
-        text = cypher_text(q, self.PORT)[0]
-        used = set(re.findall(r"\$(\w+)", text))
-        return self._rows(text, {k: v for k, v in self.native(params).items() if k in used})
+        text, values = cypher_text(q, self.PORT)[0], self.native(params)
+
+        def run(statement):
+            used = set(re.findall(r"\$(\w+)", statement))
+            return self._rows(statement, {k: v for k, v in values.items() if k in used})
+
+        if q != "BI15":
+            return run(text)
+        write, search, delete = text.split(
+            ";\n"
+        )  # one transaction: the weights of these dates, the search, their removal
+        with self.cx.transaction():
+            run(write)
+            found = run(search)
+            run(delete)
+        return found or [(-1.0,)]
 
     def cypher(self, q, params):
         return self.answer(q, params)

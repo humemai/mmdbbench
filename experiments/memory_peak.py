@@ -191,7 +191,9 @@ def container_java_oom(name, run=None):
     run."""
     script = f'for f in $(cat /tmp/java-server-logs-*); do grep -qF {JAVA_OOM.decode()} "$f" && exit 0; done; exit 1'
     try:
-        p = (run or subprocess.run)(["docker", "exec", name, "sh", "-c", script], capture_output=True, text=True, timeout=10)
+        p = (run or subprocess.run)(
+            ["docker", "exec", name, "sh", "-c", script], capture_output=True, text=True, timeout=10
+        )
     except (OSError, subprocess.SubprocessError):
         return False
     return p.returncode == 0

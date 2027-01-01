@@ -43,6 +43,7 @@ import graph_engine_embedded as embedded  # noqa: E402
 import graph_engine_humemdb as humem  # noqa: E402
 import graph_engine_mongodb as mongo  # noqa: E402
 import graph_engine_surrealdb as surreal  # noqa: E402
+import graph_writes  # noqa: E402
 import client_runner  # noqa: E402
 import memory_peak  # noqa: E402
 import snb_data as sd  # noqa: E402
@@ -1099,6 +1100,12 @@ class SnbMongo(_Own):
 
     QUERY_FORM = "mql"
     PORT = "mongodb"
+
+    def is_conflict(self, exc):
+        # the label the driver documents for a whole transaction to run again; an unknown commit result does not carry it
+        label = getattr(exc, "has_error_label", None)
+        return bool(label) and label("TransientTransactionError")
+
     NODE_COLLECTIONS = list(dict.fromkeys(x.lower() for x in BASES.values()))
     TO_ONE = {  # (file of the relationship) -> (collection, field, the file names the document second)
         "City_isPartOf_Country": ("place", "partOf", False),
@@ -1530,6 +1537,80 @@ def run_update(eng, cell, params, row, cap_s, clock=time.perf_counter):
             "metrics": {"median_ms": median},
         }
     )
+    return row
+
+
+# the id an update makes, and the kind of node each parameter names: what an update needs from an earlier one
+_MADE = {"INS1": "personId", "INS4": "forumId", "INS6": "postId", "INS7": "commentId"}
+_NAMES = {
+    **dict.fromkeys(("personId", "person1Id", "person2Id", "authorPersonId", "moderatorPersonId"), "person"),
+    **dict.fromkeys(("postId", "commentId", "replyToPostId", "replyToCommentId"), "message"),
+    "forumId": "forum",
+}
+
+
+def _made(o):
+    k = _MADE.get(o["q"])
+    return {(_NAMES[k], o["p"][k])} if k else set()
+
+
+def _needs(o):
+    return {(_NAMES[k], v) for k, v in o["p"].items() if k in _NAMES and v != -1} - _made(o)
+
+
+def client_updates(ops, q):
+    """(what is applied before the clients start, the updates of `q` the clients send). The first are the updates of other kinds that make a node one of the
+    second names, and what those name in turn, in the order of the stream. An update of `q` that names a node an update of `q` makes (a reply to a new comment)
+    is left out: clients at the same time do not keep that order."""
+    ops = [o for o in ops if o["q"] in sd.INS]
+    mine = [o for o in ops if o["q"] == q]
+    own = set().union(*map(_made, mine))
+    mine = [o for o in mine if not _needs(o) & own]
+    need = set().union(*map(_needs, mine))
+    first = []
+    for o in reversed(ops):
+        if o["q"] != q and _made(o) & need:
+            first.append(o)
+            need |= _needs(o)
+    return first[::-1], mine
+
+
+def run_update_clients(eng, cell, params, row, on_cap):
+    """An INS cell with several clients on a writable copy: each update is sent once, the first tenth as the warm-up, and the window ends after the run time or when
+    they are used up. The counts must then be the loaded ones plus what the acknowledged updates add."""
+    q, clients = client_runner.split(cell["workload"])
+    first, mine = client_updates(sd.ops(params["ops_root"]), q)
+    if not mine:
+        raise RuntimeError(f"{params['ops_root']} has no {q} operation to time")
+    for o in first:
+        with tcells.capped_op():
+            eng.snb_update(o["q"], o["p"])
+    n_warm = len(mine) // 10
+    args = [(o["q"], o["p"]) for o in mine]
+    mode, opener = client_runner.form_opener(eng, "graph_snb", "snb_update", q, True)
+    client_runner.announce(row, clients, mode)
+    try:
+        many = client_runner.run(opener, args[:n_warm], args[n_warm:], mode, cap=True, clients=clients, once=True)
+    except tcells.OpOverCap:
+        if on_cap:
+            on_cap(time.perf_counter())
+        raise
+    acked = first + mine[:n_warm] + [o for o, n in zip(mine[n_warm:], many["runs"]) if n]
+    want = manifest_counts(params["ops_root"])
+    for o in acked:
+        for k, v in sd.added(o["q"], o["p"]).items():
+            want[k] += v
+    got = eng.snb_counts()
+    note = "" if got == want else f"(stored, expected): { {k: (got[k], want[k]) for k in want if got[k] != want[k]} }"
+    row.update(
+        {
+            "warm_ops": many["warm_ops"],
+            "bindings_available": len(args) - n_warm,
+            "ops_used_up": many["ops"] == len(args) - n_warm,
+            **client_runner.row_fields(many, mode, eng.klass == "in-process", got == want, note),
+        }
+    )
+    graph_writes.withhold(row, len(args) - n_warm, clients)
     return row
 
 

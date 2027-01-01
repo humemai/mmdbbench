@@ -662,9 +662,9 @@ def test_every_suite_has_its_own_tables_in_the_section_of_its_lane(built):
             "graph-oltp-snb-interactive",
             "Graph OLTP, LDBC SNB Interactive",
             "snbiv1_small",
-            29 + 3 * 21,
-        ),  # the 21 reads also at 1, 2, and 4 clients
-        ("graph-olap", "graph-olap-snb-bi", "Graph OLAP, LDBC SNB BI", "snbbi_small", 20),
+            4 * 29,
+        ),  # the 29 queries also at 1, 2, and 4 clients
+        ("graph-olap", "graph-olap-snb-bi", "Graph OLAP, LDBC SNB BI", "snbbi_small", 4 * 20),
     ):
         mine = [i for i in of_section[section] if i.startswith(slug)]
         assert {f"{slug}-overview-embedded", f"{slug}-overview-server", f"{slug}-size"} <= set(mine)

@@ -294,6 +294,10 @@ class ArcadeGraphBase(writes.CypherWrites, graph_base.GraphBase, tl.Engine):
             )
         )
 
+    def is_conflict(self, exc):
+        """A write that another client's transaction changed first (nothing of it is committed): it is sent again."""
+        return "ConcurrentModification" in str(exc) or "NeedRetry" in str(exc)
+
 
 class GraphArcadeEmbedded(ArcadeGraphBase):
     """The engine in the process (`arcadedb-jvm`, the Java engine through JPype). One database directory per process: every run opens its own copy of the loaded store."""

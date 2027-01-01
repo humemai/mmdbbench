@@ -167,9 +167,10 @@ class SurrealGraphMixin:
         """All statements' results of one query; any statement that is not OK raises with the server's message."""
         res = self.cx.query_raw(text, vars or {})
         items = res["result"] if isinstance(res, dict) else res
-        for it in items:
-            if it.get("status") != "OK":
-                raise RuntimeError(str(it.get("result"))[:400])
+        bad = [str(it.get("result")) for it in items if it.get("status") != "OK"]
+        if bad:
+            # in a transaction the other statements only say "not executed": the message of the one that failed is what says a conflict
+            raise RuntimeError(next((m for m in bad if "not executed" not in m.lower()), bad[0])[:400])
         return [it["result"] for it in items]
 
     def _last(self, text, vars=None):
@@ -264,6 +265,11 @@ class SurrealGraphMixin:
 
     def sql_split(self, qid, binding):
         return self.sql(qid, binding, SQL_ALT["sql_split"][qid])
+
+    def is_conflict(self, exc):
+        from table_engine_surrealdb import is_transient_conflict
+
+        return is_transient_conflict(exc) or "can be retried" in str(exc)  # the server's own words for a write conflict
 
     COLS = {
         "G01": ("f", "since"),

@@ -181,13 +181,15 @@ def draw(tables, k):
         "G13": [{"a": a, "b": b} for a, b in rnd.sample(pairs, min(k, len(pairs)))],
         "G14": [{"p": p} for p in rnd.sample(with_friends, min(k, len(with_friends)))],
     }
-    for i in range((k + 1) // 2):  # the same person twice in a row: the first creates it, the second updates it
+    # a tiny stand-in still has a pair for each client of the largest count after the warm-up (`run_write_clients`)
+    k_pairs = max(k, 2 * max(client_runner.CLIENT_COUNTS))
+    for i in range((k_pairs + 1) // 2):  # the same person twice in a row: the first creates it, the second updates it
         p, first, city = max_p + 1 + i, rnd.choice(names), rnd.choice(cities)
         ops["G11"] += [
             {"id": p, "first_name": first, "city": city},
             {"id": p, "first_name": first, "city": other_city(city)},
         ]
-    ops["G11"] = ops["G11"][:k]
+    ops["G11"] = ops["G11"][:k_pairs]
     for a in rnd.sample(with_friends, min(k, len(with_friends))):
         b = rnd.choice(sorted(base.adj[a]))
         ops["G12"].append({"a": a, "b": b, "city": other_city(base.person[a][1]), "since": base.knows[(a, b)] + 10000})
@@ -195,6 +197,11 @@ def draw(tables, k):
     for q in IDS:
         state = State(tables)
         golden[q] = [state.apply(q, op) for op in ops[q]]
+    for e, op in zip(
+        golden["G14"], ops["G14"]
+    ):  # the directed friendships of the loaded state that go with this person
+        p = op["p"]
+        e["edges"] = [list(x) for f in sorted(base.adj[p]) for x in ((p, f), (f, p)) if x in base.knows]
     return ops, golden
 
 
@@ -276,6 +283,74 @@ def run_write(eng, cell, params, golden, row, cap_s, clock=time.perf_counter):
             "metrics": {"median_ms": median},
         }
     )
+    return row
+
+
+def paired(ops, clients):
+    """G11's operations (the same person twice in a row) in an order that deals both of a pair to one client, so that its second write comes after its first and
+    the final state is known. Every client gets the same number of pairs; what is left over is not sent."""
+    pairs = [ops[i : i + 2] for i in range(0, len(ops) - 1, 2)]
+    return [pairs[r * clients + t][h] for r in range(len(pairs) // clients) for h in (0, 1) for t in range(clients)]
+
+
+def acknowledged(qid, entries):
+    """The expected changes and reads of the operations that were acknowledged, from their prepared entries, in the order of the list. Only `G14` depends on which
+    other operations ran: two removed friends share their friendship, so it is counted once."""
+    if qid != "G14":
+        return entries
+    gone, out, k = set(), [], COUNTED.index("knows")
+    for e in entries:
+        mine = {tuple(x) for x in e["edges"]} - gone
+        gone |= mine
+        delta = list(e["delta"])
+        delta[k] = -len(mine)
+        out.append({**e, "delta": delta})
+    return out
+
+
+def withhold(row, timed, clients):
+    """No throughput for a count of clients that the operations could not all keep busy: some of them had nothing to send."""
+    if timed >= clients:
+        return
+    row["metrics"] = {}
+    row.pop("ops_per_s", None)
+    row["too_few_ops"] = f"{timed} timed operations for {clients} clients"
+
+
+def run_write_clients(eng, cell, params, golden, row, on_cap):
+    """One write cell with several clients on a fresh copy of the store. The operations are the one-client cell's, dealt to the clients, each sent once; the window
+    ends after the run time or when they are used up. The state is then compared with the loaded one changed by exactly the operations that were acknowledged, from
+    the prepared expectations (the order between clients does not change it)."""
+    q, clients = client_runner.split(cell["workload"])
+    items, n_warm = list(zip(params[q], golden[q])), params["warm"][q]
+    if q == "G11":
+        n_warm -= n_warm % (2 * clients)  # the warm-up takes whole rounds of pairs, and what is left of it is timed
+        warm, timed = paired(items[:n_warm], clients), paired(items[n_warm:], clients)
+    else:
+        warm, timed = items[:n_warm], items[n_warm:]
+    if not timed:
+        raise RuntimeError(f"{q} has no operation for {clients} clients")
+    mode, opener = client_runner.form_opener(eng, "graph_engines", BY_ID[q]["method"], q, True)
+    client_runner.announce(row, clients, mode)
+    try:
+        many = client_runner.run(
+            opener, [(o,) for o, _ in warm], [(o,) for o, _ in timed], mode, cap=True, clients=clients, once=True
+        )
+    except tcells.OpOverCap:
+        if on_cap:
+            on_cap(time.perf_counter())
+        raise
+    acked = [e for _, e in warm] + [e for (_, e), n in zip(timed, many["runs"]) if n]
+    ok, note = check(eng, acknowledged(q, acked), params["counts_before"])
+    row.update(
+        {
+            "warm_ops": many["warm_ops"],
+            "bindings_available": len(timed),
+            "ops_used_up": many["ops"] == len(timed),
+            **client_runner.row_fields(many, mode, eng.klass == "in-process", ok, note),
+        }
+    )
+    withhold(row, len(timed), clients)
     return row
 
 

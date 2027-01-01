@@ -109,6 +109,11 @@ class GraphLadybug(writes.CypherWrites, graph_base.GraphBase, tl.Engine):
     def client_close(self):
         self.cx.close()
 
+    def is_conflict(self, exc):
+        """One write transaction at a time: a statement that finds another one open, or that lost to it, changed nothing."""
+        m = str(exc).lower()
+        return "one write transaction" in m or "write-write conflict" in m
+
     def _rows(self, text, params=None):
         r = self.cx.execute(text, params or {})
         out = []

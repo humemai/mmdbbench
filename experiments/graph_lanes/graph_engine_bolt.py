@@ -136,10 +136,16 @@ class GraphBolt(graph_base.GraphBase, neo4j_server.Neo4jServer, tl.Engine):
     def client_connect(self, writes):
         import neo4j
 
-        self.driver = neo4j.GraphDatabase.driver(f"bolt://127.0.0.1:{self.port}", auth=self.AUTH)
+        # a client that writes: the driver would replay some failed autocommit statements itself, uncounted
+        once = {"disable_auto_commit_retries": True} if writes else {}
+        self.driver = neo4j.GraphDatabase.driver(f"bolt://127.0.0.1:{self.port}", auth=self.AUTH, **once)
 
     def client_close(self):
         self.close_driver()  # only the driver: the server is the cell's
+
+    def is_conflict(self, exc):
+        """A transaction the server ended for a deadlock or a lock another one holds: nothing of it is committed."""
+        return str(getattr(exc, "code", "")).startswith("Neo.TransientError.Transaction.")
 
     def check_counts(self, counts, tables):
         want = {

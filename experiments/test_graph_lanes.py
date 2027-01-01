@@ -249,7 +249,9 @@ def test_a_read_with_several_clients_checks_every_answer(root, prepared, tmp_pat
     try:
         row = gc.run_query(eng, cell, "sql", params, golden, {}, None)
         assert row["answer_ok"] and row["clients"] == clients and row["client_mode"] == "processes"
-        assert row["bindings"] == len(params[qid]) == row["bindings_checked"] and row["ops"] > 0 and row["ops_per_s"] > 0
+        assert (
+            row["bindings"] == len(params[qid]) == row["bindings_checked"] and row["ops"] > 0 and row["ops_per_s"] > 0
+        )
         bad = {q: [list(map(list, r)) for r in v] for q, v in golden.items()}
         bad[qid][-1] = [[-7]]
         row = gc.run_query(eng, cell, "sql", params, bad, {}, None)

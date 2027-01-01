@@ -5,8 +5,8 @@ the one the server's own container had.
 The outer process only waits. The container carries the labels of `containers.owner_labels` with this process as its owner, so the sweep and the
 out-of-memory questions of the queue (`containers.oom_under`) work as they do for a server in its own container."""
 
-import glob
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -29,14 +29,17 @@ BOOT = (
     "import sys; sys.path.insert(0, sys.argv[1]); from vector_lane.__main__ import main; sys.exit(main(sys.argv[2:]))"
 )
 POLL_S = 0.5
+SERVERS = "vector_lane-servers"  # the folder of the work folder that holds nothing but the server data of these launchers
+OWNED = re.compile(r"(\d+)-(\d+)-[0-9a-f]{8}")  # `<pid>-<start time>-<id>` of the launcher that made it
 
 
 def sweep_server_dirs(workdir):
     """Remove the server data of a launcher that is gone: one that was killed could not remove it."""
-    for path in glob.glob(os.path.join(glob.escape(os.path.abspath(workdir)), "server-*-*-*")):
-        _, pid, start, _ = os.path.basename(path).split("-")
-        if pid.isdigit() and not containers.owner_alive(int(pid), start):
-            shutil.rmtree(path, ignore_errors=True)
+    root = os.path.join(os.path.abspath(workdir), SERVERS)
+    for name in os.listdir(root) if os.path.isdir(root) else ():
+        owner = OWNED.fullmatch(name)
+        if owner and not containers.owner_alive(int(owner[1]), owner[2]):
+            shutil.rmtree(os.path.join(root, name), ignore_errors=True)
 
 
 def run(argv, engine_cls, *, cpus, mem_gib, workdir, data_root, writable=(), readable=(), run_cmd=subprocess.run):
@@ -46,13 +49,14 @@ def run(argv, engine_cls, *, cpus, mem_gib, workdir, data_root, writable=(), rea
     limit = min(int(os.environ.get("VECLANE_MEM_LIMIT_MB") or cap), cap)
     cores = hostjob.cores_of(cpus)
     os.makedirs(workdir, exist_ok=True)
+    containers.sweep_dead_owners(run_cmd)  # the container of a killed launcher first, then its data
     sweep_server_dirs(workdir)
     if "--cpus" not in argv:
         argv = [*argv, "--cpus", cpus]  # the engine sizes its pools from the placement, not from the host's processors
     name = uuid.uuid4().hex[:8]
     cidfile = os.environ.get(CIDFILE_ENV) or os.path.join(os.path.abspath(workdir), f"cell-{name}.cid")
     me = os.getpid()
-    server_dir = os.path.join(os.path.abspath(workdir), f"server-{me}-{containers.pid_start(me)}-{name}")
+    server_dir = os.path.join(os.path.abspath(workdir), SERVERS, f"{me}-{containers.pid_start(me)}-{name}")
     image = engine_cls.container_image
     inspect = ["docker", "image", "inspect", "-f", "{{.Id}}", image]
     image_id = run_cmd(inspect, capture_output=True, text=True)

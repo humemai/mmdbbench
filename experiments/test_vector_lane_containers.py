@@ -69,7 +69,7 @@ def test_the_one_container_of_a_cell_carries_the_harness_label_and_its_owner(mon
         mem_gib=8,
         workdir=str(tmp_path),
         data_root=str(tmp_path),
-        run_cmd=lambda a, **k: types.SimpleNamespace(stdout="sha256:x\n"),
+        run_cmd=lambda a, **k: types.SimpleNamespace(returncode=0, stdout="sha256:x\n"),
     )
     assert (rc, oom) == (0, False)
     assert containers.LABEL in seen["labels"] and containers.STUDY_LABEL in seen["labels"]
@@ -83,6 +83,20 @@ def test_inside_the_one_container_there_is_nothing_to_sweep(monkeypatch):
     monkeypatch.setattr(containers.one_container, "inside", lambda: True)
     fake = FakeDocker([("dead", {"vector_lane": "1"})])
     assert containers.sweep_dead_owners(run=fake) == [] and fake.calls == []
+
+
+def test_only_the_server_data_of_a_launcher_that_is_gone_is_removed(tmp_path):
+    from vector_lane import contained
+
+    root = tmp_path / contained.SERVERS
+    me = os.getpid()
+    live = root / f"{me}-{containers.pid_start(me)}-0123abcd"
+    dead = root / "2147483000-5-0123abcd"
+    kept = [live, root / "server-2026-12-10", tmp_path / "server-2147483000-5-0123abcd"]
+    for d in (*kept, dead):
+        d.mkdir(parents=True)
+    contained.sweep_server_dirs(str(tmp_path))
+    assert all(d.is_dir() for d in kept) and not dead.exists()
 
 
 def test_sweep_removes_only_labelled_containers_whose_owner_is_gone():

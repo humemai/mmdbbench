@@ -49,6 +49,9 @@ def cell_argv(arm, ds, args_list, arcadedb_spec=""):
     withs = []
     for d in ARM_DEPS[arm] + ["h5py"]:
         withs += ["--with", d.format(spec=arcadedb_spec)]
+    if engines.ENGINES[arm].in_test_container:
+        # the interpreter runs inside the database's image too: the system's cannot (`one_container.python_paths`)
+        withs = ["--managed-python", *withs]
     return [
         "env",
         f"PYTHONPATH={EXPERIMENTS}",
@@ -165,6 +168,7 @@ def cell_in_container(a):
     """The cell as the one container of its test (`contained.py`). A cell that the kernel ended for memory before it wrote its row gets one here."""
     out = os.path.abspath(a.out) if a.out else None
     before = len(queue_run.read_log(out)) if out else 0
+    before_changes = len(queue_run.read_log(changes.path_for(out))) if out else 0
     paths = [os.path.dirname(os.path.abspath(p)) for p in (a.out, a.oppoints) if p]
     for p in paths:
         os.makedirs(p, exist_ok=True)
@@ -180,13 +184,14 @@ def cell_in_container(a):
         readable=[os.path.dirname(os.path.abspath(a.smoke_base))] if a.smoke_base else [],
     )
     if oom and out:
-        note_container_oom(a, out, before, rc, peak)
+        note_container_oom(a, out, (before, before_changes), rc, peak)
     return rc
 
 
-def note_container_oom(a, out, before, rc, peak):
+def note_container_oom(a, out, seen, rc, peak):
     """The rows of a cell whose container ran out of memory: one here when the run wrote none, and one for the changes when it ended in them."""
     mine = os.environ.get("VECLANE_EXEC")
+    before, before_changes = seen  # how many rows and changes rows were there before this run
     error = f"the test's container ran out of memory (exit {rc})"
     rows = [r for r in queue_run.read_log(out)[before:] if r.get("exec_id") == mine]
     if not rows:
@@ -200,7 +205,7 @@ def note_container_oom(a, out, before, rc, peak):
         rc
         and changes.wanted(datasets.SPECS[a.dataset], row)
         and not row.get("server_oom_killed")
-        and not any(r.get("exec_id") == mine for r in queue_run.read_log(second))
+        and not any(r.get("exec_id") == mine for r in queue_run.read_log(second)[before_changes:])
     ):
         lost = {k: row[k] for k in changes.COPIED if k in row}
         lost.update(

@@ -477,8 +477,10 @@ def run(engine, row, ds, spec, data_root, left_s=None):
             )  # the cell's row is written already: a kill in the changes goes on this one
             if engine.name in containers.OOM_KILLED and not row.get("server_oom_killed"):
                 out["server_oom_killed"] = True
-        if row.get("scoped_server") and (memory_peak.oom_kill_count() or 0) > 0 and not row.get("server_oom_killed"):
-            out["server_oom_killed"] = True
+        if row.get("scoped_server"):  # the test's one peak, the changes included
+            out["cgroup_peak_mib"] = memory_peak.own_peak_mib()
+            if (memory_peak.oom_kill_count() or 0) > 0 and not row.get("server_oom_killed"):
+                out["server_oom_killed"] = True
     out["ended_at"] = time.time()
     return out
 

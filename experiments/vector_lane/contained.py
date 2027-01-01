@@ -29,7 +29,9 @@ BOOT = (
     "import sys; sys.path.insert(0, sys.argv[1]); from vector_lane.__main__ import main; sys.exit(main(sys.argv[2:]))"
 )
 POLL_S = 0.5
-SERVERS = "vector_lane-servers"  # the folder of the work folder that holds nothing but the server data of these launchers
+SERVERS = (
+    "vector_lane-servers"  # the folder of the work folder that holds nothing but the server data of these launchers
+)
 OWNED = re.compile(r"(\d+)-(\d+)-[0-9a-f]{8}")  # `<pid>-<start time>-<id>` of the launcher that made it
 
 

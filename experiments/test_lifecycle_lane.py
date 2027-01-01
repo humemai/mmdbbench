@@ -1708,7 +1708,7 @@ def test_the_worker_of_a_served_engine_gets_no_memory_cap(tmp_path, monkeypatch)
         seen.append(kw.get("env"))
         raise RuntimeError("stop here")
 
-    served = "neo4j"
+    served = "arangodb"
     monkeypatch.setattr(kill.served_mod, "ServedContainer", Box)
     monkeypatch.setattr(kill, "WorkerProc", worker)
     monkeypatch.setattr(le.engine_class(served), "container", classmethod(lambda cls, durability, mem_gb: {}))

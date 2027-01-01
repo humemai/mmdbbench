@@ -80,7 +80,7 @@ _SITE = re.compile(
 )
 # covered by their own tests: runner.py and engine_pin.py (test_runner_lock.py), vector_lane/engines.py (the argv test above, `a += JOB_LABEL`)
 _OWN_TEST = {"runner.py", "engine_pin.py", "vector_lane/engines.py"}
-MIN_SITES = 30  # a floor that shows the regex still reads the tree (35 sites since SurrealDB moved into one container, #1112), not a target
+MIN_SITES = 20  # a floor that shows the regex still reads the tree (22 sites since ArcadeDB and Neo4j moved into one container, #1112), not a target
 
 
 def test_every_docker_run_in_the_harness_carries_the_job_label():

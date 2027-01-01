@@ -49,7 +49,7 @@ REDIS_CLIS = {"key_value_cli.py": "key_value_engines", "time_series_cli.py": "ti
 POSTGRES_CLIS = ("table_cli.py", "document_cli.py", "time_series_cli.py", "text_search_cli.py")
 
 
-# The lane CLIs that run MongoDB or SurrealDB, and the registry of each: every MongoDB class starts `mongod` in the test's container (`mongo_server`).
+# The lane CLIs that run MongoDB, Neo4j or SurrealDB, and the registry of each: every MongoDB class starts `mongod` in the test's container (`mongo_server`).
 MONGO_CLIS = {
     "table_cli.py": "table_engines",
     "document_cli.py": "document_engines",
@@ -60,6 +60,9 @@ MONGO_CLIS = {
     "cross_model_cli.py": "cross_model_engines",
 }
 MONGO_BACKENDS = ("mongodb", "mongodb_text", "mongodb_search")
+
+# The same for Neo4j (`neo4j_server`). The lifecycle lane finds it by `child`, as its other servers.
+NEO4J_BACKENDS = ("neo4j", "composed_qdrant_neo4j_sqlite")
 
 # The same for SurrealDB (`surreal_server`). The embedded classes have names of their own (`surrealdb_embedded`) and are not here.
 SURREAL_BACKENDS = ("surrealdb", "surrealdb_server")
@@ -90,7 +93,7 @@ def image_for(cli, backend):
         engines = importlib.import_module(ARCADE_CLIS[os.path.basename(cli)])
         image = getattr(engines.ENGINES.get(backend), "IMAGE", None)
         return arcadedb_image.tag(image) if image else None
-    if backend in MONGO_BACKENDS + SURREAL_BACKENDS and os.path.basename(cli or "") in MONGO_CLIS:
+    if backend in MONGO_BACKENDS + NEO4J_BACKENDS + SURREAL_BACKENDS and os.path.basename(cli or "") in MONGO_CLIS:
         engines = importlib.import_module(MONGO_CLIS[os.path.basename(cli)])
         return getattr(engines.ENGINES.get(backend), "IMAGE", None)  # a stub, and a name the lane has not, has none
     if backend == "postgresql" and os.path.basename(cli or "") in POSTGRES_CLIS:
@@ -243,6 +246,8 @@ def command(argv, *, image, cidfile, cpus, memory_mib, cores, python, env, rw, r
         "--network=none",
         "--hostname",
         platform.node(),  # a row names the host it was measured on, not the container
+        "--add-host",
+        f"{platform.node()}:127.0.0.1",  # and it resolves without a network (Neo4j looks its own name up at start)
         "--pid=host",
         "--cgroupns=host",
         "--cidfile",

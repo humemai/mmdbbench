@@ -1990,7 +1990,7 @@ class _BoltOps(_Probed):
 
 
 class Neo4jLife(_BoltOps, ServedLife):
-    """Neo4j 2026.11.0 community in a container (the digest of COMPARATORS.md), the data directory bind-mounted at `/data`, the client the `neo4j` driver over Bolt. No relaxed setting exists
+    """Neo4j 2026.11.0 community (the digest of COMPARATORS.md), a server in the test's container on the data directory of the life, the client the `neo4j` driver over Bolt. No relaxed setting exists
     (design 6.6: it commits with a forced write of the transaction log), so the class is flagged `stricter than the class`: the lane runs the one `bounded` cell and no `strict` twin. What the
     class reads back is the durability settings that `SHOW SETTINGS` lists (names with tx_log, checkpoint, sync or flush), so that the row shows what the server ran with. The forms of
     maintenance and of the native check are probed on the pinned version when the class opens."""
@@ -2003,23 +2003,22 @@ class Neo4jLife(_BoltOps, ServedLife):
     NATIVE = ["neo4j-admin", "database", "check", "neo4j"]
 
     @classmethod
-    def container(cls, durability, mem_gb):
+    def child(cls, durability, mem_gb):
+        """The server of the lanes (`neo4j_server`), with a quarter of the memory as page cache at each start."""
         require_class(durability)
-        g = mem_gb or 2
-        heap, cache, _ = vendor_memory.neo4j_memory(g, quarter_cache=True)
-        return {
-            "memory_floor_mb": vendor_memory.neo4j_admission_mb(cls.key, g, lifecycle=True),
-            "image": cls.IMAGE,
-            "port": 7687,
-            "mount": "/data",
-            "host_user": True,
-            "env": {
-                "NEO4J_AUTH": "none",
-                "NEO4J_server_memory_heap_max__size": heap,
-                "NEO4J_server_memory_pagecache_size": cache,
-            },
-            "args": [],
+        if os.path.join(EXPERIMENTS, "table_lanes") not in sys.path:
+            sys.path.insert(0, os.path.join(EXPERIMENTS, "table_lanes"))
+        import table_engines  # noqa: F401  (before `neo4j_server`: its classes import that module)
+        import neo4j_server
+
+        heap, cache, _ = vendor_memory.neo4j_memory(mem_gb or 2, quarter_cache=True)
+        env = {
+            "NEO4J_AUTH": "none",
+            "NEO4J_server_memory_heap_max__size": heap,
+            "NEO4J_server_memory_pagecache_size": cache,
         }
+        server = neo4j_server.Neo4jServer()
+        return server, lambda data: server._launch(data, env), neo4j_server.PORT
 
     @classmethod
     def expected_settings(cls, durability=DEFAULT_CLASS):
@@ -2052,29 +2051,18 @@ class Neo4jLife(_BoltOps, ServedLife):
         got = {r[0]: r[1] for r in self._q(self.SHOW)}
         return {"settings_read": bool(got), "durability_settings": got}
 
-    def _container(self):
-        import subprocess
-
-        port = self.endpoint()[1]
-        ids = subprocess.run(
-            ["docker", "ps", "-q", "--filter", f"publish={port}"], capture_output=True, text=True
-        ).stdout.split()
-        if len(ids) != 1:
-            raise RuntimeError(f"expected one running container on port {port}, found {len(ids)}")
-        return ids[0]
-
     def _native(self):
         import subprocess
 
         r = subprocess.run(
-            ["docker", "exec", self._container(), *self.NATIVE], capture_output=True, text=True, timeout=300
-        )
+            self.NATIVE, capture_output=True, text=True, timeout=300
+        )  # the server's image and configuration
         if r.returncode:
             raise RuntimeError(f"exit {r.returncode}: {(r.stderr or r.stdout).strip()[-200:]}")
 
     def _probes(self, create):
         """Each form of maintenance is asked of the pinned server: a checkpoint procedure, a compaction statement or procedure (listed by name), and the native check (`neo4j-admin database
-        check`, which the manual says is an offline tool, run with `docker exec` against the running server)."""
+        check`, which the manual says is an offline tool, run beside the running server)."""
         if not create:  # asked once, at the creation of the life: a checkpoint at a reopen would sit inside the recovery time (#879)
             self.load_forms(("checkpoint", "maintain"))
             self.FORMS["integrity"], self.formok["integrity"] = "see the first open of the life", None
@@ -2091,7 +2079,7 @@ class Neo4jLife(_BoltOps, ServedLife):
             ("compact", "defrag", "vacuum", "optimi"),
             NEO4J_DOCS,
         )
-        self._probe("integrity", self._native, "neo4j-admin database check, run in the container", NEO4J_DOCS)
+        self._probe("integrity", self._native, "neo4j-admin database check, run in the test's container", NEO4J_DOCS)
         self.save_forms(("checkpoint", "maintain", "integrity"))
 
     def _maintenance(self, k):
@@ -2102,11 +2090,15 @@ class Neo4jLife(_BoltOps, ServedLife):
         if self.formok.get("integrity"):
             try:
                 self._native()
-                return {"status": "ok", "form": "neo4j-admin database check, run in the container", "detail": None}
+                return {
+                    "status": "ok",
+                    "form": "neo4j-admin database check, run in the test's container",
+                    "detail": None,
+                }
             except Exception as e:
                 return {
                     "status": "fail",
-                    "form": "neo4j-admin database check, run in the container",
+                    "form": "neo4j-admin database check, run in the test's container",
                     "detail": str(e)[:300],
                 }
         return self.scan_integrity(f"no native check ran on the running server: {self.FORMS.get('integrity')}")

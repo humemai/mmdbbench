@@ -71,7 +71,7 @@ def test_every_docker_run_of_the_harness_has_a_memory_limit_or_a_reason_not_to()
                 used.add(f"{rel}:{fn}")
             else:
                 bad.append(f"{rel}:{line} ({fn})")
-    assert found >= 28, f"the scan found only {found} `docker run` calls: it no longer reads the code"
+    assert found >= 20, f"the scan found only {found} `docker run` calls: it no longer reads the code"
     assert not bad, (
         "docker run without --memory (use table_engines.copy_volume / HELPER_MEMORY, or add a reasoned entry to ALLOWED): "
         + ", ".join(bad)

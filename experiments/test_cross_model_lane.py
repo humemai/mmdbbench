@@ -735,7 +735,7 @@ def test_the_composed_stack_prints_their_glue_share():
     emb = cm.ENGINES["composed_qdrant_neo4j_sqlite"]
     assert (
         emb.BUILD == (composed_image.tag(), "experiments/Dockerfile.composed")
-        and not hasattr(emb, "IMAGE")
+        and emb.IMAGE == composed_image.tag()
         and emb.OWN_JOB
     )
     assert set(emb.KIND.values()) == {"glue"}
@@ -871,8 +871,11 @@ def test_both_composed_stacks_get_the_strict_cm06_check_cell_and_the_stack_footp
     f = tmp_path / "r.sqlite"
     f.write_bytes(b"x" * 10)
     e = cmp_.CmComposedServed.__new__(cmp_.CmComposedServed)
-    e.volume_bytes = lambda v: {"a": 100, "b": 1000}.get(v)
-    assert e.stack_bytes(str(f), ["a", "b"]) == 1110 and e.stack_bytes(str(f), ["a", "missing"]) is None
+    data = tmp_path / "data"
+    data.mkdir()
+    (data / "x").write_bytes(b"y" * 100)
+    assert e.stack_bytes(str(f), str(data)) == 10 + data.stat().st_size + 100
+    assert e.stack_bytes(str(f), str(tmp_path / "missing")) is None
 
 
 def test_the_cross_model_lane_has_the_native_builds_of_arcadedb():

@@ -1,4 +1,4 @@
-"""Neo4j in the graph lanes: a served engine (a container, pinned by digest), one openCypher text over Bolt through the `neo4j` Python driver
+"""Neo4j in the graph lanes: a served engine (a child of the driver in the test's one container, which is the image pinned by digest; `neo4j_server`), one openCypher text over Bolt through the `neo4j` Python driver
 (the engines' own documented client path). One engine among the peers of the lane: nothing here is a claim about quality, it records what the class does.
 
 Roster and pins (COMPARATORS.md): `neo4j@sha256:1d3f7f7a...` (2026.11.0 community), driver `neo4j==6.4.1`.
@@ -7,10 +7,10 @@ Graph model: `(:Person {id, first_name, city})`, `(:Message {id})-[:HAS_CREATOR]
 `(:Person)-[:KNOWS {since}]->(:Person)` once per DIRECTION of a friendship (the file holds both directions, so a cell counts what the SQL forms count).
 
 Load: the
-vendor's offline bulk path, `neo4j-admin database import full` from CSV files that the harness writes from the same five tables, into the empty data volume (design 3.0: "the initial
+vendor's offline bulk path, `neo4j-admin database import full` from CSV files that the harness writes from the same five tables, into an empty data directory (design 3.0: "the initial
 load uses the bulk-load path only and names it", decided in humemai/mmdbbench#336); then the server starts and the index on every label's `id` is created and awaited. `UNWIND`
 batches are not used by any cell of this class. The index (`CREATE INDEX FOR (n:L) ON (n.id)`) is populated in the background, so the
-load waits (`CALL db.awaitIndexes()`). The loaded database is stopped cleanly into a docker volume; every run copies the volume and starts its own container.
+load waits (`CALL db.awaitIndexes()`). The loaded database is stopped cleanly and kept as a directory of the store folder; every run copies the directory and starts its own server.
 
 Memory: Neo4j uses the common maximum heap. The page cache follows the pinned image's
 recommendation where available, otherwise a quarter of the cell budget.
@@ -26,11 +26,9 @@ import csv
 import os
 
 import shutil
-import subprocess
 import sys
 import tempfile
 import time
-import uuid
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TL = os.path.join(os.path.dirname(HERE), "table_lanes")
@@ -46,7 +44,7 @@ import graph_base  # noqa: E402
 import graph_data as data  # noqa: E402
 import graph_writes as writes  # noqa: E402
 import table_engines as tl  # noqa: E402
-import hostjob  # noqa: E402
+import neo4j_server  # noqa: E402
 import vendor_memory  # noqa: E402
 
 NEO4J_IMAGE = os.environ.get(
@@ -90,38 +88,23 @@ def cypher_params(qid, binding):
     return {}
 
 
-def _docker(*args, check=True):
-    r = subprocess.run(["docker", *args], capture_output=True, text=True)
-    if check and r.returncode:
-        raise RuntimeError(f"docker {args[0]} failed: {r.stderr.strip()[:300]}")
-    return r
-
-
-class GraphBolt(graph_base.GraphBase, tl.Engine):
-    """What the Bolt engines share: the container lifecycle (start, stop cleanly, copy the volume), the Bolt session and the load by `UNWIND`."""
+class GraphBolt(graph_base.GraphBase, neo4j_server.Neo4jServer, tl.Engine):
+    """What the Bolt engines share: the server (a child in the test's container, on a data directory), the Bolt session and the queries."""
 
     klass = "served"
     IMAGE = ""
-    BOLT_PORT = 7687
-    DATA_DIR = ""
     AUTH = None
     FORMS = {q: ["cypher"] for q in CYPHER}
     SCAN_CELLS = set()
-    BULK_PATH = (
-        "`UNWIND $rows` batches over Bolt (the engines' standard client bulk path), the index on `id` created first"
-    )
     CLASS_SETTINGS = {bc.BOUNDED: {}, bc.STRICT: {}}
 
     def __init__(self, cpus="0-5", mem_gb=6, durability=bc.DEFAULT_CLASS, **kw):
         super().__init__(cpus, mem_gb, durability=durability, **kw)
-        self.cname = self.volume = self.driver = None
+        self.driver = None
 
-    # -- the container
-    def container_args(self):
-        raise NotImplementedError
-
-    def server_flags(self):
-        return []
+    @classmethod
+    def unavailable_reason(cls):
+        return neo4j_server.unavailable_reason(cls.IMAGE)
 
     def index_ddl(self, label):
         raise NotImplementedError
@@ -129,132 +112,25 @@ class GraphBolt(graph_base.GraphBase, tl.Engine):
     def await_indexes(self, s):
         pass
 
-    def _start(self, volume):
-        cname = f"gl-{self.name}-{uuid.uuid4().hex[:10]}"
-        self.cname = cname
-        args = [
-            "run",
-            "-d",
-            "--name",
-            cname,
-            *tl.JOB_LABEL,
-            "--label",
-            tl.LABEL,
-            "--label",
-            tl.RUN_LABEL,
-            *hostjob.container_cpu_flags(self.cpus),
-            *tl.memory_flags(
-                vendor_memory.container_memory(self, tl.docker_memory(self.mem_gb), int(self.mem_gb * 1024))
-            ),  # a function, not a GraphBase method: the text lane borrows this start code
-            *self.container_args(),
-            "-v",
-            f"{volume}:{self.DATA_DIR}",
-            "-p",
-            f"127.0.0.1::{self.BOLT_PORT}",
-            self.IMAGE,
-            *self.server_flags(),
-        ]
-        with tl.term_deferred():
-            _docker(*args)
-        try:
-            port = int(_docker("port", cname, f"{self.BOLT_PORT}/tcp").stdout.split(":")[-1].strip())
-        except RuntimeError as e:
-            raise RuntimeError(
-                f"{self.name} did not start: {e}; " + _docker("logs", "--tail", "8", cname, check=False).stderr[-400:]
-            )
-        import neo4j
+    # -- the server
+    def server_env(self):
+        raise NotImplementedError
 
-        self.neo4j = neo4j
-        deadline = time.time() + 600
-        while True:
-            try:
-                self.driver = neo4j.GraphDatabase.driver(f"bolt://127.0.0.1:{port}", auth=self.AUTH)
-                self.driver.verify_connectivity()
-                return
-            except Exception:
-                if self.driver:
-                    self.driver.close()
-                    self.driver = None
-                if time.time() > deadline:
-                    raise RuntimeError(
-                        f"{self.name} did not start: "
-                        + _docker("logs", "--tail", "8", cname, check=False).stderr[-400:]
-                    )
-                time.sleep(1)
+    def _start(self, data):
+        self.start_server(data, self.server_env())
 
     def _stop(self, clean):
-        if self.driver:
-            self.driver.close()
-            self.driver = None
-        if self.cname:
-            _docker("stop", "-t", "120" if clean else "5", self.cname, check=False)
-            tl.remove_container(self.cname, check=False)
-            self.cname = None
+        """A clean stop, or the kill of a server whose data is thrown away."""
+        self.close_driver()
+        if self.server is not None:
+            if clean:
+                self.stop_server()
+            elif self.server.poll() is None:
+                self.kill_server()
 
     def close(self):
-        self._stop(clean=False)
-        if self.volume and getattr(self, "own_volume", False):
-            _docker("volume", "rm", "-f", self.volume, check=False)
-        self.volume = None
-
-    # -- load and open
-    def load(self, data_dir, store):
-        os.makedirs(store, exist_ok=True)
-        golden = f"gl_{self.name}_{uuid.uuid4().hex[:8]}"
-        _docker("volume", "create", "--label", tl.LABEL, "--label", tl.RUN_LABEL, golden)
-        tables = data.read_tables(data_dir)
-        t_start = time.time()
-        self._start(golden)
-        container_start_s = time.time() - t_start  # the container start is apart from the clock of the load (#883)
-        t0 = time.time()
-        memory_peak.stage("data")
-        try:
-            with self.driver.session() as s:
-                for label in LABELS:
-                    s.run(self.index_ddl(label)).consume()
-                self.await_indexes(s)
-                self.unwind(
-                    s, "UNWIND $rows AS r CREATE (:Person {id: r[0], first_name: r[1], city: r[2]})", tables["person"]
-                )
-                self.unwind(s, "UNWIND $rows AS r CREATE (:Message {id: r[0]})", [(m,) for m, _ in tables["message"]])
-                self.unwind(s, "UNWIND $rows AS r CREATE (:Tag {id: r[0]})", tables["tag"])
-                self.unwind(
-                    s,
-                    "UNWIND $rows AS r MATCH (a:Person {id: r[0]}), (b:Person {id: r[1]}) CREATE (a)-[:KNOWS {since: r[2]}]->(b)",
-                    tables["knows"],
-                )
-                self.unwind(
-                    s,
-                    "UNWIND $rows AS r MATCH (m:Message {id: r[0]}), (p:Person {id: r[1]}) CREATE (m)-[:HAS_CREATOR]->(p)",
-                    tables["message"],
-                )
-                self.unwind(
-                    s,
-                    "UNWIND $rows AS r MATCH (m:Message {id: r[0]}), (t:Tag {id: r[1]}) CREATE (m)-[:HAS_TAG]->(t)",
-                    tables["has_tag"],
-                )
-                build_s = time.time() - t0
-                memory_peak.stage("check")
-                counts = self.counts_in(s)
-            version = self.server_version()
-        finally:
-            self._stop(clean=True)
-        with open(os.path.join(store, "volume.txt"), "w") as fh:
-            fh.write(golden)
-        return {
-            "build_s": build_s,
-            "container_start_s": container_start_s,
-            "rows": counts,
-            "bulk_path": self.BULK_PATH,
-            "indexes": [f"{lb}(id)" for lb in LABELS],
-            "volume": golden,
-            "server_version": version,
-        }
-
-    def unwind(self, s, stmt, rows):
-        rows = [list(r) for r in rows]
-        for i in range(0, len(rows), INGEST_BATCH):
-            s.run(stmt, rows=rows[i : i + INGEST_BATCH]).consume()
+        self.close_driver()
+        self.close_server()
 
     def check_counts(self, counts, tables):
         want = {
@@ -277,33 +153,12 @@ class GraphBolt(graph_base.GraphBase, tl.Engine):
             "has_tag": one("MATCH ()-[r:HAS_TAG]->() RETURN count(r)"),
         }
 
+    # -- open
     def open(self, store, run_dir, writable):
-        golden = open(os.path.join(store, "volume.txt")).read().strip()
-        self.volume = f"gl_run_{uuid.uuid4().hex[:10]}"
-        self.own_volume = True
-        _docker("volume", "create", "--label", tl.LABEL, "--label", tl.RUN_LABEL, self.volume)
-        _docker(
-            "run",
-            *tl.JOB_LABEL,
-            "--rm",
-            *tl.memory_flags(tl.docker_memory(self.mem_gb)),
-            "--user",
-            "0",
-            "--entrypoint",
-            "cp",
-            "-v",
-            f"{golden}:/from:ro",
-            "-v",
-            f"{self.volume}:/to",
-            self.IMAGE,
-            "-a",
-            "/from/.",
-            "/to/",
-        )
-        tl.pagecache.DROPS.evict_volume(
-            "run volume", self.volume
-        )  # T6: the copy leaves the cache before the server starts on it
-        self._start(self.volume)
+        self.run_vol = self.clone_store(
+            store, run_dir
+        )  # a copy, out of the page cache before the server starts on it (T6)
+        self._start(self.run_vol)
 
     # -- reads
     def server_version(self):
@@ -330,7 +185,7 @@ class GraphBolt(graph_base.GraphBase, tl.Engine):
         return "syntaxerror" in m or "syntax error" in m or "mismatched input" in m
 
 
-IMPORT_DIR = "/import"
+IMPORT_DIR = "/import"  # replaced by the folder of the CSV files at each import
 NEO4J_IMPORT_FILES = {  # file -> (header, rows of the tables); the ID columns of a node file are stored as the property `id` (an integer: `--id-type=integer`)
     "person.csv": ("id:ID(Person),first_name,city:long", lambda t: [(i, f, c) for i, f, c in t["person"]]),
     "message.csv": ("id:ID(Message)", lambda t: [(m,) for m, _ in t["message"]]),
@@ -363,10 +218,6 @@ def write_neo4j_import_files(tables, out):
         with open(os.path.join(out, name), "w", newline="", encoding="utf-8") as fh:
             fh.write(header + "\n")
             csv.writer(fh).writerows(rows(tables))
-        os.chmod(
-            os.path.join(out, name), 0o644
-        )  # the importer runs as another user in the container, whatever the umask of the host
-    os.chmod(out, 0o755)
     return sorted(NEO4J_IMPORT_FILES)
 
 
@@ -377,7 +228,6 @@ class GraphNeo4j(writes.CypherWrites, GraphBolt):
         "then the server starts and the index on `id` of every label is created and awaited; `UNWIND` batches are not used for the initial load"
     )
     IMAGE = NEO4J_IMAGE
-    DATA_DIR = "/data"
     AUTH = ("neo4j", NEO4J_PASSWORD)
     DESIGN_ROW = "neo4j"
     ANALYTICS_KEY = "neo4j"
@@ -392,16 +242,13 @@ class GraphNeo4j(writes.CypherWrites, GraphBolt):
         heap, cache, _ = self.memory()
         return vendor_memory.neo4j_floor_mib(heap, cache)
 
-    def container_args(self):
+    def server_env(self):
         heap, cache, _ = self.memory()
-        return [
-            "-e",
-            f"NEO4J_AUTH=neo4j/{NEO4J_PASSWORD}",
-            "-e",
-            f"NEO4J_server_memory_heap_max__size={heap}",
-            "-e",
-            f"NEO4J_server_memory_pagecache_size={cache}",
-        ]
+        return {
+            "NEO4J_AUTH": f"neo4j/{NEO4J_PASSWORD}",
+            "NEO4J_server_memory_heap_max__size": heap,
+            "NEO4J_server_memory_pagecache_size": cache,
+        }
 
     def index_ddl(self, label):
         return f"CREATE INDEX IF NOT EXISTS FOR (n:{label}) ON (n.id)"
@@ -420,55 +267,26 @@ class GraphNeo4j(writes.CypherWrites, GraphBolt):
         return {"heap": heap, "pagecache": cache, "memory_source": source}
 
     def load(self, data_dir, store):
-        os.makedirs(store, exist_ok=True)
-        golden = f"gl_{self.name}_{uuid.uuid4().hex[:8]}"
-        _docker("volume", "create", "--label", tl.LABEL, "--label", tl.RUN_LABEL, golden)
+        golden = self.new_golden(store, "gl_neo4j_golden")
         tables = self.read_input(data_dir)
-        csv_dir = tempfile.mkdtemp(prefix="gl-neo4j-import-")
+        csv_dir = tempfile.mkdtemp(prefix=self.DATA_DIR + "-csv-", dir=os.path.abspath(store))
         ok = False
         try:
             self.write_import_files(tables, csv_dir)  # file writing is apart from the clock of the load (#883)
             t0 = time.time()
             memory_peak.stage("data")
             heap, _, _ = self.memory()
-            self.cname = f"gl-neo4j-import-{uuid.uuid4().hex[:10]}"  # recorded so that a failed import is cleaned up
-            r = subprocess.run(
-                [
-                    "docker",
-                    "run",
-                    *tl.JOB_LABEL,
-                    "--rm",
-                    "--name",
-                    self.cname,
-                    "--label",
-                    tl.LABEL,
-                    "--label",
-                    tl.RUN_LABEL,
-                    *hostjob.container_cpu_flags(self.cpus),
-                    *tl.memory_flags(self.container_memory(tl.docker_memory(self.mem_gb))),
-                    "-e",
-                    "NEO4J_AUTH=none",
-                    "-e",
-                    f"NEO4J_server_memory_heap_max__size={heap}",
-                    "-v",
-                    f"{golden}:{self.DATA_DIR}",
-                    "-v",
-                    f"{csv_dir}:{IMPORT_DIR}:ro",
-                    self.IMAGE,
-                    "neo4j-admin",
-                    *self.import_args(),
-                ],
-                capture_output=True,
-                text=True,
+            neo4j_server.run_admin(
+                golden,
+                {"NEO4J_AUTH": "none", "NEO4J_server_memory_heap_max__size": heap},
+                *(a.replace(IMPORT_DIR, ".") for a in self.import_args()),
+                cwd=csv_dir,  # relative names: `neo4j-admin` splits a file list at commas, which a work folder's path may hold
             )
-            self.cname = None
-            if r.returncode:
-                raise RuntimeError("neo4j-admin database import failed: " + (r.stdout + r.stderr).strip()[-600:])
             self.import_s = time.time() - t0
             memory_peak.stage("prepare")  # the start of the server is no part of the import or the index build
             t_start = time.time()
             self._start(golden)
-            container_start_s = time.time() - t_start  # the container start is apart from the clock of the load (#883)
+            container_start_s = time.time() - t_start  # the server start is apart from the clock of the load (#883)
             t1 = time.time()
             with self.driver.session() as s:
                 memory_peak.stage("index")
@@ -482,12 +300,13 @@ class GraphNeo4j(writes.CypherWrites, GraphBolt):
             version = self.server_version()
             ok = True
         finally:
-            self._stop(clean=True)
-            shutil.rmtree(csv_dir, ignore_errors=True)
-            if not ok:
-                _docker("volume", "rm", "-f", golden, check=False)
-        with open(os.path.join(store, "volume.txt"), "w") as fh:
-            fh.write(golden)
+            try:
+                self._stop(clean=True)
+            finally:
+                shutil.rmtree(csv_dir, ignore_errors=True)
+                if not ok:
+                    self.drop_golden(golden)
+        self.save_store(store, golden, self.IMAGE)
         return {
             "build_s": build_s,
             "container_start_s": container_start_s,
@@ -495,7 +314,6 @@ class GraphNeo4j(writes.CypherWrites, GraphBolt):
             "rows": counts,
             "bulk_path": self.BULK_PATH,
             "indexes": [f"{lb}(id)" for lb in self.LABELS],
-            "volume": golden,
             "server_version": version,
         }
 

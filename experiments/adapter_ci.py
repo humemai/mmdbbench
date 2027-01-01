@@ -248,6 +248,7 @@ VECTOR_DATASETS = {
 SHARED = [
     "experiments/table_lanes/table_*.py",
     "experiments/table_lanes/mongo_server.py",
+    "experiments/table_lanes/neo4j_server.py",
     "experiments/table_lanes/surreal_server.py",
     "experiments/one_container.py",
     "experiments/bounded_class.py",

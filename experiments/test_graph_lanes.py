@@ -788,8 +788,8 @@ def test_queue_reserves_the_neo4j_startup_floor_before_calibration():
 def test_neo4j_uses_the_common_heap_and_preserves_the_page_cache():
     neo = bolt.GraphNeo4j(mem_gb=24)
     assert neo.memory()[:2] == ("12g", "10g")
-    assert "NEO4J_server_memory_heap_max__size=12g" in neo.container_args()
-    assert not any("heap_initial" in arg for arg in neo.container_args())
+    assert neo.server_env()["NEO4J_server_memory_heap_max__size"] == "12g"
+    assert not any("heap_initial" in name for name in neo.server_env())
     heap, cache, source = bolt.GraphNeo4j(mem_gb=2).memory()
     assert (heap, cache) == ("1g", "512m") and "fallback" in source
 
@@ -889,10 +889,3 @@ def test_golden_volume_carries_both_labels_arangodb(monkeypatch, tmp_path):
     args = _volume_create_args(monkeypatch, ga, "_sh", ga.GraphArangoDB.__new__(ga.GraphArangoDB), tmp_path)
     assert "volume" in args and "create" in args
     assert args.count("--label") == 2 and ga.tl.LABEL in args and ga.tl.RUN_LABEL in args
-
-
-def test_golden_volume_carries_both_labels_bolt(monkeypatch, tmp_path):
-    eng = bolt.GraphNeo4j.__new__(bolt.GraphNeo4j)
-    args = _volume_create_args(monkeypatch, bolt, "_docker", eng, tmp_path)
-    assert args[:2] == ["volume", "create"]
-    assert args.count("--label") == 2 and bolt.tl.LABEL in args and bolt.tl.RUN_LABEL in args

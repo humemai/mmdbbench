@@ -737,8 +737,8 @@ class BiNeo4j(Bi, snb.SnbNeo4j):
             s.run(f"CREATE INDEX {text}").consume()
         bolt.GraphNeo4j.await_indexes(self, s)
 
-    def container_args(self):
-        return [*super().container_args(), "-e", f"NEO4J_PLUGINS={NEO4J_PLUGINS}"]
+    def server_env(self):
+        return {**super().server_env(), "NEO4J_PLUGINS": NEO4J_PLUGINS}
 
     def open(self, store, run_dir, writable):
         """The official run builds the two weighted GDS graphs once, before the reads. They live in the server's memory, so they are built at every open,

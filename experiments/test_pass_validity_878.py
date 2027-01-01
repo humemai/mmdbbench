@@ -822,8 +822,6 @@ def test_every_lane_names_its_served_engines_so_calibration_charges_them_twice(m
     ctx = m.mkctx(a)
     registry = getattr(m, "ENGINES", None) or (m.engines.ENGINES if hasattr(m, "engines") else m.le.ENGINES)
     want = sorted(b for b, c in registry.items() if getattr(c, "klass", None) == "served")
-    if mod == "cross_model_cli":
-        want = sorted([*want, "composed_qdrant_neo4j_sqlite"])
     assert want and ctx["served_backends"] == want
     cells = {backend: {"backend": backend} for backend in [*want, "no-such-engine"]}
     # a test that runs in one container has one ceiling for both sides, so it is charged once (#1112)

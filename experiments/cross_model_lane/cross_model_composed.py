@@ -23,12 +23,14 @@ of trials (the 26.12 result was 40 of 40 on both stacks).
 """
 
 import contextlib
+import http.client
 import json
 import os
 
+import subprocess
 import sys
+import tempfile
 import time
-import uuid
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 GL = os.path.join(os.path.dirname(HERE), "graph_lanes")
@@ -41,7 +43,10 @@ import memory_peak  # noqa: E402
 import cross_model_data as data  # noqa: E402
 import cross_model_effort as ceff  # noqa: E402
 import table_engines as tl  # noqa: E402
-import hostjob  # noqa: E402
+import mongo_server  # noqa: E402
+import neo4j_server  # noqa: E402
+import one_container  # noqa: E402
+import surreal_server  # noqa: E402
 import vendor_memory  # noqa: E402
 import time_limits  # noqa: E402
 from cross_model_engines import InjectedFailure, K  # noqa: E402
@@ -663,13 +668,17 @@ class CmComposed(ceff.EffortMixin, tl.Engine):
         self.dim = data.source_counts(data_dir)["dim"]
 
 
-class CmComposedServed(CmComposed):
-    """Qdrant + Neo4j in one container (the image of `composed_image.py`) and SQLite in the client process. The container's data folders are two volumes, cloned for each run."""
+class CmComposedServed(CmComposed, neo4j_server.Neo4jServer):
+    """Qdrant and Neo4j as two servers of the test's one container (the image of `composed_image.py`, `one_container`) and SQLite in the driver. Their data is one
+    directory (`neo4j` and `qdrant` under it), copied for each run."""
 
     name = "composed_qdrant_neo4j_sqlite"
-    SEPARATE_SERVER = True  # calibration must charge the Docker container as well as the SQLite client
     PACKAGES = ("qdrant_client", "neo4j")
     LOCAL_IMAGE = composed_image.tag()  # it changes with the pins, so an older build is never used
+    IMAGE = LOCAL_IMAGE
+    AUTH = ("neo4j", NEO4J_PASSWORD)
+    DATA_DIR = "composeddata"
+    qdrant = qdrant_log = None
     BUILD = (LOCAL_IMAGE, "experiments/Dockerfile.composed")
     MODELS = {"vector": "separate product (Qdrant)", "graph": "separate product (Neo4j)", "record": "table row"}
     VECTOR_INDEX = "Qdrant at the server's index defaults (m 16, `indexing_effort` medium, `indexing_algorithm` auto: PiPNN for segments of 30,000 points or more, read back into the build row), dot distance, a payload index on year"
@@ -688,116 +697,126 @@ class CmComposedServed(CmComposed):
         """Allow room for Qdrant as well as Neo4j in the shared container."""
         return vendor_memory.neo4j_admission_mb(self.name, self.mem_gb)
 
-    def _container(self, vols):
-        from graph_engine_bolt import _docker
-
+    def server_env(self):
         heap, cache, _ = vendor_memory.neo4j_memory(self.mem_gb, quarter_cache=True)
-        name = f"cm-composed-{uuid.uuid4().hex[:10]}"
-        self.cname = name
-        with tl.term_deferred():
-            _docker(
-                "run",
-                *tl.JOB_LABEL,
-                "-d",
-                "--name",
-                name,
-                "--label",
-                tl.LABEL,
-                "--label",
-                tl.RUN_LABEL,
-                *hostjob.container_cpu_flags(self.cpus),
-                *tl.memory_flags(
-                    vendor_memory.container_memory(self, tl.docker_memory(self.mem_gb), int(self.mem_gb * 1024))
-                ),
-                "-e",
-                f"NEO4J_AUTH=neo4j/{NEO4J_PASSWORD}",
-                *(a for k, v in time_limits.QDRANT_SERVER_ENV.items() for a in ("-e", f"{k}={v}")),
-                "-e",
-                f"NEO4J_server_memory_heap_max__size={heap}",
-                "-e",
-                f"NEO4J_server_memory_pagecache_size={cache}",
-                "-v",
-                f"{vols[0]}:/data",
-                "-v",
-                f"{vols[1]}:/qdrant/storage",
-                "-p",
-                "127.0.0.1::7687",
-                "-p",
-                "127.0.0.1::6333",
-                "-p",
-                "127.0.0.1::6334",
-                self.LOCAL_IMAGE,
-            )
-        port = lambda p: int(_docker("port", name, f"{p}/tcp").stdout.split(":")[-1].strip())  # noqa: E731
-        deadline = time.time() + 600
-        while True:
-            try:
-                self.graph = Neo4jGraph("127.0.0.1", port(7687))
-                break
-            except Exception:  # noqa: BLE001
-                if time.time() > deadline:
-                    raise RuntimeError(
-                        "the composed container did not start: "
-                        + _docker("logs", "--tail", "8", name, check=False).stderr[-400:]
-                    )
-                time.sleep(1)
-        self.vec = QdrantVectors("127.0.0.1", port(6333), port(6334))
+        return {
+            "NEO4J_AUTH": f"neo4j/{NEO4J_PASSWORD}",
+            "NEO4J_server_memory_heap_max__size": heap,
+            "NEO4J_server_memory_pagecache_size": cache,
+        }
 
-    def volume_bytes(self, volume):
-        """Bytes in one docker volume (`du -sb` in a throwaway container of the stack's image), or None when it cannot be read."""
-        from graph_engine_bolt import _docker
-
-        if _docker(
-            "volume", "inspect", volume, check=False
-        ).returncode:  # a volume that is gone would be created empty by `docker run -v`, and its size read as a number
-            return None
-        r = _docker(
-            "run",
-            *tl.JOB_LABEL,
-            "--rm",
-            *tl.memory_flags(tl.HELPER_MEMORY),
-            "--label",
-            tl.LABEL,
-            "--label",
-            tl.RUN_LABEL,
-            "--user",
-            "0",
-            "--entrypoint",
-            "du",
-            "-v",
-            f"{volume}:/v:ro",
-            self.LOCAL_IMAGE,
-            "-sb",
-            "/v",
-            check=False,
+    def _launch(self, data, env):
+        """Qdrant first, and once it answers, Neo4j: the order of the image's own entry point (`docker-conf/composed-entrypoint.sh`)."""
+        if not one_container.inside():
+            raise RuntimeError("the composed stack starts inside the test's one container (`one_container`)")
+        storage = os.path.join(data, "qdrant")
+        qdrant_env = dict(
+            os.environ,
+            RUN_MODE="production",  # as the Qdrant image sets it
+            QDRANT__STORAGE__STORAGE_PATH=os.path.join(storage, "storage"),
+            QDRANT__STORAGE__SNAPSHOTS_PATH=os.path.join(storage, "snapshots"),
+            **time_limits.QDRANT_SERVER_ENV,
         )
-        try:
-            return int(r.stdout.split()[0]) if r.returncode == 0 else None
-        except (ValueError, IndexError):
-            return None
+        if not self.qdrant_log:
+            handle, self.qdrant_log = tempfile.mkstemp(prefix="qdrant-", suffix=".log")
+            os.close(handle)
+        for port in (6333, 6334):
+            mongo_server.wait_port_free(port)
+        with open(self.qdrant_log, "ab") as log:
+            self.qdrant = subprocess.Popen(
+                ["/qdrant/qdrant"],
+                cwd="/qdrant",
+                env=qdrant_env,
+                stdin=subprocess.DEVNULL,
+                stdout=log,
+                stderr=log,
+                preexec_fn=mongo_server._tie_to_caller(),
+            )
+        deadline = time.time() + 120
+        while not self._qdrant_ready():
+            if self.qdrant.poll() is not None or time.time() > deadline:
+                with open(self.qdrant_log, "rb") as fh:
+                    raise RuntimeError("qdrant did not start: " + fh.read()[-400:].decode(errors="replace"))
+            time.sleep(0.5)
+        super()._launch(os.path.join(data, "neo4j"), env)
 
-    def stack_bytes(self, sqlite_path, volumes):
-        """The footprint of the whole stack: the SQLite file and both server volumes (Neo4j and Qdrant). When a volume cannot be measured the total is None, never a SQLite-only figure."""
-        sizes = [self.volume_bytes(v) for v in volumes]
-        return None if any(s is None for s in sizes) else os.path.getsize(sqlite_path) + sum(sizes)
+    @staticmethod
+    def _qdrant_ready():
+        cx = http.client.HTTPConnection("127.0.0.1", 6333, timeout=3)
+        try:
+            cx.request("GET", "/readyz")
+            return cx.getresponse().status == 200
+        except OSError:
+            return False
+        finally:
+            cx.close()
+
+    def _stop_qdrant(self):
+        qdrant, self.qdrant = self.qdrant, None
+        if qdrant is not None and not one_container.stop_server(qdrant):
+            raise RuntimeError("qdrant did not stop: it was killed")
+
+    def stop_server(self):
+        try:
+            super().stop_server()
+        finally:
+            self._stop_qdrant()
+
+    def kill_server(self):
+        try:
+            return super().kill_server()
+        finally:
+            self.kill_qdrant()
+
+    def kill_qdrant(self):
+        qdrant, self.qdrant = self.qdrant, None
+        if qdrant is not None and qdrant.poll() is None:
+            one_container.kill_tree(qdrant)
+
+    def _end_lone_qdrant(self):
+        """Qdrant without a Neo4j (it had ended, or never started) holds the ports that the next stack needs: end it before they are handed back."""
+        if self.server is None or self.server.poll() is not None:
+            self.kill_qdrant()
+
+    def close_server(self):
+        self._end_lone_qdrant()
+        super().close_server()
+
+    def drop_golden(self, golden):
+        self._end_lone_qdrant()
+        super().drop_golden(golden)
+
+    def _start(self, data):
+        self.start_server(data, self.server_env())
+        self.graph = Neo4jGraph("127.0.0.1", neo4j_server.PORT)
+        self.vec = QdrantVectors("127.0.0.1", 6333, 6334)
+
+    def _resume(self):
+        """The stack was stopped for a writable copy and runs again: the graph store gets a driver to the new server."""
+        super()._resume()
+        if self.graph is not None:
+            self.graph.driver.close()
+            self.graph.driver = self.driver
+
+    def stack_bytes(self, sqlite_path, data):
+        """The footprint of the whole stack: the SQLite file and the data of both servers (Neo4j and Qdrant). When the data cannot be measured the total is None, never a SQLite-only figure."""
+        if not os.path.isdir(data):
+            return None
+        return os.path.getsize(sqlite_path) + surreal_server.apparent_bytes(data)
 
     def load(self, data_dir, store):
-        from graph_engine_bolt import _docker
-
         self.load_inputs(data_dir)
         os.makedirs(store, exist_ok=True)
-        tag = uuid.uuid4().hex[:8]
-        vols = [f"cm_comp_neo_{tag}", f"cm_comp_qd_{tag}"]
-        for v in vols:
-            _docker("volume", "create", "--label", tl.RUN_LABEL, v)
+        golden = self.new_golden(store, "cm_comp_golden")
         path = os.path.join(store, self.SQLITE)
         for suffix in ("", "-wal", "-shm"):
             if os.path.exists(path + suffix):
                 os.remove(path + suffix)
         self.rec = Records(path, self.sync_pragma())
+        ok = False
         try:
             t_start = time.time()
-            self._container(vols)
+            self._start(golden)
             container_start_s = time.time() - t_start  # the container start is apart from the clock of the load (#883)
             t0 = time.time()
             memory_peak.stage("data")
@@ -813,61 +832,38 @@ class CmComposedServed(CmComposed):
             memory_peak.stage("check")
             rows = self.counts()
             qdrant_index = self.vec.index_readback()
+            ok = True
         finally:
             self.rec.close()
             self.rec = None
-            self.close(volumes=False)
-        with open(os.path.join(store, "store.json"), "w") as fh:
-            json.dump({"volumes": vols, "image": self.LOCAL_IMAGE}, fh)
+            try:
+                self.close(keep=True)
+            finally:
+                if not ok:
+                    self.drop_golden(golden)
+        store_bytes = self.stack_bytes(path, golden)
+        self.save_store(store, golden, self.IMAGE)
         return {
             "build_s": build_s,
             "container_start_s": container_start_s,
             "rows": rows,
-            "volume": vols,
-            "store_apparent_bytes": self.stack_bytes(path, vols),
+            "store_apparent_bytes": store_bytes,
             "bulk_path": self.BULK_PATH,
             "indexes": self.index_plan(),
             "qdrant_index": qdrant_index,
         }
 
     def open(self, store, run_dir, writable):
-        from graph_engine_bolt import _docker
-
-        golden = json.load(open(os.path.join(store, "store.json")))["volumes"]
         os.makedirs(run_dir, exist_ok=True)
         dst = os.path.join(run_dir, self.SQLITE)
         tl.pagecache.copyfile(os.path.join(store, self.SQLITE), dst)
-        self.run_vols = [f"cm_comp_run{i}_{uuid.uuid4().hex[:10]}" for i in range(2)]
-        for g, r in zip(golden, self.run_vols):
-            _docker("volume", "create", "--label", tl.LABEL, "--label", tl.RUN_LABEL, r)
-            _docker(
-                "run",
-                *tl.JOB_LABEL,
-                "--rm",
-                *tl.memory_flags(tl.docker_memory(self.mem_gb)),
-                "--user",
-                "0",
-                "--entrypoint",
-                "cp",
-                "-v",
-                f"{g}:/from:ro",
-                "-v",
-                f"{r}:/to",
-                self.LOCAL_IMAGE,
-                "-a",
-                "/from/.",
-                "/to/",
-            )
-            tl.pagecache.DROPS.evict_volume(
-                "run volume", r
-            )  # T6: the copy leaves the cache before the containers start on it
+        self.run_vol = self.clone_store(store, run_dir)  # out of the page cache before the servers start on it (T6)
         self.rec = Records(dst, self.sync_pragma())
-        self._container(self.run_vols)
+        self._start(self.run_vol)
         self._wire()
 
-    def close(self, volumes=True):
-        from graph_engine_bolt import _docker
-
+    def close(self, keep=False):
+        """`keep`: a clean stop of both servers, for the data of a load."""
         if getattr(self, "graph", None) is not None:
             try:
                 self.graph.close()
@@ -876,31 +872,23 @@ class CmComposedServed(CmComposed):
         if getattr(self, "rec", None) is not None:
             self.rec.close()
         self.rec = self.vec = self.graph = None
-        if getattr(self, "cname", None):
-            _docker("stop", "-t", "120", self.cname, check=False)
-            tl.remove_container(self.cname, check=False)
-            self.cname = None
-        if volumes:
-            for v in getattr(self, "run_vols", []):
-                _docker("volume", "rm", "-f", v, check=False)
-            self.run_vols = []
+        self.close_driver()
+        if keep:
+            self.stop_server()
+        else:
+            self.close_server()
 
     @classmethod
     def unavailable_reason(cls):
         why = super().unavailable_reason()
         if why:
             return why
-        import shutil as sh
-        import subprocess
-
-        if not sh.which("docker"):
-            return "docker is not available"
-        r = subprocess.run(["docker", "image", "inspect", cls.LOCAL_IMAGE], capture_output=True, text=True)
-        return (
-            None
-            if r.returncode == 0
-            else f"the image {cls.LOCAL_IMAGE} is not present (build it: python -I experiments/composed_image.py build)"
-        )
+        why = neo4j_server.unavailable_reason(cls.IMAGE)
+        if why and "is not present" in why:
+            why = (
+                f"the image {cls.LOCAL_IMAGE} is not present (build it: python -I experiments/composed_image.py build)"
+            )
+        return why
 
 
 CLASSES = (CmComposedServed,)

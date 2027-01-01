@@ -2020,7 +2020,7 @@ class CmSurrealEmbedded(CmSurreal):
 
 
 class CmBoltMixin:
-    """Neo4j in the cross-model lane, on the Bolt classes of the graph lanes (`graph_engine_bolt`: the pinned container by digest, the `neo4j` driver, the volume that
+    """Neo4j in the cross-model lane, on the Bolt classes of the graph lanes (`graph_engine_bolt`: the server of the pinned image in the test's container, the `neo4j` driver, the data directory that
     is stopped cleanly and copied for every run). The corpus in the engine's own graph model, openCypher over Bolt: `(:Paper {id, title, year, court, cites, views,
     valid, embedding})` and `(:Paper)-[:CITES]->(:Paper)`, so a record and its vector are one write. A unique constraint on `id` and an index on `year` are created before the
     load (`UNWIND $rows` batches, the engines' client bulk path); the vector index is created after it, cosine over fp32, the engine's other index settings at their defaults,
@@ -2058,16 +2058,16 @@ class CmBoltMixin:
 
     def load(self, data_dir, store):
         os.makedirs(store, exist_ok=True)
-        golden = f"gl_{self.name}_{uuid.uuid4().hex[:8]}"
-        gb._docker("volume", "create", "--label", tl.LABEL, "--label", tl.RUN_LABEL, golden)
+        golden = self.new_golden(store, "gl_neo4j_golden")
         src = data.source_counts(data_dir)
         self.dim = src["dim"]
-        t_start = time.time()
-        self._start(golden)
-        container_start_s = time.time() - t_start  # the container start is apart from the clock of the load (#883)
-        t0 = time.time()
-        memory_peak.stage("data")
+        ok = False
         try:
+            t_start = time.time()
+            self._start(golden)
+            container_start_s = time.time() - t_start  # the server start is apart from the clock of the load (#883)
+            t0 = time.time()
+            memory_peak.stage("data")
             with self.driver.session() as s:
                 for ddl in self.schema_ddl():
                     s.run(ddl).consume()
@@ -2094,10 +2094,14 @@ class CmBoltMixin:
             if counts != want:
                 raise SystemExit(f"the load lost records: stored {counts}, files {want}")
             version = self.server_version()
+            ok = True
         finally:
-            self._stop(clean=True)
-        with open(os.path.join(store, "volume.txt"), "w") as fh:
-            fh.write(golden)
+            try:
+                self._stop(clean=True)
+            finally:
+                if not ok:
+                    self.drop_golden(golden)
+        self.save_store(store, golden, self.IMAGE)
         return {
             "build_s": build_s,
             "container_start_s": container_start_s,
@@ -2106,7 +2110,6 @@ class CmBoltMixin:
             "rows": counts,
             "bulk_path": self.BULK_PATH,
             "indexes": self.INDEXES,
-            "volume": golden,
             "server_version": version,
         }
 

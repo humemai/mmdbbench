@@ -49,7 +49,9 @@ def make(tmp_path, **env):
 
 def test_a_refused_priority_raise_still_runs_the_command():
     r = subprocess.run(
-        [sys.executable, "-c", one_container.NICE, "-5", sys.executable, "-c", "print('ran')"], capture_output=True, text=True
+        [sys.executable, "-c", one_container.NICE, "-5", sys.executable, "-c", "print('ran')"],
+        capture_output=True,
+        text=True,
     )
     assert r.returncode == 0 and r.stdout.strip() == "ran"
     assert os.geteuid() == 0 or "nice:" in r.stderr

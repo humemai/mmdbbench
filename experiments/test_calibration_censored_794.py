@@ -114,7 +114,6 @@ if kind == "slow":
     time.sleep(60)
 if kind == "oom":
     os.kill(os.getpid(), signal.SIGKILL)
-limit = int(os.environ.get("VECLANE_MEM_LIMIT_MB", "0"))
 row = {"exec_id": os.environ["VECLANE_EXEC"], "job": os.environ["VECLANE_JOB"], "mixed_pass": os.environ.get("VECLANE_MIXED_PASS"),
        "role": "data", "rep": rep, "mode": "parallel" if os.environ.get("VECLANE_MIXED_PASS") else "calibration",
        "outcome": "reached", "recall10": 0.99, "qps": 100.0, "p50_ms": 1.0, "p99_ms": 2.0, "build_s": 1.0, "ingest_s": 1.0, "index_s": 1.0}
@@ -124,12 +123,6 @@ if kind == "served oom":
     row.update(outcome="error", error="ConnectionError: the server is gone", server_oom_killed=True)
 if kind == "crash":
     row.update(outcome="error", error="boom")
-if kind == "fills":  # the server fills a limit below the cap and the run still answers
-    row["container_peak_mib"] = 0.97 * limit if limit < 8000 else 300.0
-if kind == "ok":
-    row["container_peak_mib"] = 300.0  # no cgroup here: an answering run's reading
-elif os.environ.get("CONTAINER_PEAK"):
-    row["container_peak_mib"] = float(os.environ["CONTAINER_PEAK"])
 with open(out, "a") as f:
     f.write(json.dumps(row) + "\n")
 """
@@ -164,7 +157,14 @@ def _vector(tmp_path, monkeypatch, kind, arm="sqlite_vec1"):
 
     def hooks(*a, **k):
         k.update(gate=lambda: (True, 40.0), temp_now=lambda: 40.0, taskset=False, read_stat=lambda: "cpu0 1 0 0 1\n")
-        return real(*a, **k)
+        start, finish = real(*a, **k)
+
+        def finish_with_peak(job, child, rec):
+            if not job["cell"].startswith(bad):
+                child.peak_mib = 300.0  # no cgroup here: an answering run's reading
+            return finish(job, child, rec)
+
+        return start, finish_with_peak
 
     monkeypatch.setattr(queue_run, "queue_hooks", hooks)
     monkeypatch.setattr(vm, "timed_argv_for", argv_for_of)
@@ -203,12 +203,6 @@ def test_a_vector_calibration_run_that_ended_censored_is_finished_and_the_pass_s
     assert cell["outcomes"] == {outcome: 1} and cell["attempts"] == 1  # one run, counted once
     ran = [r for r in map(json.loads, open(os.path.join(lane.a.out_dir, "queue.jsonl"))) if r["cell"] == bad]
     assert len(ran) == 1  # the first run settles the cell
-
-
-def test_a_served_vector_cell_over_its_limit_saves_its_server_peak(tmp_path, monkeypatch):
-    monkeypatch.setenv("CONTAINER_PEAK", "900")
-    lane, bad = _vector(tmp_path, monkeypatch, "query", "arcadedb_server")
-    assert mp.calibrate_all([lane], cfg(), log=lambda *_: None)["vector"][bad] == 900.0
 
 
 def test_a_vector_calibration_run_that_crashed_stays_missing(tmp_path, monkeypatch):
@@ -412,10 +406,8 @@ def _killed_by_the_supervisor(tmp_path, monkeypatch, partial, rows_path):
     from vector_lane import containers
 
     monkeypatch.setattr(containers, "_docker", _killed_server_docker(4242))
-    monkeypatch.setattr(containers, "labelled_volumes", lambda *a, **k: [])
-    monkeypatch.setattr(containers, "OOM_KILLED", set())
+    monkeypatch.setattr(vm.cellmod, "killed_inside", lambda: True)  # the one container's own kill count
     partial.pop("server_oom_killed", None)
-    partial.pop("container_peak_mib", None)
     slot_path = str(tmp_path / "cell.cap")
     with open(slot_path + ".partial", "w") as f:
         json.dump(partial, f)
@@ -468,20 +460,13 @@ def _vector_path(tmp_path, monkeypatch, served, ending, limit, calibration=True)
     )
     mode = "calibration" if calibration else "parallel"
     row = {"exec_id": "e1", "job": "c1", "role": "data", "rep": 1, "mode": mode, "outcome": "reached"}
-    if served:
-        row["container_peak_mib"] = SERVER
     rc, client, timed_out = 0, CLIENT, False
     if "over cap" in ending:
         row.update(outcome="over cap", cap_scope="query", cap_s=3600, error="passed its limit")
     if ending.startswith("not finished"):  # stopped at the run cap; here the cell wrote its row as it closed
         timed_out, rc = True, -15
     if "filled" in ending:
-        if served:
-            row["container_peak_mib"] = full_of(limit)
-        else:
-            client = 0.97 * need(limit)
-    if "unread" in ending:
-        del row["container_peak_mib"]
+        client = 0.97 * need(limit)
     if "killed for memory" in ending:
         row["server_oom_killed"] = True
     if "changes" in ending:
@@ -490,7 +475,6 @@ def _vector_path(tmp_path, monkeypatch, served, ending, limit, calibration=True)
             f.write(json.dumps(second) + "\n")
     if ending == "out of memory" and served:
         row.update(outcome="error", error="the server is gone", server_oom_killed=True)
-        row.pop("container_peak_mib")
     elif ending == "out of memory":
         row, rc, client = None, -9, 0.97 * need(limit)
     if ending == "crash":
@@ -536,7 +520,11 @@ def test_every_ending_of_a_calibration_run(tmp_path, monkeypatch, lane, served, 
     if lane == "table":
         reason, got_peak, got_mark, to_cap = _table_path(tmp_path, served, ending, limit, monkeypatch=monkeypatch)
     else:
-        reason, got_peak, got_mark, to_cap = _vector_path(tmp_path, monkeypatch, served, ending, limit)
+        if "server peak unread" in ending:
+            pytest.skip("the vector lane has one peak, the test's container's")
+        # a served cell of the vector lane reads as an embedded one: its server is in the one container
+        peak, cell_is_served, served = (E if peak == S else peak), served, False
+        reason, got_peak, got_mark, to_cap = _vector_path(tmp_path, monkeypatch, cell_is_served, ending, limit)
     again = reason is not None and not reason.startswith(sq.OVER_CAP_PREFIX)
     got = "repeat" if again else ("cap" if to_cap or reason is not None else "done")
     expected = _want_peak(peak, served, limit)
@@ -545,20 +533,6 @@ def test_every_ending_of_a_calibration_run(tmp_path, monkeypatch, lane, served, 
         mark,
         after,
     )
-
-
-def test_the_first_step_of_a_vector_lane_that_filled_its_limit_runs_again_at_the_cap(tmp_path, monkeypatch):
-    import vector_lane.__main__ as vm
-    from vector_lane import queue_run
-
-    monkeypatch.setenv("MMDB_HARNESS_COMMIT", "0" * 40)
-    lane, bad = _vector(tmp_path, monkeypatch, "fills", "arcadedb_server")
-    hooked = queue_run.queue_hooks
-    monkeypatch.setattr(queue_run, "queue_hooks", lambda *a, **k: hooked(*a, **dict(k, cgroup=False)))
-    lane.a.no_cgroup, lane.a.calibration_first_gb = False, 2
-    os.makedirs(lane.a.out_dir, exist_ok=True)
-    vm.calibrate_cells(lane.a, lane.sched, cfg(), lane.spec, [bad], {}, lane.peaks_path)
-    assert lane.read_peaks()[bad] == 300.0  # the run at the cap, not the one that filled the 2 GiB
 
 
 def test_a_single_table_lane_sends_a_served_cell_with_no_server_peak_to_the_cap(tmp_path, monkeypatch):
@@ -594,24 +568,6 @@ def test_a_single_table_lane_sends_a_served_cell_with_no_server_peak_to_the_cap(
     assert [r["peak_mb"] for r in rows] == [1024.0, cap]
 
 
-def test_a_server_that_dies_while_it_starts_leaves_no_container(monkeypatch):
-    from vector_lane import containers, engines
-
-    def run(argv, **k):
-        if argv[1] == "port":
-            raise engines.subprocess.CalledProcessError(1, argv)
-        return SimpleNamespace(returncode=0, stdout="")
-
-    gone = []
-    monkeypatch.setattr(engines.subprocess, "run", run)
-    monkeypatch.setattr(containers, "owner_labels", lambda: [])
-    monkeypatch.setattr(containers, "remove", gone.append)
-    spec = SimpleNamespace(run_id="x", container_memory=lambda: "1g", cpuset=None)
-    with pytest.raises(engines.subprocess.CalledProcessError):
-        engines.start_container(spec, "img", [1])
-    assert gone == ["vector_lane-x"]
-
-
 # a TIMED served run: (ending, the outcome its row has) below the cap goes to the cap; at the cap it is out of memory. A kill in the changes leaves the search's
 # own outcome at the cap.
 TIMED = ["over cap, server killed for memory", "not finished, server killed for memory", "server killed in the changes"]
@@ -638,21 +594,19 @@ def test_a_timed_served_run_whose_server_was_killed_for_memory(tmp_path, monkeyp
 
 
 def test_the_changes_row_says_its_server_was_killed_for_memory(monkeypatch):
-    from vector_lane import changes, containers, engines
+    from vector_lane import changes
 
     def fill(*a, **k):
         raise ConnectionError("the server is gone")
 
     monkeypatch.setattr(changes, "_fill", fill)
     monkeypatch.setattr(changes.limits.core, "publish_cap_row", lambda row: None)
-    monkeypatch.setattr(changes.memory_peak, "container_peak_by_name_mib", lambda name: None)
-    monkeypatch.setattr(containers, "OOM_KILLED", set())
-    monkeypatch.setattr(containers, "note_oom", lambda name: containers.OOM_KILLED.add(name))
-    engine = engines.ServedEngine.__new__(engines.ServedEngine)
-    engine.name = "vector_lane-x"
-    assert changes.run(engine, {"scale": "small"}, None, None, "")["server_oom_killed"] is True
+    monkeypatch.setattr(changes.memory_peak, "own_peak_mib", lambda: 100.0)
+    monkeypatch.setattr(changes.memory_peak, "oom_kill_count", lambda: 1)
+    row = {"scale": "small", "scoped_server": True}
+    assert changes.run(None, row, None, None, "")["server_oom_killed"] is True
     # killed before the changes started: the cell's own row says it, the changes row does not say it again
-    assert "server_oom_killed" not in changes.run(engine, {"server_oom_killed": True}, None, None, "")
+    assert "server_oom_killed" not in changes.run(None, dict(row, server_oom_killed=True), None, None, "")
 
 
 def test_a_restarted_vector_calibration_goes_straight_to_the_cap_for_a_cell_that_filled_the_first_limit(
@@ -666,6 +620,7 @@ def test_a_restarted_vector_calibration_goes_straight_to_the_cap_for_a_cell_that
     hooked = queue_run.queue_hooks
     monkeypatch.setattr(queue_run, "queue_hooks", lambda *a, **k: hooked(*a, **dict(k, cgroup=False)))
     lane.a.no_cgroup, lane.a.calibration_first_gb = False, 2
+    monkeypatch.setattr(queue_run.memory_peak, "run_peak_mib", lambda *a: 300.0)  # no cgroup here
     os.makedirs(lane.a.out_dir, exist_ok=True)
     first = os.path.join(lane.a.out_dir, "queue_CALIBRATION.jsonl")
     with open(first, "w") as f:  # an interrupted calibration: the first run of the cell filled its 2 GiB
@@ -811,27 +766,18 @@ def test_a_graph_query_stopped_at_its_cap(tmp_path, monkeypatch, steps, server):
         assert json.load(f)["q1"][-1]["status"] == ("out of memory" if server else "over cap")
 
 
-@pytest.mark.parametrize("server", [False, True], ids=["over cap", "server killed for memory"])
-def test_a_vector_store_build_stopped_at_the_cap(tmp_path, monkeypatch, steps, server):
+def test_a_vector_store_build_stopped_at_the_cap(tmp_path, monkeypatch, steps):
     import time
 
-    from vector_lane import containers, limits
+    from vector_lane import limits
 
-    def docker(run, *args):
-        if args[0] == "ps":  # the build's own container appears while it runs; its owner is gone when it is asked
-            return 0, "c1\t999999999\t1\n" if (tmp_path / "up").exists() else "", ""
-        return 0, "true\n" if server and args[0] == "inspect" else "false\n", ""
-
-    monkeypatch.setattr(containers, "_docker", docker)
     spec = SimpleNamespace(id="sift1m", size="small")
 
     def body():
-        (tmp_path / "up").write_text("x")
         time.sleep(60)
 
     assert limits.build_supervised(str(tmp_path), "e", str(tmp_path / "store"), spec, body) == 0
-    want = "out of memory" if server else "over cap"
-    assert limits.over_cap_record(str(tmp_path), "e")["outcome"] == want
+    assert limits.over_cap_record(str(tmp_path), "e")["outcome"] == "over cap"
 
 
 def test_a_graph_query_whose_form_ran_out_of_memory_is_out_of_memory():

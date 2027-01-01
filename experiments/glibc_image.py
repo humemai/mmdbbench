@@ -1,5 +1,6 @@
 """The image of the one container of a served database whose own image has no glibc (`Dockerfile.glibc`, humemai/mmdbbench#1112): ArcadeDB's, ArangoDB's and TimescaleDB's. It
-is named after what it is built from, and built where a test first needs it: the build copies files between two pinned images and fetches nothing."""
+is named after what it is built from, and built where a test first needs it: the build copies files between two pinned images and fetches nothing. A server image
+with a glibc of its own that only lacks zlib gets that one file (`Dockerfile.libz`)."""
 
 import hashlib
 import os
@@ -7,8 +8,9 @@ import subprocess
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DOCKERFILE = os.path.join(HERE, "Dockerfile.glibc")
+LIBZ_DOCKERFILE = os.path.join(HERE, "Dockerfile.libz")
 BASE_LABEL = "mmdb.glibc.base"  # the ID of the server image a derived image was built from
-_BUILDS = {}  # tag -> the server image it is built from
+_BUILDS = {}  # tag -> (the server image it is built from, the Dockerfile)
 
 
 def glibc_source():
@@ -19,12 +21,12 @@ def glibc_source():
     return table_engines.PG_PIN
 
 
-def tag(server):
+def tag(server, dockerfile=DOCKERFILE):
     """The tag of the image for the server image `server`."""
-    with open(DOCKERFILE, "rb") as fh:
+    with open(dockerfile, "rb") as fh:
         h = hashlib.sha256(fh.read() + f"\0{server}\0{glibc_source()}".encode())
     name = f"dbbench:glibc-{h.hexdigest()[:12]}"
-    _BUILDS[name] = server
+    _BUILDS[name] = server, dockerfile
     return name
 
 
@@ -50,14 +52,14 @@ def missing(server, run=subprocess.run):
 def ensure(image, run=subprocess.run):
     """Build `image` when it is a tag of `tag` and this host has none, or one built from another server image (an override by a tag that has moved). Any other
     image is left alone."""
-    server = _BUILDS.get(image)
-    if server is None:
+    if image not in _BUILDS:
         return
+    server, dockerfile = _BUILDS[image]
 
     base = _inspect(run, server, "{{.Id}}")
     if _current(run, image, base):
         return
-    with open(DOCKERFILE) as fh:
+    with open(dockerfile) as fh:
         text = fh.read()
     build = [
         "docker",

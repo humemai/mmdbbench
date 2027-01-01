@@ -126,30 +126,6 @@ def test_sweep_with_nothing_to_remove_calls_no_rm_and_a_dead_daemon_is_no_error(
     assert containers.sweep_dead_owners(run=broken) == []
 
 
-def test_close_removes_the_container_even_when_the_connection_close_fails_or_open_never_finished(monkeypatch):
-    calls = []
-    monkeypatch.setattr(containers, "remove", lambda name, run=None: calls.append(name))
-    e = engines.SurrealDBServer(engines.Config(8, "l2", 6, run_id="abc"))
-    e.close()  # open() never ran: no connection, no name, nothing to do
-    assert calls == []
-    e.name = "vector_lane-abc"
-    e.db = types.SimpleNamespace(close=lambda: (_ for _ in ()).throw(RuntimeError("connection lost")))
-    with pytest.raises(RuntimeError):
-        e.close()
-    assert calls == ["vector_lane-abc"]
-
-
-def test_remove_stops_then_removes(monkeypatch):
-    monkeypatch.delenv("VECLANE_SERVER_LOG", raising=False)  # a cell run in this process by an earlier test sets it
-    fake = FakeDocker([])
-    containers.remove("vector_lane-abc", run=fake)
-    assert [c[1] for c in fake.calls] == ["inspect", "stop", "inspect", "logs", "rm"] and fake.calls[4][-3:] == [
-        "-f",
-        "-v",
-        "vector_lane-abc",
-    ]
-
-
 def test_run_cell_sweeps_at_its_start_and_its_end_and_closes_the_engine_when_the_run_is_cut_short(
     monkeypatch, tmp_path
 ):
@@ -285,19 +261,3 @@ def test_a_real_container_of_a_dead_owner_is_swept_and_a_live_one_is_not():
         )
     finally:
         subprocess.run(["docker", "rm", "-f", *ids], capture_output=True)
-
-
-def test_a_removed_server_leaves_its_state_and_log(tmp_path, monkeypatch):
-    log = tmp_path / "server.log"
-    monkeypatch.setenv("VECLANE_SERVER_LOG", str(log))
-    done = []
-
-    def run(command, **kwargs):
-        done.append(command[1])
-        return subprocess.CompletedProcess(command, 0, stdout=f"said by {command[1]}\n", stderr="")
-
-    monkeypatch.setattr(containers.memory_peak, "container_peak_by_name_mib", lambda name, run: None)
-    monkeypatch.setattr(containers, "note_oom", lambda name, run: None)
-    containers.remove("server", run)
-    assert done == ["inspect", "stop", "logs", "rm"]
-    assert "said by inspect" in log.read_text() and "said by logs" in log.read_text()

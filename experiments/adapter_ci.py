@@ -268,6 +268,7 @@ SHARED = [
     "experiments/table_lanes/arcadedb_process.py",
     "experiments/table_lanes/humemdb_server.py",
     "experiments/glibc_image.py",
+    "experiments/Dockerfile.libz",
     "experiments/Dockerfile.glibc",
     "experiments/vendor_memory.py",
     "experiments/time_limits.py",

@@ -282,51 +282,6 @@ def test_the_cross_model_trial_and_search_name_a_server_killed_for_memory(monkey
     assert ceff.choose(eng, "CM01", "search", params, {})["outcome"] == "out of memory"
 
 
-@pytest.mark.parametrize("server", [False, True])
-def test_a_vector_run_stopped_after_it_removed_its_killed_server(tmp_path, monkeypatch, server):
-    import vector_lane.__main__ as vm
-    from vector_lane import containers
-
-    monkeypatch.setattr(containers, "_docker", lambda run, *a: (0, "", ""))  # no container is left
-    monkeypatch.setattr(containers, "OOM_KILLED", set())
-    slot_path = str(tmp_path / "cell.cap")
-    with open(slot_path + ".partial", "w") as f:
-        json.dump({"outcome": "answered"}, f)
-    if server:
-        with open(slot_path + ".oom", "w") as f:
-            f.write("{}")
-    a = types.SimpleNamespace(arm="pgvector", dataset="sift1m", rep=1, mode="x", out=None)
-    seen = []
-    monkeypatch.setattr(vm, "_append_over_cap", lambda a, row: seen.append(row) or 1)
-    vm._record_killed(a, types.SimpleNamespace(overdue_entry=lambda g: (0, 300.0), child_pid=1), slot_path)
-    assert seen[0].get("server_oom_killed", False) == server
-
-
-def test_a_vector_build_finds_the_killed_container_of_an_owner_still_on_its_way_out(tmp_path, monkeypatch, steps):  # noqa: F811
-    import time
-
-    from vector_lane import containers, limits
-
-    def docker(run, *args):
-        if args[0] == "ps":
-            if not (tmp_path / "up").exists():
-                return 0, "", ""
-            return 0, f"c1\t{(tmp_path / 'up').read_text()}\t1\n", ""
-        return 0, "true\n", ""
-
-    monkeypatch.setattr(containers, "_docker", docker)
-    monkeypatch.setattr(containers, "owner_alive", lambda pid, start: True)  # not yet reaped
-    monkeypatch.setattr(containers, "group_of", lambda pid: pid, raising=False)  # it leads the build's group here
-
-    def body():
-        (tmp_path / "up").write_text(str(os.getpid()))
-        time.sleep(60)
-
-    spec = types.SimpleNamespace(id="sift1m", size="small")
-    assert limits.build_supervised(str(tmp_path), "e", str(tmp_path / "store"), spec, body) == 0
-    assert limits.over_cap_record(str(tmp_path), "e")["outcome"] == "out of memory"
-
-
 def test_the_build_message_names_what_is_on_file(tmp_path, monkeypatch, capsys):
     import vector_lane.__main__ as vm
 

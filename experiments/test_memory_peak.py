@@ -1,7 +1,5 @@
 """memory_peak: the one cell-peak measurement of the vector driver and of table_driver (humemai/mmdbbench#378), over fake cgroup files."""
 
-import subprocess
-
 import memory_peak as mp
 
 MIB = 1048576
@@ -44,24 +42,6 @@ def test_container_peak_is_read_from_the_systemd_scope_then_the_cgroupfs_path(tm
     assert mp.container_peak_mib("abc", root) == 3.0
     assert mp.container_peak_mib("def", root) == 5.0
     assert mp.container_peak_mib("none", root) is None
-
-
-def test_container_peak_by_name_asks_docker_for_the_id(tmp_path):
-    _fake_scope(tmp_path, "system.slice/docker-abc123.scope", 3 * MIB)
-    root = str(tmp_path / "cg")
-
-    def ok(args, **kw):
-        return subprocess.CompletedProcess(args, 0, "abc123\n", "")
-
-    def gone(args, **kw):
-        return subprocess.CompletedProcess(args, 1, "", "No such object")
-
-    def no_docker(args, **kw):
-        return (_ for _ in ()).throw(FileNotFoundError("docker"))
-
-    assert mp.container_peak_by_name_mib("c", ok, root) == 3.0
-    assert mp.container_peak_by_name_mib("c", gone, root) is None
-    assert mp.container_peak_by_name_mib("c", no_docker, root) is None
 
 
 def test_run_peak_is_the_cgroup_peak_plus_the_container_peak():

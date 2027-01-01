@@ -21,7 +21,7 @@ import numpy as np
 
 from . import changes, containers, covariates, datasets, index_readback, limits, scoped, scoring, store, verdict
 from .engines import bc
-from .engines import ENGINES, ServedEngine, CannotExpress, Config, NotInstalled, container_of
+from .engines import ENGINES, CannotExpress, Config, NotInstalled
 from .schedule import SEED
 import hostjob  # noqa: E402
 import humemdb_engine  # noqa: E402
@@ -81,11 +81,6 @@ def split_queries(n):
     cal = [i for i in range(n) if i % scoring.CALIBRATION_EVERY == scoring.CALIBRATION_EVERY - 1]
     cal_set = set(cal)
     return cal, [i for i in range(n) if i not in cal_set]
-
-
-def served_apart(eng_cls):
-    """True for an arm whose server still has a container of its own."""
-    return issubclass(eng_cls, ServedEngine) and not eng_cls.in_test_container
 
 
 def shared_group(row):
@@ -326,7 +321,7 @@ def build_cell(
         large=spec.size == "large" and not (smoke_base or n_base),
     )
     engine = eng_cls(cfg)
-    memory_peak.start_stages(server_names=lambda: [container_of(engine)], served=served_apart(eng_cls))
+    memory_peak.start_stages()
     t0 = time.perf_counter()
     try:
         engine.open()
@@ -375,14 +370,6 @@ def build_cell(
     }
     store.write_meta(sdir, meta)
     return meta
-
-
-def watch_engine(meter, engine):
-    """Put the container of a served engine on the meter and start its peaks from now (the engine is open; what the harness did before it is out of the figures)."""
-    name = container_of(engine)
-    if name:  # a served engine: its container is a second cgroup on the meter
-        meter.add_container_name(name)
-    meter.reset()
 
 
 def run_cell(
@@ -494,7 +481,7 @@ def run_cell(
             row["store_phase"] = "single"  # load and build inside this claim
             engine = eng_cls(cfg)
             engine.open()
-            watch_engine(meter, engine)
+            meter.reset()  # the engine is open: what the harness did before it is out of the figures
             # the load with its index build has its own limit (3,600 s at the small size), enforced from outside the process like the limit of one query; the whole cell has
             # another, armed by `cmd_cell` (#881). The row so far is published first, so that a run ended in the load is a row, not a gap.
             row["cap_phase"] = "load"
@@ -502,7 +489,7 @@ def run_cell(
             load_cap = limits.load_cap_s(spec)
             if load_cap:
                 limits.core.arm_cap(load_cap)
-            memory_peak.start_stages(server_names=lambda: [container_of(engine)], served=served_apart(eng_cls))
+            memory_peak.start_stages()
             try:
                 memory_peak.stage("data")
                 engine.load(ds.base)
@@ -550,9 +537,7 @@ def run_cell(
                 raise store.StoreError(f"cache drop failed: {row['cache_drop_error']}")
             engine = eng_cls(cfg)
             engine.open(existing=True)
-            watch_engine(
-                meter, engine
-            )  # the copy, the hashes and the drop above are the harness's: the peaks count from here
+            meter.reset()  # the engine is open: what the harness did before it is out of the figures  # the copy, the hashes and the drop above are the harness's: the peaks count from here
             row["cache_drop_restart_done"] = True  # the engine started on the dropped copy
             if engine.row_count() != meta["n"]:
                 raise store.StoreError(
@@ -590,7 +575,7 @@ def run_cell(
             row["driver_budget_rechecked"] = True
         if member := getattr(engine, "member", None):
             row["scoped_server"] = dict(member)  # the server is in the driver's container: its peak and CPU are theirs
-        row.update(cell_budget.shared_fields(row, separate=served_apart(eng_cls)))
+        row.update(cell_budget.shared_fields(row, separate=False))
         row["cap_phase"] = "query"
         limits.core.publish_cap_row(
             row
@@ -684,10 +669,6 @@ def run_cell(
         try:
             if engine is not None and after is not None and changes.wanted(spec, row):
                 written = True
-                if container_of(engine):
-                    containers.PEAKS_MIB[engine.name] = memory_peak.container_peak_by_name_mib(
-                        engine.name
-                    )  # read while it runs: the row is written before the close
                 _finish_row(row, sampler)
                 # Reserve the same tuning positions even on exact engines (#1068).
                 _, idx = split_queries(len(full_ds.queries))
@@ -713,12 +694,9 @@ def run_cell(
 
 def _finish_row(row, sampler):
     row["ended_at"] = time.time()
-    row["container_peak_mib"] = (
-        containers.recorded_peak_mib()
-    )  # a served engine's own peak, read before its container was stopped; None for an in-process engine
     if one_container.inside():
         row["cgroup_peak_mib"] = memory_peak.own_peak_mib()  # one peak, the test's container's, with the server in it
-    if containers.OOM_KILLED or killed_inside():
+    if killed_inside():
         row["server_oom_killed"] = True
     row.update(sampler.stop())
 

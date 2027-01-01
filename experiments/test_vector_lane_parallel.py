@@ -177,39 +177,12 @@ def test_mixed_needs_are_not_refused_only_one_need_above_the_budget_is():
         cli.block_needs(_args(mem_gib=100), ["a/x"], {}, c, calibration=False)
 
 
-def test_learned_peak_is_the_cgroup_peak_plus_the_container_peak_highest_over_valid_runs():
-    log = [
-        {"job": "c1", "cell": "a/x", "memory_peak_mib": 700.0},
-        {"job": "c2", "cell": "a/x", "memory_peak_mib": 900.0},
-        {"job": "c3", "cell": "b/y", "memory_peak_mib": 300.0, "timeout": True},
-        {"job": "c4", "cell": "d/z", "memory_peak_mib": None},
-    ]
-    rows = [
-        {"job": "c1", "outcome": "reached", "container_peak_mib": 2000.0},
-        {"job": "c2", "outcome": "reached", "container_peak_mib": None},
-        {"job": "c3", "outcome": "reached"},
-        {"job": "c4", "outcome": "reached"},
-    ]
-    # a run stopped at the run cap is finished (#794)
-    assert queue_run.learn_peaks(log, rows) == {"a/x": 2700.0, "b/y": 300.0}
-
-
 def test_a_served_engines_container_gets_the_runs_limit_never_above_the_cap():
     from vector_lane.engines import Config
 
     assert Config(8, "l2", 2).container_memory() == "24g"
     assert Config(8, "l2", 2, mem_limit_mb=9000).container_memory() == "9000m"
     assert Config(8, "l2", 2, mem_limit_mb=25088).container_memory() == "24576m"
-
-
-def test_recorded_container_peak_is_the_highest_of_the_removed_containers():
-    from vector_lane import containers
-
-    containers.PEAKS_MIB.clear()
-    containers.PEAKS_MIB.update({"c": 3.0, "d": None, "e": 5.0})
-    assert containers.recorded_peak_mib() == 5.0
-    containers.PEAKS_MIB.clear()
-    assert containers.recorded_peak_mib() is None
 
 
 def _run_plan(tmp_path, *extra, cpus="0-11"):

@@ -375,63 +375,55 @@ def test_every_arangodb_start_of_the_pass_has_omp_num_threads_equal_to_the_share
 
     import subprocess
 
+    __import__("table_engines")  # load first because the ArangoDB modules and this one import each other
+    import arango_server
+    import one_container
+
+    monkeypatch.setenv(one_container.ID_FILE_ENV, str(tmp_path / "cid"))
+    monkeypatch.setattr(subprocess, "run", lambda cmd, **kw: subprocess.CompletedProcess(cmd, 0))  # the initializer
+    monkeypatch.setattr(subprocess, "Popen", fake)
+    import mongo_server
+
+    monkeypatch.setattr(mongo_server, "wait_port_free", lambda *a: None)
     if lane == "vector":
         import types
 
         from vector_lane import engines
 
         monkeypatch.setitem(sys.modules, "arango", types.SimpleNamespace(ArangoClient=None))  # not installed here
-
-        def start(cfg, image, ports, args=(), command=(), **kw):
-            argv.extend([*args, *command])
-            raise _Started
-
-        monkeypatch.setattr(engines, "start_container", start)
+        monkeypatch.setenv("VECLANE_SERVER_DIR", str(tmp_path))
         eng = object.__new__(engines.ArangoDB)
         eng.cfg = types.SimpleNamespace(cpuset="0-11", n_cpus=12, mem_gib=4)
-        monkeypatch.setattr(engines.ArangoDB, "volume_args", lambda self: [])
         with pytest.raises(_Started):
             eng.open()
-        env = _env_of(argv)
+    elif lane == "lifecycle":
+        import lifecycle_engines as le
+
+        cls = le.ENGINES["arangodb"]
+        server = cls.child("bounded", 4)[0]
+        assert cls.settings_of_cpus("0-11") == {"OMP_NUM_THREADS": "2"}
     else:
-        __import__("table_engines")  # load first because the ArangoDB modules and this one import each other
-        import arango_server
-        import one_container
-
-        monkeypatch.setenv(one_container.ID_FILE_ENV, str(tmp_path / "cid"))
-        monkeypatch.setattr(subprocess, "run", lambda cmd, **kw: subprocess.CompletedProcess(cmd, 0))  # the initializer
-        monkeypatch.setattr(subprocess, "Popen", fake)
-        import mongo_server
-
-        monkeypatch.setattr(mongo_server, "wait_port_free", lambda *a: None)
-        if lane == "lifecycle":
-            import lifecycle_engines as le
-
-            cls = le.ENGINES["arangodb"]
-            server = cls.child("bounded", 4)[0]
-            assert cls.settings_of_cpus("0-11") == {"OMP_NUM_THREADS": "2"}
-        else:
-            mod = __import__(lane)
-            name = {
-                "table_engine_arangodb": "ArangoEngine",
-                "document_engine_arangodb": "DocArango",
-                "graph_engine_arangodb": "GraphArangoDB",
-                "key_value_engines": "KVArangoDB",
-            }[lane]
-            cls = getattr(mod, name)
-            assert cls._launch is arango_server.ArangoServer._launch
-            server = object.__new__(cls)
-            server.mem_gb = 4
+        mod = __import__(lane)
+        name = {
+            "table_engine_arangodb": "ArangoEngine",
+            "document_engine_arangodb": "DocArango",
+            "graph_engine_arangodb": "GraphArangoDB",
+            "key_value_engines": "KVArangoDB",
+        }[lane]
+        cls = getattr(mod, name)
+        assert cls._launch is arango_server.ArangoServer._launch
+        server = object.__new__(cls)
+        server.mem_gb = 4
+    if lane != "vector":
         server.cpus = "0-11"
         with pytest.raises(_Started):
             server._launch(
                 str(tmp_path / "data")
             )  # an empty directory: the initializer runs first, where there is a password
-        env = given
+    env = given
     assert env["OMP_NUM_THREADS"] == env["ARANGODB_OVERRIDE_DETECTED_NUMBER_OF_CORES"] == "2"
-    if lane != "vector":
-        assert env["ARANGODB_OVERRIDE_DETECTED_TOTAL_MEMORY"] == str(4 * 1024**3)
-        assert env.get("ARANGO_NO_AUTH") == ("1" if lane == "lifecycle" else None)
+    assert env["ARANGODB_OVERRIDE_DETECTED_TOTAL_MEMORY"] == str(4 * 1024**3)
+    assert env.get("ARANGO_NO_AUTH") == ("1" if lane == "lifecycle" else None)
     assert (
         argv[argv.index("--server.maximal-threads") + 1] == "32" and argv[argv.index("--server.io-threads") + 1] == "1"
     )

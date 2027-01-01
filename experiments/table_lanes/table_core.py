@@ -6,6 +6,7 @@ differs from that file is a bug in one of the two, and test_table_lanes_core.py 
 
 import hashlib
 import argparse
+import gc
 import json
 import math
 import mmap
@@ -31,6 +32,29 @@ import hostjob  # noqa: E402
 import shared_queue as sq  # noqa: E402
 
 HARNESS = "table_lanes/2"
+
+# A forked child must not collect what it inherits. The parent can have garbage whose finalizer waits for a lock, and the thread that holds it does not come
+# with the fork: the child then hangs in its first collection. The collector leaves frozen objects alone. Only a process that was not forked freezes and thaws:
+# a child that forks again (a server launcher does) keeps what it inherited frozen, and what it made itself stays collectible.
+_forked = False
+
+
+def _mark_forked():
+    global _forked
+    _forked = True
+
+
+def _freeze_own():
+    if not _forked:
+        gc.freeze()
+
+
+def _thaw_own():
+    if not _forked:
+        gc.unfreeze()
+
+
+os.register_at_fork(before=_freeze_own, after_in_parent=_thaw_own, after_in_child=_mark_forked)
 
 
 # ---------------------------------------------------------------- the cap seen from the driver (#725)

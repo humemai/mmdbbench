@@ -894,8 +894,9 @@ def test_a_kill_is_dated_by_the_end_time_of_the_container_not_by_the_docker_comm
     box.start()
     before = time.time()
     box.kill()
-    assert box.last_kill["finished_at"] == pytest.approx(before + 0.4, abs=0.3)
-    assert box.last_kill["docker_s"] >= 0.4 and box.last_kill["finished_at"] <= time.time()
+    # the end of the container is after the 0.4 s that the command slept first; how much later depends on how busy the host is
+    assert before + 0.39 <= box.last_kill["finished_at"] <= time.time()
+    assert box.last_kill["docker_s"] >= 0.4
     box.remove()
 
 

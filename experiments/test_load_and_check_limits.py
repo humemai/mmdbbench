@@ -3,6 +3,7 @@
 The stand-in for an embedded engine that never lets go of the interpreter is a C sleep through `ctypes.PyDLL`: no thread of its own process runs while it sleeps."""
 
 import ctypes
+import gc
 import json
 import os
 import signal
@@ -764,3 +765,40 @@ def test_the_table_lane_tells_a_restart_of_qualify_from_a_new_run(tmp_path):
     )
     assert p.returncode == 0, p.stderr
     assert (tmp_path / "seen").read_text().split() == ["0", "1", "2"]
+
+
+def test_a_forked_child_does_not_finalize_what_its_parent_left(tmp_path):
+    """A forked child hung in its first collection (CI shard 1): it finalized garbage of its parent. That garbage is the parent's alone, also after the child
+    has forked again; the child's own garbage stays its own to collect."""
+    marks = tmp_path / "finalized"
+
+    class Left:
+        def __del__(self):
+            with open(marks, "a") as f:
+                f.write(f"{os.getpid()}\n")
+
+    def leave():
+        left = Left()
+        left.me = left  # a cycle: only the collector ends it
+
+    def child():
+        leave()
+        grandchild = os.fork()  # as a server launcher does
+        if grandchild == 0:
+            os._exit(0)
+        os.waitpid(grandchild, 0)
+        gc.collect()
+        return 0
+
+    was = gc.isenabled()
+    gc.disable()  # the garbage must still be uncollected at the fork
+    try:
+        leave()
+        assert core.run_supervised(child, str(tmp_path / "x.cap"), lambda slot, path: "killed") == 0
+        gc.collect()
+    finally:
+        if was:
+            gc.enable()
+    # the child's own cycle, then the parent's, each ended in its own process
+    child_pid, parent_pid = marks.read_text().split()
+    assert child_pid != parent_pid == str(os.getpid())

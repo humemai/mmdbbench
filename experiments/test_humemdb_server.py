@@ -84,7 +84,7 @@ def _runs(pid):
     try:
         with open(f"/proc/{pid}/stat") as fh:
             return fh.read().rsplit(")", 1)[1].split()[0] != "Z"
-    except FileNotFoundError:
+    except OSError:  # gone: no such file, or no such process between the open and the read
         return False
 
 

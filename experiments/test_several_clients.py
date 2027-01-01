@@ -105,7 +105,8 @@ def test_ordinary_failure_preserves_a_later_warm_up_wrong_answer(monkeypatch):
 def test_the_clients_go_round_their_part_until_the_time_is_up():
     r = cr.run((make, {}), [], list(range(16)), "threads", run_s=0.2, clients=8)
     assert r["ops"] > 16 and sorted(i for i, _ in r["answers"]) == list(range(16))
-    assert r["wall_s"] >= 0.2
+    # the window is set just before the clients are let go, so the first of them starts a moment inside it
+    assert r["wall_s"] >= 0.19
 
 
 def test_each_round_takes_the_next_version_of_a_write():

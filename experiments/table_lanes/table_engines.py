@@ -44,9 +44,8 @@ from hostjob import JOB_LABEL, cell_cores, memory_flags  # noqa: E402
 cores_of = hostjob.cores_of  # Re-exported for the ArangoDB adapters.
 
 # postgres:19.0 by digest (the amd64 manifest): the tag can move, the digest cannot.
-PG_IMAGE = os.environ.get(
-    "TABLELANES_PG_IMAGE", "postgres@sha256:3fb624f672a1cb628d0bdc0f533cffad31345421eedf16ab1f85ed1ea0d07d2e"
-)
+PG_PIN = "postgres@sha256:3fb624f672a1cb628d0bdc0f533cffad31345421eedf16ab1f85ed1ea0d07d2e"
+PG_IMAGE = os.environ.get("TABLELANES_PG_IMAGE", PG_PIN)
 PG_TABLE_SHM_BYTES = 1 << 30
 PG_PORT = 5432  # the server's port inside the test's own network
 PG_DATA = "pgdata"  # the data directory's name in a store folder and in a run folder
@@ -882,6 +881,8 @@ class ChildServer:
         with open(mark + ".tmp", "w") as fh:
             json.dump({"data": kept, "image": image}, fh)
         os.replace(mark + ".tmp", mark)
+        if os.path.exists(os.path.join(store, "volume.txt")):  # the mark of a store that was a Docker volume
+            os.remove(os.path.join(store, "volume.txt"))
         for entry in os.listdir(store):
             if entry.startswith(self.DATA_DIR + "-") and entry != kept:
                 shutil.rmtree(os.path.join(store, entry))

@@ -367,7 +367,7 @@ def test_the_arcadedb_server_class_keeps_one_connection_for_all_its_requests():
         for _ in range(8):
             assert e.run("SELECT 1") == []
         assert len(accepted) == 1
-        e._stop_container()
+        e._drop_sessions()
         assert e.sess is None
     finally:
         srv.shutdown()

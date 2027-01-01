@@ -178,13 +178,12 @@ def embedded_store(backend, root, p, cell, *, create):
 @contextmanager
 def arcade_store(backend, root, p, cell, *, create):
     cls = le.engine_class(backend)
-    spec = cls.container(pilot_lib.DURABILITY, cell.memory_mib / 1024)
     heap = le.vendor_memory.jvm_heap(cell.memory_mib / 1024)
     opts = (
         f"-Xmx{heap} -Darcadedb.server.rootPassword={le.ARCADE_PASSWORD} "
         f"-Darcadedb.txWalFlush={cls.FLUSH[pilot_lib.DURABILITY]}"
     )
-    if spec["image"] != le.ab.image(cls.ARCADEDB_BUILD):
+    if cls.IMAGE != le.ab.image(cls.ARCADEDB_BUILD):
         raise ValueError("unexpected ArcadeDB image")
     owner = SimpleNamespace(ARCADEDB_BUILD=cls.ARCADEDB_BUILD, java_opts=lambda: opts)
     command, env = arcade_pilot.server_command(owner, root)

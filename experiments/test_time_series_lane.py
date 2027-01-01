@@ -1375,17 +1375,10 @@ def test_arcadedb_server_image_is_the_pin_of_the_key_value_lane():
 
 
 def test_the_arcadedb_server_reads_its_containers_oom_flag_into_the_row(monkeypatch):
-    """A server OOM-killed at a calibration's first cap is a breach only if the row says so: the container's flag is read before `close()` removes it (#676)."""
-
-    def fake_sh(*args, check=True, **kw):
-        fmt = args[args.index("-f") + 1]
-        return types.SimpleNamespace(stdout={"{{.Id}}": "abc\n", "{{.State.OOMKilled}}": "true\n"}[fmt])
-
-    monkeypatch.setattr(te.tl, "_sh", fake_sh)
+    """A server OOM-killed at a calibration's first cap is a breach only if the row says so: the kill in the test's one container is read before `close()` (#676)."""
+    monkeypatch.setattr(te.tl.memory_peak, "oom_kill_count", lambda: 1)
     monkeypatch.setattr(te.TsBase, "run_stats", lambda self: {"durability_flag": "f"})
-    s = te.TsArcadeServer(durability="strict")
-    s.cname = "ts-adb-x"
-    stats = s.run_stats()
+    stats = te.TsArcadeServer(durability="strict").run_stats()
     assert stats["server_oom_killed"] is True and stats["durability_flag"] == "f"
     assert driver.breached_cap({"valid": False, "invalid_reason": "errored", **stats})
 

@@ -1,6 +1,6 @@
 """One container for one test: the driver and every server process under one CPU quota and one memory ceiling (humemai/mmdbbench#1112).
 
-No image is built for the harness. The container is the database's own pinned image; the uv-managed Python, its environment, the harness folder and the work and data
+The container is the database's own pinned image (ArcadeDB's has a glibc runtime added, `arcadedb_image`); the uv-managed Python, its environment, the harness folder and the work and data
 folders are bind mounted at the paths they have on the host, so the command that runs inside is the command that ran outside. The server is a child of the driver.
 The pilots (`shared_pilot.py`) take their flags and mounts from here too.
 
@@ -20,6 +20,7 @@ import subprocess
 import sys
 import time
 
+import arcadedb_image
 import hostjob
 import memory_peak
 
@@ -65,12 +66,32 @@ MONGO_BACKENDS = ("mongodb", "mongodb_text", "mongodb_search")
 # The same for SurrealDB (`surreal_server`). The embedded classes have names of their own (`surrealdb_embedded`) and are not here.
 SURREAL_BACKENDS = ("surrealdb", "surrealdb_server")
 
+# The served ArcadeDB classes of both builds (`arcadedb_process`), and the registry of each lane that has them. Their container is the server's image with a glibc
+# runtime beside it (`arcadedb_image`): the server images have none for the driver's Python.
+ARCADE_CLIS = {
+    "document_cli.py": "document_engines",
+    "key_value_cli.py": "key_value_engines",
+    "time_series_cli.py": "time_series_engines",
+    "text_search_cli.py": "text_search_engines",
+    "graph_cli.py": "graph_engines",
+    "cross_model_cli.py": "cross_model_engines",
+}
+ARCADE_BACKENDS = tuple(
+    f"arcadedb_server{build}{view}" for build in ("", "_native") for view in ("", "_nogav")
+)  # `_nogav`: the graph lane's arm without its view
+
 
 def image_for(cli, backend):
     """The image of the one container of a test of `backend` under the lane CLI `cli`, or None when it has not moved into one container."""
     if os.path.basename(cli or "") == LIFECYCLE_CLI:
         cls = importlib.import_module("lifecycle_engines").ENGINES.get(backend)
-        return cls.IMAGE if hasattr(cls, "child") else None
+        if not hasattr(cls, "child"):
+            return None
+        return arcadedb_image.tag(cls.IMAGE) if getattr(cls, "ARCADEDB_BUILD", "") else cls.IMAGE
+    if backend in ARCADE_BACKENDS and os.path.basename(cli or "") in ARCADE_CLIS:
+        engines = importlib.import_module(ARCADE_CLIS[os.path.basename(cli)])
+        image = getattr(engines.ENGINES.get(backend), "IMAGE", None)
+        return arcadedb_image.tag(image) if image else None
     if backend in MONGO_BACKENDS + SURREAL_BACKENDS and os.path.basename(cli or "") in MONGO_CLIS:
         engines = importlib.import_module(MONGO_CLIS[os.path.basename(cli)])
         return getattr(engines.ENGINES.get(backend), "IMAGE", None)  # a stub, and a name the lane has not, has none
@@ -187,6 +208,7 @@ def command(argv, *, image, cidfile, cpus, memory_mib, cores, python, env, rw, r
     kept after it ends (its `State.OOMKilled` is evidence): the caller removes it."""
     import row_provenance
 
+    arcadedb_image.ensure(image)
     mounts, cidfile = [], mounted_form(cidfile)
     if argv[0] == "nice":  # an image may have no `nice` (SurrealDB's, under any name): the Python of the run does it
         argv = [python, "-c", NICE, argv[2], *argv[3:]]

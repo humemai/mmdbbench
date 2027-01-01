@@ -45,6 +45,7 @@ for p_ in (HERE, TL):
         sys.path.insert(0, p_)
 
 import arcadedb_build as ab  # noqa: E402
+import arcadedb_process  # noqa: E402
 import client_runner  # noqa: E402
 import key_value_data as data  # noqa: E402
 import key_value_durability as kd  # noqa: E402
@@ -1176,9 +1177,9 @@ class KVArcadeJVM(KVArcadeEmbedded):
     JAVA = "21"  # `txWalFlush` is a JVM argument and a JVM starts once: the class read-back runs one process per class (adapter_ci.readback_steps)
 
 
-class KVArcadeServer(KVMixin, tl.Engine):
-    """The ArcadeDB server in a container (`KV_ARCADEDB_IMAGE`, pinned by digest), SQL over HTTP. `txWalFlush` goes into `JAVA_OPTS` at the start of the container, one container
-    per run on a clone of the loaded volume, so the setting is a start-up setting and is read back through `SELECT FROM schema:database`. The Redis plugin is not the client path:
+class KVArcadeServer(arcadedb_process.ArcadeChild, KVMixin, tl.Engine):
+    """The ArcadeDB server (`KV_ARCADEDB_IMAGE`, pinned by digest), a child in the test's one container, SQL over HTTP. `txWalFlush` goes into `JAVA_OPTS` at the start of the
+    server, one server per run on a clone of the loaded data directory, so the setting is a start-up setting and is read back through `SELECT FROM schema:database`. The Redis plugin is not the client path:
     its `SET` and `GET` are memory only."""
 
     name = "arcadedb_server"
@@ -1195,13 +1196,13 @@ class KVArcadeServer(KVMixin, tl.Engine):
 
     def __init__(self, cpus="0-5", mem_gb=6, durability=kd.DEFAULT_CLASS):
         kd.init_engine(self, cpus, mem_gb, durability)
-        self.cname = self.run_vol = self.url_ = None
+        self.run_vol = self.url_ = None
 
     @classmethod
     def unavailable_reason(cls):
         if importlib.util.find_spec("requests") is None:
             return "the requests package is not installed in this environment"
-        return ab.images_reason(cls.IMAGE)
+        return arcadedb_process.unavailable_reason(cls.IMAGE)
 
     def index_plan(self):
         return [f"{data.TABLE}({data.KEY_COLUMN}) UNIQUE (LSM tree)"]
@@ -1212,33 +1213,8 @@ class KVArcadeServer(KVMixin, tl.Engine):
             f"-Darcadedb.txWalFlush={kd.ARCADE_TX_WAL_FLUSH[self.durability]}"
         )
 
-    def _start(self, volume):
-        self.cname, port = docker_start(
-            "kv-adb",
-            self.IMAGE,
-            self.cpus,
-            self.mem_gb,
-            2480,
-            [*ab.env_args(self.ARCADEDB_BUILD, self.java_opts()), "-v", f"{volume}:/home/arcadedb/databases"],
-            ab.command_args(self.ARCADEDB_BUILD, self.java_opts()),
-        )
-        cname = self.cname
-        self.url_ = f"http://127.0.0.1:{port}"
-        import requests
-
-        deadline = time.time() + 600
-        while True:
-            try:
-                if requests.get(self.url_ + "/api/v1/ready", timeout=3).status_code < 300:
-                    break
-            except Exception:
-                pass
-            if time.time() > deadline:
-                raise RuntimeError(
-                    "the ArcadeDB server did not start: "
-                    + tl._sh("docker", "logs", "--tail", "5", cname, check=False).stderr[-300:]
-                )
-            time.sleep(0.5)
+    def _start(self, data):
+        self.url_ = self.start_server(data)
 
     def _session(self):
         return ArcadeServerSession(self.url_, ARCADE_DB, (self.USER, self.PASSWORD))
@@ -1251,15 +1227,12 @@ class KVArcadeServer(KVMixin, tl.Engine):
             raise RuntimeError(f"{command}: HTTP {r.status_code} {r.text[:200]}")
 
     def load(self, data_dir, store):
-        import uuid
-
         spec = read_spec(data_dir)
         os.makedirs(store, exist_ok=True)
-        vol = f"kv_adb_golden_{uuid.uuid4().hex[:8]}"
-        tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, vol)
+        golden = self.new_golden(store, "kv_adb_golden")
         t0, n = time.time(), 0
         memory_peak.stage("data")
-        self._start(vol)
+        self._start(golden)
         self.server_command(f"create database {ARCADE_DB}")
         s = self._session()
         s.run(f"CREATE DOCUMENT TYPE {data.TABLE}")
@@ -1287,15 +1260,11 @@ class KVArcadeServer(KVMixin, tl.Engine):
         back = arcade_wal_flush(s.run("SELECT FROM schema:database")[0]["settings"])
         dig = data.table_digest((k, [r[f] for f in data.FIELDS]) for k, r in s.all_rows())
         s.close()
-        tl._sh("docker", "stop", "-t", "60", self.cname)
-        tl.remove_container(self.cname, check=True)
-        self.cname = None
-        with open(os.path.join(store, "store.json"), "w") as fh:
-            json.dump({"volume": vol, "image": self.IMAGE}, fh)
+        self.stop_server()
+        self.save_store(store, golden, self.IMAGE)
         return {
             "build_s": time.time() - t0,
             "rows": {data.TABLE: stored},
-            "volume": vol,
             "indexes": self.index_plan(),
             "ingest_path": self.INGEST_PATH,
             "load_durability": {"requested": self.durability, "txWalFlush": back},
@@ -1304,17 +1273,7 @@ class KVArcadeServer(KVMixin, tl.Engine):
         }
 
     def open(self, store, run_dir, writable):
-        import uuid
-
-        with open(os.path.join(store, "store.json")) as fh:
-            vol = json.load(fh)["volume"]
-        self.run_vol = f"kv_adb_run_{uuid.uuid4().hex[:10]}"
-        tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, self.run_vol)
-        r = tl.copy_volume(
-            vol, self.run_vol, ab.image("jvm"), self.mem_gb, user="root", chown=True
-        )  # the copy runs in the JVM image (GNU tools; the native image holds only BusyBox applets and no `cp`): the same files
-        self.clone_checked(r)
-        self._start(self.run_vol)
+        self._start(self.clone_store(store, run_dir))
         self.cx = self._session()
         self.writable = writable
         self.applied_by = "process start (JAVA_OPTS)"
@@ -1332,12 +1291,7 @@ class KVArcadeServer(KVMixin, tl.Engine):
                 self.cx.close()
         finally:
             self.cx = None
-            if self.cname:
-                tl.remove_container(self.cname, check=False)
-                self.cname = None
-            if self.run_vol:
-                tl._sh("docker", "volume", "rm", "-f", self.run_vol, check=False)
-                self.run_vol = None
+            self.close_server(clean=False)
 
     def version(self):
         r = self.cx.http.get(self.url_ + "/api/v1/server?mode=basic")

@@ -240,7 +240,9 @@ class CmMongo(ceff.EffortMixin, msc.MongoSearchServer, tl.Engine):
         import pymongo
 
         self.cl = pymongo.MongoClient(
-            f"mongodb://127.0.0.1:{self.port}/?directConnection=true", retryReads=False, retryWrites=False
+            f"mongodb://{msc.USER}:{msc.PASSWORD}@127.0.0.1:{self.port}/?directConnection=true&authSource=admin",
+            retryReads=False,
+            retryWrites=False,
         )
         self.db = self.cl[DBNAME]
         self._handles()

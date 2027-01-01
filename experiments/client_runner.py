@@ -309,6 +309,8 @@ def _client(
             warm_ops += 1
         out.put(("ready", t))
         wait_at(go, failed)  # the warm-up is over for every client and the parent has marked the start, then the clock
+        if hasattr(session, "start"):
+            session.start()
         lat, first, other, retries = array.array("d"), {}, {}, 0
         t_first = time.monotonic()  # CLOCK_MONOTONIC is shared by the processes of one host
         i, n = 0, len(timed)
@@ -333,6 +335,7 @@ def _client(
                 unchecked += _keep(first[k], other, k, answer, same)
             i += 1
         t_last = time.monotonic()
+        stats = session.stats() if hasattr(session, "stats") else None  # the session's own totals of the timed part
         out.put(("done", len(lat)))
         release.acquire()  # the parent marks the end first: nothing below is in the CPU figure or beside another client's clock
         finish = getattr(session, "finish", None)
@@ -357,6 +360,7 @@ def _client(
             "warm_ops": warm_ops,
             "every": every,
             "warm_every": warm_every,
+            "stats": stats,
         }
         out.put((t, {**result, "retries": retries}))
     except BaseException as e:
@@ -704,6 +708,7 @@ def run(
         "answers": answers,
         "warm_answers": warm_answers,
         "runs": runs,
+        "client_stats": [results[t]["stats"] for t in range(clients) if results[t]["stats"]],
     }
 
 

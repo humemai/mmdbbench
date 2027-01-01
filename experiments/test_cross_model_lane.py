@@ -8,6 +8,7 @@ No docker and no server here. DuckDB runs in `cross_model_cli.py smoke` and in t
 import argparse
 import json
 import os
+import pickle
 import re
 import sys
 import time
@@ -23,6 +24,7 @@ for p_ in (CM, TL, HERE):
         sys.path.insert(0, p_)
 
 import adapter_ci as ci  # noqa: E402
+import client_runner  # noqa: E402
 import bounded_class as bc  # noqa: E402
 import composed_image  # noqa: E402
 import cross_model_cells as cc  # noqa: E402
@@ -100,7 +102,8 @@ def test_the_third_step_is_named_a_record_update_and_every_class_declares_its_mo
 def test_cells_classes_and_the_check_cell():
     s = cc.scale_name("smoke")
     sqlite_cells = cc.cell_list(["sqlite"], s)
-    assert [(c["workload"], c["durability_class"]) for c in sqlite_cells] == [(w, "-") for w in cc.READS] + [
+    reads = [n for w in cc.READS for n in (w, *(client_runner.with_clients(w, c) for c in client_runner.CLIENT_COUNTS))]
+    assert [(c["workload"], c["durability_class"]) for c in sqlite_cells] == [(w, "-") for w in reads] + [
         (w, "bounded") for w in cc.WRITES
     ] + [("CM06", "strict")]
     assert cc.WRITE_CLASS == bc.BOUNDED
@@ -477,6 +480,43 @@ def test_the_passes_are_averaged_once_each_not_pooled_by_a_slow_binding(prepared
     assert abs(row["recall10"] - (0.975 + core.W_TIMED) / (1 + core.W_TIMED)) < 1e-9
 
 
+def test_clients_are_graded_on_the_mean_of_a_binding_and_the_glue_is_theirs(prepared, monkeypatch):
+    p2, g2, exact = _many(prepared)
+    stub = _Stub(g2, exact, lambda k, n: 1 if k % 2 == n else 0)
+    stub.klass, stub.cpus, stub.mem_gb, stub.durability = "served", "0", 1, "bounded"
+    stub.client_mode = lambda writes: "threads"
+    stub.clock = types.SimpleNamespace(total=0.0, inside=0.0)
+    got = [stub.cm01(b) for _ in range(2) for b in p2["CM01"]]  # two answers to every binding, one at recall 0.9
+    half = len(p2["CM01"])
+    many = {
+        "warm_answers": [],
+        "answers": [(i % half, r) for i, r in enumerate(got)],
+        "warm_ops": 0,
+        "client_stats": [{"total": 2.0, "inside": 1.5}, {"total": 2.0, "inside": 1.0}],
+    }
+    monkeypatch.setattr(client_runner, "run_reads", lambda *a: many)
+    monkeypatch.setattr(client_runner, "announce", lambda *a: None)
+    monkeypatch.setattr(client_runner, "row_fields", lambda many, mode, embedded, ok, note: {"answer_ok": ok})
+    row = {}
+    cc.run_read_clients(stub, {"workload": "CM01.2clients"}, "cm01", p2, g2, row, None)
+    assert row["answer_ok"] and abs(row["recall10"] - 0.95) < 1e-9  # the minimum of each binding would give 0.9
+    assert (stub.clock.total, stub.clock.inside) == (4.0, 2.5)
+
+
+def test_the_outcome_table_sorts_the_client_counts_with_their_operation():
+    rows = [
+        {"mode": "solo", "role": "data", "workload": w, "durability_class": "-", "backend": "sqlite", "outcome": "answered"}
+        for w in ("CM02", "CM01.4clients", "CM01", "CM01.1clients")
+    ]
+    table = cross_model_cli.outcome_table(rows, ["sqlite"]).splitlines()[2:]
+    assert [line.split("|")[1].strip() for line in table] == ["CM01", "CM01.1clients", "CM01.4clients", "CM02"]
+
+
+def test_the_spawned_client_finds_its_engine_by_name():
+    assert pickle.dumps(cc.process_client)
+    assert "arcadedb_server_native" in ce.ENGINES
+
+
 def test_a_wrong_id_fails_whatever_the_mean_is(prepared):
     row = _run(prepared, lambda k, n: 0, bad=3)
     assert not row["answer_ok"] and "does not exist" in row["answer_note"]
@@ -498,7 +538,8 @@ def test_judge_is_the_one_verdict_of_an_operation():
 # ---------------------------------------------------------------- the cli steps end to end on SQLite
 
 
-def test_smoke_runs_every_step_on_sqlite(tmp_path, lanes):
+def test_smoke_runs_every_step_on_sqlite(tmp_path, lanes, monkeypatch):
+    monkeypatch.setenv("MMDB_CLIENTS_RUN_S", "0.3")  # the window of the cells with a client count
     work = str(tmp_path / "smoke")
     a = argparse.Namespace(
         work=work,
@@ -521,9 +562,11 @@ def test_smoke_runs_every_step_on_sqlite(tmp_path, lanes):
     dur = json.load(open(os.path.join(study, "durability_sqlite.json")))
     assert set(dur) == {"bounded", "strict"} and all(d["settings_ok"] for d in dur.values())
     rows = core.read_rows(os.path.join(study, "rows.jsonl"))
-    assert {r["workload"] for r in rows} == set(cc.OPS) and all(
+    counts = {client_runner.with_clients(w, n) for w in cc.READS for n in client_runner.CLIENT_COUNTS}
+    assert {r["workload"] for r in rows} == set(cc.OPS) | counts and all(
         r["outcome"] == "answered" and r["answer_ok"] for r in rows
     )
+    assert all(r["clients"] == client_runner.split(r["workload"])[1] for r in rows if r["workload"] in counts)
     assert all(r["harness"] == cc.HARNESS for r in rows)
     strict = [r for r in rows if r["durability_class"] == "strict"]
     assert len(strict) == cc.CHECK_REPS and {r["workload"] for r in strict} == {"CM06"}

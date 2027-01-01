@@ -676,7 +676,7 @@ def outcome_table(rows, backends):
     for r in rows:
         if r.get("mode") in ("solo", "static") and r.get("role") in ("data", "static"):
             first.setdefault((r["workload"], r["durability_class"], r["backend"]), r)
-    cells = sorted({(w, d) for w, d, _ in first}, key=lambda x: (cc.OPS.index(x[0]), x[1]))
+    cells = sorted({(w, d) for w, d, _ in first}, key=lambda x: (cc.OPS.index(client_runner.split(x[0])[0]), client_runner.counted(x[0]), client_runner.split(x[0])[1], x[1]))
     lines = ["| cell | class | " + " | ".join(backends) + " |", "|---|---|" + "---|" * len(backends)]
     for w, d in cells:
         cols = []

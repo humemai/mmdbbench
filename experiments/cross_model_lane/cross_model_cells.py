@@ -378,12 +378,23 @@ class ReadSession:
     def op(self, binding):
         return call(self.eng, self.method, binding)
 
+    def start(self):
+        clock = getattr(self.eng, "clock", None)  # the composed stack: the glue of the warm-up is not counted
+        if clock is not None:
+            clock.total = clock.inside = 0.0
+
+    def stats(self):
+        clock = getattr(self.eng, "clock", None)
+        return {"total": clock.total, "inside": clock.inside} if clock is not None else None
+
     def close(self):
         self.eng.client_close()
 
 
-def process_client(cls, ctor, state, method, effort):
-    eng = cls(**ctor)
+def process_client(backend, ctor, state, method, effort):
+    import cross_model_engines as ce  # by name: a class that `arcadedb_build.variant` makes cannot be pickled
+
+    eng = ce.ENGINES[backend](**ctor)
     eng.__dict__.update(state)
     eng.client_connect(False)
     ceff.apply(eng, effort)  # a session setting belongs to the connection
@@ -405,22 +416,30 @@ def run_read_clients(eng, cell, method, params, grader, row, effort):
     else:
         ctor = {"cpus": eng.cpus, "mem_gb": eng.mem_gb, "durability": eng.durability}
         state = client_runner.picklable_state(eng)
-        opener = (process_client, {"cls": type(eng), "ctor": ctor, "state": state, "method": method, "effort": effort})
+        opener = (process_client, {"backend": eng.name, "ctor": ctor, "state": state, "method": method, "effort": effort})
     client_runner.announce(row, clients, mode)
     many = client_runner.run_reads(opener, binds, mode, clients)
-    notes, recalls = [], {}
-    for i, r in many["warm_answers"] + many["answers"]:
-        ok, recall, note = grader.read(op, i, r)
-        recalls[i] = min(recall, recalls.get(i, recall))
-        if not ok:
-            notes.append(note)
-    ok_recall, mean_recall, worst_recall, recall_note = ceff.judge_passes([[recalls[i] for i in sorted(recalls)]])
+    if many["client_stats"]:  # the row's glue fields are read from the cell's clock (`run_stats`): give it the clients' sums
+        eng.clock.total = sum(s["total"] for s in many["client_stats"])
+        eng.clock.inside = sum(s["inside"] for s in many["client_stats"])
+    notes, passes, checked = [], [], set()
+    for answers in (many["warm_answers"], many["answers"]):  # the warm-up is one pass, the window another
+        got = {}
+        for i, r in answers:
+            ok, recall, note = grader.read(op, i, r)
+            got.setdefault(i, []).append(recall)
+            if not ok:
+                notes.append(note)
+        # a binding with several distinct answers counts once per pass, with their mean
+        passes.append([math.fsum(got[i]) / len(got[i]) for i in sorted(got)])
+        checked.update(got)
+    ok_recall, mean_recall, worst_recall, recall_note = ceff.judge_passes(passes)
     if not ok_recall:
         notes.append(recall_note)
     row.update(
         {
             "bindings": len(binds),
-            "bindings_checked": len(recalls),  # a slow operation may not reach every binding inside the window
+            "bindings_checked": len(checked),  # a slow operation may not reach every binding inside the window
             "warm_ops": many["warm_ops"],
             "recall_k": data.op_k(op),
             "recall10": mean_recall,

@@ -52,6 +52,7 @@ import table_engines as tl  # noqa: E402
 import mongo_server  # noqa: E402
 import one_container  # noqa: E402
 import redis_server  # noqa: E402
+import surreal_server  # noqa: E402
 import memory_peak  # noqa: E402
 import vendor_memory  # noqa: E402
 import arango_common  # noqa: E402
@@ -1858,12 +1859,12 @@ class SurrealSession:
             pass
 
 
-class KVSurrealDB(KVMixin, tl.Engine):
+class KVSurrealDB(KVMixin, surreal_server.SurrealServer, tl.Engine):
     """SurrealDB v4.1.5 served from a container (`SURREAL_IMAGE`, pinned by digest, the document lanes' pin) on RocksDB, the schemaless table `usertable` with the key as the record id, the
     ten fields as stored fields, SurrealQL over the WebSocket RPC, one connection per client process. Load: the bulk form of `INSERT INTO usertable $docs RETURN NONE`, 1,000 records per
     statement. The class is the RocksDB path option `sync` of `surreal start`: `1s` (a background flush of the write-ahead log every second) for `bounded`, `every` (a sync at every
-    commit) for `strict`; both are read back from the server's startup log (`Sync mode: ...`, `Background write-ahead-log flushing: enabled (interval=...)`). One container per run on a
-    clone of the loaded volume."""
+    commit) for `strict`; both are read back from the server's startup log (`Sync mode: ...`, `Background write-ahead-log flushing: enabled (interval=...)`). Every run starts on
+    a copy of the loaded data directory."""
 
     name = "surrealdb"
     klass = "served"
@@ -1883,103 +1884,25 @@ class KVSurrealDB(KVMixin, tl.Engine):
 
     @classmethod
     def unavailable_reason(cls):
-        if importlib.util.find_spec("surrealdb") is None:
-            return "the surrealdb package is not installed in this environment"
-        if not shutil.which("docker"):
-            return "docker is not available"
-        r = subprocess.run(["docker", "image", "inspect", cls.IMAGE], capture_output=True, text=True)
-        return None if r.returncode == 0 else f"the image {cls.IMAGE} is not present (docker pull it)"
+        return surreal_server.unavailable_reason(cls.IMAGE)
 
     def index_plan(self):
         return [
             f"{data.TABLE}: the key is the record id (the primary key; the range read is the record range `{data.TABLE}:<start>..`)"
         ]
 
-    def _log(self):
-        r = tl._sh("docker", "logs", self.cname, check=False)
-        return (r.stdout or "") + (r.stderr or "")
-
-    def _start(self, volume):
-        import uuid
-
-        cname = f"kv-sdb-{uuid.uuid4().hex[:10]}"
-        path = f"rocksdb:/store/db?sync={SURREAL_SYNC[self.durability]}"
-        args = [
-            "docker",
-            "run",
-            *tl.JOB_LABEL,
-            "-d",
-            "--name",
-            cname,
-            "--label",
-            tl.LABEL,
-            "--label",
-            tl.RUN_LABEL,
-            *hostjob.container_cpu_flags(self.cpus),
-            *tl.memory_flags(tl.docker_memory(self.mem_gb)),
-            "-v",
-            f"{volume}:/store",
-            "-p",
-            "127.0.0.1::8000",
-            *surreal_common.query_memory_args(self.mem_gb),
-            self.IMAGE,
-            "start",
-            "--user",
-            "root",
-            "--pass",
-            "root",
-            "--log",
-            "info",
-            "--no-banner",
-            path,
-        ]
-        r = subprocess.run(args, capture_output=True, text=True)
-        if r.returncode:
-            raise RuntimeError("docker run failed: " + r.stderr.strip()[:300])
-        self.cname = cname
-        self.port = int(tl._sh("docker", "port", cname, "8000/tcp").stdout.split("\n")[0].split(":")[-1].strip())
-        deadline = time.time() + 600
-        while True:
-            try:
-                self.cx = surreal_connect(f"ws://127.0.0.1:{self.port}/rpc")
-                return
-            except Exception:
-                state = tl._sh("docker", "inspect", "-f", "{{.State.Running}}", cname, check=False).stdout.strip()
-                if state != "true" or time.time() > deadline:
-                    raise RuntimeError("surrealdb did not start: " + self._log()[-400:])
-                time.sleep(0.5)
-
-    def _prepare_volume(self, vol):
-        """A new volume is owned by root and the server runs as `nonroot`: give it to that user (the PostgreSQL image of the harness supplies `chown` and `cp`)."""
-        tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, vol)
-        tl._sh(
-            "docker",
-            "run",
-            *tl.JOB_LABEL,
-            "--rm",
-            *tl.memory_flags(tl.HELPER_MEMORY),
-            "--label",
-            tl.RUN_LABEL,
-            "--entrypoint",
-            "chown",
-            "-v",
-            f"{vol}:/d",
-            tl.PG_IMAGE,
-            SURREAL_NONROOT,
-            "/d",
-        )
+    def _start(self, data):
+        """Start the server on the data directory `data` (`surreal_server`) and connect."""
+        self.cx = self.start_server(data, SURREAL_SYNC[self.durability], surreal_connect)
 
     def load(self, data_dir, store):
-        import uuid
-
         spec = read_spec(data_dir)
         os.makedirs(store, exist_ok=True)
-        vol = f"kv_sdb_golden_{uuid.uuid4().hex[:8]}"
-        self._prepare_volume(vol)
+        golden = self.new_golden(store, "kv_sdb_golden")
         t0, n, ok = time.time(), 0, False
         memory_peak.stage("data")
         try:
-            self._start(vol)
+            self._start(golden)
             s = SurrealSession(self.cx)
             batch = []
             for _, k, v in data.iter_records(spec["recordcount"]):
@@ -1998,22 +1921,16 @@ class KVSurrealDB(KVMixin, tl.Engine):
             back = self.settings()
             s.close()
             self.cx = None
-            tl._sh("docker", "stop", "-t", "120", self.cname)
-            tl.remove_container(self.cname, check=True)
-            self.cname = None
+            self.stop_server()
             ok = True
         finally:
             if not ok:
-                if self.cname:
-                    tl.remove_container(self.cname, check=False)
-                    self.cname = None
-                tl._sh("docker", "volume", "rm", "-f", vol, check=False)
-        with open(os.path.join(store, "store.json"), "w") as fh:
-            json.dump({"volume": vol, "image": self.IMAGE}, fh)
+                self.cx = None
+                self.drop_golden(golden)
+        self.save_store(store, golden, self.IMAGE)
         return {
             "build_s": time.time() - t0,
             "rows": {data.TABLE: stored},
-            "volume": vol,
             "indexes": self.index_plan(),
             "ingest_path": self.INGEST_PATH,
             "load_durability": {
@@ -2026,15 +1943,7 @@ class KVSurrealDB(KVMixin, tl.Engine):
         }
 
     def open(self, store, run_dir, writable):
-        import uuid
-
-        with open(os.path.join(store, "store.json")) as fh:
-            vol = json.load(fh)["volume"]
-        self.run_vol = f"kv_sdb_run_{uuid.uuid4().hex[:10]}"
-        tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, self.run_vol)
-        r = tl.copy_volume(vol, self.run_vol, tl.PG_IMAGE, self.mem_gb)
-        self.clone_checked(r)
-        self._start(self.run_vol)
+        self._start(self.clone_store(store, run_dir))
         self.writable = writable
 
     def close(self):
@@ -2043,12 +1952,7 @@ class KVSurrealDB(KVMixin, tl.Engine):
                 SurrealSession(self.cx).close()
         finally:
             self.cx = None
-            if self.cname:
-                tl.remove_container(self.cname, check=False)
-                self.cname = None
-            if self.run_vol:
-                tl._sh("docker", "volume", "rm", "-f", self.run_vol, check=False)
-                self.run_vol = None
+            self.close_server()
 
     def version(self):
         return (
@@ -2134,6 +2038,7 @@ class KVSurrealEmbedded(KVSurrealDB):
 
     name = "surrealdb_embedded"
     klass = "in-process"
+    server_in_scope = NO_DROP_HELPER = False  # no server: not the served class's answers
     OWN_JOB = True
     EXTRA_DEPS = ["surrealdb[embedded]==3.0.0"]
     CLIENT_MODE = "threads"

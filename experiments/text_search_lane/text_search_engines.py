@@ -1479,12 +1479,11 @@ class TextSurreal(TextMixin, ts.SurrealEngine):
         if not self.fresh:
             return ts.SurrealEngine.open(
                 self, store, run_dir, writable
-            )  # a copy of the loaded volume, started with the `sync` option of the class
+            )  # a copy of the loaded data directory, started with the `sync` option of the class
         os.makedirs(run_dir, exist_ok=True)
         self.store_dir = run_dir
-        self.golden_vol = f"tl_sdb_golden_{tl.uuid.uuid4().hex[:8]}"
-        self._prepare_volume(self.golden_vol)
-        self._start(self.golden_vol)
+        self.golden = self.new_golden(run_dir, "tl_sdb_golden")
+        self._start(self.golden)
         self._define_schema()
 
     def _define_schema(self):
@@ -1502,9 +1501,8 @@ class TextSurreal(TextMixin, ts.SurrealEngine):
             except Exception:  # noqa: BLE001
                 pass
             self.cx = self.db = None
-            tl._sh("docker", "stop", "-t", "120", self.cname)
-            with open(os.path.join(self.store_dir, "store.json"), "w") as fh:
-                json.dump({"volume": self.golden_vol, "image": ts.SURREAL_IMAGE}, fh)
+            self.stop_server()
+            self.save_store(self.store_dir, self.golden, ts.SURREAL_IMAGE)
             self._loaded = False
         ts.SurrealEngine.close(self)
 
@@ -1575,23 +1573,7 @@ class TextSurreal(TextMixin, ts.SurrealEngine):
         self._loaded = True
 
     def apparent_bytes(self):
-        r = tl._sh(
-            "docker",
-            "run",
-            *tl.JOB_LABEL,
-            "--rm",
-            *tl.memory_flags(tl.HELPER_MEMORY),
-            "--label",
-            tl.RUN_LABEL,
-            "--entrypoint",
-            "du",
-            "-v",
-            f"{self.golden_vol}:/d:ro",
-            tl.PG_IMAGE,
-            "-sb",
-            "/d",
-        )
-        return int(r.stdout.split()[0])
+        return ts.surreal_server.apparent_bytes(self.golden)
 
     def settle(self):
         """A write is in the index when its transaction commits: nothing to wait for."""
@@ -1757,6 +1739,7 @@ class TextSurrealEmbedded(TextSurreal, ts.SurrealEmbeddedEngine):
 
     name = "surrealdb_embedded"
     klass = "in-process"
+    server_in_scope = NO_DROP_HELPER = False  # no server: not the served class's answers
     OWN_JOB = True
     DESIGN_ROW = "surrealdb_embedded"
     CLASS_SETTINGS = ts.SurrealEmbeddedEngine.CLASS_SETTINGS

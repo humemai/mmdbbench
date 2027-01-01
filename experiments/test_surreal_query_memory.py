@@ -5,7 +5,6 @@ import os
 import re
 import subprocess
 import sys
-import types
 
 import pytest
 
@@ -17,10 +16,7 @@ import surreal_common  # noqa: E402
 
 STARTS = (
     "multi_client.py",
-    "table_lanes/table_engine_surrealdb.py",
-    "document_lanes/document_engine_surrealdb.py",
-    "key_value_lane/key_value_engines.py",
-    "lifecycle_lane/lifecycle_engines.py",
+    "table_lanes/surreal_server.py",  # the server of the single-client lanes
     "vector_lane/engines.py",
 )
 
@@ -46,30 +42,12 @@ def test_every_start_of_a_server_passes_it():
     assert sorted(found) == sorted(STARTS)
 
 
-@pytest.mark.parametrize("lane", ["table", "document"])
-def test_the_start_of_the_server_has_it_before_the_image(lane, monkeypatch):
-    if lane == "table":
-        # Load the registry first to resolve the circular import when this file runs alone.
-        __import__("table_engines")
-        import table_engine_surrealdb as m
+def test_the_server_of_the_lanes_starts_with_it():
+    # Load the registry first to resolve the circular import when this file runs alone.
+    __import__("table_engines")
+    import surreal_server
 
-        cls, image = m.SurrealEngine, m.SURREAL_IMAGE
-    else:
-        import document_engine_surrealdb as m
-
-        cls, image = m.DocSurreal, m.IMAGE
-    seen = []
-
-    def run(args, **kw):
-        seen.append(list(args))
-        return types.SimpleNamespace(returncode=1, stdout="", stderr="stop here")
-
-    monkeypatch.setattr(subprocess, "run", run)
-    eng = types.SimpleNamespace(cpus="0-1", mem_gb=24, durability="bounded", SYNC_OPTION=cls.SYNC_OPTION, cname=None)
-    with pytest.raises(RuntimeError, match="stop here"):
-        cls._start(eng, "vol")
-    args = seen[-1]
-    assert args.index("SURREAL_MEMORY_LIMIT=12288MiB") < args.index(image)
+    assert surreal_server.environment(24, {})["SURREAL_MEMORY_LIMIT"] == "12288MiB"
 
 
 EMBEDDED = (

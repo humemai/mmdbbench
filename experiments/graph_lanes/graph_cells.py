@@ -483,9 +483,8 @@ def qualify_query(eng, q, params, golden, classify, cap_s=core.CAP_S, on_cap=Non
             status = core.stopped_outcome(fallback="error")
             tried.append({"form": form, "status": status, "error": err})
             if status == "out of memory":
-                if on_cap and getattr(
-                    eng, "cname", None
-                ):  # a dead server: the engine is reopened for the next form, as at the cap
+                # a dead server (a container, or a child in the test's container): the engine is reopened for the next form, as at the cap
+                if on_cap and (getattr(eng, "cname", None) or getattr(eng, "server", None)):
                     on_cap(tried)
                 kinds.add(status)
             else:

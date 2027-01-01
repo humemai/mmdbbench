@@ -47,14 +47,25 @@ def make(tmp_path, **env):
     )
 
 
+def test_a_refused_priority_raise_still_runs_the_command():
+    r = subprocess.run(
+        [sys.executable, "-c", one_container.NICE, "-5", sys.executable, "-c", "print('ran')"],
+        capture_output=True,
+        text=True,
+    )
+    assert r.returncode == 0 and r.stdout.strip() == "ran"
+    assert os.geteuid() == 0 or "nice:" in r.stderr
+
+
 def test_one_quota_one_memory_ceiling_and_no_swap(tmp_path):
     cmd = make(tmp_path)
     after = {a: b for a, b in zip(cmd, cmd[1:])}
     assert after["--memory"] == after["--memory-swap"] == "2048m"
     assert after["--cpuset-cpus"] == "0-3" and after["--cpu-quota"] == str(2 * hostjob.CPU_PERIOD_US)
-    assert after["--entrypoint"] == "nice" and cmd[-5:] == [
+    assert after["--entrypoint"] == sys.executable and cmd[-6:] == [  # the niceness is set by Python, in any image
         "image@sha256:" + "0" * 64,
-        "-n",
+        "-c",
+        one_container.NICE,
         "5",
         sys.executable,
         "cli.py",
@@ -676,3 +687,68 @@ def test_mongod_gets_the_memory_defaults_of_a_server_under_the_tests_own_limit()
     got = mongo_server.memory_params(2048, 65536)
     assert got["planCacheSize"] == "102.4MB" and got["spillWiredTigerCacheSizeMaxMB"] == 100
     assert got["queryMemoryLoadSheddingHighMarkPercent"] == 3 and got["maxIteratorsMemoryUsagePercentage"] == 0.003125
+
+
+@pytest.mark.parametrize("cli", one_container.MONGO_CLIS)
+def test_every_lane_that_runs_the_surrealdb_server_runs_it_in_the_one_container(cli, monkeypatch):
+    registry = one_container.MONGO_CLIS[cli]
+    (found,) = glob.glob(os.path.join(HERE, "*", registry + ".py"))
+    monkeypatch.syspath_prepend(os.path.join(HERE, "table_lanes"))
+    monkeypatch.syspath_prepend(os.path.dirname(found))
+    module = importlib.import_module(registry)
+    names = [n for n in one_container.SURREAL_BACKENDS if getattr(module.ENGINES.get(n), "IMAGE", None)]
+    assert names
+    for name in names:
+        assert one_container.image_for(f"/x/{cli}", name) == module.ENGINES[name].IMAGE
+        assert module.ENGINES[name].server_in_scope
+    assert one_container.image_for(f"/x/{cli}", "surrealdb_embedded") is None
+
+
+def test_the_lifecycle_lane_runs_the_surrealdb_server_in_the_one_container(monkeypatch):
+    monkeypatch.syspath_prepend(os.path.join(HERE, "lifecycle_lane"))
+    import lifecycle_engines
+
+    assert one_container.image_for("/x/lifecycle_cli.py", "surrealdb_served") == lifecycle_engines.SURREAL_IMAGE
+
+
+def test_surreal_gets_the_query_memory_and_no_other_setting_of_the_driver():
+    import table_engines  # noqa: F401  (before `surreal_server`: its classes import that module)
+    import surreal_server
+
+    env = surreal_server.environment(
+        2, {"SURREAL_BIND": "0.0.0.0:8000", "SURREAL_MEMORY_THRESHOLD": "1MiB", "PATH": "/usr/bin"}
+    )
+    assert env == {"SURREAL_BIND": "0.0.0.0:8000", "PATH": "/usr/bin", "SURREAL_MEMORY_LIMIT": "1024MiB"}
+
+
+def test_nice_of_a_run_needs_no_program_of_the_image(tmp_path):
+    cmd = one_container.command(
+        ["nice", "-n", "5", sys.executable, "cli.py"],
+        image="surrealdb/surrealdb@sha256:0",
+        cidfile=str(tmp_path / "cid"),
+        cpus="0",
+        memory_mib=64,
+        cores=1,
+        python=sys.executable,
+        env={},
+        rw=[str(tmp_path)],
+    )
+    at = cmd.index("surrealdb/surrealdb@sha256:0")
+    assert cmd[at - 1] == sys.executable
+    assert cmd[at + 1 :] == ["-c", one_container.NICE, "5", sys.executable, "cli.py"]
+
+
+def test_a_process_of_the_container_is_placed_with_or_without_the_programs(tmp_path):
+    inner = [sys.executable, "-c", "import os;print(os.nice(0), sorted(os.sched_getaffinity(0)))"]
+    cpu = min(os.sched_getaffinity(0))
+    assert one_container.placed(inner, nice=5, taskset=str(cpu), which=lambda t: t)[:4] == [
+        "nice",
+        "-n",
+        "5",
+        "taskset",
+    ]
+    cmd = one_container.placed(inner, nice=5, taskset=str(cpu), which=lambda t: None)
+    assert cmd[0] == sys.executable
+    out = subprocess.run(cmd, capture_output=True, text=True, check=True).stdout.split()
+    assert out == [str(os.nice(0) + 5), f"[{cpu}]"]
+    assert one_container.placed(inner, which=lambda t: None) == inner

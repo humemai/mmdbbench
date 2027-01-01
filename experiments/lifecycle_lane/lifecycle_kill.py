@@ -27,6 +27,7 @@ if HERE not in sys.path:
 import lifecycle_data as data  # noqa: E402
 import lifecycle_engines as engines  # noqa: E402
 import lifecycle_oracle as oracle  # noqa: E402
+import one_container  # noqa: E402
 import time_limits  # noqa: E402  (lifecycle_engines puts experiments/ on the path)
 import lifecycle_served as served_mod  # noqa: E402
 import table_cells as tcells  # noqa: E402
@@ -101,10 +102,7 @@ class WorkerProc:
             "--dim",
             str(dim),
         ]
-        if taskset:
-            cmd = ["taskset", "-c", taskset] + cmd
-        if nice is not None:
-            cmd = ["nice", "-n", str(nice)] + cmd
+        cmd = one_container.placed(cmd, nice=nice, taskset=taskset)
         self.err = open(stderr_path or os.devnull, "ab")
         self.proc = subprocess.Popen(
             cmd,

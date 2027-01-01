@@ -24,6 +24,7 @@ import cell_budget  # noqa: E402
 import humemdb_copy  # noqa: E402
 import humemdb_engine  # noqa: E402
 import memory_peak  # noqa: E402
+import one_container  # noqa: E402
 import pagecache  # noqa: E402
 import row_provenance  # noqa: E402
 
@@ -131,15 +132,15 @@ def durability_check(backend, cpus, work, commits=300, log=print):
         base = os.path.join(work, "run", f"dur-{backend}-{cls}")
         shutil.rmtree(base, ignore_errors=True)
         r = subprocess.run(
-            [
-                "nice",
-                "-n",
-                "19",
-                sys.executable,
-                "-I",
-                "-c",
-                READ_CHILD.format(paths=paths, backend=backend, cpus=cpus, cls=cls, run_dir=base + "-read"),
-            ],
+            one_container.placed(
+                [
+                    sys.executable,
+                    "-I",
+                    "-c",
+                    READ_CHILD.format(paths=paths, backend=backend, cpus=cpus, cls=cls, run_dir=base + "-read"),
+                ],
+                nice=19,
+            ),
             capture_output=True,
             text=True,
         )

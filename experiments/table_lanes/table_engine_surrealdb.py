@@ -23,18 +23,15 @@ on an indexed column, or by `IN` over a `LET` set. A query that has no such form
 """
 
 import copy
-import json
 import os
 
 import re
-import subprocess
 import time
-import uuid
 
 import client_runner
+import surreal_server
 import table_engines as tl
 import memory_peak  # noqa: E402
-import hostjob  # noqa: E402
 import surreal_common
 import time_limits
 import table_surreal_queries as sq
@@ -119,9 +116,10 @@ def _block_errors(resp):
     return out
 
 
-class SurrealEngine(nat.NativeMixin, tl.Engine):
+class SurrealEngine(surreal_server.SurrealServer, nat.NativeMixin, tl.Engine):
     name = "surrealdb"
     klass = "served"
+    IMAGE = SURREAL_IMAGE
     has_txn = True
     TXN_CHECK = True
     TPCC = True
@@ -151,82 +149,16 @@ class SurrealEngine(nat.NativeMixin, tl.Engine):
             for t, c, u in self.schema.INDEXES
         ]
 
-    # ------------------------------------------------------------ the container
-    def _log(self):
-        r = tl._sh("docker", "logs", self.cname, check=False)
-        return (r.stdout or "") + (r.stderr or "")
-
-    def _prepare_volume(self, vol):
-        tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, vol)
-        tl._sh(
-            "docker",
-            "run",
-            *tl.JOB_LABEL,
-            "--rm",
-            *tl.memory_flags(tl.HELPER_MEMORY),
-            "--label",
-            tl.RUN_LABEL,
-            "--entrypoint",
-            "chown",
-            "-v",
-            f"{vol}:/d",
-            tl.PG_IMAGE,
-            NONROOT,
-            "/d",
+    # ------------------------------------------------------------ the server
+    def _start(self, data):
+        """Start the server on the data directory `data` (`surreal_server`) and connect."""
+        self.cx = self.db = self.start_server(
+            data,
+            self.SYNC_OPTION[self.durability],
+            lambda url: surreal_common.served_client(
+                url=url, ns=NS, db=DBNAME, reply_timeout_s=surreal_common.REPLY_TIMEOUT_S
+            ),
         )
-
-    def _start(self, volume):
-        cname = f"tl-sdb-{uuid.uuid4().hex[:10]}"
-        path = f"rocksdb:/store/db?sync={self.SYNC_OPTION[self.durability]}"
-        args = [
-            "docker",
-            "run",
-            *tl.JOB_LABEL,
-            "-d",
-            "--name",
-            cname,
-            "--label",
-            tl.LABEL,
-            "--label",
-            tl.RUN_LABEL,
-            *hostjob.container_cpu_flags(self.cpus),
-            *tl.memory_flags(tl.docker_memory(self.mem_gb)),
-            "-v",
-            f"{volume}:/store",
-            "-p",
-            "127.0.0.1::8000",
-            *surreal_common.query_memory_args(self.mem_gb),
-            SURREAL_IMAGE,
-            "start",
-            "--user",
-            "root",
-            "--pass",
-            "root",
-            "--log",
-            "info",
-            "--no-banner",
-            path,
-        ]
-        self.cname = cname  # recorded before the container exists, so close() removes it however `docker run -d` ends
-        with tl.term_deferred():
-            r = subprocess.run(args, capture_output=True, text=True)
-        if r.returncode:
-            raise RuntimeError("docker run failed: " + r.stderr.strip()[:300])
-        port = int(tl._sh("docker", "port", cname, "8000/tcp").stdout.split("\n")[0].split(":")[-1].strip())
-        deadline = time.time() + 600
-        while True:
-            try:
-                self.cx = surreal_common.served_client(
-                    url=f"ws://127.0.0.1:{port}/rpc", ns=NS, db=DBNAME, reply_timeout_s=surreal_common.REPLY_TIMEOUT_S
-                )
-                break
-            except Exception:
-                state = tl._sh("docker", "inspect", "-f", "{{.State.Running}}", cname, check=False).stdout.strip()
-                if state != "true" or time.time() > deadline:
-                    raise RuntimeError("surrealdb did not start: " + self._log()[-400:])
-                time.sleep(0.5)
-        self.db = self.cx
-        self.port = port
 
     def _retry(self, sql, vars=None):
         """One statement of the load. A conflict the server marks as retryable rolled the whole statement back, so sending it again cannot store a row twice."""
@@ -292,34 +224,28 @@ class SurrealEngine(nat.NativeMixin, tl.Engine):
     # ------------------------------------------------------------ load and open
     def load(self, data_dir, store):
         os.makedirs(store, exist_ok=True)
-        vol = f"tl_sdb_golden_{uuid.uuid4().hex[:8]}"
-        self._prepare_volume(vol)
+        golden = self.new_golden(store, "tl_sdb_golden")
         t0 = time.time()
         memory_peak.stage("data")
         ok = False
         try:
-            self._start(vol)
+            self._start(golden)
             self.retries = 0
             version = str(self.cx.version()).replace("surrealdb-", "")
             counts, index_s = self._load_data(data_dir)
             self.cx.close()
             self.cx = self.db = None
-            tl._sh("docker", "stop", "-t", "120", self.cname)
-            tl.remove_container(self.cname, check=True)
-            self.cname = None
+            self.stop_server()
             ok = True
-        finally:  # a failed load must not leave its container or its volume behind
+        finally:  # a failed load must not leave its server or its data behind
             if not ok:
                 self.cx = self.db = None
-                tl.remove_container(getattr(self, "cname", None) or "none", check=False)
-                tl._sh("docker", "volume", "rm", "-f", vol, check=False)
-        with open(os.path.join(store, "store.json"), "w") as fh:
-            json.dump({"volume": vol, "image": SURREAL_IMAGE}, fh)
+                self.drop_golden(golden)
+        self.save_store(store, golden, SURREAL_IMAGE)
         return {
             "build_s": time.time() - t0,
             "index_s": index_s,
             "rows": counts,
-            "volume": vol,
             "indexes": self.index_plan(),
             "server_version": version,
             "load_conflict_retries": self.retries,
@@ -328,12 +254,7 @@ class SurrealEngine(nat.NativeMixin, tl.Engine):
         }
 
     def open(self, store, run_dir, writable):
-        vol = json.load(open(os.path.join(store, "store.json")))["volume"]
-        self.run_vol = f"tl_sdb_run_{uuid.uuid4().hex[:10]}"
-        tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, self.run_vol)
-        r = tl.copy_volume(vol, self.run_vol, tl.PG_IMAGE, self.mem_gb)
-        self.clone_checked(r)
-        self._start(self.run_vol)
+        self._start(self.clone_store(store, run_dir))
 
     def reopen(self, run_dir, run_vol):
         self.run_vol = run_vol
@@ -348,14 +269,7 @@ class SurrealEngine(nat.NativeMixin, tl.Engine):
                     pass
         finally:
             self.cx = self.db = None
-            if getattr(self, "cname", None):
-                if (
-                    self.keep_store
-                ):  # a clean stop: the log flushed every second is on disk when the check's server starts
-                    tl._sh("docker", "stop", "-t", "120", self.cname, check=False)
-                tl.remove_container(self.cname, check=False)
-            if getattr(self, "run_vol", None) and not self.keep_store:
-                tl._sh("docker", "volume", "rm", "-f", self.run_vol, check=False)
+            self.close_server()  # a kept store gets a clean stop: the log flushed every second is on disk when the check's server starts
 
     def run_stats(self):
         out = self.run_stats_cgroup()
@@ -562,6 +476,8 @@ class SurrealEmbeddedEngine(SurrealEngine):
 
     name = "surrealdb_embedded"
     klass = "in-process"
+    IMAGE = None  # the SDK in this process ran the rows, not the served class's image
+    server_in_scope = NO_DROP_HELPER = False  # no server: not the served class's answers
     OWN_JOB = True
     DESIGN_ROW = "surrealdb_embedded"
     CLASS_SETTINGS = {tl.CLASS_BOUNDED: {"sync": "1s"}, tl.CLASS_STRICT: {"sync": "every"}}

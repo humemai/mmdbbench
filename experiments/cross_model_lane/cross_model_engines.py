@@ -50,6 +50,7 @@ import hostjob  # noqa: E402
 import time_limits  # noqa: E402
 from document_engine_arangodb import ARANGO_IMAGE, LOAD_BATCH, PASSWORD, SYNTAX_ERRORS, DocArango  # noqa: E402
 from document_engine_surrealdb import IMAGE as SURREAL_IMAGE, DocSurreal  # noqa: E402
+import surreal_server  # noqa: E402
 import graph_engine_arcadedb as ga  # noqa: E402
 import graph_engine_bolt as gb  # noqa: E402
 
@@ -1160,8 +1161,8 @@ class CmSurreal(EffortMixin, DocSurreal):
     the load as the engine's own order and awaited until it has caught up, `surreal_common.await_hnsw_settled`) searched with the KNN operator `<|10,40|>`; cosine and the inner product
     rank unit vectors alike. The filtered cell is the exact form (a `WHERE`, then a sort by `vector::similarity::cosine`). The hop is a graph path (`->cites->records`). Writes run in
     `BEGIN ... COMMIT` of one query; CM07 first tries the whole operation, the vector search included, in the transaction and, when the server refuses that, the update alone (`glue`).
-    The class is the RocksDB path option `sync` (`1s` at `bounded`, `every` at `strict`), set explicitly and read back from the startup log. One container per run on a clone of the
-    loaded volume."""
+    The class is the RocksDB path option `sync` (`1s` at `bounded`, `every` at `strict`), set explicitly and read back from the startup log. Every run starts on a copy of the
+    loaded data directory."""
 
     name = "surrealdb_server"
     TABLE = "records"
@@ -1200,14 +1201,7 @@ class CmSurreal(EffortMixin, DocSurreal):
 
     @classmethod
     def unavailable_reason(cls):
-        import importlib.util
-
-        if importlib.util.find_spec("surrealdb") is None:
-            return "the surrealdb package is not installed in this environment"
-        if not shutil.which("docker"):
-            return "docker is not available"
-        r = subprocess.run(["docker", "image", "inspect", SURREAL_IMAGE], capture_output=True, text=True)
-        return None if r.returncode == 0 else f"the image {SURREAL_IMAGE} is not present (docker pull it)"
+        return surreal_server.unavailable_reason(cls.IMAGE)
 
     IMAGE = SURREAL_IMAGE
 
@@ -1261,13 +1255,12 @@ class CmSurreal(EffortMixin, DocSurreal):
         os.makedirs(store, exist_ok=True)
         self.dim = data.source_counts(data_dir)["dim"]
         self.load_conflict_retries = 0
-        vol = f"cm_sdb_golden_{uuid.uuid4().hex[:8]}"
-        self._prepare_volume(vol)
+        golden = self.new_golden(store, "cm_sdb_golden")
         ok = False
         try:
             t_start = time.time()
-            self._start(vol)
-            container_start_s = time.time() - t_start  # the container start is apart from the clock of the load (#883)
+            self._start(golden)
+            server_start_s = time.time() - t_start  # the server start is apart from the clock of the load (#883)
             t0 = time.time()
             memory_peak.stage("data")
             self._retry_conflict(
@@ -1284,41 +1277,23 @@ class CmSurreal(EffortMixin, DocSurreal):
             build_s = time.time() - t0
             memory_peak.stage("check")
             rows = self.counts()
-            tl._sh("docker", "stop", "-t", "120", self.cname)
-            tl.remove_container(self.cname, check=True)
-            self.cname = None
+            self.cx.close()
+            self.cx = self.db = None
+            self.stop_server()
             ok = True
         finally:
             if not ok:
-                if getattr(self, "cname", None):
-                    tl.remove_container(self.cname, check=False)
-                    self.cname = None
-                tl._sh("docker", "volume", "rm", "-f", vol, check=False)
-        du = tl._sh(
-            "docker",
-            "run",
-            *tl.JOB_LABEL,
-            "--rm",
-            *tl.memory_flags(tl.HELPER_MEMORY),
-            "--entrypoint",
-            "du",
-            "-v",
-            f"{vol}:/d:ro",
-            tl.PG_IMAGE,
-            "-sb",
-            "/d",
-            check=False,
-        ).stdout.split()
-        with open(os.path.join(store, "store.json"), "w") as fh:
-            json.dump({"volume": vol, "image": SURREAL_IMAGE}, fh)
+                self.cx = self.db = None
+                self.drop_golden(golden)
+        du = surreal_server.apparent_bytes(golden)
+        self.save_store(store, golden, SURREAL_IMAGE)
         return {
             "build_s": build_s,
-            "container_start_s": container_start_s,
+            "container_start_s": server_start_s,
             "load_s": t_load,
             "index_s": index_s,
             "rows": rows,
-            "volume": vol,
-            "store_apparent_bytes": int(du[0]) if du else None,
+            "store_apparent_bytes": du,
             "indexes": self.index_plan(),
             "hnsw_settle": settle,
             "load_conflict_retries": self.load_conflict_retries,
@@ -1935,6 +1910,7 @@ class CmSurrealEmbedded(CmSurreal):
 
     name = "surrealdb_embedded"
     klass = "in-process"
+    server_in_scope = NO_DROP_HELPER = False  # no server: not the served class's answers
     OWN_JOB = True
     DESIGN_ROW = "surrealdb_embedded"
     CLASS_SETTINGS = {tl.CLASS_BOUNDED: {"sync": "1s"}, tl.CLASS_STRICT: {"sync": "every"}}

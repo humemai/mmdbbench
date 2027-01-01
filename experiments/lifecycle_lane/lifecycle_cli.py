@@ -395,9 +395,7 @@ def cmd_analyze(a):
     v["loads"] = core.load_records(a.work)
     json.dump(v, open(p(a.work, "verdicts.json"), "w"), indent=1, default=str)
     open(p(a.work, "verdicts.md"), "w").write(analyze.table(v))
-    aa = v["aa"] or {}
-    ratio = f", ratio {aa['ratio']:.3f}" if "ratio" in aa else ""
-    print("cells", len(v["cells"]), "A/A", aa.get("verdict", "none"), ratio.lstrip(", "))
+    print("cells", len(v["cells"]), "A/A", analyze.aa_summary(v))
     return 0
 
 

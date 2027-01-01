@@ -228,7 +228,9 @@ def verdicts(rows, classes=None, rule=None):
                 value_of=lambda r, m: (r.get("metrics") or {}).get(m),
             )
             fig["resources"] = vv.resource_figures(first)
-            if first[0].get("clients") and "median_ms" not in names:  # a timed client cell: latency is shown, and decides nothing
+            if (
+                first[0].get("clients") and "median_ms" not in names
+            ):  # a timed client cell: latency is shown, and decides nothing
                 tail = {k: vv.over_runs(r.get(k) for r in first) for k in ("median_ms", "p95_ms", "ops")}
                 # a p99 only when every counted run had the operations for one
                 if all(r.get("p99_ms") is not None for r in first):

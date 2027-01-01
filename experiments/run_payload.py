@@ -967,7 +967,11 @@ def kit_tables(kit, verdict, source, *, one_client=False):
         keys = [
             k
             for k in METRICS
-            if any(isinstance(cell.get(k) or cell.get("tail", {}).get(k), dict) for cell, word in engines.values() if not word)
+            if any(
+                isinstance(cell.get(k) or cell.get("tail", {}).get(k), dict)
+                for cell, word in engines.values()
+                if not word
+            )
         ]
         lane_data["rows_of"].append((workload_label(lane, workload), keys, engines))
         title = f"{_title(slug)}: {workload_label(lane, workload)}"

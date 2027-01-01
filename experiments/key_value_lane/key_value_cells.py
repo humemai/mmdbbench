@@ -353,6 +353,8 @@ def replay(ops, call, acked, seed, lat, keep, stop=None, deadline=None, done=Non
             done[i] = 1
         if info is not None:
             info["n"] = info.get("n", 0) + 1
+            if deadline is not None and mono() > deadline:
+                info["after"] = info.get("after", 0) + 1  # it started inside the window, so it counts
         if lat is not None:
             lat[kind].append(t.seconds)
         if keep is not None:
@@ -469,6 +471,7 @@ def client_main(
                     "held": keep or [],
                     "stopped": bool(info.get("stopped")),
                     "skipped": info.get("skipped", 0),
+                    "after": info.get("after", 0),
                     "warm_done": warm_info.get("n", 0),
                     "warm_stopped": bool(warm_info.get("stopped")),
                 },
@@ -650,6 +653,7 @@ def run_clients(eng, plans, n, kinds, seed, keep_answers, mode, limits_s=(None, 
         "limit_hit": any(r["stopped"] for r in results.values()),
         "warm_limit_hit": any(r["warm_stopped"] for r in results.values()),
         "skipped": sum(r["skipped"] for r in results.values()),
+        "ops_after_window": sum(r["after"] for r in results.values()),
     }
     return max(r["span"] for r in results.values()), lat, held, extra
 
@@ -717,7 +721,7 @@ def run_workload(eng, cell, forms, trace, oracle, seed, row):
             "verified_records": check.verified,
             "answer_ok": bool(ok_run and ok_state),
             "answer_note": note,
-            "metrics": {"median_ms": med, "ops_per_s": tput} if allv else {},
+            "metrics": {"ops_per_s": tput} if allv else {},
             # the time limit (#788): what was set, what was done, and what ended the run
             "time_limit_s": timed_limit,
             "warm_limit_s": warm_limit,
@@ -728,6 +732,7 @@ def run_workload(eng, cell, forms, trace, oracle, seed, row):
             "ended_by": "limit" if extra["limit_hit"] else "count",
             "warm_ended_by": "limit" if extra["warm_limit_hit"] else "count",
             "skipped_ops": extra["skipped"],
+            "ops_after_window": extra["ops_after_window"],
         }
     )
     return row

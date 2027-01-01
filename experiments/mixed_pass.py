@@ -127,8 +127,8 @@ class Lane:
         paths = {self.store_of_cell(self.ctx["work"], c) for c in queued}
         return {p: "load" for p in sorted(p for p in paths if p) if not os.path.isdir(p)}
 
-    def peaks(self, learned):
-        return driver.timed_needs(self.schedule, learned, self.ctx, self.cbid)
+    def peaks(self, learned, exclude=()):
+        return driver.timed_needs(self.schedule, learned, self.ctx, self.cbid, exclude)
 
     def read_peaks(self):
         return driver.read_peaks(self.ctx, self.schedule)
@@ -191,12 +191,13 @@ class Lane:
     def items(self, learned, cfg, exclude=()):
         """(items, solo_only): the cells this lane puts in the queue, each {needed, wall, cls, peak, aa} (`aa`: it is the lane's A/A copy; `wall` is the solo wall time the queue predicts overlaps
         from, None when the lane has none; `peak` the memory need in MiB before the margin), and the cells that stay out with their reasons."""
-        lp = self.peaks(learned)
+        lp = self.peaks(learned, exclude)
         cells, out = split_excluded(
             [c for c in self.schedule["needed"] if c in self.cbid], set(exclude), core.AA_SUFFIX
         )
         queued, solo = sq.split_by_peak(cells, lp, cfg)
         queued = self.add_controls(queued, lp)
+        full = sq.share_max(self.schedule["peaks_mb"], exclude)
         items = {
             c: dict(
                 needed=self.schedule["needed"][c],
@@ -204,7 +205,7 @@ class Lane:
                 wall=self.schedule["cells"][c]["wall"],
                 cls=self.schedule["classes"][c],
                 peak=lp[c],
-                full=self.schedule["peaks_mb"][c],
+                full=full[c],
                 aa=c.endswith(core.AA_SUFFIX),
             )
             for c in queued

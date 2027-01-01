@@ -113,9 +113,14 @@ def log_value(row, name):
     return -math.log(v) if name == "qps" else math.log(v)
 
 
+def decision_metrics(row):
+    """The figure of a timed client cell is its throughput: its latency takes no part in the spread rule or the A/A control (#1065)."""
+    return ("qps",) if row.get("clients") else METRICS
+
+
 def run_index(row):
     """Mean over the decision metrics of the log of the value, sign turned for the throughput. None if a metric is missing."""
-    vals = [log_value(row, m) for m in METRICS]
+    vals = [log_value(row, m) for m in decision_metrics(row)]
     return None if any(v is None for v in vals) else statistics.fmean(vals)
 
 
@@ -183,6 +188,9 @@ def cell_figure(rows, index=None, metrics=METRICS, log_of=None, value_of=None):
     what the cell did beside its neighbours, and the neighbours are in `queue.jsonl`. `index`, `metrics` and `log_of` default to the vector lane's
     (`run_index`, `METRICS`, `log_value`); another lane passes its own index of a row and its metric names (the other lanes keep their metrics in
     `row["metrics"]`)."""
+    client_tail = metrics is METRICS and bool(rows) and bool(rows[0].get("clients"))
+    if client_tail:
+        metrics = decision_metrics(rows[0])
     index = index or run_index
     log_of = log_of or log_value
     value_of = value_of or metric_value
@@ -195,6 +203,13 @@ def cell_figure(rows, index=None, metrics=METRICS, log_of=None, value_of=None):
             out[m] = {"geomean": 1.0 / g if m == "qps" else g, "sd_log": sd(v)}
             x = over_runs(value_of(r, m) for r in rows if log_of(r, m) is not None)
             out[m].update({k: x[k] for k in ("median", "min", "max")})
+    if client_tail:  # shown beside the throughput, and deciding nothing
+        timed = [r for r in rows if not speed_rejected(r)]
+        tail = {k: over_runs(r.get(k) for r in timed) for k in ("p50_ms", "p95_ms", "ops")}
+        if all(r.get("p99_ms") is not None for r in timed):  # only when every counted run had the operations for one
+            tail["p99_ms"] = over_runs(r["p99_ms"] for r in timed)
+        if any(tail.values()):
+            out["tail"] = {k: x for k, x in tail.items() if x}
     return out
 
 

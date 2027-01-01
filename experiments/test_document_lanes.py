@@ -444,7 +444,13 @@ def test_sqlite_qualifies_and_runs_every_cell(root, tmp_path, lanes):
         and d02["strict"]["durability_readback"]["synchronous"] == "FULL"
     )
     assert all("durability_setting" not in r for r in rows if r["durability_class"] == "-")
-    assert all(set(r["metrics"]) == {"median_ms", "ops_per_s"} for r in rows if r["lane"] == dc.LANE_OLTP)
+    oltp = [r for r in rows if r["lane"] == dc.LANE_OLTP]
+    assert all(
+        set(r["metrics"]) == {"ops_per_s"} and r["median_ms"] > 0 for r in oltp if client_runner.counted(r["workload"])
+    )
+    assert all(
+        set(r["metrics"]) == {"median_ms", "ops_per_s"} for r in oltp if not client_runner.counted(r["workload"])
+    )
 
 
 def test_a_wrong_answer_is_wrong_not_answered(root, tmp_path, lanes, monkeypatch):

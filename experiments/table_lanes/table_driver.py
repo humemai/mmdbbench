@@ -823,8 +823,14 @@ def effective_cap_mb(ctx, cell, full):
     return sq.cell_limit_mb(max(full, memory_floor_mb(ctx, cell)), ctx["mem_gb"] * 1024)
 
 
-def full_limit_mb(ctx, cfg, schedule, cell):
-    """What a full attempt can use. A fallback is a cap, but a measured solo peak still needs its margin."""
+def full_limit_mb(ctx, cfg, schedule, cell, calibration=False):
+    """What a full attempt can use: in a timed run the same for every client count of one test, in a calibration run the cell's own (what it was asked for)."""
+    group = [cell] if calibration else sq.client_group(cell, schedule["peaks_mb"]) or [cell]
+    return max(_own_full_limit_mb(ctx, cfg, schedule, c) for c in group)
+
+
+def _own_full_limit_mb(ctx, cfg, schedule, cell):
+    """The cell's own figure. A fallback is a cap, but a measured solo peak still needs its margin."""
     full = schedule["peaks_mb"][cell]
     if schedule.get("peak_source", {}).get(cell) == "solo":
         full = sq.need_mb(cfg, full)
@@ -859,7 +865,7 @@ def lane_hooks(ctx, cfg, schedule, cells_by_id, peaks, calibration=False, row_ex
                     "queue_rep": job["rep"],
                     "queue_block": job["block"],
                     "need_mb": need,
-                    "full_limit_mb": full_limit_mb(ctx, cfg, schedule, job["cell"]),
+                    "full_limit_mb": full_limit_mb(ctx, cfg, schedule, job["cell"], calibration),
                     "cgroup": cgroup,
                     "peak_mb": peaks[job["cell"]],
                     "cell_class": classes.get(job["cell"]),
@@ -902,7 +908,7 @@ def lane_hooks(ctx, cfg, schedule, cells_by_id, peaks, calibration=False, row_ex
             reason = (
                 memory_peak.SERVER_KILLED
             )  # `over cap` or `not finished` behind a server killed for memory is a memory end (#794)
-        full = full_limit_mb(ctx, cfg, schedule, job["cell"])
+        full = full_limit_mb(ctx, cfg, schedule, job["cell"], calibration)
         limit = proc.run.limit_mb or sq.cell_limit_mb(rec["need_mb"], full)
         at_cap = limit >= full
         if calibration:
@@ -1003,9 +1009,9 @@ def read_peaks(ctx, schedule):
     return {c: v for c, v in saved.items() if c not in stale}
 
 
-def timed_needs(schedule, peaks, ctx=None, cbid=None):
+def timed_needs(schedule, peaks, ctx=None, cbid=None, exclude=()):
     """{cell: need in MiB before the margin} of the timed queue: a cell with a learned peak needs ceil(1.2 x peak), never above its cap (the cap is its figure in the
-    schedule); a cell with a measured solo peak keeps it; the A/A copy takes the figure of its original. With `ctx` and `cbid` {cell id: cell}, a need is never below its engine's
+    schedule); a cell with a measured solo peak keeps it; the A/A copy takes the figure of its original; the client counts of one test take the largest among them. With `ctx` and `cbid` {cell id: cell}, a need is never below its engine's
     stated smallest limit (`memory_floor_mb`): the queue admits what the run will really take (#883, #878)."""
     out = dict(schedule["peaks_mb"])
     for c, src in schedule["peak_source"].items():
@@ -1016,7 +1022,7 @@ def timed_needs(schedule, peaks, ctx=None, cbid=None):
         for c in out:
             if c in cbid:
                 out[c] = max(out[c], math.ceil(memory_floor_mb(ctx, cbid[c])))
-    return out
+    return sq.share_max(out, exclude)  # every client count of one test is booked with the largest need among them
 
 
 BREACH_FRACTION = 0.95  # a run whose cgroup peak reached this share of its memory limit hit the cap
@@ -1301,9 +1307,8 @@ def parallel_pass(ctx, schedule, cells, log=print):
         classes=schedule["classes"],
         **{k: schedule[k] for k in ("needed_spread", "spread_limit") if k in schedule},
     )
-    queue["full_mb"] = {
-        c: schedule["peaks_mb"][c] for c in queued
-    }  # the full cap of a cell: a first memory end sends it here (#878)
+    full = sq.share_max(schedule["peaks_mb"])
+    queue["full_mb"] = {c: full[c] for c in queued}  # the full cap of a cell: a first memory end sends it here (#878)
     probs = sq.check_queue(queue)
     path = os.path.join(ctx["work"], "queue.json")
     with open(path, "w") as fh:

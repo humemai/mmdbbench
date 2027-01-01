@@ -41,6 +41,7 @@ import json
 import math
 import os
 import random
+import re
 import signal
 import subprocess
 import time
@@ -173,6 +174,32 @@ class QueueConfig:
             "budget_mb": self.budget_mb,
             "margin_mb": self.margin_mb,
         }
+
+
+_CLIENTS = re.compile(r"\.\d+clients(?=@|~|$)")  # the client count in a cell's key, in front of its class and of `~aa`
+
+
+_CONTROL = re.compile(r"[~@]aa$")  # an A/A copy: `~aa` in the table lanes, `@aa` in the vector lane
+
+
+def client_group(cell, cells):
+    """The cells of `cells` that are `cell`'s test (same database, same test) at any client count, its A/A copies and itself included; [] for a cell
+    whose key names no client count. One test has the same total CPU and memory at every client count (docs/decisions.md, #1065)."""
+
+    def test(c):
+        return _CLIENTS.sub("", _CONTROL.sub("", c))
+
+    if not _CLIENTS.search(cell):
+        return []
+    return [c for c in cells if _CLIENTS.search(c) and test(c) == test(cell)]
+
+
+def share_max(values, exclude=()):
+    """{cell: figure} with every client count of one test at the largest figure among them. A count left out of the pass (`exclude`, which takes its A/A
+    copy with it) lends none."""
+    left_out = set(exclude)
+    eligible = [c for c in values if c not in left_out and _CONTROL.sub("", c) not in left_out]
+    return {c: max((values[o] for o in client_group(c, eligible)), default=values[c]) for c in values}
 
 
 def need_mb(cfg, peak_mb):
@@ -796,6 +823,8 @@ def run_queue(
                     full = full_mb.get(rec["cell"])
                     if str(reason).startswith(MEMORY_END_PREFIX):
                         if full is not None and peaks_mb[rec["cell"]] < full and need_mb(cfg, full) <= cfg.budget_mb:
+                            for other in client_group(rec["cell"], peaks_mb):  # every client count keeps one limit
+                                peaks_mb[other] = max(peaks_mb[other], min(full, full_mb.get(other, full)))
                             peaks_mb[rec["cell"]] = (
                                 full  # back in the queue at the full cap, not one of its own invalid runs
                             )

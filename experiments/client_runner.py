@@ -314,6 +314,7 @@ def _client(
         lat, first, other, retries = array.array("d"), {}, {}, 0
         t_first = time.monotonic()  # CLOCK_MONOTONIC is shared by the processes of one host
         i, n = 0, len(timed)
+        late = 0  # operations that finished after the end of the window (they started inside it and count)
         # `deadline` is the one end of the window of all clients: a client that wakes late starts no operation after it (a first pass that is owed runs whole)
         while n and (not once or i < n) and ((one_pass and i < n) or time.monotonic() < deadline.value):
             if interrupted is not None and interrupted.is_set():
@@ -324,8 +325,10 @@ def _client(
             )  # the next version of a write at each round
             with guard() as tm, _pilot_guard():
                 answer, r = _one(session, x)
+            ended = time.monotonic()  # before the bookkeeping, which is no part of the operation
             lat.append(tm.seconds)
             retries += r
+            late += run_s > 0 and ended > deadline.value  # `run_s=0`: a fixed pass, no window
             # the distinct answers of an operation are kept, up to MAX_DISTINCT: enough to check them without holding millions of rows
             if keep_all:
                 every.append((k, answer))
@@ -361,6 +364,7 @@ def _client(
             "every": every,
             "warm_every": warm_every,
             "stats": stats,
+            "late": late,
         }
         out.put((t, {**result, "retries": retries}))
     except BaseException as e:
@@ -692,6 +696,7 @@ def run(
             r["warm_ops"] for r in results.values()
         ),  # every warm-up operation: a write lane counts them in the final state
         "ops": ops,
+        "ops_after_window": sum(r["late"] for r in results.values()),
         "wall_s": wall,
         "ops_per_s": ops / wall if wall > 0 else None,
         "median_ms": (lat[(ops - 1) // 2] + lat[ops // 2]) * 500 if ops else None,
@@ -745,6 +750,7 @@ def row_fields(result, mode, embedded, answer_ok, note=""):
         "clients": r["clients"],
         "client_mode": mode,
         "ops": r["ops"],
+        "ops_after_window": r["ops_after_window"],
         "median_ms": r["median_ms"],
         "p95_ms": r["p95_ms"],
         "p99_ms": r["p99_ms"],
@@ -757,5 +763,7 @@ def row_fields(result, mode, embedded, answer_ok, note=""):
         "clients_note": EMBEDDED_CORES_NOTE if embedded else SERVED_CORES_NOTE,
         "answer_ok": bool(answer_ok),
         "answer_note": note,
-        "metrics": {"median_ms": r["median_ms"], "ops_per_s": r["ops_per_s"]},
+        "metrics": {
+            "ops_per_s": r["ops_per_s"]
+        },  # the figure of a timed client cell: latency stays on the row, out of the spread rule
     }

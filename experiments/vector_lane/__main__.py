@@ -546,7 +546,7 @@ def block_needs(a, cells, peaks, cfg, calibration, cap_mb=None):
     need, too_big = queue_run.split_by_need(cells, cap, measured, cfg)
     if too_big:
         sys.exit("QUEUE_CONFIG: " + "; ".join(f"{c}: {why}" for c, why in sorted(too_big.items())))
-    return need
+    return sq.share_max(need)  # every client count of one test is booked with the largest need among them
 
 
 def timed_argv_for(a, spec, base, calibration):

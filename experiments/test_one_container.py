@@ -964,3 +964,23 @@ def test_the_arangodb_child_server_initializes_only_an_empty_directory_of_a_serv
     assert argv[:2] == ["/entrypoint.sh", "arangod"] and argv[argv.index("--database.directory") + 1] == str(data)
     assert argv[-2:] == ["--vector-index", "true"] and "--server.options-api" in argv
     assert env["SKIP_DATABASE_INIT"] == "1" and env.get("ARANGO_NO_AUTH") == (None if password else "1")
+
+
+def test_the_glibc_source_is_needed_only_to_build_the_derived_image():
+    import glibc_image
+
+    def host(images):
+        def run(cmd, **_):
+            ref, field = cmd[-1], cmd[-2]
+            if ref not in images:
+                return subprocess.CompletedProcess(cmd, 1, "", "")
+            return subprocess.CompletedProcess(cmd, 0, images[ref] if "Labels" in field else "id-" + ref, "")
+
+        return run
+
+    source, derived = glibc_image.glibc_source(), glibc_image.tag("srv")
+    assert glibc_image.missing("srv", host({})) == "srv"
+    assert glibc_image.missing("srv", host({"srv": ""})) == source
+    assert glibc_image.missing("srv", host({"srv": "", source: ""})) is None
+    assert glibc_image.missing("srv", host({"srv": "", derived: "id-srv"})) is None
+    assert glibc_image.missing("srv", host({"srv": "", derived: "id-other"})) == source

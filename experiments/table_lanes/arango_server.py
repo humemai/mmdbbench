@@ -37,10 +37,8 @@ def unavailable_reason(image):
         return None
     if not shutil.which("docker"):
         return "docker is not available"
-    for ref in (image, glibc_image.glibc_source()):
-        if subprocess.run(["docker", "image", "inspect", ref], capture_output=True, text=True).returncode:
-            return f"the image {ref} is not present (docker pull it)"
-    return None
+    ref = glibc_image.missing(image)
+    return f"the image {ref} is not present (docker pull it)" if ref else None
 
 
 def environment(cores, mem_gb, password=PASSWORD):
@@ -90,26 +88,32 @@ class ArangoServer(tl.ChildServer):
         forked = multiprocessing.parent_process() is not None
         with open(self.server_log, "ab") as log:
             if self.ROOT_PASSWORD and not os.path.exists(os.path.join(data, "SERVER")):
-                subprocess.run(
-                    [
-                        "/usr/sbin/arango-init-database",
-                        "-c",
-                        "/etc/arangodb3/arangod.conf",
-                        *paths,
-                        "--server.rest-server",
-                        "false",
-                        "--log.level",
-                        "error",
-                        "--database.init-database",
-                        "true",
-                    ],
-                    env=env,
-                    stdin=subprocess.DEVNULL,
-                    stdout=log,
-                    stderr=log,
-                    check=True,
-                    timeout=START_S,
-                )
+                try:
+                    subprocess.run(
+                        [
+                            "/usr/sbin/arango-init-database",
+                            "-c",
+                            "/etc/arangodb3/arangod.conf",
+                            *paths,
+                            "--server.rest-server",
+                            "false",
+                            "--log.level",
+                            "error",
+                            "--database.init-database",
+                            "true",
+                        ],
+                        env=env,
+                        stdin=subprocess.DEVNULL,
+                        stdout=log,
+                        stderr=log,
+                        check=True,
+                        timeout=START_S,
+                    )
+                except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as e:
+                    # the log is in the container, which goes with the test: its end has to be in the error
+                    why = f"exit {e.returncode}" if isinstance(e, subprocess.CalledProcessError) else "timed out"
+                    tail = self._log()[-400:]
+                    raise RuntimeError(f"arangodb did not initialize its data directory ({why}): {tail}") from None
             self.server = subprocess.Popen(
                 [
                     "/entrypoint.sh",

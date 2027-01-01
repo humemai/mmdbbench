@@ -357,8 +357,8 @@ def _qualify_body(a):
     fpath = p(a.work, f"forms_{a.backend}.{a.config}.{a.dataset}.json")
     forms = read_json(fpath) if os.path.exists(fpath) else {}
     eng = make_engine(a.backend, a)
-    run_dir = p(a.work, "run", "qualify-" + a.backend)
     name = f"{a.backend}.{a.config}.{a.dataset}"
+    run_dir = p(a.work, "run", "qualify-" + name)  # its own: a check of another dataset may run beside it
     scale = data.DATASETS[a.dataset]["scale"]
     core.open_loaded(
         eng,
@@ -391,7 +391,7 @@ def _qualify_body(a):
         vstore = store_of(a.work, a.dataset, a.backend, a.config, True)
         if os.path.exists(p(vstore, "load.json")):
             eng = make_engine(a.backend, a)
-            vdir = p(a.work, "run", "qualify-vec-" + a.backend)
+            vdir = p(a.work, "run", "qualify-vec-" + name)
             core.open_loaded(eng, lambda: eng.open(vstore, vdir, True), a.work, name + ".vec", scale=scale)
             try:
                 forms["T08"] = tc.qualify_class(eng, "T08", ds, classify(eng), vstore)

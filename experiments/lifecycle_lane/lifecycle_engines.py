@@ -2124,6 +2124,20 @@ class ArangoLife(ServedLife):
     key = "arangodb"
     IMAGE = ARANGO_IMAGE
     NEEDS_GLIBC = True  # the image is Alpine: its one container has a glibc runtime beside the server (`glibc_image`)
+
+    @staticmethod
+    def _server_module():
+        if os.path.join(EXPERIMENTS, "table_lanes") not in sys.path:
+            sys.path.insert(0, os.path.join(EXPERIMENTS, "table_lanes"))
+        import table_engines  # noqa: F401  (before `arango_server`: its classes import that module)
+        import arango_server
+
+        return arango_server
+
+    @classmethod
+    def unavailable_reason(cls):
+        return cls._server_module().unavailable_reason(cls.IMAGE)
+
     DB = "lifelane"
     ATTRS = ("court_full_name", "court_jurisdiction", "court_type", "date_filed")
     SYNC = {"bounded": False, "strict": True}
@@ -2143,11 +2157,7 @@ class ArangoLife(ServedLife):
     def child(cls, durability, mem_gb):
         """The server of the lanes (`arango_server`), with no authentication; the class is a property of the collections, so both classes start it alike."""
         require_class(durability)
-        if os.path.join(EXPERIMENTS, "table_lanes") not in sys.path:
-            sys.path.insert(0, os.path.join(EXPERIMENTS, "table_lanes"))
-        import table_engines  # noqa: F401  (before `arango_server`: its classes import that module)
-        import arango_server
-
+        arango_server = cls._server_module()
         server = arango_server.ArangoServer()
         server.mem_gb, server.ROOT_PASSWORD = mem_gb, None
         server.cpus = ",".join(

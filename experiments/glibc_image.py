@@ -28,6 +28,25 @@ def tag(server):
     return name
 
 
+def _inspect(run, ref, field):
+    r = run(["docker", "image", "inspect", "-f", field, ref], capture_output=True, text=True)
+    return None if r.returncode else r.stdout.strip()
+
+
+def _current(run, image, base):
+    return base is not None and _inspect(run, image, '{{index .Config.Labels "' + BASE_LABEL + '"}}') == base
+
+
+def missing(server, run=subprocess.run):
+    """The image a test of the server image `server` lacks on this host, or None. The glibc source is needed only where the derived image is still to be built."""
+    base = _inspect(run, server, "{{.Id}}")
+    if base is None:
+        return server
+    if _current(run, tag(server), base) or _inspect(run, glibc_source(), "{{.Id}}") is not None:
+        return None
+    return glibc_source()
+
+
 def ensure(image, run=subprocess.run):
     """Build `image` when it is a tag of `tag` and this host has none, or one built from another server image (an override by a tag that has moved). Any other
     image is left alone."""
@@ -35,12 +54,8 @@ def ensure(image, run=subprocess.run):
     if server is None:
         return
 
-    def inspect(ref, field):
-        r = run(["docker", "image", "inspect", "-f", field, ref], capture_output=True, text=True)
-        return None if r.returncode else r.stdout.strip()
-
-    base = inspect(server, "{{.Id}}")
-    if base is not None and inspect(image, '{{index .Config.Labels "' + BASE_LABEL + '"}}') == base:
+    base = _inspect(run, server, "{{.Id}}")
+    if _current(run, image, base):
         return
     with open(DOCKERFILE) as fh:
         text = fh.read()

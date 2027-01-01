@@ -887,28 +887,20 @@ class BiLadybug(Bi, snb.SnbLadybug):
 
 
 class BiHumemDB(Bi, humem.GraphHumemDB):
-    """HumemDB: one table per node label and per relationship file, mapped with `CREATE PROPERTY GRAPH` (`Message`, `Place`, and `Organisation` are labels on two or three tables),
+    """HumemDB: one table per node label and per relationship file, declared with `CREATE NODE TABLE` and `CREATE REL TABLE` (`Message` is written `Post|Comment`, #1301),
     and one per weighted graph of BI15, BI19, and BI20, which `CALL apoc.algo.dijkstra` searches."""
 
     PORT = "humemdb"
-    EXTRA_DEPS = [humemdb_pin.SNB_REQUIREMENT]  # CREATE PROPERTY GRAPH: #1301
+    EXTRA_DEPS = [humemdb_pin.SNB_REQUIREMENT]  # #1301
     QUERY_FORM = "cypher"
     FILE = "graph_snb_bi.humemdb"
-    BULK_PATH = "`executemany` INSERT into one table per node label and relationship file, `CREATE PROPERTY GRAPH` over them, the weighted graphs of BI19 and BI20 in Cypher, then `ANALYZE`"
+    BULK_PATH = "`executemany` INSERT into one table per node label and relationship file, over `CREATE NODE TABLE` and `CREATE REL TABLE`, the weighted graphs of BI19 and BI20 in Cypher, then `ANALYZE`"
     WEIGHTS = ("BI15_WEIGHT", "BI19_WEIGHT", "BI20_WEIGHT")
-    CASTS = {
-        "creationDate": "TIMESTAMP WITH TIME ZONE",
-        "joinDate": "TIMESTAMP WITH TIME ZONE",
-        "birthday": "DATE",
-        "speaks": "JSON",
-        "email": "JSON",
-    }
-    SQLTYPE = {"creationDate": "TEXT", "joinDate": "TEXT", "birthday": "TEXT"}
-    DATE_INDEXED = ("Person", "Forum", "Post", "Comment", "Person_knows_Person")
+    DATE_INDEXED = ("Person", "Forum", "Post", "Comment", "KNOWS")
 
     def _index_date(self, table):
         """HumemDB refuses to compare a date column until it has the index its refusal states: run that statement."""
-        relationship = table == "Person_knows_Person"
+        relationship = table == "KNOWS"
         pattern = "()-[x:KNOWS]->()" if relationship else f"(x:{table})"
         try:
             self.cx.cypher(f"MATCH {pattern} WHERE x.creationDate < $d RETURN count(x) AS n", {"d": instant(0)})
@@ -928,48 +920,19 @@ class BiHumemDB(Bi, humem.GraphHumemDB):
         return json.dumps(value) if isinstance(value, list) else value
 
     def _schema(self):
-        """[(table, columns, SQL of the table)] and the property graph over them."""
-        tables, vertices, edges = [], [], []
+        """[(table, columns)] of the load and the statements that declare them."""
+        kinds = {"int": "INT64", "str": "STRING", "list": "STRING[]"}
+        types = {"creationDate": "TIMESTAMPTZ", "joinDate": "TIMESTAMPTZ", "birthday": "DATE"}
+        types.update(speaks="STRING[]", email="STRING[]")
 
-        def props(columns):
-            return ", ".join(f"CAST({c} AS {self.CASTS[c]}) AS {c}" if c in self.CASTS else c for c in columns)
+        def node(label):
+            return [(c, types.get(c) or kinds[k]) for c, k in sd.columns(label)]
 
-        def kind(c, k):
-            return f"{c} {self.SQLTYPE.get(c) or ('INTEGER' if k == 'int' else 'TEXT')}"
-
-        for label in sd.NODES:
-            cols = sd.columns(label)
-            body = ", ".join(kind(c, k) + (" PRIMARY KEY" if c == "id" else "") for c, k in cols)
-            tables.append((label, [c for c, _ in cols], f"CREATE TABLE {label}({body})"))
-            labels = [label, *([sd.SUPER[label]] if label in sd.SUPER else [])]
-            listed = props([c for c, _ in cols])
-            vertices.append(f"{label} " + " ".join(f"LABEL {x} PROPERTIES ({listed})" for x in labels))
-        for name, etype, src, dst, prop in sd.EDGES:
-            cols = ["src", "dst"] + [prop] * bool(prop)
-            body = ", ".join(
-                ["eid INTEGER PRIMARY KEY", f"src INTEGER REFERENCES {src}(id)", f"dst INTEGER REFERENCES {dst}(id)"]
-                + ([kind(prop, "int")] if prop else [])
-            )
-            tables.append((name, cols, f"CREATE TABLE {name}({body})"))
-            listed = f"PROPERTIES ({props([prop])})" if prop else "NO PROPERTIES"
-            edges.append(
-                f"{name} SOURCE KEY (src) REFERENCES {src} (id) DESTINATION KEY (dst) REFERENCES {dst} (id) LABEL {etype} {listed}"
-            )
-        for (
-            name
-        ) in self.WEIGHTS:  # empty at the load of the files; `weight_ddl` fills BI19's and BI20's, and BI15 its own
-            tables.append(
-                (
-                    name,
-                    [],
-                    f"CREATE TABLE {name}(eid INTEGER PRIMARY KEY, src INTEGER REFERENCES Person(id), dst INTEGER REFERENCES Person(id), weight REAL)",
-                )
-            )
-            edges.append(
-                f"{name} SOURCE KEY (src) REFERENCES Person (id) DESTINATION KEY (dst) REFERENCES Person (id) LABEL {name} PROPERTIES (weight)"
-            )
-        graph = f"CREATE PROPERTY GRAPH snb VERTEX TABLES ({', '.join(vertices)}) EDGE TABLES ({', '.join(edges)})"
-        return tables, graph
+        # empty at the load of the files; `weight_ddl` fills BI19's and BI20's, and BI15 its own
+        weights = [f"CREATE REL TABLE {w}(FROM Person TO Person, weight DOUBLE)" for w in self.WEIGHTS]
+        tables = [(n, n, [c for c, _ in sd.columns(n)]) for n in sd.NODES]
+        tables += [(f, snb.HUMEM_TABLE[f], ["src", "dst"] + [p] * bool(p)) for f, _, _, _, p in sd.EDGES]
+        return tables, snb.humem_schema(node, lambda p: types.get(p) or "INT64", weights)
 
     def load(self, data_dir, store):
         os.makedirs(store, exist_ok=True)
@@ -982,15 +945,14 @@ class BiHumemDB(Bi, humem.GraphHumemDB):
         cx = self.cx
         t0 = time.time()
         memory_peak.stage("data")
-        for name, cols, ddl in tables:
-            cx.execute(ddl)
-            if name in self.WEIGHTS:
-                continue
-            put = f"INSERT INTO {name}({', '.join(cols)}) VALUES ({', '.join('?' * len(cols))})"
+        with cx.transaction():
+            for statement in graph:
+                cx.cypher(statement)
+        for name, table, cols in tables:
+            put = f"INSERT INTO {table}({', '.join(cols)}) VALUES ({', '.join('?' * len(cols))})"
             for chunk in sd.batched(sd.rows(data_dir, name)):
                 cx.executemany(put, [[self._value(c, v) for c, v in zip(cols, r)] for r in chunk])
         memory_peak.stage("index")
-        cx.execute(graph)
         for table in self.DATE_INDEXED:
             self._index_date(table)
         for q in ("19", "20"):
@@ -1023,6 +985,9 @@ class BiHumemDB(Bi, humem.GraphHumemDB):
             out = {n: one(f"MATCH (x:{n}) RETURN count(x) AS n") for n in sd.NODES}
             out.update({t: one(f"MATCH ()-[r:{t}]->() RETURN count(r) AS n") for t in sd.TYPES})
         return out
+
+    def _rows(self, text, params=None):
+        return super()._rows(snb.humem_labels(text), params)
 
     def native(self, params):
         return {k: instant(v) if k in TEMPORAL_PARAMS else v for k, v in params.items()}
@@ -1057,6 +1022,7 @@ class BiHumemDB(Bi, humem.GraphHumemDB):
             statement = re.sub(
                 r":([A-Za-z]\w*)", lambda m: names.append(m[1]) or "?", re.sub(r"(?m)^--.*$", "", form[0])
             )
+            statement = snb.humem_tables(statement)
             return [tuple(r) for r in self.cx.execute(statement, [values[k] for k in names]).fetchall()]
         text, values = cypher_text(q, self.PORT)[0], self.native(params)
 

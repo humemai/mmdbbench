@@ -743,26 +743,46 @@ class SnbLadybug(_Cypher):
             raise
 
 
-# -- HumemDB: a table per node label and per file of relationships, mapped by one `CREATE PROPERTY GRAPH` (`Post` and `Comment` are also `Message`)
+# -- HumemDB: a table per node label, and per relationship type a table for each pair of labels it joins (`CREATE NODE TABLE`, `CREATE REL TABLE`, #1301)
+
+HUMEM_PAIRS = {t: [(f, a, b, p) for f, x, a, b, p in sd.EDGES if x == t] for t in sd.TYPES}
+HUMEM_TABLE = {  # LDBC's file of relationships -> the table HumemDB makes for its pair
+    f: t if len(pairs) == 1 else f"{t}_{a}_{b}" for t, pairs in HUMEM_PAIRS.items() for f, a, b, _ in pairs
+}
 
 
-def _humem_graph():
-    nodes = []
+def humem_schema(node_columns, prop_type, extra=()):
+    """The declaration: `node_columns(label)` is [(column, type)], `prop_type(name)` the type of a relationship property."""
+    out = []
     for n in sd.NODES:
-        labels = f"LABEL {n}" + (f" LABEL {sd.SUPER[n]}" if n in sd.SUPER else "")
-        nodes.append(f"{n} {labels}")
-    edges = [
-        f"{f} KEY (src, dst) SOURCE KEY (src) REFERENCES {a} (id) DESTINATION KEY (dst) REFERENCES {b} (id) LABEL {t}"
-        for f, t, a, b, _ in sd.EDGES
-    ]
-    return f"CREATE PROPERTY GRAPH snb VERTEX TABLES ({', '.join(nodes)}) EDGE TABLES ({', '.join(edges)})"
+        cols = ", ".join(f"{c} {t}" for c, t in node_columns(n))
+        out.append(f"CREATE NODE TABLE {n}({cols}, PRIMARY KEY (id))")
+    for t, pairs in HUMEM_PAIRS.items():
+        parts = [f"FROM {a} TO {b}" for _, a, b, _ in pairs]
+        prop = pairs[0][3]
+        if prop:
+            parts.append(f"{prop} {prop_type(prop)}")
+        out.append(f"CREATE REL TABLE {t}({', '.join(parts)})")
+    return out + list(extra)
+
+
+def humem_labels(text):
+    """No node has two labels: `Message` is `Post` or `Comment`, and a new one is the label it is. `Organisation` is named by the side that uses it."""
+    text = re.sub(r":(Post|Comment):Message\b", r":\1", text)
+    text = re.sub(r":Message\b", ":Post|Comment", text)
+    return text.replace("(u:Organisation ", "(u:University ").replace("(comp:Organisation ", "(comp:Company ")
+
+
+def humem_tables(sql):
+    """SQL written against LDBC's file names, over the tables of `CREATE REL TABLE`."""
+    return re.sub(r"\b(" + "|".join(HUMEM_TABLE) + r")\b", lambda m: HUMEM_TABLE[m[1]], sql)
 
 
 class SnbHumemDB(_Cypher):
     PORT = "humemdb"
     EXTRA_DEPS = [humemdb_pin.SNB_REQUIREMENT]  # CREATE PROPERTY GRAPH: #1301
     TYPE = {"int": "INTEGER", "str": "TEXT", "list": "JSON"}
-    BULK_PATH = "`executemany` in one transaction into one SQLite table per node label and relationship file, then `CREATE PROPERTY GRAPH` (which makes the traversal indexes), the name indexes, and `ANALYZE`"
+    BULK_PATH = "`executemany` in one transaction into one SQLite table per node label and relationship file, with `CREATE NODE TABLE` and `CREATE REL TABLE`, the name indexes, and `ANALYZE`"
 
     def load(self, data_dir, store):
         os.makedirs(store, exist_ok=True)
@@ -774,24 +794,24 @@ class SnbHumemDB(_Cypher):
         cx = self.cx
         t0 = time.time()
         memory_peak.stage("data")
+        kinds = {"int": "INT64", "str": "STRING", "list": "STRING[]"}
+        schema = humem_schema(lambda n: [(c, kinds[k]) for c, k in sd.columns(n)], lambda p: "INT64")
         with cx.transaction():
+            for statement in schema:
+                cx.cypher(statement)
             for n in sd.NODES:
                 cols = sd.columns(n)
-                defs = ", ".join(f"{c} {self.TYPE[k]}" + (" PRIMARY KEY" if c == "id" else "") for c, k in cols)
-                cx.execute(f"CREATE TABLE {n} ({defs})")
                 lists = [i for i, (_, k) in enumerate(cols) if k == "list"]
                 rows = ([json.dumps(v) if i in lists else v for i, v in enumerate(r)] for r in sd.rows(data_dir, n))
+                put = f"INSERT INTO {n}({', '.join(c for c, _ in cols)}) VALUES ({', '.join('?' * len(cols))})"
                 for chunk in sd.batched(rows):
-                    cx.executemany(f"INSERT INTO {n} VALUES ({', '.join('?' * len(cols))})", chunk)
-            for f, _, a, b, prop in sd.EDGES:
-                extra = f", {prop} INTEGER" if prop else ""
-                cx.execute(
-                    f"CREATE TABLE {f} (src INTEGER NOT NULL REFERENCES {a}(id), dst INTEGER NOT NULL REFERENCES {b}(id){extra}, PRIMARY KEY (src, dst))"
-                )
+                    cx.executemany(put, chunk)
+            for f, _, _, _, prop in sd.EDGES:
+                names = ["src", "dst"] + [prop] * bool(prop)
+                put = f"INSERT INTO {HUMEM_TABLE[f]}({', '.join(names)}) VALUES ({', '.join('?' * len(names))})"
                 for chunk in sd.batched(sd.rows(data_dir, f)):
-                    cx.executemany(f"INSERT INTO {f} VALUES ({', '.join('?' * (3 if prop else 2))})", chunk)
+                    cx.executemany(put, chunk)
         memory_peak.stage("index")
-        self.script(_humem_graph())
         for label, prop in INDEXED:
             for n in [label] if label in sd.NODES else [x for x, s in sd.SUPER.items() if s == label]:
                 cx.execute(f"CREATE INDEX ix_{n}_{prop} ON {n} ({prop})")
@@ -808,14 +828,14 @@ class SnbHumemDB(_Cypher):
             "rows": counts,
             "store_apparent_bytes": os.path.getsize(path),
             "bulk_path": self.BULK_PATH,
-            "indexes": ["the traversal indexes of `CREATE PROPERTY GRAPH`, and the names the queries look up"],
+            "indexes": ["the traversal indexes of `CREATE REL TABLE`, and the names the queries look up"],
         }
 
     def humem_sql(self, text, params):
         """One SQL statement; HumemDB takes `?` parameters only, and a list goes as JSON text."""
         values = [params[n] for n in re.findall(r"\$(\w+)", text)]
         return self.cx.execute(
-            re.sub(r"\$\w+", "?", text), [json.dumps(v) if isinstance(v, list) else v for v in values]
+            re.sub(r"\$\w+", "?", humem_tables(text)), [json.dumps(v) if isinstance(v, list) else v for v in values]
         )
 
     def snb_counts(self):
@@ -845,6 +865,9 @@ class SnbHumemDB(_Cypher):
 
     def cypher_rows(self, text, params):
         return self._rows(text, params)
+
+    def _rows(self, text, params=None):
+        return super()._rows(humem_labels(text), params)
 
     def cy_write(self, text, params):
         for key in ("studyAt", "workAt"):  # HumemDB fixes a value's type from a key of a map, not from a list's element

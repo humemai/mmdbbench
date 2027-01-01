@@ -2592,9 +2592,9 @@ class _ArcadeOps:
 
 
 class ArcadeLife(_ArcadeOps, ServedLife):
-    """ArcadeDB 26.12.1 in a container (the JVM image; `arcadedb_server_native` is this class on the native image, `arcadedb_build.variant`) (the stock image of the other served lanes, by digest) on the bind-mounted database folder; the client is the engine's HTTP API (`/api/v1`) through
+    """ArcadeDB 26.12.1, a child of the harness in the test's one container (the JVM image; `arcadedb_server_native` is this class on the native image, `arcadedb_build.variant`) (the stock image of the other served lanes, by digest) on the database folder of the life; the client is the engine's HTTP API (`/api/v1`) through
     `lean_http`, one kept-alive connection for each worker (a new worker after a kill opens its own). The class is `arcadedb.txWalFlush`, a JVM property that the server reads when it starts: `0` at `bounded` (no flush of the transaction log at commit, the
-    window of 6.6 is OS writeback with no time bound) and `1` at `strict` (data-only sync at every commit), given in `JAVA_OPTS` of the container (the engine sets 1 itself in production
+    window of 6.6 is OS writeback with no time bound) and `1` at `strict` (data-only sync at every commit), given in `JAVA_OPTS` of the server (the engine sets 1 itself in production
     server mode when the property is absent, so it is always explicit) and read back after every start with `SELECT FROM schema:database` (the `settings` entry `arcadedb.txWalFlush`). One
     write transaction is one HTTP session (`/begin`, the statements, `/commit`): the statement of the operation and the two ledger moves, so the engine has multi-statement transactions
     and INV4 is a `failure` when it breaks. A case is a document of type `cases` with a unique index on `id` and indexes on the court and the date; the ledger is the type `ledger`."""
@@ -2606,22 +2606,21 @@ class ArcadeLife(_ArcadeOps, ServedLife):
     FORM = "server"
 
     @classmethod
-    def container(cls, durability, mem_gb):
+    def child(cls, durability, mem_gb):
+        """The server of the lanes (`arcadedb_process`), with the class's settings as `java_opts` of each start."""
         require_class(durability)
+        if os.path.join(EXPERIMENTS, "table_lanes") not in sys.path:
+            sys.path.insert(0, os.path.join(EXPERIMENTS, "table_lanes"))
+        import table_engines  # noqa: F401  (before `arcadedb_process`: its class extends one of that module)
+        import arcadedb_process
+
         heap = vendor_memory.jvm_heap(mem_gb or 2)
         opts = (
             f"-Xmx{heap} -Darcadedb.server.rootPassword={ARCADE_PASSWORD} -Darcadedb.txWalFlush={cls.FLUSH[durability]}"
         )
-        return {
-            "image": cls.IMAGE,
-            "port": 2480,
-            "mount": ARCADE_DATABASES,
-            "env": {"JAVA_OPTS": ab.with_limits(opts), "ARCADEDB_OPTS_GC": ""} if cls.ARCADEDB_BUILD == "jvm" else {},
-            "args": ab.command_args(
-                cls.ARCADEDB_BUILD, opts
-            ),  # the native executable takes the same -Xmx and -D tokens as its command, not JAVA_OPTS
-            "world_writable": True,
-        }  # the image runs as its own user
+        server = arcadedb_process.ArcadeChild()
+        server.name, server.ARCADEDB_BUILD, server.java_opts = cls.name, cls.ARCADEDB_BUILD, lambda: opts
+        return server, server._launch, arcadedb_process.PORT
 
     sess = None  # this worker's kept-alive `lean_http` session
 

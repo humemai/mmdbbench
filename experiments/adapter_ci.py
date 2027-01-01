@@ -34,6 +34,7 @@ if HERE not in sys.path:
     sys.path.insert(0, HERE)
 import humemdb_pin  # noqa: E402
 import arcadedb_build  # noqa: E402  (the pins of the four ArcadeDB versions)
+import arcadedb_image  # noqa: E402
 import smoke_check  # noqa: E402
 import sqlite_pin  # noqa: E402
 
@@ -255,6 +256,9 @@ SHARED = [
     "experiments/arcadedb_build.py",
     "experiments/arcadedb_embedded.py",
     "experiments/arcadedb_server.py",
+    "experiments/table_lanes/arcadedb_process.py",
+    "experiments/arcadedb_image.py",
+    "experiments/Dockerfile.arcadedb",
     "experiments/vendor_memory.py",
     "experiments/time_limits.py",
     "experiments/net_retry.py",
@@ -323,9 +327,9 @@ def build_matrix(changed=None, only_lanes=None, only_backends=None):
                 if build[0]:
                     pull = ""
                 cls = registry(lane).get(name)
-                if pull and getattr(cls, "ARCADEDB_BUILD", "") == "native":
-                    # every ArcadeDB server version copies and sizes its volume in the JVM image: the job pulls it too
-                    pull = f"{pull} {arcadedb_build.image('jvm')}"
+                if pull and getattr(cls, "ARCADEDB_BUILD", ""):
+                    # the one container of a served ArcadeDB test is built from the server image and a glibc image (`arcadedb_image`): the job pulls both
+                    pull = f"{pull} {arcadedb_image.glibc_image()}"
             jobs.append(
                 {
                     "lane": lane,
@@ -939,7 +943,7 @@ def run_job(lane, backends, work, expected, cpus, mem_gb):
         # a served ArcadeDB class whose image (or the JVM image its volume copy needs) is not on the host skips its load with exit 0: the job fails here, with the reason
         cls = registry(lane).get(b)
         if getattr(cls, "ARCADEDB_BUILD", "") and getattr(cls, "IMAGE", ""):
-            why = arcadedb_build.images_reason(cls.IMAGE)
+            why = arcadedb_build.images_reason(cls.IMAGE) if lane == "vector" else cls.unavailable_reason()
             if why:
                 failures.append(f"{b}: {why}")
     if failures:

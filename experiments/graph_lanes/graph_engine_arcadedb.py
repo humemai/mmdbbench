@@ -20,10 +20,8 @@ import json
 import os
 
 import shutil
-import subprocess
 import sys
 import time
-import uuid
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TL = os.path.join(os.path.dirname(HERE), "table_lanes")
@@ -32,6 +30,7 @@ for p_ in (HERE, TL, os.path.dirname(HERE)):
         sys.path.insert(0, p_)
 
 import arcadedb_build as ab  # noqa: E402
+import arcadedb_process  # noqa: E402
 import bounded_class as bc  # noqa: E402
 
 import graph_base  # noqa: E402
@@ -41,7 +40,6 @@ import table_engines as tl  # noqa: E402
 import memory_peak  # noqa: E402
 import vendor_memory  # noqa: E402
 import time_limits  # noqa: E402
-import hostjob  # noqa: E402
 
 DEPTH = data.MAX_DEPTH
 JAR_PIN = "==26.12.1.post1"  # the ArcadeDB wheels at the pin of adapter_ci.ARCADEDB_SPEC
@@ -439,8 +437,8 @@ class GraphArcadeEmbedded(ArcadeGraphBase):
         return f"arcadedb-jvm {self.ai.dist_version()}"
 
 
-class GraphArcadeServer(ArcadeGraphBase):
-    """The server in the pinned container, HTTP: SQL and openCypher through `/api/v1/query` and `/command`, the load through `/api/v1/batch`."""
+class GraphArcadeServer(arcadedb_process.ArcadeChild, ArcadeGraphBase):
+    """The server of the pinned image, a child in the test's one container, HTTP: SQL and openCypher through `/api/v1/query` and `/command`, the load through `/api/v1/batch`."""
 
     name = "arcadedb_server"
     klass = "served"
@@ -451,58 +449,15 @@ class GraphArcadeServer(ArcadeGraphBase):
 
     def __init__(self, cpus="0-5", mem_gb=6, durability=bc.DEFAULT_CLASS, **kw):
         super().__init__(cpus, mem_gb, durability=durability, **kw)
-        self.cname = self.volume = self.url = None
-        self.own_volume = False
+        self.run_vol = self.url = None
 
-    def _docker(self, *args, check=True):
-        r = subprocess.run(["docker", *args], capture_output=True, text=True)
-        if check and r.returncode:
-            raise RuntimeError(f"docker {args[0]} failed: {r.stderr.strip()[:300]}")
-        return r
+    run_stats = tl.PostgresEngine.run_stats  # in the test's one container: its out-of-memory kills
 
     def java_opts(self):
         return f"-Xmx{vendor_memory.jvm_heap(self.mem_gb)} -Darcadedb.server.rootPassword={PASSWORD} -Darcadedb.txWalFlush={TX_WAL_FLUSH[self.durability]} {ab.HTTP_BODY_MAX_OPT}"
 
-    def _start(self, volume):
-        import requests
-
-        cname = f"gl-adb-{uuid.uuid4().hex[:10]}"
-        self.cname = cname
-        with tl.term_deferred():
-            self._docker(
-                "run",
-                *tl.JOB_LABEL,
-                "-d",
-                "--name",
-                cname,
-                "--label",
-                tl.LABEL,
-                "--label",
-                tl.RUN_LABEL,
-                *hostjob.container_cpu_flags(self.cpus),
-                *tl.memory_flags(tl.docker_memory(self.mem_gb)),
-                *ab.env_args(self.ARCADEDB_BUILD, self.java_opts()),
-                "-v",
-                f"{volume}:/home/arcadedb/databases",
-                "-p",
-                "127.0.0.1::2480",
-                self.IMAGE,
-                *ab.command_args(self.ARCADEDB_BUILD, self.java_opts()),
-            )
-        self.url = f"http://127.0.0.1:{int(self._docker('port', cname, '2480/tcp').stdout.split(':')[-1].strip())}"
-        deadline = time.time() + 600
-        while True:
-            try:
-                if requests.get(self.url + "/api/v1/ready", timeout=3).status_code < 300:
-                    return
-            except Exception:
-                pass
-            if time.time() > deadline:
-                raise RuntimeError(
-                    "the ArcadeDB server did not start: "
-                    + self._docker("logs", "--tail", "5", cname, check=False).stderr[-300:]
-                )
-            time.sleep(0.5)
+    def _start(self, data):
+        self.url = self.start_server(data)
 
     def heap_read_back(self):
         import requests
@@ -510,14 +465,14 @@ class GraphArcadeServer(ArcadeGraphBase):
         got = requests.get(self.url + "/api/v1/server?mode=default", auth=(USER, PASSWORD), timeout=60).json()
         return {"heap_max_bytes_read_back": ab.heap_max_read_back(got)}
 
-    def _stop(self):
+    def _drop_sessions(self):
         if getattr(self, "_http", None) is not None:
             self._http.close()
             self._http = None
-        if self.cname:
-            self._docker("stop", "-t", "60", self.cname, check=False)
-            tl.remove_container(self.cname, check=False)
-            self.cname = None
+
+    def _stop(self):
+        self._drop_sessions()
+        self.stop_server()
 
     def _session(self):
         """One HTTP session for the engine's life: the connection is kept between requests, as every other served client of the lanes does (a new TCP connection per request
@@ -564,13 +519,12 @@ class GraphArcadeServer(ArcadeGraphBase):
 
     def load(self, data_dir, store):
         os.makedirs(store, exist_ok=True)
-        golden = f"gl_adb_{uuid.uuid4().hex[:8]}"
-        self._docker("volume", "create", "--label", tl.LABEL, "--label", tl.RUN_LABEL, golden)
+        golden = self.new_golden(store, "gl_adb")
         plan = self.plan(data_dir)
         body = self.batch_body(plan, store)
         t_start = time.time()
         self._start(golden)
-        container_start_s = time.time() - t_start  # the container start is apart from the clock of the load (#883)
+        server_start_s = time.time() - t_start  # the server start is apart from the clock of the load (#883)
         t0 = time.time()
         memory_peak.stage("data")
         try:
@@ -593,47 +547,23 @@ class GraphArcadeServer(ArcadeGraphBase):
             counts = self.verify_load()
             flush = self.read_wal_flush()
             version = self.version()
-        finally:
             self._stop()
-        open(os.path.join(store, "volume.txt"), "w").write(golden)
+        except BaseException:
+            self.drop_golden(golden)
+            raise
+        self.save_store(store, golden, self.IMAGE)
         return {
             "build_s": build_s,
-            "container_start_s": container_start_s,
+            "container_start_s": server_start_s,
             "rows": counts,
             "bulk_path": self.BULK_PATH,
             "indexes": self.INDEXES,
-            "volume": golden,
             "server_version": version,
             "load_durability": {"requested": self.durability, "txWalFlush": flush},
         }
 
     def open(self, store, run_dir, writable):
-        golden = open(os.path.join(store, "volume.txt")).read().strip()
-        self.volume = f"gl_adb_run_{uuid.uuid4().hex[:10]}"
-        self.own_volume = True
-        self._docker("volume", "create", "--label", tl.LABEL, "--label", tl.RUN_LABEL, self.volume)
-        self._docker(
-            "run",
-            *tl.JOB_LABEL,
-            "--rm",
-            *tl.memory_flags(tl.docker_memory(self.mem_gb)),
-            "--user",
-            "0",
-            "--entrypoint",
-            "cp",
-            "-v",
-            f"{golden}:/from:ro",
-            "-v",
-            f"{self.volume}:/to",
-            ab.image("jvm"),  # the same files, copied in the JVM image (the native image has no `cp`)
-            "-a",
-            "/from/.",
-            "/to/",
-        )
-        tl.pagecache.DROPS.evict_volume(
-            "run volume", self.volume
-        )  # T6: the copy leaves the cache before the server starts on it
-        self._start(self.volume)
+        self._start(self.clone_store(store, run_dir))
         want = TX_WAL_FLUSH[self.durability]
         if self.read_wal_flush() != want:
             self.run("sql", f"ALTER DATABASE `arcadedb.txWalFlush` {want}")
@@ -643,10 +573,7 @@ class GraphArcadeServer(ArcadeGraphBase):
             self.build_view()
 
     def close(self):
-        self._stop()
-        if self.volume and self.own_volume:
-            self._docker("volume", "rm", "-f", self.volume, check=False)
-        self.volume = None
+        self.close_server()
 
     def version(self):
         import requests

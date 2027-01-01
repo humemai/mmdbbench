@@ -1,9 +1,9 @@
-"""ArcadeDB server: the engine class that the lanes of the document and text-search models build on (`DocArcadeServer`, `TextArcadeServer`): the engine in a container of the
-pinned image, one container per run on a copy of the loaded volume, over the HTTP API. Each lane loads its own data. It is in no registry by itself.
+"""ArcadeDB server: the engine class that the lanes of the document and text-search models build on (`DocArcadeServer`, `TextArcadeServer`): the server of the pinned
+image as a child of the driver in the test's one container (`arcadedb_process`), on a copy of the loaded data directory for each run, over the HTTP API. Each lane loads its own data. It is in no registry by itself.
 Import `table_engines` first, or have `experiments/table_lanes` on the path.
 
   image        the pinned `arcadedata/arcadedb@sha256:6d1f6651...`, the digest of the key-value lane's served ArcadeDB (`TABLELANES_ARCADEDB_IMAGE` overrides it).
-  durability   `arcadedb.txWalFlush` goes into `JAVA_OPTS` at the start of the container (0 at `bounded`, 1 at `strict`); the database keeps the value it was loaded under, so when the
+  durability   `arcadedb.txWalFlush` goes into `JAVA_OPTS` at the start of the server (0 at `bounded`, 1 at `strict`); the database keeps the value it was loaded under, so when the
                read-back (`SELECT FROM schema:database`) differs after the start, the class is asked with `ALTER DATABASE`, the database is closed and opened, and the value is
                read back again (ArcadeData/arcadedb#15265: the read-back right after an `ALTER` is not proof).
   transactions the statements between `begin` and `commit` run in one transaction: `begin` is `POST /api/v1/begin/<db>`, which answers a session id in the header
@@ -15,16 +15,12 @@ import json
 import os
 
 import re
-import subprocess
-import time
-import urllib.request
-import uuid
 
 import arcadedb_build as ab
 import vendor_memory
 import lean_http
 import table_engines as tl
-import hostjob  # noqa: E402
+import arcadedb_process  # noqa: E402
 import time_limits  # noqa: E402
 
 IMAGE = os.environ.get(
@@ -72,7 +68,7 @@ def flush_value(settings):
     return None
 
 
-class ArcadeServerEngine(tl.Engine):
+class ArcadeServerEngine(arcadedb_process.ArcadeChild, tl.Engine):
     name = "arcadedb_server"
     DB = ARCADE_DB  # the database every request names; a lane that keeps its data in another sets it
     klass = "served"
@@ -83,11 +79,11 @@ class ArcadeServerEngine(tl.Engine):
     FORM = "server"
     DESIGN_ROW = "arcadedb"
     CLASS_SETTINGS = {tl.CLASS_BOUNDED: {"txWalFlush": 0}, tl.CLASS_STRICT: {"txWalFlush": 1}}
-    run_stats = tl.PostgresEngine.run_stats  # the container's cgroup counters (reads `self.cname`)
+    run_stats = tl.PostgresEngine.run_stats  # in the test's one container: its out-of-memory kills
 
     def __init__(self, *a, **kw):
         super().__init__(*a, **kw)
-        self.cname = self.run_vol = self.url_ = None
+        self.run_vol = self.url_ = None
         self.applied_by = ""
         self.sid = None  # the session id of the open transaction, between `begin` and `commit` or `rollback`
         self.sess = None  # the kept-alive HTTP session of this run's server (`_http`)
@@ -129,7 +125,7 @@ class ArcadeServerEngine(tl.Engine):
     def _row(d):
         return tuple(v for k, v in d.items() if not k.startswith("@"))
 
-    # ------------------------------------------------------------ the container
+    # ------------------------------------------------------------ the server
     def java_opts(self):
         """The heap, the root password and the durability class of every server of this lane."""
         return (
@@ -137,72 +133,17 @@ class ArcadeServerEngine(tl.Engine):
             f"-Darcadedb.txWalFlush={self.CLASS_SETTINGS[self.durability]['txWalFlush']}"
         )
 
-    def _start(self, volume):
-        cname = f"tl-adb-{uuid.uuid4().hex[:10]}"
-        opts = self.java_opts()
-        args = [
-            "docker",
-            "run",
-            *tl.JOB_LABEL,
-            "-d",
-            "--name",
-            cname,
-            "--label",
-            tl.LABEL,
-            "--label",
-            tl.RUN_LABEL,
-            *hostjob.container_cpu_flags(self.cpus),
-            *tl.memory_flags(tl.docker_memory(self.mem_gb)),
-            *ab.env_args(self.ARCADEDB_BUILD, opts),
-            "-v",
-            f"{volume}:{DATABASES}",
-            "-p",
-            "127.0.0.1::2480",
-            self.IMAGE,
-            *ab.command_args(self.ARCADEDB_BUILD, opts),
-        ]
-        self.opts = opts
-        self.cname = cname  # recorded before the container exists, so close() removes it however `docker run -d` ends
-        with tl.term_deferred():
-            r = subprocess.run(args, capture_output=True, text=True)
-        if r.returncode:
-            raise RuntimeError("docker run failed: " + r.stderr.strip()[:300])
-        port = int(tl._sh("docker", "port", cname, "2480/tcp").stdout.split()[0].split(":")[-1])
-        self.url_ = f"http://127.0.0.1:{port}"
-        deadline = time.time() + 600
-        while True:
-            try:
-                with urllib.request.urlopen(self.url_ + "/api/v1/ready", timeout=3) as r:
-                    if r.status < 300:
-                        return
-            except Exception:
-                pass
-            if time.time() > deadline:
-                raise RuntimeError(
-                    "the ArcadeDB server did not start: "
-                    + tl._sh("docker", "logs", "--tail", "5", cname, check=False).stderr[-300:]
-                )
-            time.sleep(0.5)
+    def _start(self, data):
+        self.url_ = self.start_server(data)
 
-    def _stop_container(self):
+    def _drop_sessions(self):
         if self.sess is not None:
             self.sess.close()
             self.sess = None
-        if self.cname:
-            tl._sh("docker", "stop", "-t", "120", self.cname, check=False)
-            tl.remove_container(self.cname, check=False)
-            self.cname = None
 
     # ------------------------------------------------------------ open
     def open(self, store, run_dir, writable):
-        rec = json.load(open(os.path.join(store, "store.json")))
-        self.run_vol = f"tl_adb_run_{uuid.uuid4().hex[:10]}"
-        tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, self.run_vol)
-        r = tl.copy_volume(
-            rec["volume"], self.run_vol, ab.image("jvm"), self.mem_gb, user="root", chown=True
-        )  # the copy runs in the JVM image (GNU tools; the native image holds only BusyBox applets and no `cp`): the same files
-        self.clone_checked(r)
-        self._start(self.run_vol)
+        self._start(self.clone_store(store, run_dir))
         self.cx = self
         self.applied_by = "process start (JAVA_OPTS)"
         want = self.CLASS_SETTINGS[self.durability]["txWalFlush"]
@@ -220,10 +161,7 @@ class ArcadeServerEngine(tl.Engine):
 
     def close(self):
         self.cx = None
-        self._stop_container()
-        if self.run_vol and not self.keep_store:
-            tl._sh("docker", "volume", "rm", "-f", self.run_vol, check=False)
-            self.run_vol = None
+        self.close_server()
 
     def version(self):
         v = self._http("/api/v1/server?mode=basic", None, "GET").get("version", "")
@@ -235,7 +173,7 @@ class ArcadeServerEngine(tl.Engine):
             "heap": vendor_memory.jvm_heap(self.mem_gb),
             "applied_by": self.applied_by,
             "heap_max_bytes_read_back": ab.heap_max_read_back(self._http("/api/v1/server?mode=default", None, "GET")),
-            **ab.identity("server", self.ARCADEDB_BUILD, getattr(self, "opts", ""), self.IMAGE),
+            **ab.identity("server", self.ARCADEDB_BUILD, self.opts, self.IMAGE),
         }
 
     def expected_settings(self):

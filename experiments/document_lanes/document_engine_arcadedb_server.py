@@ -3,19 +3,17 @@
 It is the embedded class `DocArcade` with one difference, the client path: the cells (`d01` to `d13`, the document type `Work`, its three indexes, the statements and their parameters) are
 the embedded class's own code, and `self.db` is `HttpDb`, a thin object with the embedded package's `query`, `command`, `begin`, `commit` and `rollback` that sends each call over HTTP
 (`POST /api/v1/command/<db>`, a transaction as `begin`, `commit` and `rollback` with the session id header) to the server of the shared class (`arcadedb_server.ArcadeServerEngine`:
-the container of the pinned image, one container per run on a copy of the loaded volume, `txWalFlush` in `JAVA_OPTS`, or a `-D` argument of the native executable, read back from `schema:database`).
+the server of the pinned image, a child in the test's one container, one server per run on a copy of the loaded data directory, `txWalFlush` in `JAVA_OPTS`, or a `-D` argument of the native executable, read back from `schema:database`).
 The load is `BEGIN; INSERT INTO Work CONTENT :rows; COMMIT;` over HTTP, 1,000 documents bound as data per request (one transaction; the answer is one row, not the documents), the three indexes after the load.
 """
 
-import json
 import os
 import time
-import uuid
 
 import arcadedb_build as ab
 import document_data as data
 import document_engines as de
-import table_engines as tl
+import table_engines  # noqa: F401
 import arcadedb_server as tas  # after `table_engines`, which puts experiments/ on the path
 import memory_peak  # noqa: E402
 
@@ -131,28 +129,25 @@ class DocArcadeServer(tas.ArcadeServerEngine, de.DocArcade):
 
     def load(self, data_dir, store):
         os.makedirs(store, exist_ok=True)
-        vol = f"tl_adb_golden_{uuid.uuid4().hex[:8]}"
-        tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, vol)
+        golden = self.new_golden(store, "tl_adb_golden")
         t0, ok = time.time(), False
         memory_peak.stage("data")
         try:
-            self._start(vol)
+            self._start(golden)
             n = self.load_documents(d for _, d, _ in data.iter_docs(self.load_files(data_dir)))
             memory_peak.stage("check")
             version = str(self._http("/api/v1/server?mode=basic", None, "GET").get("version", ""))
-            self._stop_container()
+            self._drop_sessions()
+            self.stop_server()
             ok = True
-        finally:  # a failed load must not leave its container or its volume behind
+        finally:  # a failed load must not leave its server or its data behind
             if not ok:
-                tl.remove_container(self.cname or "none", check=False)
-                tl._sh("docker", "volume", "rm", "-f", vol, check=False)
-        with open(os.path.join(store, "store.json"), "w") as fh:
-            json.dump({"volume": vol, "image": self.IMAGE}, fh)
+                self.drop_golden(golden)
+        self.save_store(store, golden, self.IMAGE)
         flush_class = self.CLASS_SETTINGS[self.durability]["txWalFlush"]
         return {
             "build_s": time.time() - t0,
             "rows": {"works": n},
-            "volume": vol,
             "indexes": self.index_plan(),
             "server_version": version,
             "ingest_path": f"`{' '.join(INSERT_ROWS.split())}` over HTTP, {BATCH} documents bound as data per request, one transaction each, indexes after the load; `arcadedb.txWalFlush={flush_class}` (class `{self.durability}`) at process start",

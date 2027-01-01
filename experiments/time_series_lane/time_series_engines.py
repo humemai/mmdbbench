@@ -52,6 +52,7 @@ import arcadedb_build as ab  # noqa: E402
 import vendor_memory  # noqa: E402
 import time_limits  # noqa: E402
 import bounded_class as bc  # noqa: E402
+import arcadedb_process  # noqa: E402
 
 SAFE = re.compile(r"^[A-Za-z0-9_.\-]+$")
 HOST_COL = "hostname"
@@ -1764,11 +1765,11 @@ class TsArcadeEmbedded(ArcadeTsSql, TsBase, tl.Engine):
             self.db.command("sql", f"INSERT INTO ck SET ts = {1000 + i}, h = 'a', x = 1")
 
 
-class TsArcadeServer(ArcadeTsSql, TsBase, tl.Engine):
-    """The ArcadeDB server in a container (the image of the key-value lane, pinned by digest), the native TIMESERIES type, SQL over HTTP (`/api/v1/command` and `/api/v1/query`). Bulk path: the
+class TsArcadeServer(arcadedb_process.ArcadeChild, ArcadeTsSql, TsBase, tl.Engine):
+    """The ArcadeDB server (the image of the key-value lane, pinned by digest), a child in the test's one container, the native TIMESERIES type, SQL over HTTP (`/api/v1/command` and `/api/v1/query`). Bulk path: the
     server's own time-series endpoint, `POST /api/v1/ts/<db>/write?precision=s`, InfluxDB line protocol in chunks of 10,000 lines (the endpoint is the server's documented bulk path for a
-    time-series type), inside the clock. The class is `arcadedb.txWalFlush` in `JAVA_OPTS` at the start of the container (0 for `bounded`, 1 for `strict`), read back from `schema:database`; one
-    container per run on a clone of the loaded volume, or on an empty volume for an ingest cell. The sync calls of a served engine are counted on the server side by the durability audit (docs/durability-audit.md)."""
+    time-series type), inside the clock. The class is `arcadedb.txWalFlush` in `JAVA_OPTS` at the start of the server (0 for `bounded`, 1 for `strict`), read back from `schema:database`; one
+    server per run on a clone of the loaded data directory, or on an empty one for an ingest cell. The sync calls of a served engine are counted on the server side by the durability audit (docs/durability-audit.md)."""
 
     name = "arcadedb_server"
     klass = "served"
@@ -1790,10 +1791,10 @@ class TsArcadeServer(ArcadeTsSql, TsBase, tl.Engine):
 
     def __init__(self, cpus="0-5", mem_gb=6, durability=bc.DEFAULT_CLASS, **kw):
         super().__init__(cpus, mem_gb, durability, **kw)
-        self.cname = self.run_vol = self.url_ = self.http = None
+        self.run_vol = self.url_ = self.http = None
 
     def run_stats(self):
-        # the server container's OOM flag, peak and I/O, read before `close()` removes it: a server killed at a calibration's first cap is a breach (#676)
+        # an out-of-memory kill in the test's container: a server killed at a calibration's first cap is a breach (#676)
         return {**TsBase.run_stats(self), **tl.PostgresEngine.run_stats(self)}
 
     @classmethod
@@ -1802,7 +1803,7 @@ class TsArcadeServer(ArcadeTsSql, TsBase, tl.Engine):
 
         if importlib.util.find_spec("requests") is None:
             return "the requests package is not installed in this environment"
-        return ab.images_reason(cls.IMAGE)
+        return arcadedb_process.unavailable_reason(cls.IMAGE)
 
     def java_opts(self):
         return (
@@ -1810,56 +1811,17 @@ class TsArcadeServer(ArcadeTsSql, TsBase, tl.Engine):
             f"-Darcadedb.txWalFlush={ARCADE_TX_WAL_FLUSH[self.durability]}"
         )
 
-    def _start(self, volume):
-        import subprocess
-        import uuid
-        import requests
-
-        cname = f"ts-adb-{uuid.uuid4().hex[:10]}"
-        args = [
-            "docker",
-            "run",
-            *tl.JOB_LABEL,
-            "-d",
-            "--name",
-            cname,
-            "--label",
-            tl.LABEL,
-            "--label",
-            tl.RUN_LABEL,
-            *hostjob.container_cpu_flags(self.cpus),
-            *tl.memory_flags(tl.docker_memory(self.mem_gb)),
-            *ab.env_args(self.ARCADEDB_BUILD, self.java_opts()),
-            "-v",
-            f"{volume}:/home/arcadedb/databases",
-            "-p",
-            "127.0.0.1::2480",
-            self.IMAGE,
-            *ab.command_args(self.ARCADEDB_BUILD, self.java_opts()),
-        ]
-        r = subprocess.run(args, capture_output=True, text=True)
-        if r.returncode:
-            raise RuntimeError("docker run failed: " + r.stderr.strip()[:300])
-        self.cname = cname
-        port = tl._sh("docker", "port", cname, "2480/tcp").stdout.split(":")[-1].strip()
-        self.url_ = f"http://127.0.0.1:{int(port)}"
-        deadline = time.time() + 600
-        while True:
-            try:
-                if requests.get(self.url_ + "/api/v1/ready", timeout=3).status_code < 300:
-                    break
-            except Exception:  # noqa: BLE001
-                pass
-            if time.time() > deadline:
-                raise RuntimeError(
-                    "the ArcadeDB server did not start: "
-                    + tl._sh("docker", "logs", "--tail", "5", cname, check=False).stderr[-300:]
-                )
-            time.sleep(0.5)
+    def _start(self, data):
+        self.url_ = self.start_server(data)
         import lean_http
 
         self.http = lean_http.LeanSession()  # the client of the served ArcadeDB arms (docs/methodology.md)
         self.http.auth = (self.USER, self.PASSWORD)
+
+    def _drop_sessions(self):
+        if self.http is not None:
+            self.http.close()
+            self.http = None
 
     def _post(self, path, body, timeout=time_limits.INDEX_WAIT_S):
         r = self.http.post(self.url_ + path, json=body, timeout=timeout)
@@ -1917,16 +1879,12 @@ class TsArcadeServer(ArcadeTsSql, TsBase, tl.Engine):
         return {"path": self.BULK_PATH, "batches": len(batches), "index_build_s": 0.0}
 
     def load(self, data_dir, store):
-        import json
-        import uuid
-
         os.makedirs(store, exist_ok=True)
         prep = data.prepare_batches(data.files_of(data_dir), 10_000)
-        vol = f"ts_adb_golden_{uuid.uuid4().hex[:8]}"
-        tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, vol)
+        golden = self.new_golden(store, "ts_adb_golden")
         ok = False
         try:
-            self._start(vol)
+            self._start(golden)
             self.server_command(f"create database {ARCADE_DB}")
             t0 = time.time()
             memory_peak.stage("data")
@@ -1938,22 +1896,16 @@ class TsArcadeServer(ArcadeTsSql, TsBase, tl.Engine):
             settle = self.wait_compacted()
             memory_peak.stage("check")
             back = self.settings()["txWalFlush"]
-            self.http.close()
-            self.http = None
-            tl._sh("docker", "stop", "-t", "60", self.cname)
-            tl.remove_container(self.cname, check=True)
-            self.cname = None
+            self._drop_sessions()
+            self.stop_server()
             ok = True
-        finally:
+        finally:  # a failed load must not leave its server or its data behind
             if not ok:
-                tl.remove_container(self.cname or "none", check=False)
-                tl._sh("docker", "volume", "rm", "-f", vol, check=False)
-        with open(os.path.join(store, "store.json"), "w") as fh:
-            json.dump({"volume": vol, "image": self.IMAGE}, fh)
+                self.drop_golden(golden)
+        self.save_store(store, golden, self.IMAGE)
         return {
             "build_s": build,
             "rows": counts,
-            "volume": vol,
             "bulk_path": info["path"],
             "indexes": self.index_plan(),
             "load_durability": {"requested": self.durability, "txWalFlush": back},
@@ -1961,21 +1913,12 @@ class TsArcadeServer(ArcadeTsSql, TsBase, tl.Engine):
         }
 
     def open(self, store, run_dir, writable):
-        import json
-        import uuid
-
-        self.run_vol = f"ts_adb_run_{uuid.uuid4().hex[:10]}"
-        tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, self.run_vol)
         if self.fresh:
+            self.run_vol = self.new_run(run_dir, "ts_adb_run")
             self._start(self.run_vol)
             self.server_command(f"create database {ARCADE_DB}")
             return
-        meta = json.load(open(os.path.join(store, "store.json")))
-        r = tl.copy_volume(
-            meta["volume"], self.run_vol, ab.image("jvm"), self.mem_gb, user="root", chown=True
-        )  # the copy runs in the JVM image (GNU tools; the native image holds only BusyBox applets and no `cp`): the same files
-        self.clone_checked(r)
-        self._start(self.run_vol)
+        self._start(self.clone_store(store, run_dir))
         want = ARCADE_TX_WAL_FLUSH[self.durability]
         self.applied_by = "process start (JAVA_OPTS)"
         if self.settings()["txWalFlush"] != want:
@@ -1985,17 +1928,7 @@ class TsArcadeServer(ArcadeTsSql, TsBase, tl.Engine):
             self.applied_by = "ALTER DATABASE, then close and open database"
 
     def close(self):
-        try:
-            if self.http is not None:
-                self.http.close()
-        finally:
-            self.http = None
-            if self.cname:
-                tl.remove_container(self.cname, check=False)
-                self.cname = None
-            if self.run_vol:
-                tl._sh("docker", "volume", "rm", "-f", self.run_vol, check=False)
-                self.run_vol = None
+        self.close_server(clean=False)
 
     def version(self):
         r = self.http.get(self.url_ + "/api/v1/server?mode=basic")

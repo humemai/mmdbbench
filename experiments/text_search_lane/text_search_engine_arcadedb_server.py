@@ -2,8 +2,8 @@
 Registered by `text_search_engines.py`, which imports this file at its end. humemai/mmdbbench#332.
 
 What runs
-  the pinned image of the shared server class (`arcadedb_server.IMAGE`, `arcadedata/arcadedb:26.12.1` by digest), one container per run on a copy of the loaded volume, `--cpuset-cpus` and
-  `--memory` of the cell, SQL over HTTP (`POST /api/v1/command/<db>`, a read `POST /api/v1/query/<db>`, `docs/ ... /http-api`). The statements, the two indexes and the Lucene query strings are the embedded class's own
+  the pinned image of the shared server class (`arcadedb_server.IMAGE`, `arcadedata/arcadedb:26.12.1` by digest), a child of the driver in the test's one container (`arcadedb_process`), one server per run on a copy of the loaded data directory,
+  SQL over HTTP (`POST /api/v1/command/<db>`, a read `POST /api/v1/query/<db>`, `docs/ ... /http-api`). The statements, the two indexes and the Lucene query strings are the embedded class's own
   (`ArcadeTextSql`): a `FULL_TEXT` index with BM25 (`bm25_k1` 1.2 and `bm25_b` 0.75 set in the index metadata), `SEARCH_INDEX` and `SEARCH_FIELDS`, ranked by `$score`.
   The bulk path is `BEGIN; INSERT INTO docs CONTENT :rows; COMMIT;`, 1,000 documents bound as data per request (one transaction; the answer is one row, not the documents), then `CREATE INDEX ... FULL_TEXT`
   on the loaded type. A committed document is searchable at commit (no refresh step), so `settle` has nothing to do.
@@ -17,19 +17,17 @@ T04 (phrase) is not copied from the embedded class. On the pinned image the clas
   analyzer, and the query form of a phrase (`"a b"`). When the form returns the reversed document too, the form matches the terms in any order, the class raises `cannot express` with what the
   server returned, and the row carries the probe. When it returns only `a b`, the phrase form runs and its answers are checked against the oracle like every other class.
 
-Durability (design 3.0 and 6.6): `arcadedb.txWalFlush` goes into `JAVA_OPTS` at the start of the container (0 at `bounded`, 1 at `strict`); a database keeps the value it was loaded under, so
+Durability (design 3.0 and 6.6): `arcadedb.txWalFlush` goes into `JAVA_OPTS` at the start of the server (0 at `bounded`, 1 at `strict`); a database keeps the value it was loaded under, so
   when the read-back (`SELECT FROM schema:database`) differs, the class is asked with `ALTER DATABASE`, the database is closed and opened, and the value is read back again.
 """
 
-import json
 import os
 import time
-import uuid
 
 import text_search_engines as te  # noqa: E402
 import memory_peak  # noqa: E402
 import text_search_data as data  # noqa: E402
-import table_engines as tl  # noqa: E402
+import table_engines  # noqa: E402,F401
 import arcadedb_server as tas  # noqa: E402
 
 bc = te.bc
@@ -95,8 +93,7 @@ class TextArcadeServer(te.ArcadeTextSql, te.TextMixin, tas.ArcadeServerEngine):
             return
         os.makedirs(run_dir, exist_ok=True)
         self.store_dir = run_dir
-        self.golden_vol = f"tl_adb_golden_{uuid.uuid4().hex[:8]}"
-        tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, self.golden_vol)
+        self.golden_vol = self.new_golden(run_dir, "tl_adb_golden")
         self._start(self.golden_vol)
         self.cx = self
         self.server_command(f"create database {TEXT_DB}")
@@ -108,13 +105,14 @@ class TextArcadeServer(te.ArcadeTextSql, te.TextMixin, tas.ArcadeServerEngine):
         if not self.fresh:
             return tas.ArcadeServerEngine.close(self)
         self.cx = None
-        self._stop_container()  # a graceful stop: the server closes the database
+        self._drop_sessions()
+        self.stop_server()  # a graceful stop: the server closes the database
         if self._loaded:
-            with open(os.path.join(self.store_dir, "store.json"), "w") as fh:
-                json.dump({"volume": self.golden_vol, "image": self.IMAGE}, fh)
+            self.save_store(self.store_dir, self.golden_vol, self.IMAGE)
             self._loaded = False
         elif self.golden_vol:
-            tl._sh("docker", "volume", "rm", "-f", self.golden_vol, check=False)
+            self.drop_golden(self.golden_vol)
+        self._give_back()
 
     def run_stats(self):
         return {**tas.ArcadeServerEngine.run_stats(self), **te.TextMixin.run_stats(self)}
@@ -157,25 +155,7 @@ class TextArcadeServer(te.ArcadeTextSql, te.TextMixin, tas.ArcadeServerEngine):
         self._loaded = True
 
     def apparent_bytes(self):
-        r = tl._sh(
-            "docker",
-            "run",
-            *tl.JOB_LABEL,
-            "--rm",
-            *tl.memory_flags(tl.HELPER_MEMORY),
-            "--user",
-            "root",
-            "--label",
-            tl.RUN_LABEL,
-            "--entrypoint",
-            "du",
-            "-v",
-            f"{self.golden_vol}:/d:ro",
-            tas.ab.image("jvm"),  # the same files, measured in the JVM image (the native image has a BusyBox `du` only)
-            "-sb",
-            "/d",
-        )
-        return int(r.stdout.split()[0])
+        return tas.arcadedb_process.apparent_bytes(self.golden_vol)
 
     def count(self):
         return int(self._rows("SELECT count(*) AS n FROM docs")[0]["n"])

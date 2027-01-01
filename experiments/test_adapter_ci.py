@@ -558,3 +558,15 @@ def test_the_text_search_job_builds_the_hybrid_store_before_it_qualifies():
         order = [steps.index(s) for s in (("load", args), ("load", [*args, "--vectors"]), ("qualify", args))]
         assert order == sorted(order)
         assert ("load", ["--config", cfg, "--dataset", "cohere", "--vectors"]) not in steps
+
+
+def test_asking_for_a_registry_again_does_not_lengthen_the_import_path():
+    ci.registry("key_value")
+    ci.registry("time_series")
+    once = sorted(sys.path)
+    for lane in ("key_value", "time_series", "key_value"):
+        ci.registry(lane)
+    assert sorted(sys.path) == once
+    assert sys.path[0] == os.path.join(ci.HERE, ci.LANES["key_value"]["dir"])  # the lane asked for is searched first
+    ci.registry("table")
+    assert sys.path.count(os.path.join(ci.HERE, "table_lanes")) == 1

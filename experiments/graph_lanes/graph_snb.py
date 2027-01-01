@@ -775,6 +775,12 @@ def humem_labels(text):
     return text.replace("(u:Organisation ", "(u:University ").replace("(comp:Organisation ", "(comp:Company ")
 
 
+def humem_why(text):
+    """Why a cell is a rewrite when only `humem_labels` changed its text, or None."""
+    if humem_labels(text) != text:
+        return "no node has two labels, so `Message` is written `Post|Comment` and `Organisation` as the label its side uses"
+
+
 def humem_tables(sql):
     """SQL written against LDBC's file names, over the tables of `CREATE REL TABLE`."""
     return re.sub(r"\b(" + "|".join(HUMEM_TABLE) + r")\b", lambda m: HUMEM_TABLE[m[1]], sql)
@@ -847,7 +853,7 @@ class SnbHumemDB(_Cypher):
     def rewrite_of(self, q):
         if q == "IC14":
             return own_text(self.PORT, q, "sql")[1]
-        return super().rewrite_of(q)
+        return super().rewrite_of(q) or humem_why(cypher_text(q, self.PORT)[0])
 
     def _paths(self, a, b):
         level, reply = statements(own_text(self.PORT, "IC14", "sql")[0])

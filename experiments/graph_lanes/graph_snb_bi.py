@@ -1017,7 +1017,10 @@ class BiHumemDB(Bi, humem.GraphHumemDB):
 
     def rewrite_of(self, q):
         form = self._sql_form(q)
-        return form[1] if form else cypher_text(q, self.PORT)[1]
+        if form:
+            return form[1]
+        text, why = cypher_text(q, self.PORT)
+        return why or snb.humem_why(text)
 
     def bi_rows(self, q, params):
         form = self._sql_form(q)

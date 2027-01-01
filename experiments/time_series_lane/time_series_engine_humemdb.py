@@ -104,6 +104,24 @@ class TsHumemDB(te.TsKeyedLayout, te.TsBase, th.HumemDBEngine):
 class TsHumemDBServer(humemdb_server.HumemDBServedSQL, TsHumemDB):
     """The same class against `humemdb serve` (humemdb_server.py): the load, the queries and the writes go over HTTP."""
 
+    def state_digests(self):
+        """As the embedded class's, by pages of the table's key: a whole table is more than one answer holds."""
+        out = {}
+        for m in self.schema.m:
+            d = data.TableDigest()
+            columns = self.schema.columns(m)
+            key = columns.index("hostname"), columns.index("time")
+            rows = self.fetch(f'SELECT * FROM {m} ORDER BY hostname, "time" LIMIT ?', (self.PAGE,))
+            while rows:
+                for row in rows:
+                    d.add(row)
+                rows = self.fetch(
+                    f'SELECT * FROM {m} WHERE (hostname, "time") > (?, ?) ORDER BY hostname, "time" LIMIT ?',
+                    (*(rows[-1][i] for i in key), self.PAGE),
+                )
+            out[m] = d.to_json()
+        return out
+
 
 te.ENGINES[TsHumemDB.name] = TsHumemDB
 te.ENGINES[TsHumemDBServer.name] = TsHumemDBServer

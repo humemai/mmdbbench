@@ -1681,6 +1681,7 @@ def test_the_second_registration_links_the_first_and_keeps_its_constants():
 DESIGN = open(os.path.join(HERE, "..", "docs", "next-design.md"), encoding="utf-8").read()
 DESIGN_NAME = {
     "humemdb": "HumemDB",
+    "humemdb_server": "HumemDB",
     "sqlite": "SQLite (also under sqlite-vec)",
     "duckdb": "DuckDB",
     "postgresql": "PostgreSQL (all variants)",
@@ -1766,6 +1767,7 @@ def test_every_engine_class_takes_its_words_from_its_row_of_6_6_and_the_shared_m
         "surrealdb": True,
         "surrealdb_embedded": True,
         "humemdb": True,
+        "humemdb_server": True,
     }
 
 

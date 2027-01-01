@@ -168,12 +168,12 @@ PARTS = ("record", "graph", "vector")
 
 
 def database_of(engine):
-    """The database behind a registry name of the roster: `arcadedb_server_native` -> `arcadedb`, `pgvector` -> `postgresql`."""
+    """The database behind a registry name of the roster: `arcadedb_server_native` -> `arcadedb`, `pgvector` -> `postgresql`, `humemdb_server` -> `humemdb`."""
     if engine in CROSS_MODEL:
         return engine
     if engine == "pgvector":
         return "postgresql"
-    for database in ("arcadedb", "surrealdb", "sqlite"):
+    for database in ("arcadedb", "surrealdb", "sqlite", "humemdb"):
         if engine.startswith(database):
             return database
     return engine

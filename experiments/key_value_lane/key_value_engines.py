@@ -1061,12 +1061,6 @@ class KVArcadeEmbedded(KVMixin, tl.Engine):
     def unavailable_reason(cls):
         import importlib.metadata as md
 
-        import table_driver
-
-        # A kit that keeps one environment for each ArcadeDB wheel names the interpreter of this engine (`MMDB_CHILD_PYTHON`). The wheel is then not in the
-        # environment that plans the pass, which must not drop the engine's cells; `check_loaded` asserts the build in the interpreter that opens it.
-        if table_driver.child_python({"backend": cls.name}) != sys.executable:
-            return None
         try:
             md.version(cls.DIST)
         except md.PackageNotFoundError:

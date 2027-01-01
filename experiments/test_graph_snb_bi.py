@@ -15,6 +15,7 @@ from types import SimpleNamespace
 
 import pytest
 
+import cell_budget
 import one_container
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -132,17 +133,22 @@ def test_mongodb_answers_as_the_reference(tmp_path):
         sqlite.close()
 
 
-def test_humemdb_answers_as_the_reference(tmp_path):
+@pytest.mark.parametrize("name", ["humemdb", "humemdb_server"])
+def test_humemdb_answers_as_the_reference(name, tmp_path, monkeypatch):
     """Every binding of every query, compared with the SQLite reference on a stand-in, and rows of BI16, BI17, and BI20, whose drawn answers are empty."""
     pytest.importorskip("sqlean")
     pytest.importorskip("humemdb")
+    # the server starts only inside a test's one container: the container and its budget check are stood in for, as in test_humemdb_server.py
+    monkeypatch.setattr(one_container, "inside", lambda: True)
+    monkeypatch.setattr(cell_budget, "scoped_pair", lambda pid: {"server": pid})
     sqlite = bi.ENGINES["sqlite"](cpus="0-1", mem_gb=2)
     root = str(tmp_path / "root")
     bi.generate(root, "smoke")
     sqlite.load(root, str(tmp_path / "sqlite"))
     sqlite.open(str(tmp_path / "sqlite"), str(tmp_path / "sqlite" / "run"), False)
-    eng = bi.ENGINES["humemdb"](cpus="0-1", mem_gb=2)
+    eng = bi.ENGINES[name](cpus="0-1", mem_gb=2)
     eng.load(root, str(tmp_path / "humemdb"))
+    assert getattr(eng, "server", None) is None  # the server of a load ends with it
     try:
         eng.open(str(tmp_path / "humemdb"), str(tmp_path / "run"), True)
         cases = [(q, p) for q, ps in bi.bindings(root).items() for p in ps]

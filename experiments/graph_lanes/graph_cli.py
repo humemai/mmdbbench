@@ -1014,6 +1014,7 @@ def installed(name):
     """Whether the engine can run here: its Python package, and docker for a served engine."""
     served = getattr(ENGINES.get(name), "klass", "") == "served"
     pkg = {
+        "humemdb_server": "humemdb",
         "neo4j": "neo4j",
         "arangodb": "arango",
         "ladybugdb": "ladybug",

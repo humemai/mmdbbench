@@ -788,7 +788,7 @@ class SnbHumemDB(_Cypher):
                 for chunk in sd.batched(sd.rows(data_dir, f)):
                     cx.executemany(f"INSERT INTO {f} VALUES ({', '.join('?' * (3 if prop else 2))})", chunk)
         memory_peak.stage("index")
-        cx.executescript(_humem_graph())
+        self.script(_humem_graph())
         for label, prop in INDEXED:
             for n in [label] if label in sd.NODES else [x for x, s in sd.SUPER.items() if s == label]:
                 cx.execute(f"CREATE INDEX ix_{n}_{prop} ON {n} ({prop})")
@@ -1343,7 +1343,7 @@ def register(mixin, classes):
     for c in classes:
         if not c.name.endswith("_nogav"):  # no view on an SNB root, so the second arm would be the first
             forms = {q: [mixin.QUERY_FORM] for q in IDS}
-            ENGINES[c.name] = type(f"Snb_{c.name}", (mixin, c), {"FORMS": forms})
+            ENGINES[c.name] = type(f"Snb_{c.name}", humem.suite_bases(mixin, c), {"FORMS": forms})
 
 
 for m_, c_ in _MIXINS:

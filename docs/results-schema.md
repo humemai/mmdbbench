@@ -56,6 +56,7 @@ The table lanes of the next run (`table_olap`, `table_oltp`; `experiments/table_
 | `cpu_window_client_s`, `cpu_window_server_s`, `cpu_window_s`, `cpu_window_wall_s`, `cores_used`, `cpu_ms_per_op`, `cpu_source` | CPU seconds summed over marked parts only. State scans, warm-up, and answer checks stay outside. Divide by the timed operations for `cpu_ms_per_op`. See [shared groups](#shared-cgroup-accounting) for a single total. With separate accounting, a missing, replaced, or decreasing server counter leaves only client seconds, wall time, and source. The client clock is the scope’s `cpu.stat` (`cgroup`, children included) for parts averaging at least 0.1 s or live children, otherwise `getrusage` (`rusage`) to resolve short calls between scheduler ticks. Key-value, lifecycle, and time series and text search ingest cells have no marked window. |
 | `cpu_nr_periods`, `cpu_nr_throttled`, `cpu_throttled_ms`, `cpu_cores_used_mean` | From 2026-12-24 (#975), over the same timed parts: the 10 ms periods of the CPU quota, how many of them held the cell back, and for how long, summed over the client scope and the server containers; and the mean number of cores that client and server used together, null when a server could not be read. Information only: no row is invalid for them. |
 | `foreign_cores_mean`, `temp_start_c`, `temp_max_c`, `throttle_ms`, `foreign_containers` | covariates of the host during the run |
+| `foreign_load` | calibration runs only: the foreign load that would have voided a timed run |
 
 ### Shared cgroup accounting
 

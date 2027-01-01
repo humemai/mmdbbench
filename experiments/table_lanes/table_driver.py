@@ -556,7 +556,8 @@ def judge(row, ctx):
     The child's own verdict comes first (#878): a row that says `valid: false` with a reason (the cache drop failed, say) is invalid for that reason, never
     stored as valid. A run with a wrong answer (or a failed consistency check) is a finished run with no figure, like one over its limit: the database's own
     fault, never noise, so no host reason voids it. In the timed pass it settles its cell as `wrong` (`sq.SETTLING_OUTCOMES`). In a calibration it is a finished
-    calibration: the memory it used is the peak, and the timed run decides the outcome."""
+    calibration: the memory it used is the peak, and the timed run decides the outcome.
+    Foreign load never voids a calibration run either: it is kept in the row's `foreign_load` (#794)."""
     if row.get("invalid_reason") == "no row":
         return "no row"
     if row.get("valid") is False:
@@ -568,10 +569,15 @@ def judge(row, ctx):
     if row.get("outcome") == "wrong":
         return None
     f = row.get("foreign_cores_mean")
+    load = None
     if f is not None and f > core.FOREIGN_CORES and not ctx.get("allow_foreign"):
-        return f"foreign CPU {f:.2f} cores"
-    if row.get("foreign_containers"):
-        return "foreign container"
+        load = f"foreign CPU {f:.2f} cores"
+    elif row.get("foreign_containers"):
+        load = "foreign container"
+    if load:
+        if row.get("mode") != "calibration":
+            return load
+        row["foreign_load"] = load  # a calibration run measures a memory peak: recorded, never a reason (#794)
     m = row.get("metrics") or {}
     if "ops_per_s" in m and m["ops_per_s"] is None:
         return "no ops_per_s"  # a non-positive wall: the run has no throughput, so the run-count rule must read the next valid run (#737)

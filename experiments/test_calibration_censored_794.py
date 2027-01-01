@@ -244,8 +244,8 @@ PATHS = {
     (False, "out of memory"): {FIRST: (None, None, "cap"), CAP: (CAP, "out of memory", "done")},
     (True, "crash"): {FIRST: (None, None, "repeat"), CAP: (None, None, "repeat")},
     (False, "crash"): {FIRST: (None, None, "repeat"), CAP: (None, None, "repeat")},
-    (True, "over cap, outside load"): {FIRST: (None, None, "repeat"), CAP: (None, None, "repeat")},
-    (False, "over cap, outside load"): {FIRST: (None, None, "repeat"), CAP: (None, None, "repeat")},
+    (True, "over cap, outside cause"): {FIRST: (None, None, "repeat"), CAP: (None, None, "repeat")},
+    (False, "over cap, outside cause"): {FIRST: (None, None, "repeat"), CAP: (None, None, "repeat")},
 }
 NEW = {  # added by the second review
     (True, "answered, server peak unread"): {FIRST: (None, None, "cap"), CAP: (CAP, None, "done")},
@@ -370,8 +370,8 @@ def _table_path(tmp_path, served, ending, limit, calibration=True, monkeypatch=N
     if ending == "crash":
         row.pop("outcome")
         row.update(invalid_reason="no row", error="child exit 1", valid=False)
-    if "outside load" in ending:
-        row["foreign_containers"] = 1
+    if "outside cause" in ending:
+        row.update(valid=False, invalid_reason="cache drop failed")  # foreign load no longer voids a calibration run
     rec = {"worker": 0, "extra": False, "need_mb": need(limit), "overlaps": [], "busy_fraction": 0.0}
     rec.update(window=lambda a, b: ([], 0.0), throttle_reason=None)
     proc = SimpleNamespace(run=SimpleNamespace(finish=lambda ctx: dict(row), limit_mb=need(limit)))
@@ -480,7 +480,7 @@ def _vector_path(tmp_path, monkeypatch, served, ending, limit, calibration=True)
     if ending == "crash":
         row, rc = None, 1
     if row is not None:
-        if "outside load" in ending:
+        if "outside cause" in ending:
             row["cpus_ok"] = False
         (tmp_path / f"rows{tag}.jsonl").write_text(json.dumps(row) + "\n")
     child = SimpleNamespace(exec_id="e1", timed_out=timed_out, stat_at=lambda t: None, temp0=40.0, temp_max=40.0)

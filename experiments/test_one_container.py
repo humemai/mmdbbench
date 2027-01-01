@@ -628,6 +628,7 @@ def test_every_lane_that_runs_mongodb_runs_it_in_the_one_container(cli):
 
 def test_mongod_gets_the_memory_defaults_of_a_server_under_the_tests_own_limit():
     """The values that `getParameter` gave for mongod 9.0.9 in a container with a cgroup namespace of its own, at these limits."""
+    import table_engines  # noqa: F401  (before `mongo_server`: its MongoDB class imports that module)
     import mongo_server
 
     for mib, sort_bytes, cpu_cache in (

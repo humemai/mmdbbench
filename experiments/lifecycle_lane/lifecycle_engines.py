@@ -1378,6 +1378,7 @@ class MongoLife(ServedLife):
         require_class(durability)
         if os.path.join(EXPERIMENTS, "table_lanes") not in sys.path:
             sys.path.insert(0, os.path.join(EXPERIMENTS, "table_lanes"))
+        import table_engines  # noqa: F401  (before `mongo_server`: its MongoDB class imports that module)
         import mongo_server
 
         server = mongo_server.MongoServer()

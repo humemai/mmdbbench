@@ -7,6 +7,7 @@ import subprocess
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DOCKERFILE = os.path.join(HERE, "Dockerfile.arcadedb")
+BASE_LABEL = "mmdb.arcadedb.base"  # the ID of the server image a derived image was built from
 _BUILDS = {}  # tag -> the ArcadeDB server image it is built from
 
 
@@ -28,13 +29,22 @@ def tag(server):
 
 
 def ensure(image, run=subprocess.run):
-    """Build `image` when it is a tag of `tag` and not on this host. Any other image is left alone."""
+    """Build `image` when it is a tag of `tag` and this host has none, or one built from another server image (an override by a tag that has moved). Any other
+    image is left alone."""
     server = _BUILDS.get(image)
-    if server is None or not run(["docker", "image", "inspect", image], capture_output=True).returncode:
+    if server is None:
+        return
+
+    def inspect(ref, field):
+        r = run(["docker", "image", "inspect", "-f", field, ref], capture_output=True, text=True)
+        return None if r.returncode else r.stdout.strip()
+
+    base = inspect(server, "{{.Id}}")
+    if base is not None and inspect(image, '{{index .Config.Labels "' + BASE_LABEL + '"}}') == base:
         return
     with open(DOCKERFILE) as fh:
         text = fh.read()
-    build = ["docker", "build", "-q", "-t", image, "--build-arg", f"SERVER={server}", "--build-arg"]
+    build = ["docker", "build", "-q", "-t", image, "--label", f"{BASE_LABEL}={base}", "--build-arg", f"SERVER={server}", "--build-arg"]
     r = run([*build, f"GLIBC={glibc_image()}", "-"], input=text, capture_output=True, text=True)
     if r.returncode:
         raise RuntimeError(f"the image {image} did not build: {r.stderr.strip()[-400:]}")

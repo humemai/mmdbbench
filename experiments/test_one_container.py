@@ -778,22 +778,36 @@ def test_the_arcadedb_child_is_launched_with_the_settings_of_the_server_containe
         arcadedb_process.launch_line(build, opts, "/w/a b", "/tmp/root")
 
 
-def test_the_arcadedb_image_is_built_only_where_it_is_missing():
+def test_the_arcadedb_image_follows_the_server_image_it_was_built_from():
     import arcadedb_image
 
     name, calls = arcadedb_image.tag("server@sha256:" + "1" * 64), []
+    ids = {"server@sha256:" + "1" * 64: "sha256:old"}
 
     def run(cmd, **kw):
         calls.append((cmd, kw.get("input")))
-        return subprocess.CompletedProcess(cmd, 1 if cmd[2] == "inspect" else 0, "", "")
+        if cmd[2] == "inspect":
+            out = ids.get(cmd[5])
+            return subprocess.CompletedProcess(cmd, 1 if out is None else 0, f"{out}\n", "")
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    def builds():
+        return [c for c in calls if c[0][1] == "build"]
 
     arcadedb_image.ensure("another:image", run)
     assert not calls
-    arcadedb_image.ensure(name, run)
-    build, text = calls[-1]
+    arcadedb_image.ensure(name, run)  # this host has none
+    build, text = builds()[-1]
     assert build[:5] == ["docker", "build", "-q", "-t", name] and build[-1] == "-"
+    assert f"{arcadedb_image.BASE_LABEL}=sha256:old" in build
     assert f"SERVER=server@sha256:{'1' * 64}" in build and f"GLIBC={table_engines.PG_IMAGE}" in build
     assert "FROM ${SERVER}" in text
+    ids[name] = "sha256:old"  # what the label of the built image says
+    arcadedb_image.ensure(name, run)
+    assert len(builds()) == 1
+    ids["server@sha256:" + "1" * 64] = "sha256:new"  # the tag moved
+    arcadedb_image.ensure(name, run)
+    assert len(builds()) == 2
     assert name != arcadedb_image.tag("server@sha256:" + "2" * 64)
 
 

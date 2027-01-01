@@ -29,6 +29,7 @@ import memory_peak  # noqa: E402
 import text_search_data as data  # noqa: E402
 import table_engines  # noqa: E402,F401
 import arcadedb_server as tas  # noqa: E402
+import arcadedb_process  # noqa: E402
 
 bc = te.bc
 TEXT_DB = "text"
@@ -59,6 +60,10 @@ class TextArcadeServer(te.ArcadeTextSql, te.TextMixin, tas.ArcadeServerEngine):
             None,
         )
         self.store_dir = None
+
+    @classmethod
+    def unavailable_reason(cls):  # `te.TextMixin`'s says nothing: a served build needs its image
+        return arcadedb_process.unavailable_reason(cls.IMAGE)
 
     # HTTP -------------------------------------------------------------
     def run(self, sql, params=None, language="sql"):

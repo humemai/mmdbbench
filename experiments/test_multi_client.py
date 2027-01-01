@@ -162,7 +162,7 @@ def test_matrix_matches_kit_deployments():
         ("vector", "vector", "qdrant"): "exact L2 search (synthetic), disjoint add, replace, delete",
         ("graph_snb", "SNB interactive", "humemdb"): "IC1-IC14 and IS1-IS7 (micro)",
         ("graph_snb", "SNB interactive", "ladybugdb"): "IC1-IC14 and IS1-IS7 (micro)",
-        ("graph_snb_bi", "SNB BI", "humemdb"): "BI1-BI20 except BI15, BI19, BI20 (micro)",
+        ("graph_snb_bi", "SNB BI", "humemdb"): "BI1-BI20 except BI15 (micro)",
         ("graph_snb_bi", "SNB BI", "ladybugdb"): "BI1-BI20 except BI15 (micro)",
         **{
             ("cross_model", "linked", backend): "CM01-CM04, CM11 and CM12 (smoke), linked CM06-CM10 (smoke)"

@@ -129,7 +129,7 @@ def positive_plan(source, root, backend):
         store = root / "reference"
         reference.load(str(source), str(store))
         reference.open(str(store), str(root / "verify"), False)
-        cases = bi.positive_bindings(reference, include_bi20=backend == "ladybugdb")
+        cases = bi.positive_bindings(reference, include_bi20=True)
         answers = {q: reference.sql(q, p) for q, p in cases.items()}
         for q, rows in answers.items():
             if not rows:
@@ -156,7 +156,7 @@ def trial(root, backend, clients, suite="interactive"):
         params, golden = positive_plan(source, root, backend)
         ids = list(params)
         forms = {q: engine.form(q) for q in ids}
-        excluded = ["BI20"] if backend == "humemdb" else []
+        excluded = []
         cell = "Nonempty BI controls: " + ", ".join(ids)
     elif lane is bi:
         params, golden = lane.draw_params(source, root)

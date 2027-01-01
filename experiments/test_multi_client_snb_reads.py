@@ -108,7 +108,7 @@ def test_bi_clients(backend, clients):
     pytest.importorskip("sqlean")
     pytest.importorskip("ladybug" if backend == "ladybugdb" else backend)
     (row,) = reads.pilot(clients, backend, "bi")
-    excluded = ["BI15", "BI19", "BI20"] if backend == "humemdb" else ["BI15"]
+    excluded = ["BI15"]
     ids = [f"BI{i}" for i in range(1, 21) if f"BI{i}" not in excluded]
     sql = {"BI1", "BI4", "BI13", "BI16"} if backend == "humemdb" else set()
     assert row["ok"] and row["lane"] == "graph_snb_bi", row
@@ -134,11 +134,9 @@ def test_nonempty_controls(backend, clients):
     pytest.importorskip("ladybug" if backend == "ladybugdb" else backend)
     (row,) = reads.pilot(clients, backend, "bi-positive")
     assert row["ok"] and row["suite"] == "bi-positive", row
-    expected = {"BI16": [2], "BI17": [1]}
-    if backend == "ladybugdb":
-        expected["BI20"] = [1]
+    expected = {"BI16": [2], "BI17": [1], "BI20": [1]}
     assert row["reference_rows"] == expected
-    assert row["excluded_queries"] == (["BI20"] if backend == "humemdb" else [])
+    assert row["excluded_queries"] == []
     assert row["planned"] == row["successful"] == clients * len(expected)
     assert row["reopened_verified"] and row["final_snapshots_verified"] == clients
     for client in range(clients):

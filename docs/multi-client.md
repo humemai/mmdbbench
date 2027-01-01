@@ -298,18 +298,18 @@ The examples assume a separate two-CPU quota. `MMDB_CELL_CORES` sets LadybugDB�
 
 ### SNB BI reads
 
-Each connection checks all three micro bindings per included query against SQLite. The pinned adapters cannot execute the graph procedure calls in `BI15` on either engine or in `BI19` and `BI20` on HumemDB. The pilot lists these requests in `excluded_queries` before counting attempts. A pass covers only the listed `forms`. Any failure within that set fails the check.
+Each connection checks all three micro bindings per included query against SQLite. `BI15` is left out on both engines: HumemDB writes its weights before it searches, and the LadybugDB adapter cannot execute its graph procedure call. The pilot lists these requests in `excluded_queries` before counting attempts. A pass covers only the listed `forms`. Any failure within that set fails the check.
 
 ```sh
 MMDB_CELL_CORES=2 uv run --no-project --with sqlean.py==3.55.0 --with humemdb==0.11.0 python -I experiments/multi_client_snb_reads.py --suite bi --backend humemdb --clients 1 2 4
 MMDB_CELL_CORES=2 uv run --no-project --with sqlean.py==3.55.0 --with ladybug==0.24.1 python -I experiments/multi_client_snb_reads.py --suite bi --backend ladybugdb --clients 1 2 4
 ```
 
-HumemDB runs `BI1`, `BI4`, `BI13`, and `BI16` in SQL. LadybugDB prepares weight relationships for `BI19` and `BI20` during load. Those extra relationships are outside the source snapshot check.
+HumemDB runs `BI1`, `BI4`, `BI13`, and `BI16` in SQL. Both prepare weight relationships for `BI19` and `BI20` during load. Those extra relationships are outside the source snapshot check.
 
-The `reference_rows` field gives the expected row count for each binding. On this fixture all answers are empty for `BI16`, `BI17`, and LadybugDB’s `BI20`. Those checks can catch unexpected rows but cannot detect missing rows.
+The `reference_rows` field gives the expected row count for each binding. On this fixture all answers are empty for `BI16`, `BI17`, and `BI20`. Those checks can catch unexpected rows but cannot detect missing rows.
 
-Run `--suite bi-positive` separately to check for missing rows. It reuses the graph fixture and picks a tag and day with matching messages for `BI16`, a tag with a match at zero delta for `BI17`, and a reachable employee for LadybugDB’s `BI20`. Setup fails if any selected reference answer is empty. These extra bindings stay outside the standard draw and its counts.
+Run `--suite bi-positive` separately to check for missing rows. It reuses the graph fixture and picks a tag and day with matching messages for `BI16`, a tag with a match at zero delta for `BI17`, and a reachable employee for `BI20`. Setup fails if any selected reference answer is empty. These extra bindings stay outside the standard draw and its counts.
 
 ```sh
 MMDB_CELL_CORES=2 uv run --no-project --with sqlean.py==3.55.0 --with humemdb==0.11.0 python -I experiments/multi_client_snb_reads.py --suite bi-positive --backend humemdb --clients 1 2 4

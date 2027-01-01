@@ -235,6 +235,21 @@ class CmMongo(ceff.EffortMixin, msc.MongoSearchServer, tl.Engine):
         self.run_vol = self.clone_store(store, run_dir)
         self._up(self.run_vol)
 
+    # several clients (#1065): each is a process with its own driver on the server in the test's container
+    def client_connect(self, writes):
+        import pymongo
+
+        self.cl = pymongo.MongoClient(
+            f"mongodb://{msc.USER}:{msc.PASSWORD}@127.0.0.1:{self.port}/?directConnection=true&authSource=admin",
+            retryReads=False,
+            retryWrites=False,
+        )
+        self.db = self.cl[DBNAME]
+        self._handles()
+
+    def client_close(self):
+        self.cl.close()
+
     # -- the class, read back
     def version(self):
         return f"mongodb {self.cl.server_info()['version']} + mongot {msc.mongot_version(self.cl)} image {self.IMAGE}"

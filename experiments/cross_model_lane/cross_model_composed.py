@@ -858,9 +858,23 @@ class CmComposedServed(CmComposed, neo4j_server.Neo4jServer):
         dst = os.path.join(run_dir, self.SQLITE)
         tl.pagecache.copyfile(os.path.join(store, self.SQLITE), dst)
         self.run_vol = self.clone_store(store, run_dir)  # out of the page cache before the servers start on it (T6)
+        self.path = dst
         self.rec = Records(dst, self.sync_pragma())
         self._start(self.run_vol)
         self._wire()
+
+    # several clients (#1065): each is a process with its own connection to all three stores
+    def client_connect(self, writes):
+        self.clock = Clock()
+        self.rec = Records(self.path, self.sync_pragma())
+        self.graph = Neo4jGraph("127.0.0.1", neo4j_server.PORT)
+        self.vec = QdrantVectors("127.0.0.1", 6333, 6334)
+        self._wire()
+
+    def client_close(self):
+        self.graph.driver.close()
+        self.rec.close()
+        self.vec.qc.close()
 
     def close(self, keep=False):
         """`keep`: a clean stop of both servers, for the data of a load."""

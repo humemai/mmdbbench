@@ -33,6 +33,7 @@ for p_ in (HERE, TL):
         sys.path.insert(0, p_)
 
 import cross_model_cells as cc  # noqa: E402
+import client_runner  # noqa: E402  (experiments/, on the path since the import above)
 import cross_model_data as data  # noqa: E402
 import cross_model_effort as ceff  # noqa: E402
 import cross_model_engines as ce  # noqa: E402
@@ -553,7 +554,7 @@ def _study_cells(a):
         for c in cc.cell_list([b], scale):
             if only and c["workload"] not in only:
                 continue
-            w = c["workload"]
+            w = client_runner.split(c["workload"])[0]  # a client count shares the form of its operation
             f = stub_form(ENGINES[b], w) if getattr(ENGINES[b], "STUB", False) else forms.get(w, {})
             out.append((c, f))
     return out
@@ -675,7 +676,15 @@ def outcome_table(rows, backends):
     for r in rows:
         if r.get("mode") in ("solo", "static") and r.get("role") in ("data", "static"):
             first.setdefault((r["workload"], r["durability_class"], r["backend"]), r)
-    cells = sorted({(w, d) for w, d, _ in first}, key=lambda x: (cc.OPS.index(x[0]), x[1]))
+    cells = sorted(
+        {(w, d) for w, d, _ in first},
+        key=lambda x: (
+            cc.OPS.index(client_runner.split(x[0])[0]),
+            client_runner.counted(x[0]),
+            client_runner.split(x[0])[1],
+            x[1],
+        ),
+    )
     lines = ["| cell | class | " + " | ".join(backends) + " |", "|---|---|" + "---|" * len(backends)]
     for w, d in cells:
         cols = []
@@ -708,6 +717,7 @@ def cmd_smoke(a):
     if missing:
         print(missing)
         return 1
+    os.environ.setdefault(client_runner.RUN_ENV, "1")  # a smoke checks the client cells, it does not time them
     work = os.path.abspath(a.work)
     shutil.rmtree(work, ignore_errors=True)
     os.makedirs(work)

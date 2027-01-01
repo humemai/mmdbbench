@@ -124,7 +124,8 @@ def cell_list(backends, scale):
     out = []
     for b in backends:
         for w in READS:
-            out.append({"backend": b, "lane": LANE_READ, "scale": scale, "workload": w, "durability_class": "-"})
+            one = {"backend": b, "lane": LANE_READ, "scale": scale, "workload": w, "durability_class": "-"}
+            out += [one] + [{**one, "workload": client_runner.with_clients(w, n)} for n in client_runner.CLIENT_COUNTS]
         for w in WRITES:
             out.append(
                 {"backend": b, "lane": LANE_WRITE, "scale": scale, "workload": w, "durability_class": WRITE_CLASS}
@@ -368,6 +369,93 @@ def run_reads(eng, cell, method, params, grader, row, on_cap, cap_s=core.CAP_S, 
     return row
 
 
+class ReadSession:
+    """One client of a cross-model read: an engine object with its own connection."""
+
+    def __init__(self, eng, method):
+        self.eng, self.method = eng, method
+
+    def op(self, binding):
+        return call(self.eng, self.method, binding)
+
+    def start(self):
+        clock = getattr(self.eng, "clock", None)  # the composed stack: the glue of the warm-up is not counted
+        if clock is not None:
+            clock.total = clock.inside = 0.0
+
+    def stats(self):
+        clock = getattr(self.eng, "clock", None)
+        return {"total": clock.total, "inside": clock.inside} if clock is not None else None
+
+    def close(self):
+        self.eng.client_close()
+
+
+def process_client(backend, ctor, state, method, effort):
+    import cross_model_engines as ce  # by name: a class that `arcadedb_build.variant` makes cannot be pickled
+
+    eng = ce.ENGINES[backend](**ctor)
+    eng.__dict__.update(state)
+    eng.client_connect(False)
+    ceff.apply(eng, effort)  # a session setting belongs to the connection
+    return ReadSession(eng, method)
+
+
+def thread_client(engine, method):
+    return ReadSession(engine.client_thread_copy(), method)
+
+
+def run_read_clients(eng, cell, method, params, grader, row, effort):
+    """A read with several clients at the same time. The bindings are dealt to the clients in turn, each client goes round its part for the run time, and every
+    distinct answer is graded after the clock, with the recall floor of the one-client cell."""
+    op, clients = client_runner.split(cell["workload"])
+    binds = params[op]
+    mode = eng.client_mode(False)
+    if mode == "threads":
+        opener = (thread_client, {"engine": eng, "method": method})
+    else:
+        ctor = {"cpus": eng.cpus, "mem_gb": eng.mem_gb, "durability": eng.durability}
+        state = client_runner.picklable_state(eng)
+        opener = (
+            process_client,
+            {"backend": eng.name, "ctor": ctor, "state": state, "method": method, "effort": effort},
+        )
+    client_runner.announce(row, clients, mode)
+    many = client_runner.run_reads(opener, binds, mode, clients)
+    if many[
+        "client_stats"
+    ]:  # the row's glue fields are read from the cell's clock (`run_stats`): give it the clients' sums
+        eng.clock.total = sum(s["total"] for s in many["client_stats"])
+        eng.clock.inside = sum(s["inside"] for s in many["client_stats"])
+    notes, passes, checked, worst_recall = [], [], set(), 1.0
+    for answers in (many["warm_answers"], many["answers"]):  # the warm-up is one pass, the window another
+        got = {}
+        for i, r in answers:
+            ok, recall, note = grader.read(op, i, r)
+            got.setdefault(i, []).append(recall)
+            worst_recall = min(worst_recall, recall)
+            if not ok:
+                notes.append(note)
+        # a binding with several distinct answers counts once per pass, with their mean
+        passes.append([math.fsum(got[i]) / len(got[i]) for i in sorted(got)])
+        checked.update(got)
+    ok_recall, mean_recall, _, recall_note = ceff.judge_passes(passes)
+    if not ok_recall:
+        notes.append(recall_note)
+    row.update(
+        {
+            "bindings": len(binds),
+            "bindings_checked": len(checked),  # a slow operation may not reach every binding inside the window
+            "warm_ops": many["warm_ops"],
+            "recall_k": data.op_k(op),
+            "recall10": mean_recall,
+            "recall10_min": worst_recall,
+            **client_runner.row_fields(many, mode, eng.klass == "in-process", not notes, "; ".join(notes[:3])[:400]),
+        }
+    )
+    return row
+
+
 def run_writes(eng, cell, method, params, grader, row, on_cap, cap_s=core.CAP_S):
     """Every binding once, each in its own transaction (a write changes the state: no repeat), then the post-state check. Counts of committed, rolled back and error."""
     op = cell["workload"]
@@ -437,7 +525,7 @@ def run_writes(eng, cell, method, params, grader, row, on_cap, cap_s=core.CAP_S)
 def execute(cell, eng, store, run_dir, forms, params, grader, claim_cpus, emit):
     """Run one cell once; `emit(row, hard)` receives the finished row (also from the watchdog with an over-cap row)."""
     emit = hostjob.emit_with_cell_fields(emit, None)  # the cell's cores and CPU quota on every row (mmdbbench#754)
-    op = cell["workload"]
+    op = client_runner.split(cell["workload"])[0]  # a client count shares the form and the bindings of its operation
     if cell["durability_class"] != bc.NO_CLASS and cell["durability_class"] != eng.durability:
         raise ValueError(
             f"the cell {core.cell_id(cell)} is in the class {cell['durability_class']!r} and its engine was opened in {eng.durability!r}"
@@ -493,7 +581,10 @@ def execute(cell, eng, store, run_dir, forms, params, grader, claim_cpus, emit):
         if f.get("effort") is not None:  # the effort `qualify` chose, set and read back before the timed passes
             got = ceff.apply(eng, f["effort"])
             row["effort"] = {**f["effort"], "readback_at_run": got}
-        (run_writes if is_write(cell) else run_reads)(eng, cell, f["method"], params, grader, row, on_cap)
+        if client_runner.counted(cell["workload"]):
+            run_read_clients(eng, cell, f["method"], params, grader, row, f.get("effort"))
+        else:
+            (run_writes if is_write(cell) else run_reads)(eng, cell, f["method"], params, grader, row, on_cap)
         row["outcome"] = f["outcome"] if row["answer_ok"] else "wrong"
 
     return tcells.run_limited(cell, eng, store, run_dir, claim_cpus, emit, is_write(cell), body, harness=HARNESS)

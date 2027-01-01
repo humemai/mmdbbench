@@ -771,12 +771,12 @@ def single_client_pass(tmp_path):
         path = root / folder / "work" / "verdicts.json"
         verdict = json.loads(path.read_text())
         for cid in list(verdict["cells"]):
-            if any(lane in cid for lane in ("/graph_", "/time_series", "/table_olap/")) and rp.client_runner.counted(
-                cid.split("@")[0]
-            ):
+            if any(
+                lane in cid for lane in ("/graph_", "/time_series", "/table_olap/", "/cross_model_read/")
+            ) and rp.client_runner.counted(cid.split("@")[0]):
                 del verdict["cells"][
                     cid
-                ]  # 26.12.1 ran no graph, time-series, or TPC-H cell with a client count (#1065)
+                ]  # 26.12.1 ran no graph, time-series, cross-model, or TPC-H cell with a client count (#1065)
             elif rp.client_runner.split(cid.split("@")[0])[1] > 1:
                 excluded.add(cid)
                 verdict["cells"][cid] = {"outcome": "not run", "n_valid": 0, "short": True}

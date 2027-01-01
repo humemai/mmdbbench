@@ -28,7 +28,6 @@ import table_engines as tl  # noqa: E402
 import hostjob  # noqa: E402  (after `table_engines`, which puts experiments/ on the path)
 import one_container  # noqa: E402
 import cell_budget  # noqa: E402
-import vendor_memory  # noqa: E402
 
 LABEL = tl.LABEL  # the label the driver recognizes as the study's own (`table_driver.foreign_containers`); another one makes the container foreign to a mixed pass
 RUN_LABEL_KEY = "mmdb.lifecycle.run"
@@ -95,9 +94,6 @@ class ServedContainer:
             raise DockerError(f"docker {' '.join(args[:2])} failed: {(r.stderr or r.stdout).strip()[:300]}")
         return r
 
-    def memory_floor_mb(self):
-        return self.spec.get("memory_floor_mb")
-
     def run_args(self):
         sp = self.spec
         args = [
@@ -120,8 +116,7 @@ class ServedContainer:
         if self.cpus:
             args += hostjob.container_cpu_flags(self.cpus)
         if self.mem_gb:
-            limit = vendor_memory.container_memory(self, tl.docker_memory(self.mem_gb), int(self.mem_gb * 1024))
-            args += tl.memory_flags(limit)
+            args += tl.memory_flags(tl.docker_memory(self.mem_gb))
         if sp.get("host_user"):
             args += ["--user", f"{os.getuid()}:{os.getgid()}", "-v", "/etc/passwd:/etc/passwd:ro"]
         args += list(sp.get("extra", ()))

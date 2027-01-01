@@ -50,6 +50,8 @@ import arcadedb_build as ab  # noqa: E402
 import arcadedb_embedded as arc  # noqa: E402  (after `table_engines`, which puts experiments/ on the path)
 import time_limits  # noqa: E402
 import elastic_server  # noqa: E402
+import neo4j_server  # noqa: E402
+import surreal_server  # noqa: E402
 import client_runner  # noqa: E402
 import table_engine_surrealdb as ts  # noqa: E402
 import graph_engine_bolt as gb  # noqa: E402
@@ -2164,7 +2166,7 @@ class TextArcadeDB(ArcadeTextSql, TextMixin, arc.ArcadeEngine):
 # ---------------------------------------------------------------- Neo4j
 
 
-class TextNeo4j(TextMixin, tl.Engine):
+class TextNeo4j(TextMixin, neo4j_server.Neo4jServer, tl.Engine):
     """Neo4j (served): the pinned 2026.11.0 community image of the graph lanes, the vendor's Python driver over Bolt, one node label `Doc` (`docid`, `share`, and the text properties), a
     Lucene fulltext index (`CREATE FULLTEXT INDEX ... FOR (d:Doc) ON EACH [...]`, `fulltext.eventually_consistent` false so a committed write is in the index at commit), searched with the
     procedure `db.index.fulltext.queryNodes` (a Lucene query string built from the binding: `a b` for OR, `+a +b` for AND, `"a b"` for a phrase, `abc*` for a prefix) and ranked by its score
@@ -2183,8 +2185,6 @@ class TextNeo4j(TextMixin, tl.Engine):
     DESIGN_ROW = "neo4j"
     DOC = "https://neo4j.com/docs/cypher-manual/current/indexes/semantic-indexes/full-text-indexes/"
     IMAGE = gb.NEO4J_IMAGE
-    DATA_DIR = "/data"
-    BOLT_PORT = 7687
     AUTH = ("neo4j", gb.NEO4J_PASSWORD)
     EF = 100
     ANALYZER = {
@@ -2203,31 +2203,22 @@ class TextNeo4j(TextMixin, tl.Engine):
         },
     }
     memory = gb.GraphNeo4j.memory
-    container_args = gb.GraphNeo4j.container_args
-    memory_floor_mb = (
-        gb.GraphNeo4j.memory_floor_mb
-    )  # the container is never under the floor of the memory settings (vendor_memory.container_memory)
+    server_env = gb.GraphNeo4j.server_env
+    memory_floor_mb = gb.GraphNeo4j.memory_floor_mb  # the container is never under the floor of the memory settings
     server_version = gb.GraphNeo4j.server_version
-    _start = gb.GraphBolt._start
-    _stop = gb.GraphBolt._stop
 
     def __init__(self, cpus="0-5", mem_gb=6, durability=bc.DEFAULT_CLASS, config="aligned", dataset="nq"):
         super().__init__(cpus, mem_gb, durability)
         self.config, self.dataset, self.store_dir, self._loaded = config, dataset, None, False
-        self.cname = self.volume = self.driver = None
-        self.own_volume = False
+        self.golden_vol = self.run_vol = self.driver = None
         self._vec_dim = None
 
     @classmethod
     def unavailable_reason(cls):
-        return None if importlib.util.find_spec("neo4j") else "the `neo4j` driver is not installed"
-
-    def server_flags(self):
-        return []
+        return neo4j_server.unavailable_reason(cls.IMAGE)
 
     def client_state(self):
-        port = int(gb._docker("port", self.cname, f"{self.BOLT_PORT}/tcp").stdout.split(":")[-1].strip())
-        return {**client_runner.picklable_state(self), "port": port}
+        return client_runner.picklable_state(self)
 
     def client_connect(self, writes):
         import neo4j
@@ -2254,52 +2245,23 @@ class TextNeo4j(TextMixin, tl.Engine):
         if self.fresh:
             os.makedirs(run_dir, exist_ok=True)
             self.store_dir = run_dir
-            self.volume = f"tx_neo4j_golden_{tl.uuid.uuid4().hex[:8]}"
-            gb._docker("volume", "create", "--label", tl.LABEL, "--label", tl.RUN_LABEL, self.volume)
-            self.own_volume = True
-            self._start(self.volume)
+            self.golden_vol = self.new_golden(run_dir, "tx_neo4j_golden")
+            self.start_server(self.golden_vol, self.server_env())
             return
-        golden = open(os.path.join(store, "volume.txt")).read().strip()
-        self.volume = f"tx_neo4j_run_{tl.uuid.uuid4().hex[:10]}"
-        self.own_volume = True
-        gb._docker("volume", "create", "--label", tl.LABEL, "--label", tl.RUN_LABEL, self.volume)
-        gb._docker(
-            "run",
-            *tl.JOB_LABEL,
-            "--rm",
-            *tl.memory_flags(tl.docker_memory(self.mem_gb)),
-            "--user",
-            "0",
-            "--entrypoint",
-            "cp",
-            "-v",
-            f"{golden}:/from:ro",
-            "-v",
-            f"{self.volume}:/to",
-            self.IMAGE,
-            "-a",
-            "/from/.",
-            "/to/",
-        )
-        tl.pagecache.DROPS.evict_volume(
-            "run volume", self.volume
-        )  # T6: the copy leaves the cache before the server starts on it
-        self._start(self.volume)
+        self.run_vol = self.clone_store(
+            store, run_dir
+        )  # a copy, out of the page cache before the server starts on it (T6)
+        self.start_server(self.run_vol, self.server_env())
 
     def close(self):
-        if self.fresh and self._loaded and self.driver is not None:
-            self._stop(clean=True)
-            with open(os.path.join(self.store_dir, "store.json"), "w") as fh:
-                json.dump({"volume": self.volume, "image": self.IMAGE}, fh)
-            with open(os.path.join(self.store_dir, "volume.txt"), "w") as fh:
-                fh.write(self.volume)
-            self._loaded = self.own_volume = False  # the loaded volume is the store: a run copies it
-            self.volume = None
-            return
-        self._stop(clean=False)
-        if self.volume and self.own_volume:
-            gb._docker("volume", "rm", "-f", self.volume, check=False)
-        self.volume = None
+        try:
+            if self.fresh and self._loaded and self.driver is not None:
+                self.stop_server()
+                self.save_store(self.store_dir, self.golden_vol, self.IMAGE)
+                self._loaded = False
+        finally:
+            self.close_driver()
+            self.close_server()
 
     def run_stats(self):
         return {**TextMixin.run_stats(self), **self.settings()}
@@ -2366,23 +2328,7 @@ class TextNeo4j(TextMixin, tl.Engine):
         self._loaded = True
 
     def apparent_bytes(self):
-        r = tl._sh(
-            "docker",
-            "run",
-            *tl.JOB_LABEL,
-            "--rm",
-            *tl.memory_flags(tl.HELPER_MEMORY),
-            "--label",
-            tl.RUN_LABEL,
-            "--entrypoint",
-            "du",
-            "-v",
-            f"{self.volume}:/d:ro",
-            tl.PG_IMAGE,
-            "-sb",
-            "/d",
-        )
-        return int(r.stdout.split()[0])
+        return surreal_server.apparent_bytes(self.run_vol or self.golden_vol)
 
     def count(self):
         return int(self._run("MATCH (d:Doc) RETURN count(d) AS n")[0]["n"])

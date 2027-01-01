@@ -1590,7 +1590,7 @@ class HumemDBServer(HumemDB, ServedEngine):
     def set_breadth(self, value):
         if value != self.ef:
             self.ef = int(value)
-            self.close()
+            self._stop_server()  # checked: a server that had to be killed ends the cell, never a run after its recovery
             self.open(existing=True)
 
     def durability_fields(self):

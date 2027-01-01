@@ -292,7 +292,8 @@ def test_the_vector_arm_answers_as_the_embedded_arm_does(in_container, tmp_path,
 
     def run(arm, scope):
         monkeypatch.setenv("VECLANE_SERVER_DIR", str(tmp_path / f"server-{scope}"))
-        eng = scoped.engine_class(arm, scope)(engines.Config(8, "l2", 2, workdir=str(tmp_path / f"{arm}-{scope}")))
+        metric = "cosine" if scope else "l2"  # the search within a scope ranks by cosine, and only such an index answers it
+        eng = scoped.engine_class(arm, scope)(engines.Config(8, metric, 2, workdir=str(tmp_path / f"{arm}-{scope}")))
         eng.open()
         try:
             eng.load(base)
@@ -301,14 +302,19 @@ def test_the_vector_arm_answers_as_the_embedded_arm_does(in_container, tmp_path,
                 eng.restart_cold()
             row = {}
             cell.note_server(row, eng)
-            eng.set_breadth(40)
+            first = dict(row)
+            cell.set_breadth(row, eng, 40)
             if eng.in_test_container:  # the search list started another server, and the row names that one
-                assert row["scoped_server"] != eng.member == {"pid": eng.server.server.pid}
-                cell.note_server(row, eng)
-                assert row["scoped_server"] == eng.member
+                assert row["scoped_server"] == {"pid": eng.server.server.pid} != first["scoped_server"]
             if scope:
                 eng.cond = int(eng.values(len(base))[0])
             found = [eng.search(q, 10) for q in queries]
+            if scope:
+                plan = eng.cx.execute(
+                    "EXPLAIN QUERY PLAN SELECT id FROM vec WHERE tenant = ? ORDER BY vector_distance(embedding, ?, 'cosine') LIMIT 10",
+                    (eng.cond, queries[0].tobytes()),
+                ).fetchall()
+                assert any("humemdb_vector_search" in step[3] for step in plan), plan  # the vector index answers
             after = None
             if not scope:  # the writes between searches are of the unfiltered cell
                 writer = changes.FORMS[arm](eng)

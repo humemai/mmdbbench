@@ -568,3 +568,5 @@ def test_asking_for_a_registry_again_does_not_lengthen_the_import_path():
         ci.registry(lane)
     assert sorted(sys.path) == once
     assert sys.path[0] == os.path.join(ci.HERE, ci.LANES["key_value"]["dir"])  # the lane asked for is searched first
+    ci.registry("table")
+    assert sys.path.count(os.path.join(ci.HERE, "table_lanes")) == 1

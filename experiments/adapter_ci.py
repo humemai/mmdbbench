@@ -285,7 +285,8 @@ def lane_paths(lane):
 def registry(lane):
     cfg = LANES[lane]
     # first on the path, and once: every entry is searched again at each import, also by the processes a caller spawns, which inherit the path (#1328)
-    front = [os.path.join(HERE, cfg["dir"]), os.path.join(HERE, "table_lanes")]
+    # a dict keeps one of each: the table lane names its folder twice
+    front = list(dict.fromkeys(os.path.join(HERE, d) for d in (cfg["dir"], "table_lanes")))
     sys.path[:] = front + [p for p in sys.path if p not in front]
     return dict(__import__(cfg["registry"]).ENGINES)
 

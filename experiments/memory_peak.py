@@ -186,16 +186,15 @@ def java_oom_count():
 
 
 def container_java_oom(name, run=None):
-    """True when the log of the container `name` says that its Java heap ran out; False when it is gone or unreadable. Only the end of the log is read, within a
-    limit of time: the watchdog asks this before it stops a run."""
+    """True when a child server's log in the running container `name` says that its Java heap ran out; False when the container is gone or unreadable. The log is
+    a file of the container's own /tmp (`watch_java_log`), not its output, so it is read inside, within a limit of time: the watchdog asks this before it stops a
+    run."""
+    script = f'for f in $(cat /tmp/java-server-logs-*); do grep -qF {JAVA_OOM.decode()} "$f" && exit 0; done; exit 1'
     try:
-        p = (run or subprocess.run)(
-            ["docker", "logs", "--tail", "20000", name], capture_output=True, text=True, errors="replace", timeout=10
-        )
+        p = (run or subprocess.run)(["docker", "exec", name, "sh", "-c", script], capture_output=True, text=True, timeout=10)
     except (OSError, subprocess.SubprocessError):
         return False
-    marker = JAVA_OOM.decode()
-    return p.returncode == 0 and (marker in (p.stdout or "") or marker in (p.stderr or ""))
+    return p.returncode == 0
 
 
 def container_oom_killed(name, run=None):

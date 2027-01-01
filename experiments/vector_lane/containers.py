@@ -127,7 +127,7 @@ def sweep_dead_owners(run=subprocess.run, alive=owner_alive):
 
 
 def oomed(name, run=subprocess.run):
-    """True when the container `name` ran out of memory: killed for it (`State.OOMKilled`), or its log says its Java heap ran out (#1296)."""
+    """True when the container `name` ran out of memory: killed for it (`State.OOMKilled`), or its server's log says its Java heap ran out (#1296)."""
     if _docker(run, "inspect", "-f", "{{.State.OOMKilled}}", name)[1].strip() == "true":
         return True
     return memory_peak.container_java_oom(name, run)

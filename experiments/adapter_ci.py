@@ -629,9 +629,10 @@ def summary_md(lane, backend, forms, caps, problems, declared, seconds):
     return "\n".join(lines) + "\n"
 
 
-def uv_vector(deps, args):
-    """One `python -m vector_lane` command of the vector kit, isolated (`-I`): the experiments folder is put on the path by the command itself."""
-    cmd = ["uv", "run", "--no-project"]
+def uv_vector(deps, args, served=False):
+    """One `python -m vector_lane` command of the vector kit, isolated (`-I`): the experiments folder is put on the path by the command itself.
+    `served`: the interpreter runs inside the database's image too, which the system's cannot (`one_container.python_paths`)."""
+    cmd = ["uv", "run", "--no-project", *(["--managed-python"] if served else [])]
     for d in deps:
         cmd += ["--with", d]
     cmd += [
@@ -724,6 +725,7 @@ def run_vector_job(arms, work, expected, cpus, mem_gb):
                     "--datasets",
                     *dsets,
                 ],
+                served=bool(VECTOR_ARMS[arm]["image"]),
             )
             path = os.path.join(out, "smoke_rows.jsonl")
             rows = [json.loads(x) for x in open(path) if x.strip()] if os.path.exists(path) else []

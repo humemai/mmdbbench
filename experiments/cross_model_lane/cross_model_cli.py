@@ -717,6 +717,7 @@ def cmd_smoke(a):
     if missing:
         print(missing)
         return 1
+    os.environ.setdefault(client_runner.RUN_ENV, "1")  # a smoke checks the client cells, it does not time them
     work = os.path.abspath(a.work)
     shutil.rmtree(work, ignore_errors=True)
     os.makedirs(work)

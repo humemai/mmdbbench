@@ -427,18 +427,19 @@ def run_read_clients(eng, cell, method, params, grader, row, effort):
     ]:  # the row's glue fields are read from the cell's clock (`run_stats`): give it the clients' sums
         eng.clock.total = sum(s["total"] for s in many["client_stats"])
         eng.clock.inside = sum(s["inside"] for s in many["client_stats"])
-    notes, passes, checked = [], [], set()
+    notes, passes, checked, worst_recall = [], [], set(), 1.0
     for answers in (many["warm_answers"], many["answers"]):  # the warm-up is one pass, the window another
         got = {}
         for i, r in answers:
             ok, recall, note = grader.read(op, i, r)
             got.setdefault(i, []).append(recall)
+            worst_recall = min(worst_recall, recall)
             if not ok:
                 notes.append(note)
         # a binding with several distinct answers counts once per pass, with their mean
         passes.append([math.fsum(got[i]) / len(got[i]) for i in sorted(got)])
         checked.update(got)
-    ok_recall, mean_recall, worst_recall, recall_note = ceff.judge_passes(passes)
+    ok_recall, mean_recall, _, recall_note = ceff.judge_passes(passes)
     if not ok_recall:
         notes.append(recall_note)
     row.update(

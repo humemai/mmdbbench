@@ -500,6 +500,7 @@ def test_clients_are_graded_on_the_mean_of_a_binding_and_the_glue_is_theirs(prep
     row = {}
     cc.run_read_clients(stub, {"workload": "CM01.2clients"}, "cm01", p2, g2, row, None)
     assert row["answer_ok"] and abs(row["recall10"] - 0.95) < 1e-9  # the minimum of each binding would give 0.9
+    assert abs(row["recall10_min"] - 0.9) < 1e-9  # the worst single answer
     assert (stub.clock.total, stub.clock.inside) == (4.0, 2.5)
 
 

@@ -11,6 +11,7 @@ import os
 import stat
 import subprocess
 import sys
+import tempfile
 import time
 
 import pytest
@@ -743,6 +744,7 @@ def test_qdrant_settings_are_set_explicitly_read_back_and_the_same_in_both_class
 
     started = {}
     monkeypatch.setattr(one_container, "inside", lambda: True)
+    monkeypatch.setattr(tempfile, "gettempdir", lambda: str(tmp_path))  # the server's log
     monkeypatch.setattr(subprocess, "Popen", lambda argv, **kw: started.update(kw, argv=argv))
     launch(str(tmp_path))
     assert port == 6333 and started["argv"] == ["/qdrant/qdrant"] and started["cwd"] == "/qdrant"

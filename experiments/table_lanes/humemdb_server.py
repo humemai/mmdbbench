@@ -17,7 +17,6 @@ import tempfile
 import time
 
 import cell_budget
-import mongo_server
 import one_container
 import table_engines as tl
 import time_limits
@@ -74,6 +73,8 @@ class HumemDBServed(tl.ChildServer):
         """Start `humemdb serve` on the file `path`, on a free port, and wait until it says where it listens."""
         if not one_container.inside():
             raise RuntimeError("a HumemDB server of this lane starts inside the test's one container (`one_container`)")
+        import mongo_server  # not at the top: it imports `table_engines`, which imports it back
+
         self.token = secrets.token_hex(16)
         handle, self.server_log = tempfile.mkstemp(prefix="humemdb-serve-", suffix=".log")  # the container's own /tmp
         os.close(handle)

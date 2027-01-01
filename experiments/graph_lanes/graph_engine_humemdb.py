@@ -75,12 +75,12 @@ class GraphHumemDB(writes.CypherWrites, graph_base.GraphBase, th.HumemDBEngine):
         t0 = time.time()
         memory_peak.stage("data")
         self.script(SCHEMA)
-        cx.executemany("INSERT INTO Person(id, first_name, city) VALUES (?, ?, ?)", tables["person"])
-        cx.executemany("INSERT INTO Message(id) VALUES (?)", [(m,) for m, _ in tables["message"]])
-        cx.executemany("INSERT INTO Tag(id) VALUES (?)", [tuple(t) for t in tables["tag"]])
-        cx.executemany("INSERT INTO KNOWS(src, dst, since) VALUES (?, ?, ?)", tables["knows"])
-        cx.executemany("INSERT INTO HAS_CREATOR(src, dst) VALUES (?, ?)", [tuple(r) for r in tables["message"]])
-        cx.executemany("INSERT INTO HAS_TAG(src, dst) VALUES (?, ?)", [tuple(r) for r in tables["has_tag"]])
+        self.insert("INSERT INTO Person(id, first_name, city) VALUES (?, ?, ?)", tables["person"])
+        self.insert("INSERT INTO Message(id) VALUES (?)", [(m,) for m, _ in tables["message"]])
+        self.insert("INSERT INTO Tag(id) VALUES (?)", [tuple(t) for t in tables["tag"]])
+        self.insert("INSERT INTO KNOWS(src, dst, since) VALUES (?, ?, ?)", tables["knows"])
+        self.insert("INSERT INTO HAS_CREATOR(src, dst) VALUES (?, ?)", [tuple(r) for r in tables["message"]])
+        self.insert("INSERT INTO HAS_TAG(src, dst) VALUES (?, ?)", [tuple(r) for r in tables["has_tag"]])
         memory_peak.stage("finish")
         cx.execute("ANALYZE")
         cx.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchall()
@@ -100,6 +100,10 @@ class GraphHumemDB(writes.CypherWrites, graph_base.GraphBase, th.HumemDBEngine):
             "indexes": self.index_plan(),
             "graph_form": "cypher",
         }
+
+    def insert(self, sql, rows):
+        """One table of the load, as one transaction."""
+        self.cx.executemany(sql, rows)
 
     def script(self, text):
         """The statements of a schema text."""
@@ -140,6 +144,12 @@ class GraphHumemDB(writes.CypherWrites, graph_base.GraphBase, th.HumemDBEngine):
 class GraphHumemDBServer(humemdb_server.HumemDBServedSQL, GraphHumemDB):
     """The same class against `humemdb serve` (humemdb_server.py): the load, every statement and the transactions go over HTTP."""
 
+    def insert(self, sql, rows):
+        """The client sends one request for each `executemany`, so a table goes in parts, inside one transaction as in the embedded load."""
+        with self.cx.transaction():
+            for part in self.batches(rows, th.BATCH):
+                self.cx.executemany(sql, part)
+
     def script(self, text):
         """The server refuses `executescript`, and its message names `conn.batch`: the same statements, as one transaction."""
         self.cx.batch([{"sql": s} for s in text.split(";") if s.strip()])
@@ -149,7 +159,7 @@ def suite_bases(mixin, cls):
     """The bases of a suite's class (`graph_snb`, `graph_lsqb`, `graph_snb_bi`): its methods in front of the engine class. In front of the server class they go
     behind the server setup instead, so that the server's `load` is around the suite's and the server of a load ends with it."""
     if cls is GraphHumemDBServer:
-        embedded = type(f"{mixin.__name__}_{GraphHumemDB.name}", (mixin, GraphHumemDB), {"script": cls.script})
+        embedded = type(f"{mixin.__name__}_{GraphHumemDB.name}", (mixin, GraphHumemDB), {"script": cls.script, "insert": cls.insert})
         return humemdb_server.HumemDBServedSQL, embedded
     return mixin, cls
 

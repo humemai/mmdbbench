@@ -67,9 +67,13 @@ def test_the_server_ends_with_a_killed_worker(in_container, tmp_path):
     receive, send = ctx.Pipe(duplex=False)
     worker = ctx.Process(target=_start_and_wait, args=(str(tmp_path / "t.db"), send))
     worker.start()
-    server = receive.recv()
-    worker.kill()
-    worker.join()
+    send.close()  # a worker that ends before it sends closes the pipe, and `recv` raises
+    try:
+        assert receive.poll(humemdb_server.START_S), "the worker sent no server"
+        server = receive.recv()
+    finally:
+        worker.kill()
+        worker.join()
     deadline = time.time() + 10
     while _runs(server) and time.time() < deadline:
         time.sleep(0.05)

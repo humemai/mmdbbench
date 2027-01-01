@@ -49,7 +49,9 @@ def cell_list(backends, scale, tpcc_warehouses=0):
     for b in backends:
         for w in OLAP:
             one = {"backend": b, "lane": LANE_OLAP, "scale": scale, "workload": w, "durability_class": "-"}
-            cells += [one] + [{**one, "workload": client_runner.with_clients(w, n)} for n in client_runner.CLIENT_COUNTS]
+            cells += [one] + [
+                {**one, "workload": client_runner.with_clients(w, n)} for n in client_runner.CLIENT_COUNTS
+            ]
         for w in OLTP_READ:
             one = {"backend": b, "lane": LANE_OLTP, "scale": scale, "workload": w, "durability_class": "-"}
             cells += [{**one, "workload": client_runner.with_clients(w, n)} for n in client_runner.CLIENT_COUNTS]

@@ -1875,9 +1875,10 @@ def test_an_engine_with_no_relaxed_setting_is_flagged_stricter_and_has_one_cell(
     )
     assert not engines.DuckDBEngine.has_check_cell()
     cs = cells.cell_list(["duckdb"], "tpch_small")
-    assert {c["durability_class"] for c in cs if c["workload"].startswith("read_modify_write")} == {"bounded"} and len(
-        cs
-    ) == 22 * 4 + 5 + 3 * 2  # analytics (each query also with client counts), the other writes, and two workloads at 1, 2, and 4 clients
+    assert (
+        {c["durability_class"] for c in cs if c["workload"].startswith("read_modify_write")} == {"bounded"}
+        and len(cs) == 22 * 4 + 5 + 3 * 2
+    )  # analytics (each query also with client counts), the other writes, and two workloads at 1, 2, and 4 clients
 
 
 def test_a_class_that_cannot_be_reached_is_flagged_and_has_one_cell():

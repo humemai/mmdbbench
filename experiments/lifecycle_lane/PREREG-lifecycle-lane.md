@@ -297,3 +297,7 @@ The ArangoDB server runs in one container with the harness, with one memory and 
 For new runs, every vector index is built with 32-bit vectors and no codes, at most 32 links a vector on the bottom layer, and build effort 100, each passed explicitly, as in the vector tests ([the vector rules](../vector_lane/PREREG-vector-lane.md); the numbers are in `vector_lane/index_settings.py`). This replaces every default, 8-bit code, and "takes no search effort" rule above.
 
 Qdrant is the one database that builds a vector index in this test: `m` 16, `ef_construct` 100, `indexing_effort` medium, passed explicitly. These are the server's defaults at the pinned release, so the index does not change.
+
+## Amendment of 2027-01-01: the HumemDB server joins the roster (Refs #1102; added before any timed run of the next pass)
+
+`humemdb_server`, the HumemDB server, joins the roster of this lane (`small_pass.ROSTER`) right after HumemDB embedded, so the next pass runs it and shows it in a row of its own. It runs the cells of the embedded `humemdb` class; the maintenance operation is recorded as `cannot express`, because the server refuses `VACUUM`. The client and the server are in the test's one container with one memory and CPU budget. The cells are added before any timed row of theirs. The sealed kit `small-pass-20261227` keeps its registered engines and does not run it.

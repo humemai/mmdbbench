@@ -289,6 +289,8 @@ def matrix():
                     *ARCADE_TS_SERVER,
                     "elasticsearch",
                 )
+                # The HumemDB server has no pilot: its concurrent path is its lane's own client cells, which every lane but the lifecycle lane has.
+                own_cells = backend == "humemdb_server" and lane != "lifecycle"
                 checked = f"{reads}, {writes}" if time_series or vector or linked or lifecycle else "unverified"
                 if lane == "kv" and backend in (*PILOT, *CONTAINER_KV, *ARCADE_KV, *ARCADE_TS_SERVER):
                     checked = "read, disjoint update, hot row update"
@@ -313,7 +315,7 @@ def matrix():
                     "backend": backend,
                     "label": label,
                     "deployment": deployment(roster, cls),
-                    "adapter": "path present" if candidate else "missing",
+                    "adapter": "path present" if candidate or own_cells else "missing",
                     "concurrent_reads": reads,
                     "concurrent_writes": writes,
                     "missing_concurrent_path": missing,
@@ -347,7 +349,9 @@ def matrix():
                     else client_model(lane, cls)
                     if candidate
                     else "unverified",
-                    "restriction": restriction(lane, backend, candidate),
+                    "restriction": "no pilot here: the lane's own cells run it with 1, 2, and 4 clients"
+                    if own_cells
+                    else restriction(lane, backend, candidate),
                     "pilot": reads if read_pilot and not (vector or linked) else checked,
                 }
 

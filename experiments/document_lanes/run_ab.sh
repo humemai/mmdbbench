@@ -15,7 +15,7 @@ DL_DATA=${DL_DATA:?DL_DATA is the data root}
 DL_WORK=${DL_WORK:?DL_WORK is the study folder}
 DL_RUN=${DL_RUN:?DL_RUN is the run name, YY.MM}
 CPUS=${HUMEM_HOST_CPUS:-0-11}
-BACKENDS=${DL_BACKENDS:-arcadedb_embedded,arcadedb_server,arcadedb_server_native,arangodb,surrealdb_embedded,surrealdb,humemdb,sqlite,mongodb,postgresql}
+BACKENDS=${DL_BACKENDS:-arcadedb_embedded,arcadedb_server,arcadedb_server_native,arangodb,surrealdb_embedded,surrealdb,humemdb,humemdb_server,sqlite,mongodb,postgresql}
 REAL=${DL_REAL:-$BACKENDS}  # the databases that run are the ones that are loaded and qualified (humemai/mmdbbench#880)
 . "$HERE/../humemdb.env"  # HUMEMDB_VERSION
 cli() { uv run --no-project --python 3.12 --with "humemdb==$HUMEMDB_VERSION" --with duckdb==2.0.1 --with sqlean.py==3.55.0 --with arcadedb-jvm==26.12.1.post1 --with 'psycopg[binary]==3.3.11' --with python-arango==8.4.0 --with 'surrealdb[embedded]==3.0.0' --with pymongo==4.20.3 --with elasticsearch==9.6.2 python -I "$CLI" "$@"; }

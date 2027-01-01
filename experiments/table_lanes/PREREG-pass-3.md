@@ -219,3 +219,7 @@ The ArangoDB server runs in one container with the harness, with one memory and 
 Each query has one binding, the kit's validation parameters, so every client runs the same query again and again. Every distinct answer is checked against the same expected answer as the one-client cell. The form is the one `qualify` chose.
 
 A served database is reached by one process per client, each with its own connection. Embedded SurrealDB is open in one process, so its clients are threads. SQLite and embedded HumemDB take one process per client; so does DuckDB on a read-only file. `q15` creates and drops a view, so each client gives its view a name of its own, and DuckDB runs its clients as threads for that query. TPC-H's update sets (`tpch_rf1`, `tpch_rf2`) and the other table writes run with no client count yet.
+
+## Amendment of 2027-01-01: the HumemDB server joins the roster (Refs #1102; added before any timed run of the next pass)
+
+`humemdb_server`, the HumemDB server, joins the roster of this lane (`small_pass.ROSTER`) right after HumemDB embedded, so the next pass runs it and shows it in a row of its own. It runs the cells of the embedded `humemdb` class, those with 1, 2, and 4 clients included. The client and the server are in the test's one container with one memory and CPU budget. The cells are added before any timed row of theirs. The sealed kit `small-pass-20261227` keeps its registered engines and does not run it.

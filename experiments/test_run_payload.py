@@ -710,7 +710,7 @@ def test_the_cells_are_the_ones_the_kit_runs():
     }
     assert set(of_kit) == set(rp.KITS)
     for kit, prefix in of_kit.items():
-        ran = {c["backend"] for c in rp.registered_cells(kit).values()}
+        ran = {c["backend"] for c in rp.registered_cells(kit).values()} - {"humemdb_server"}  # joined after the kit was sealed
         assert ran == set(listed[f"{prefix}_BACKENDS"].split(",")), kit
     assert f"TPCC_WAREHOUSES={rp.TPCC_WAREHOUSES}\n" in text
 
@@ -892,13 +892,14 @@ def test_a_failed_tpcc_load_is_not_a_failed_tpch_load():
 def test_order_ranking_groups_and_the_arcadedb_table(built):
     _, payload = built
     table, rows = cells_of(payload, "table-olap-q02")
-    assert list(rows)[:8] == [
+    assert list(rows)[:9] == [
         "ArcadeDB embedded native",
         "ArcadeDB server JVM",
         "ArangoDB server",
         "SurrealDB embedded",
         "SurrealDB server",
         "HumemDB embedded",
+        "HumemDB server",
         "PostgreSQL",
         "SQLite",
     ]

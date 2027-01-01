@@ -337,3 +337,7 @@ A query cell has a warm-up of at least 10 s and a measured window of 60 s. Its b
 The append steps are dealt to the clients in turn, so each step is added exactly once and commits can finish out of time order. The warm-up is the same `append_warm` steps as with no client count, not a time. The timed part ends after 60 s or when the 1,000 steps are used up, whichever comes first, as the key-value test's fixed trace does. A step refused as a write conflict is sent again, up to 200 times. An ArcadeDB step is not one transaction, so it is never sent again. The state check is the registered one: the count of every table and the newest point of every host.
 
 A served database is reached by one process per client, each with its own connection. Embedded ArcadeDB and embedded SurrealDB are open in one process, so their clients are threads. DuckDB reads with one process per client and appends with one thread and cursor per client. SQLite and embedded HumemDB take one process per client.
+
+## Amendment of 2027-01-01: the HumemDB server joins the roster (Refs #1102; added before any timed run of the next pass)
+
+`humemdb_server`, the HumemDB server, joins the roster of this lane (`small_pass.ROSTER`) right after HumemDB embedded, so the next pass runs it and shows it in a row of its own. It runs the cells of the embedded `humemdb` class. The client and the server are in the test's one container with one memory and CPU budget. The cells are added before any timed row of theirs. The sealed kit `small-pass-20261227` keeps its registered engines and does not run it.

@@ -174,7 +174,7 @@ Each row counts deployments in one suite of the [small study](../research/studie
 | `vector` | vector | 11 | 11 | 11 |
 | Total | | 151 | 151 | 151 |
 
-The table analytics row counts the [stand-in and SF1 checks](#concurrent-table-analytics) for SQLite, PostgreSQL, HumemDB embedded, and DuckDB, and the [stand-in checks](#native-table-requests) for ArangoDB and both SurrealDB deployments. The separate HumemDB HTTP checks and the PostgreSQL key-value pilot fall outside this roster.
+The table analytics row counts the [stand-in and SF1 checks](#concurrent-table-analytics) for SQLite, PostgreSQL, HumemDB embedded, and DuckDB, and the [stand-in checks](#native-table-requests) for ArangoDB and both SurrealDB deployments. `humemdb_server` has no pilot. Its lane's own cells run it with 1, 2, and 4 clients, except in the lifecycle lane, which has no cells with a client count. The separate HumemDB HTTP checks and the PostgreSQL key-value pilot do not use the lane's server class and are not counted.
 
 Regenerate the table from the repository root with the first command. The second prints each deployment’s operations, restrictions, and missing paths. Update the table when the inventory changes. The test in [test_multi_client.py](../experiments/test_multi_client.py) compares it with the generated rows.
 

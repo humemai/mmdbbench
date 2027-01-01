@@ -17,7 +17,7 @@ TS_WORK=${TS_WORK:?TS_WORK is the study folder}
 TS_RUN=${TS_RUN:?TS_RUN is the run name, YY.MM}
 CPUS=${HUMEM_HOST_CPUS:-0-11}
 # the timed engines: the time series row of humemai/mmdbbench#788 and DuckDB (docs/decisions.md, 2026-12-26), without arcadedb_embedded_native (its wheel cannot share an environment with arcadedb-jvm, #794)
-BACKENDS=${TS_BACKENDS:-arcadedb_embedded,arcadedb_server,arcadedb_server_native,arangodb,surrealdb_embedded,surrealdb_server,humemdb,sqlite,duckdb,timescaledb}
+BACKENDS=${TS_BACKENDS:-arcadedb_embedded,arcadedb_server,arcadedb_server_native,arangodb,surrealdb_embedded,surrealdb_server,humemdb,humemdb_server,sqlite,duckdb,timescaledb}
 # the untimed answer check (`load`, `qualify`): two independent engines that must both give the expected answers
 REAL=${TS_REAL:-sqlite,duckdb}
 . "$HERE/../humemdb.env"  # HUMEMDB_VERSION

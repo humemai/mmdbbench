@@ -28,7 +28,9 @@ def test_matrix_matches_kit_deployments():
     assert {r["lane"] for r in rows} == set(config["LANES"].split())
     for lane, roster in pilot.LANES.items():
         var = "SNB_BACKENDS" if lane.startswith("graph_snb") else kit.LANE_VAR[roster]
-        assert {r["backend"] for r in rows if r["lane"] == lane} == set(config[var].split(","))
+        # the sealed kit's engines and the ones that joined the roster after it
+        after = set(kit.AFTER_SEAL) if "humemdb" in config[var].split(",") else set()
+        assert {r["backend"] for r in rows if r["lane"] == lane} == set(config[var].split(",")) | after
     assert {r["deployment"] for r in rows} == {"embedded", "server", "stack"}
     assert {r["backend"] for r in rows if r["pilot"] != "unverified"} == {
         "surrealdb_served",

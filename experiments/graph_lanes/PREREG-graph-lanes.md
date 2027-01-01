@@ -296,3 +296,7 @@ This replaces "each operation is sent once" in the writes paragraph above for th
 - A delete, and a second like, membership, or friendship, would be another operation, so those are not repeated. The row says `ops_used_up` when the list ran out, and its window was then shorter than 60 s. A database that deletes fast also works on a smaller graph by the end.
 - `G12` leaves out an operation whose friendship an earlier one already changes, since the date would depend on the order between clients.
 - The counts of the database must equal the loaded ones plus what every acknowledged operation adds. For `G10` to `G12` the first and the last version of each listed operation are also read back.
+
+## Amendment of 2027-01-01: the HumemDB server joins the roster (Refs #1102; added before any timed run of the next pass)
+
+`humemdb_server`, the HumemDB server, joins the roster of this lane (`small_pass.ROSTER`) right after HumemDB embedded, so the next pass runs it and shows it in a row of its own. It runs the cells of the embedded `humemdb` class on the graph, LSQB, SNB Interactive, and SNB BI suites, those with 1, 2, and 4 clients included. The client and the server are in the test's one container with one memory and CPU budget. The cells are added before any timed row of theirs. The sealed kit `small-pass-20261227` keeps its registered engines and does not run it.

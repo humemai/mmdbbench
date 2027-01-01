@@ -1606,6 +1606,7 @@ class CmArcadeMixin(EffortMixin):
             "sql",
             f'CREATE INDEX ON Paper (embedding) LSM_VECTOR METADATA {{"dimensions": {self.dim}, "similarity": "COSINE", {index_settings.ARCADE_METADATA}}}',
         )
+
     def load(self, data_dir, store):
         return {**super().load(data_dir, store), "vector_index": self.vector_index}
 

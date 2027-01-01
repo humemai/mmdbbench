@@ -32,7 +32,7 @@ class FakeDocker:
         self.rows = rows  # (id, labels dict)
         self.calls = []
 
-    def __call__(self, argv, capture_output=True, text=True, errors=None):
+    def __call__(self, argv, capture_output=True, text=True, errors=None, timeout=None):
         self.calls.append(argv)
         assert argv[0] == "docker"
         if argv[1] == "ps":

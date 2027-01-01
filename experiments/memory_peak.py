@@ -165,7 +165,7 @@ def container_peak_by_name_mib(name, run=subprocess.run, cgroup_root=CGROUP_ROOT
 # ArcadeDB, Elasticsearch) or stays up and fails its requests (Neo4j, ArcadeDB native). For the harness both are a run out of memory (#1296).
 JAVA_OOM = b"java.lang.OutOfMemoryError"
 JAVA_LOGS_ENV = "JAVA_SERVER_LOG_LIST"  # the file that lists the logs of this test's child servers; a forked child or a step inherits the name
-os.environ.setdefault(JAVA_LOGS_ENV, os.path.join(tempfile.gettempdir(), f"java-server-logs-{os.getpid()}"))
+os.environ.setdefault(JAVA_LOGS_ENV, f"/tmp/java-server-logs-{os.getpid()}")  # the container's own /tmp
 
 
 def watch_java_log(path):
@@ -196,10 +196,13 @@ def java_oom_count():
 
 
 def container_java_oom(name, run=None):
-    """True when the log of the container `name` says that its Java heap ran out; False when it is gone or unreadable."""
+    """True when the log of the container `name` says that its Java heap ran out; False when it is gone or unreadable. Only the end of the log is read, within a
+    limit of time: the watchdog asks this before it stops a run."""
     try:
-        p = (run or subprocess.run)(["docker", "logs", name], capture_output=True, text=True, errors="replace")
-    except OSError:
+        p = (run or subprocess.run)(
+            ["docker", "logs", "--tail", "20000", name], capture_output=True, text=True, errors="replace", timeout=60
+        )
+    except (OSError, subprocess.SubprocessError):
         return False
     marker = JAVA_OOM.decode()
     return p.returncode == 0 and (marker in (p.stdout or "") or marker in (p.stderr or ""))

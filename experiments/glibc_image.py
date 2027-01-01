@@ -1,17 +1,17 @@
-"""The image of the one container of a served ArcadeDB test (`Dockerfile.arcadedb`, humemai/mmdbbench#1112), named after what it is built from, and built where a
-test first needs it: the build copies files between two pinned images and fetches nothing."""
+"""The image of the one container of a served database whose own image has no glibc (`Dockerfile.glibc`, humemai/mmdbbench#1112): ArcadeDB's and ArangoDB's. It
+is named after what it is built from, and built where a test first needs it: the build copies files between two pinned images and fetches nothing."""
 
 import hashlib
 import os
 import subprocess
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-DOCKERFILE = os.path.join(HERE, "Dockerfile.arcadedb")
-BASE_LABEL = "mmdb.arcadedb.base"  # the ID of the server image a derived image was built from
-_BUILDS = {}  # tag -> the ArcadeDB server image it is built from
+DOCKERFILE = os.path.join(HERE, "Dockerfile.glibc")
+BASE_LABEL = "mmdb.glibc.base"  # the ID of the server image a derived image was built from
+_BUILDS = {}  # tag -> the server image it is built from
 
 
-def glibc_image():
+def glibc_source():
     """The pinned image the glibc runtime is copied from: the PostgreSQL pin of the lanes (Debian), so no further pin. Not `PG_IMAGE`: a run may point
     PostgreSQL at another image."""
     import table_engines
@@ -20,10 +20,10 @@ def glibc_image():
 
 
 def tag(server):
-    """The tag of the image for the ArcadeDB server image `server`."""
+    """The tag of the image for the server image `server`."""
     with open(DOCKERFILE, "rb") as fh:
-        h = hashlib.sha256(fh.read() + f"\0{server}\0{glibc_image()}".encode())
-    name = f"dbbench:arcadedb-{h.hexdigest()[:12]}"
+        h = hashlib.sha256(fh.read() + f"\0{server}\0{glibc_source()}".encode())
+    name = f"dbbench:glibc-{h.hexdigest()[:12]}"
     _BUILDS[name] = server
     return name
 
@@ -56,6 +56,6 @@ def ensure(image, run=subprocess.run):
         f"SERVER={server}",
         "--build-arg",
     ]
-    r = run([*build, f"GLIBC={glibc_image()}", "-"], input=text, capture_output=True, text=True)
+    r = run([*build, f"GLIBC={glibc_source()}", "-"], input=text, capture_output=True, text=True)
     if r.returncode:
         raise RuntimeError(f"the image {image} did not build: {r.stderr.strip()[-400:]}")

@@ -1276,22 +1276,22 @@ def test_smoke_runs_a_client_count_beside_a_server_that_has_not_moved(monkeypatc
     monkeypatch.setattr(core, "is_client_cell", lambda cid: True)
     monkeypatch.setattr(driver, "CLI", "graph_cli.py")
     cell = {
-        "backend": "arangodb",
+        "backend": "qdrant",
         "lane": "graph",
         "scale": "s",
         "workload": "a.4clients",
         "durability_class": "bounded",
     }
-    driver.refuse_clients_beside_server({"served_backends": ["arangodb"], "smoke_check": True}, [cell])
+    driver.refuse_clients_beside_server({"served_backends": ["qdrant"], "smoke_check": True}, [cell])
     for name in ("pass", "smoke"):  # a run name alone never skips the check
         with pytest.raises(sq.QueueError, match="#1112"):
-            driver.refuse_clients_beside_server({"served_backends": ["arangodb"], "run_name": name}, [cell])
+            driver.refuse_clients_beside_server({"served_backends": ["qdrant"], "run_name": name}, [cell])
 
 
 @pytest.mark.parametrize("step", ["parallel", "solo"])
 def test_a_lane_pass_refuses_before_it_starts_any_run(tmp_path, monkeypatch, step):
-    lane, cs = make_cap_lane(tmp_path, "graph", "arangodb", "a", 4)
-    lane.ctx["served_backends"] = ["arangodb"]
+    lane, cs = make_cap_lane(tmp_path, "graph", "qdrant", "a", 4)
+    lane.ctx["served_backends"] = ["qdrant"]
     lane.ctx["queue"] = {"budget_gb": 56, "margin_mb": 100}
     last = core.cell_id(cs[-1])  # only the last cell is refused: no run of an earlier one may start
     monkeypatch.setattr(core, "is_client_cell", lambda cid: cid == last)

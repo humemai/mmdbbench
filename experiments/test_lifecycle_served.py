@@ -482,12 +482,8 @@ def test_arangodb_is_a_served_class_at_the_pin_of_the_document_lanes():
 @pytest.mark.parametrize("klass,sync", [("bounded", False), ("strict", True)])
 def test_arangodb_class_is_wait_for_sync_of_the_collections_with_the_default_interval_and_is_read_back(klass, sync):
     cls = le.ENGINES["arangodb"]
-    spec = cls.container(klass, 3)
-    assert (
-        spec["mount"] == "/var/lib/arangodb3"
-        and spec["args"][0] == "arangod"
-        and "--rocksdb.sync-interval" not in " ".join(spec["args"])
-    )
+    server, _, port = cls.child(klass, 3)
+    assert port == 8529 and server.mem_gb == 3 and server.ROOT_PASSWORD is None  # no authentication, as `ARANGO_NO_AUTH=1`
     assert (
         cls.expected_settings(klass) == {"waitForSync": sync, "rocksdb.sync-interval": 100} and cls.SYNC[klass] is sync
     )

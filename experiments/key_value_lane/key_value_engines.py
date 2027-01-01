@@ -57,6 +57,7 @@ import surreal_server  # noqa: E402
 import memory_peak  # noqa: E402
 import vendor_memory  # noqa: E402
 import arango_common  # noqa: E402
+import arango_server  # noqa: E402
 import hostjob  # noqa: E402
 import humemdb_pin  # noqa: E402
 import humemdb_server  # noqa: E402
@@ -2004,7 +2005,7 @@ class KVSurrealDB(KVMixin, surreal_server.SurrealServer, tl.Engine):
         return "Parse error" in t or "Invalid function/constant path" in t
 
 
-# ---------------------------------------------------------------- ArangoDB (a container; the collection `usertable`, the key is `_key`)
+# ---------------------------------------------------------------- ArangoDB (a server; the collection `usertable`, the key is `_key`)
 
 ARANGO_IMAGE = os.environ.get(
     "KV_ARANGODB_IMAGE", "arangodb@sha256:93c1d1d36b7e6882f85b9b6fc4c48d2a724f25be4608d54497b481cfdaa56975"
@@ -2013,11 +2014,6 @@ ARANGO_PASSWORD = "dbbenchpass"  # the image's own ARANGO_ROOT_PASSWORD, as in e
 ARANGO_DB = "kvbench"
 ARANGO_SYNC = {"bounded": False, "strict": True}  # `waitForSync` of the collection (design 6.6)
 ARANGO_SYNC_INTERVAL_MS = 100  # `rocksdb.sync-interval`, the server default, read back and not set
-
-
-def arango_cpu_count(spec):
-    """The cores of a cell placed on the cpu list `spec` (`hostjob.cores_of`: its share under the queue)."""
-    return hostjob.cores_of(spec)
 
 
 def arango_session(port, durability=kd.DEFAULT_CLASS):
@@ -2246,11 +2242,11 @@ class ArangoSession:
             pass
 
 
-class KVArangoDB(KVMixin, tl.Engine):
-    """ArangoDB 3.12.15 in a container (`ARANGO_IMAGE`, pinned by digest, the document lanes' pin), the collection `usertable` with the key as `_key` and the ten fields as string attributes,
+class KVArangoDB(arango_server.ArangoServer, KVMixin, tl.Engine):
+    """ArangoDB 3.12.15 served (`ARANGO_IMAGE`, pinned by digest, the document lanes' pin), the collection `usertable` with the key as `_key` and the ten fields as string attributes,
     python-arango (an HTTP client), one client per process. Load: the server's import endpoint (`POST /_api/import`, the one `arangoimport` uses) through `import_bulk`, batches of 5,000 records,
     `waitForSync=false`, no index but the primary one. The class is the `waitForSync` property of the collection (`false` for `bounded`, `true` for `strict`) with `rocksdb.sync-interval` at its default
-    of 100 ms; the property is read back from the server by the engine and by every client, the interval from `/_admin/options`. One container per run on a clone of the loaded volume, the memory
+    of 100 ms; the property is read back from the server by the engine and by every client, the interval from `/_admin/options`. A child of the driver in the test's one container (`arango_server`) on a copy of the loaded data directory for each run, the memory
     budget of the cell given to the server through its documented override variable (as the document lanes do)."""
 
     name = "arangodb"
@@ -2263,92 +2259,30 @@ class KVArangoDB(KVMixin, tl.Engine):
 
     def __init__(self, cpus="0-5", mem_gb=6, durability=kd.DEFAULT_CLASS):
         kd.init_engine(self, cpus, mem_gb, durability)
-        self.cname = self.run_vol = self.port = self.client = self.db = self.col = None
+        self.run_vol = self.port = self.client = self.db = self.col = None
 
     @classmethod
     def unavailable_reason(cls):
-        if importlib.util.find_spec("arango") is None:
-            return "the python-arango package is not installed in this environment"
-        if not shutil.which("docker"):
-            return "docker is not available"
-        r = subprocess.run(["docker", "image", "inspect", cls.IMAGE], capture_output=True, text=True)
-        return None if r.returncode == 0 else f"the image {cls.IMAGE} is not present (docker pull it)"
+        return arango_server.unavailable_reason(cls.IMAGE)
 
     def index_plan(self):
         return [
             f"{data.TABLE}: the key is `_key`, the primary index (automatic, ordered in RocksDB; the range read uses it, no second index)"
         ]
 
-    def _start(self, volume):
-        import uuid
-
-        cname = f"kv-arango-{uuid.uuid4().hex[:10]}"
-        args = [
-            "docker",
-            "run",
-            *tl.JOB_LABEL,
-            "-d",
-            "--name",
-            cname,
-            "--label",
-            tl.LABEL,
-            "--label",
-            tl.RUN_LABEL,
-            *hostjob.container_cpu_flags(self.cpus),
-            *tl.memory_flags(tl.docker_memory(self.mem_gb)),
-            "-e",
-            f"ARANGO_ROOT_PASSWORD={ARANGO_PASSWORD}",
-            *arango_common.env_flags(arango_cpu_count(self.cpus), self.mem_gb),
-            "-v",
-            f"{volume}:/var/lib/arangodb3",
-            "-p",
-            "127.0.0.1::8529",
-            self.IMAGE,
-            "arangod",
-            "--server.options-api",
-            "admin",
-            *arango_common.pool_flags(arango_cpu_count(self.cpus)),
-        ]
-        r = subprocess.run(args, capture_output=True, text=True)
-        if r.returncode:
-            raise RuntimeError("docker run failed: " + r.stderr.strip()[:300])
-        self.cname = cname
-        self.port = int(tl._sh("docker", "port", cname, "8529/tcp").stdout.split("\n")[0].split(":")[-1].strip())
-        self.client = arango_common.client(f"http://127.0.0.1:{self.port}")
-        deadline = time.time() + 600
-        while True:
-            try:
-                self.sysdb = self.client.db("_system", username="root", password=ARANGO_PASSWORD, verify=True)
-                return self.sysdb
-            except Exception:
-                if time.time() > deadline:
-                    raise RuntimeError(
-                        "arangodb did not start: "
-                        + tl._sh("docker", "logs", "--tail", "5", cname, check=False).stderr[-300:]
-                    )
-                time.sleep(0.5)
-
     def _connect(self):
         self.db = self.client.db(ARANGO_DB, username="root", password=ARANGO_PASSWORD, verify=True)
         self.col = self.db.collection(data.TABLE)
         self.cx = self.db
 
-    def _stop(self):
-        tl._sh("docker", "stop", "-t", "120", self.cname)
-        tl.remove_container(self.cname, check=True)
-        self.cname = None
-
     def load(self, data_dir, store):
-        import uuid
-
         spec = read_spec(data_dir)
         os.makedirs(store, exist_ok=True)
-        vol = f"kv_arango_golden_{uuid.uuid4().hex[:8]}"
-        tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, vol)
+        golden = self.new_golden(store, "kv_arango_golden")
         t0, ok = time.time(), False
         memory_peak.stage("data")
         try:
-            self._start(vol)
+            self._start(golden)
             self.sysdb.create_database(ARANGO_DB)
             self._connect()
             col = self.db.create_collection(data.TABLE, sync=ARANGO_SYNC[kd.DEFAULT_CLASS])
@@ -2368,20 +2302,15 @@ class KVArangoDB(KVMixin, tl.Engine):
             s = ArangoSession(self.client, self.db, col)
             dig = data.table_digest((k, [r[f] for f in data.FIELDS]) for k, r in s.all_rows())
             version = self.db.version()
-            self._stop()
+            self.stop_server()
             ok = True
         finally:
             if not ok:
-                if self.cname:
-                    tl.remove_container(self.cname, check=False)
-                    self.cname = None
-                tl._sh("docker", "volume", "rm", "-f", vol, check=False)
-        with open(os.path.join(store, "store.json"), "w") as fh:
-            json.dump({"volume": vol, "image": self.IMAGE}, fh)
+                self.drop_golden(golden)
+        self.save_store(store, golden, self.IMAGE)
         return {
             "build_s": time.time() - t0,
             "rows": {data.TABLE: stored},
-            "volume": vol,
             "indexes": self.index_plan(),
             "ingest_path": self.INGEST_PATH,
             "server_version": version,
@@ -2401,14 +2330,7 @@ class KVArangoDB(KVMixin, tl.Engine):
             raise SystemExit(f"the import of {len(batch)} records answered {r}")
 
     def open(self, store, run_dir, writable):
-        import uuid
-
-        with open(os.path.join(store, "store.json")) as fh:
-            vol = json.load(fh)["volume"]
-        self.run_vol = f"kv_arango_run_{uuid.uuid4().hex[:10]}"
-        tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, self.run_vol)
-        r = tl.copy_volume(vol, self.run_vol, self.IMAGE, self.mem_gb)
-        self.clone_checked(r)
+        self.run_vol = self.clone_store(store, run_dir)
         self._start(self.run_vol)
         self._connect()
         self.col.configure(
@@ -2422,12 +2344,7 @@ class KVArangoDB(KVMixin, tl.Engine):
                 self.client.close()
         finally:
             self.client = self.db = self.col = self.cx = None
-            if self.cname:
-                tl.remove_container(self.cname, check=False)
-                self.cname = None
-            if self.run_vol:
-                tl._sh("docker", "volume", "rm", "-f", self.run_vol, check=False)
-                self.run_vol = None
+            self.close_server()
 
     def version(self):
         return f"arangodb {self.db.version()} image {self.IMAGE.split('@')[-1][:19]}"
@@ -2443,7 +2360,7 @@ class KVArangoDB(KVMixin, tl.Engine):
         return {
             "waitForSync": bool(self.col.properties().get("sync")),
             "rocksdb.sync-interval": o.get("rocksdb.sync-interval"),
-            "OMP_NUM_THREADS": arango_common.server_env(arango_cpu_count(self.cpus))["OMP_NUM_THREADS"],
+            "OMP_NUM_THREADS": arango_common.server_env(self.cores)["OMP_NUM_THREADS"],
         }
 
     def expected_settings(self):

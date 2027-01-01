@@ -29,10 +29,8 @@ import re
 
 import shutil
 import struct
-import subprocess
 import sys
 import time
-import uuid
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TL = os.path.join(os.path.dirname(HERE), "table_lanes")
@@ -47,6 +45,7 @@ import cross_model_data as data  # noqa: E402
 from cross_model_effort import EffortMixin, ef_ladder, nprobe_ladder  # noqa: E402
 import table_engines as tl  # noqa: E402
 import hostjob  # noqa: E402
+import arango_server  # noqa: E402
 import one_container  # noqa: E402
 import time_limits  # noqa: E402
 from document_engine_arangodb import ARANGO_IMAGE, LOAD_BATCH, PASSWORD, SYNTAX_ERRORS, DocArango  # noqa: E402
@@ -662,7 +661,7 @@ class CmPostgres(EffortMixin, CmBase, tl.PostgresEngine):
             cur.executemany(sql, rows)
 
 
-# ---------------------------------------------------------------- ArangoDB (a container)
+# ---------------------------------------------------------------- ArangoDB (a server)
 
 
 class CmArango(EffortMixin, DocArango):
@@ -672,9 +671,10 @@ class CmArango(EffortMixin, DocArango):
     set them, `arango_common.ivf_params`); L2 and the inner product rank unit vectors alike. The filtered cell is the documented filtered index form (3.12.6 and later: the `FILTER` sits before `APPROX_NEAR_L2`, so the
     index search is filtered) with the effort ladder, and the exact form (a `FILTER`, then a sort by `L2_DISTANCE`) when no rung reaches the floor. The hop is an AQL traversal. Writes run in a stream transaction over the collections they touch; CM07 first
     tries the whole operation, the vector search included, in the transaction and, when the server refuses that, the update alone (`glue`, the form the 26.12 arms used). The class is
-    `waitForSync` on both collections, set explicitly and read back. One container per run on a clone of the loaded volume."""
+    `waitForSync` on both collections, set explicitly and read back. A child of the driver in the test's one container, on a copy of the loaded data directory for each run."""
 
     name = "arangodb"
+    SERVER_FLAGS = ("--vector-index", "true")
     MODELS = {"vector": "built in", "graph": "built in", "record": "document"}
     KIND = {**READ_KIND, **TXN_KIND}
     KIND_OF = {"cm07_update_only": "glue"}
@@ -745,13 +745,13 @@ class CmArango(EffortMixin, DocArango):
         os.makedirs(store, exist_ok=True)
         src = data.source_counts(data_dir)
         self.dim = src["dim"]
-        vol = f"cm_arango_golden_{uuid.uuid4().hex[:8]}"
-        tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, vol)
+        golden = self.new_golden(store, "cm_arango_golden")
         t_start = time.time()
-        self._start(vol, ("--vector-index", "true"))
-        container_start_s = time.time() - t_start  # the container start is apart from the clock of the load (#883)
+        self._start(golden)
+        container_start_s = time.time() - t_start  # the server's start is apart from the clock of the load (#883)
         t0 = time.time()
         memory_peak.stage("data")
+        ok = False
         try:
             self.sysdb.create_database(self.DBNAME)
             self._connect()
@@ -774,21 +774,19 @@ class CmArango(EffortMixin, DocArango):
             build_s = time.time() - t0
             memory_peak.stage("check")
             rows = {"records": col.count(), "edges": ecol.count(), "vectors": col.count()}
-        finally:
-            try:
-                self._stop()
-            except Exception:  # noqa: BLE001
-                tl.remove_container(self.cname, check=False)
-        with open(os.path.join(store, "store.json"), "w") as fh:
-            json.dump({"volume": vol, "image": ARANGO_IMAGE}, fh)
+            self.stop_server()
+            ok = True
+        finally:  # a failed load must not leave its server or its data directory behind
+            if not ok:
+                self.drop_golden(golden)
+        self.save_store(store, golden, ARANGO_IMAGE)
         return {
             "build_s": build_s,
             "container_start_s": container_start_s,
             "load_s": t_load,
             "index_s": index_s,
             "rows": rows,
-            "volume": vol,
-            "store_apparent_bytes": self._volume_bytes(vol),
+            "store_apparent_bytes": arango_server.apparent_bytes(golden),
             "indexes": self.index_plan(),
             "ivf_nlists": nlists,
             "ivf_default_nprobe": nprobe,
@@ -798,12 +796,8 @@ class CmArango(EffortMixin, DocArango):
     BULK_PATH = "`POST /_api/import` through `import_bulk` (the endpoint `arangoimport` uses), indexes after the load"
 
     def open(self, store, run_dir, writable):
-        vol = json.load(open(os.path.join(store, "store.json")))["volume"]
-        self.run_vol = f"cm_arango_run_{uuid.uuid4().hex[:10]}"
-        tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, self.run_vol)
-        r = tl.copy_volume(vol, self.run_vol, ARANGO_IMAGE, self.mem_gb)
-        self.clone_checked(r)
-        self._start(self.run_vol, ("--vector-index", "true"))
+        self.run_vol = self.clone_store(store, run_dir)
+        self._start(self.run_vol)
         self._connect()
         sync = self.CLASS_SETTINGS[self.durability]["waitForSync"]
         self.col.configure(sync=sync)
@@ -812,14 +806,7 @@ class CmArango(EffortMixin, DocArango):
 
     @classmethod
     def unavailable_reason(cls):
-        import importlib.util
-
-        if importlib.util.find_spec("arango") is None:
-            return "the python-arango package is not installed in this environment"
-        if not shutil.which("docker"):
-            return "docker is not available"
-        r = subprocess.run(["docker", "image", "inspect", ARANGO_IMAGE], capture_output=True, text=True)
-        return None if r.returncode == 0 else f"the image {ARANGO_IMAGE} is not present (docker pull it)"
+        return arango_server.unavailable_reason(cls.IMAGE)
 
     IMAGE = ARANGO_IMAGE
 

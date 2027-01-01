@@ -10,7 +10,7 @@ sys.path.insert(0, HERE)
 
 import adapter_ci as ci  # noqa: E402
 import arcadedb_build as ab  # noqa: E402
-import arcadedb_image  # noqa: E402
+import glibc_image  # noqa: E402
 
 
 def test_the_native_server_gets_the_tokens_it_can_take_and_the_rest_are_named():
@@ -73,8 +73,8 @@ def test_the_matrix_selects_the_four_versions_on_their_own():
     four = {(j["lane"], j["name"]) for j in jobs if j["name"] in ab.names(j["lane"], "four")}
     assert len(four) == 28  # seven lanes (the lifecycle lane too; the table lane has no ArcadeDB class), four versions
     server_native = [j for j in jobs if j["name"] == ab.VERSIONS[j["lane"]][("server", "native")]]
-    # a served job pulls the glibc image its one container is built with too (`arcadedb_image`), except the vector lane, whose server has a container of its own
-    both = f"{ab.image('native')} {arcadedb_image.glibc_image()}"
+    # a served job pulls the glibc image its one container is built with too (`glibc_image`), except the vector lane, whose server has a container of its own
+    both = f"{ab.image('native')} {glibc_image.glibc_source()}"
     assert len(server_native) == 7
     assert all(j["pull_image"] == (ab.image("native") if j["lane"] == "vector" else both) for j in server_native)
 

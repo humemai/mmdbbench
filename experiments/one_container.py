@@ -1,6 +1,6 @@
 """One container for one test: the driver and every server process under one CPU quota and one memory ceiling (humemai/mmdbbench#1112).
 
-The container is the database's own pinned image (ArcadeDB's has a glibc runtime added, `arcadedb_image`); the uv-managed Python, its environment, the harness folder and the work and data
+The container is the database's own pinned image (ArcadeDB's and ArangoDB's have a glibc runtime added, `glibc_image`); the uv-managed Python, its environment, the harness folder and the work and data
 folders are bind mounted at the paths they have on the host, so the command that runs inside is the command that ran outside. The server is a child of the driver.
 The pilots (`shared_pilot.py`) take their flags and mounts from here too.
 
@@ -20,7 +20,7 @@ import subprocess
 import sys
 import time
 
-import arcadedb_image
+import glibc_image
 import hostjob
 import memory_peak
 
@@ -59,7 +59,7 @@ POSTGRES_CLIS = (
 CROSS_MODEL_CLI = "cross_model_cli.py"
 
 
-# The lane CLIs that run MongoDB, Neo4j or SurrealDB, and the registry of each: every MongoDB class starts `mongod` in the test's container (`mongo_server`).
+# The lane CLIs that run MongoDB, Neo4j, SurrealDB or ArangoDB, and the registry of each: every MongoDB class starts `mongod` in the test's container (`mongo_server`).
 MONGO_CLIS = {
     "table_cli.py": "table_engines",
     "document_cli.py": "document_engines",
@@ -71,6 +71,9 @@ MONGO_CLIS = {
 }
 MONGO_BACKENDS = ("mongodb", "mongodb_text", "mongodb_search")
 
+# The same for ArangoDB (`arango_server`). Its image has no glibc, so its container is the image with that runtime beside it (`glibc_image`).
+ARANGO_BACKENDS = ("arangodb",)
+
 # The same for Neo4j (`neo4j_server`). The lifecycle lane finds it by `child`, as its other servers.
 NEO4J_BACKENDS = ("neo4j", "composed_qdrant_neo4j_sqlite")
 
@@ -78,7 +81,7 @@ NEO4J_BACKENDS = ("neo4j", "composed_qdrant_neo4j_sqlite")
 SURREAL_BACKENDS = ("surrealdb", "surrealdb_server")
 
 # The served ArcadeDB classes of both builds (`arcadedb_process`), and the registry of each lane that has them. Their container is the server's image with a glibc
-# runtime beside it (`arcadedb_image`): the server images have none for the driver's Python.
+# runtime beside it (`glibc_image`): the server images have none for the driver's Python.
 ARCADE_CLIS = {
     "document_cli.py": "document_engines",
     "key_value_cli.py": "key_value_engines",
@@ -98,11 +101,16 @@ def image_for(cli, backend):
         cls = importlib.import_module("lifecycle_engines").ENGINES.get(backend)
         if not hasattr(cls, "child"):
             return None
-        return arcadedb_image.tag(cls.IMAGE) if getattr(cls, "ARCADEDB_BUILD", "") else cls.IMAGE
+        glibc = getattr(cls, "ARCADEDB_BUILD", "") or getattr(cls, "NEEDS_GLIBC", False)  # an image without one
+        return glibc_image.tag(cls.IMAGE) if glibc else cls.IMAGE
     if backend in ARCADE_BACKENDS and os.path.basename(cli or "") in ARCADE_CLIS:
         engines = importlib.import_module(ARCADE_CLIS[os.path.basename(cli)])
         image = getattr(engines.ENGINES.get(backend), "IMAGE", None)
-        return arcadedb_image.tag(image) if image else None
+        return glibc_image.tag(image) if image else None
+    if backend in ARANGO_BACKENDS and os.path.basename(cli or "") in MONGO_CLIS:
+        engines = importlib.import_module(MONGO_CLIS[os.path.basename(cli)])
+        image = getattr(engines.ENGINES.get(backend), "IMAGE", None)
+        return glibc_image.tag(image) if image else None
     if backend in MONGO_BACKENDS + NEO4J_BACKENDS + SURREAL_BACKENDS and os.path.basename(cli or "") in MONGO_CLIS:
         engines = importlib.import_module(MONGO_CLIS[os.path.basename(cli)])
         return getattr(engines.ENGINES.get(backend), "IMAGE", None)  # a stub, and a name the lane has not, has none
@@ -230,7 +238,7 @@ def command(argv, *, image, cidfile, cpus, memory_mib, cores, python, env, rw, r
     kept after it ends (its `State.OOMKilled` is evidence): the caller removes it."""
     import row_provenance
 
-    arcadedb_image.ensure(image)
+    glibc_image.ensure(image)
     mounts, cidfile = [], mounted_form(cidfile)
     if argv[0] == "nice":  # an image may have no `nice` (SurrealDB's, under any name): the Python of the run does it
         argv = [python, "-c", NICE, argv[2], *argv[3:]]

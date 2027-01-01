@@ -34,7 +34,7 @@ if HERE not in sys.path:
     sys.path.insert(0, HERE)
 import humemdb_pin  # noqa: E402
 import arcadedb_build  # noqa: E402  (the pins of the four ArcadeDB versions)
-import arcadedb_image  # noqa: E402
+import glibc_image  # noqa: E402
 import smoke_check  # noqa: E402
 import sqlite_pin  # noqa: E402
 
@@ -247,6 +247,7 @@ VECTOR_DATASETS = {
 # files that every lane shares: the table lanes' harness (the engine base classes, the driver, the oracle helpers) and this file
 SHARED = [
     "experiments/table_lanes/table_*.py",
+    "experiments/table_lanes/arango_server.py",
     "experiments/table_lanes/mongo_server.py",
     "experiments/table_lanes/neo4j_server.py",
     "experiments/table_lanes/surreal_server.py",
@@ -259,8 +260,8 @@ SHARED = [
     "experiments/arcadedb_server.py",
     "experiments/table_lanes/arcadedb_process.py",
     "experiments/table_lanes/humemdb_server.py",
-    "experiments/arcadedb_image.py",
-    "experiments/Dockerfile.arcadedb",
+    "experiments/glibc_image.py",
+    "experiments/Dockerfile.glibc",
     "experiments/vendor_memory.py",
     "experiments/time_limits.py",
     "experiments/net_retry.py",
@@ -329,9 +330,9 @@ def build_matrix(changed=None, only_lanes=None, only_backends=None):
                 if build[0]:
                     pull = ""
                 cls = registry(lane).get(name)
-                if pull and getattr(cls, "ARCADEDB_BUILD", ""):
-                    # the one container of a served ArcadeDB test is built from the server image and a glibc image (`arcadedb_image`): the job pulls both
-                    pull = f"{pull} {arcadedb_image.glibc_image()}"
+                if pull and (getattr(cls, "ARCADEDB_BUILD", "") or getattr(cls, "NEEDS_GLIBC", False)):
+                    # the one container of a served ArcadeDB or ArangoDB test is built from the server image and a glibc image (`glibc_image`): the job pulls both
+                    pull = f"{pull} {glibc_image.glibc_source()}"
             jobs.append(
                 {
                     "lane": lane,

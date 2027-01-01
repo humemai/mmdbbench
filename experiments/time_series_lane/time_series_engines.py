@@ -44,6 +44,7 @@ import memory_peak  # noqa: E402
 import hostjob  # noqa: E402
 import table_engine_surrealdb as tse  # noqa: E402
 import table_engine_arangodb as tar  # noqa: E402
+import arango_server  # noqa: E402
 
 EXP = os.path.dirname(HERE)
 if EXP not in sys.path:
@@ -1196,7 +1197,7 @@ def aql_text(qid, b, fields):
 
 
 class TsArangoDB(TsBase, tar.ArangoEngine):
-    """ArangoDB in a container (`tar.ARANGO_IMAGE`, pinned by digest), through the vendor's `python-arango` over HTTP, as in the table lanes. ArangoDB has no time-series type: one plain collection per
+    """ArangoDB served (`tar.ARANGO_IMAGE`, pinned by digest, a child of the driver in the test's one container), through the vendor's `python-arango` over HTTP, as in the table lanes. ArangoDB has no time-series type: one plain collection per
     measurement in the database `timeseries` (a document per point: the tags, `time` as epoch seconds and the readings as attributes, the server's own `_key`). The two lane indexes are
     persistent indexes on `(hostname, time)` and `(time)`, built after the load inside the clock. The queries are AQL (`aql_text`), one statement each, so no query type is `cannot express` and none
     is a rewrite. Bulk path: `POST /_api/import` through `import_bulk` (the endpoint `arangoimport` uses), 5,000 documents per call, every call checked for its `created` count. The class is the
@@ -1228,19 +1229,11 @@ class TsArangoDB(TsBase, tar.ArangoEngine):
 
     def __init__(self, cpus="0-5", mem_gb=6, durability=bc.DEFAULT_CLASS, **kw):
         super().__init__(cpus, mem_gb, durability, **kw)
-        self.cname = self.run_vol = self.schema = None
+        self.run_vol = self.schema = None
 
     @classmethod
     def unavailable_reason(cls):
-        import importlib.util
-        import subprocess
-
-        if importlib.util.find_spec("arango") is None:
-            return "the python-arango package is not installed in this environment"
-        if not shutil.which("docker"):
-            return "docker is not available"
-        r = subprocess.run(["docker", "image", "inspect", cls.IMAGE], capture_output=True, text=True)
-        return None if r.returncode == 0 else f"the image {cls.IMAGE} is not present (docker pull it)"
+        return arango_server.unavailable_reason(cls.IMAGE)
 
     def index_plan(self):
         return [
@@ -1305,18 +1298,14 @@ class TsArangoDB(TsBase, tar.ArangoEngine):
         return self.aql(f"FOR d IN {_q(m)} FILTER d.time >= @t RETURN [{cols}]", t=t)
 
     def load(self, data_dir, store):
-        import json
-        import uuid
-
         os.makedirs(store, exist_ok=True)
         prep = data.prepare_batches(data.files_of(data_dir), 10_000)
-        vol = f"ts_arango_golden_{uuid.uuid4().hex[:8]}"
-        tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, vol)
+        golden = self.new_golden(store, "ts_arango_golden")
         t0 = time.time()
         memory_peak.stage("data")
         ok = False
         try:
-            self._start(vol)
+            self._start(golden)
             self.sysdb.create_database(self.DBNAME)
             self._connect()
             version = self.db.version()
@@ -1327,20 +1316,16 @@ class TsArangoDB(TsBase, tar.ArangoEngine):
             memory_peak.stage("check")
             self.client.close()
             self.client = self.db = None
-            self._stop()
-            self.cname = None
+            self.stop_server()
             ok = True
-        finally:  # a failed load must not leave its container or its volume behind
+        finally:  # a failed load must not leave its server or its data directory behind
             if not ok:
                 self.client = self.db = None
-                tl.remove_container(self.cname or "none", check=False)
-                tl._sh("docker", "volume", "rm", "-f", vol, check=False)
-        with open(os.path.join(store, "store.json"), "w") as fh:
-            json.dump({"volume": vol, "image": self.IMAGE}, fh)
+                self.drop_golden(golden)
+        self.save_store(store, golden, self.IMAGE)
         return {
             "build_s": build,
             "rows": counts,
-            "volume": vol,
             "bulk_path": info["path"],
             "indexes": self.index_plan(),
             "server_version": version,
@@ -1348,21 +1333,15 @@ class TsArangoDB(TsBase, tar.ArangoEngine):
         }
 
     def open(self, store, run_dir, writable):
-        import json
-        import uuid
-
-        self.run_vol = f"ts_arango_run_{uuid.uuid4().hex[:10]}"
-        tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, self.run_vol)
         if self.fresh:
+            self.run_vol = self.new_run(run_dir, "ts_arango_run")
             self._start(self.run_vol)
             self.sysdb.create_database(self.DBNAME)
             self._connect()
             # the class lives in the collections, so an empty database has nothing to read back: a probe collection with the class stands in until `create_schema` drops it
             self.db.create_collection(self.PROBE, sync=self._sync())
             return
-        vol = json.load(open(os.path.join(store, "store.json")))["volume"]
-        r = tl.copy_volume(vol, self.run_vol, self.IMAGE, self.mem_gb)
-        self.clone_checked(r)
+        self.run_vol = self.clone_store(store, run_dir)
         self._start(self.run_vol)
         self._connect()
         for c in (

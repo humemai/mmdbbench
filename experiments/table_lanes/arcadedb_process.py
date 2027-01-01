@@ -1,5 +1,5 @@
 """The ArcadeDB server of the lanes: a child of the driver, inside the test's one container, which is the pinned ArcadeDB server image with a glibc runtime beside
-it (`arcadedb_image`, `one_container`, humemai/mmdbbench#1112). The document, text-search, graph, cross-model, key-value, time-series and lifecycle lanes start it
+it (`glibc_image`, `one_container`, humemai/mmdbbench#1112). The document, text-search, graph, cross-model, key-value, time-series and lifecycle lanes start it
 here, with the launch lines of the two images (`bin/server.sh` with `JAVA_OPTS`, or the native executable with the same tokens as arguments), the class's own
 `java_opts`, and a data directory. The vector lane has its own harness and is not here.
 
@@ -34,13 +34,13 @@ apparent_bytes = surreal_server.apparent_bytes
 
 def unavailable_reason(image):
     """Why a server of `image` cannot start, or None. In the test's container the image is the container's own, and there is no docker to ask."""
-    import arcadedb_image
+    import glibc_image
 
     if one_container.inside():
         return None
     if not shutil.which("docker"):
         return "docker is not available"
-    for ref in (image, arcadedb_image.glibc_image()):
+    for ref in (image, glibc_image.glibc_source()):
         if subprocess.run(["docker", "image", "inspect", ref], capture_output=True, text=True).returncode:
             return f"the image {ref} is not present (docker pull it)"
     return None

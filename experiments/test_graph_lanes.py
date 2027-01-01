@@ -869,25 +869,3 @@ def test_neo4j_initial_load_is_the_admin_import_from_csv_files_and_names_its_pat
 
 class _Stop(Exception):
     pass
-
-
-def _volume_create_args(monkeypatch, module, helper, engine, tmp_path):
-    """Run `load` of an engine with the docker helper mocked; return the args of the first `volume create` (no docker)."""
-    seen = []
-
-    def fake(*args, **kw):
-        seen.append(list(args))
-        raise _Stop
-
-    monkeypatch.setattr(module, helper, fake)
-    with pytest.raises(_Stop):
-        engine.load(str(tmp_path), str(tmp_path / "store"))
-    return seen[0]
-
-
-def test_golden_volume_carries_both_labels_arangodb(monkeypatch, tmp_path):
-    import graph_engine_arangodb as ga
-
-    args = _volume_create_args(monkeypatch, ga, "_sh", ga.GraphArangoDB.__new__(ga.GraphArangoDB), tmp_path)
-    assert "volume" in args and "create" in args
-    assert args.count("--label") == 2 and ga.tl.LABEL in args and ga.tl.RUN_LABEL in args

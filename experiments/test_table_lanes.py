@@ -2568,15 +2568,15 @@ def test_a_cell_with_a_first_cap_run_is_not_refused_for_a_fallback_that_does_not
 
 def test_served_cells_at_the_first_cap_pack_two_at_a_time_where_unserved_pack_five(tmp_path, monkeypatch):
     ctx, _, cs = _queue_study(tmp_path, 6)
-    cs = [dict(c, backend="arangodb") for c in cs]
-    assert driver.queue_weights(dict(ctx, served_backends=["arangodb"]), {core.cell_id(c): c for c in cs}) == {
+    cs = [dict(c, backend="qdrant") for c in cs]
+    assert driver.queue_weights(dict(ctx, served_backends=["qdrant"]), {core.cell_id(c): c for c in cs}) == {
         core.cell_id(c): 2 for c in cs
     }
     assert driver.queue_weights(ctx, {core.cell_id(c): c for c in cs}) == {}
     sched = _cap_schedule(cs, 8)
     clock = _FakeClock()
     _cap_children(monkeypatch, clock, {c["query"]: 3000.0 for c in cs})
-    ctx = dict(_cap_ctx(ctx), served_backends=["arangodb"])
+    ctx = dict(_cap_ctx(ctx), served_backends=["qdrant"])
     driver.calibrate(ctx, driver.queue_config(ctx), sched, {core.cell_id(c): c for c in cs}, log=lambda *_: None)
     rows = [r for r in core.read_rows(str(tmp_path / "rows.jsonl")) if r["mode"] == "calibration"]
     assert len(rows) == 6 and _max_overlap(rows) == 2  # 45 GiB budget, 2 x (8 + 1) = 18 GiB each: two at once, not five
@@ -2584,11 +2584,11 @@ def test_served_cells_at_the_first_cap_pack_two_at_a_time_where_unserved_pack_fi
 
 def test_a_served_fallback_calibration_at_24_gib_runs_alone_in_a_45_gib_budget(tmp_path, monkeypatch):
     ctx, _, cs = _queue_study(tmp_path, 3)
-    cs = [dict(c, backend="arangodb") for c in cs]
+    cs = [dict(c, backend="qdrant") for c in cs]
     sched = _cap_schedule(cs, None)
     clock = _FakeClock()
     _cap_children(monkeypatch, clock, {c["query"]: 3000.0 for c in cs})
-    ctx = dict(_cap_ctx(ctx), served_backends=["arangodb"])
+    ctx = dict(_cap_ctx(ctx), served_backends=["qdrant"])
     driver.calibrate(ctx, driver.queue_config(ctx), sched, {core.cell_id(c): c for c in cs}, log=lambda *_: None)
     rows = [r for r in core.read_rows(str(tmp_path / "rows.jsonl")) if r["mode"] == "calibration"]
     assert len(rows) == 3 and {r["peak_mb"] for r in rows} == {24 * 1024.0} and _max_overlap(rows) == 1
@@ -2688,7 +2688,7 @@ def test_every_engine_makes_its_run_volume_before_its_clone_helper_can_fail():
                     start = max(i for i in range(n) if re.match(r"    def ", lines[i]))
                     assert any("self.run_vol = " in x for x in lines[start:n]), f"{path}:{n + 1}"
                     found += 1
-    assert found >= 7  # the engines that still copy a Docker volume
+    assert found >= 1  # the servers that still have a container of their own copy a Docker volume
 
 
 def test_remove_container_drops_anonymous_volumes_and_takes_several_names(monkeypatch):

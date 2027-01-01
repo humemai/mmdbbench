@@ -365,26 +365,17 @@ def _env_of(argv):
 )
 def test_every_arangodb_start_of_the_pass_has_omp_num_threads_equal_to_the_share(lane, monkeypatch, tmp_path):
     _share_2_on_12(monkeypatch)
-    argv = []
+    argv, given = [], {}
 
     def fake(*a, **kw):
         cmd = list(a[0]) if a and isinstance(a[0], list) else [str(x) for x in a]
-        if "run" in cmd:
-            argv.extend(cmd)
-            raise _Started
-        return subprocess.CompletedProcess(cmd, 0, "", "")
+        argv.extend(cmd)
+        given.update(kw.get("env") or {})
+        raise _Started
 
     import subprocess
 
-    if lane == "lifecycle":
-        import lifecycle_engines as le
-        import lifecycle_served
-
-        cls = next(c for n, c in vars(le).items() if "Arango" in n and hasattr(c, "settings_of_cpus"))
-        box = lifecycle_served.ServedContainer("arangodb", cls.container("bounded", 4), str(tmp_path), "0-11", 4)
-        argv = [str(x) for x in box.run_args()]
-        assert cls.settings_of_cpus("0-11") == {"OMP_NUM_THREADS": "2"}
-    elif lane == "vector":
+    if lane == "vector":
         import types
 
         from vector_lane import engines
@@ -401,35 +392,44 @@ def test_every_arangodb_start_of_the_pass_has_omp_num_threads_equal_to_the_share
         monkeypatch.setattr(engines.ArangoDB, "volume_args", lambda self: [])
         with pytest.raises(_Started):
             eng.open()
+        env = _env_of(argv)
     else:
-        import types
-
-        monkeypatch.setitem(sys.modules, "arango", types.SimpleNamespace(ArangoClient=None))
         __import__("table_engines")  # load first because the ArangoDB modules and this one import each other
+        import arango_server
+        import one_container
 
-        mod = __import__(lane)
-        cls = {
-            "table_engine_arangodb": "ArangoEngine",
-            "document_engine_arangodb": "DocArango",
-            "graph_engine_arangodb": None,
-            "key_value_engines": "KVArangoDB",
-        }[lane]
-        cls = (
-            getattr(mod, cls)
-            if cls
-            else next(
-                c for n, c in vars(mod).items() if "Arango" in n and hasattr(c, "_start") and c.__module__ == lane
-            )
-        )
-        eng = object.__new__(cls)
-        eng.cpus, eng.mem_gb = "0-11", 4
-        monkeypatch.setattr(subprocess, "run", fake)
-        if hasattr(mod, "_sh"):
-            monkeypatch.setattr(mod, "_sh", fake)
+        monkeypatch.setenv(one_container.ID_FILE_ENV, str(tmp_path / "cid"))
+        monkeypatch.setattr(subprocess, "run", lambda cmd, **kw: subprocess.CompletedProcess(cmd, 0))  # the initializer
+        monkeypatch.setattr(subprocess, "Popen", fake)
+        import mongo_server
+
+        monkeypatch.setattr(mongo_server, "wait_port_free", lambda *a: None)
+        if lane == "lifecycle":
+            import lifecycle_engines as le
+
+            cls = le.ENGINES["arangodb"]
+            server = cls.child("bounded", 4)[0]
+            assert cls.settings_of_cpus("0-11") == {"OMP_NUM_THREADS": "2"}
+        else:
+            mod = __import__(lane)
+            name = {
+                "table_engine_arangodb": "ArangoEngine",
+                "document_engine_arangodb": "DocArango",
+                "graph_engine_arangodb": "GraphArangoDB",
+                "key_value_engines": "KVArangoDB",
+            }[lane]
+            cls = getattr(mod, name)
+            assert cls._launch is arango_server.ArangoServer._launch
+            server = object.__new__(cls)
+            server.mem_gb = 4
+        server.cpus = "0-11"
         with pytest.raises(_Started):
-            eng._start("vol")
-    env = _env_of(argv)
+            server._launch(str(tmp_path / "data"))  # an empty directory: the initializer runs first, where there is a password
+        env = given
     assert env["OMP_NUM_THREADS"] == env["ARANGODB_OVERRIDE_DETECTED_NUMBER_OF_CORES"] == "2"
+    if lane != "vector":
+        assert env["ARANGODB_OVERRIDE_DETECTED_TOTAL_MEMORY"] == str(4 * 1024**3)
+        assert env.get("ARANGO_NO_AUTH") == ("1" if lane == "lifecycle" else None)
     assert (
         argv[argv.index("--server.maximal-threads") + 1] == "32" and argv[argv.index("--server.io-threads") + 1] == "1"
     )
@@ -446,7 +446,7 @@ def test_no_pass_lane_starts_arangodb_with_an_environment_of_its_own_and_the_inh
     for m in (ts, tx):
         for name, c in vars(m).items():
             if isinstance(c, type) and issubclass(c, tar.ArangoEngine) and c is not tar.ArangoEngine:
-                assert c._start is tar.ArangoEngine._start and c._env is tar.ArangoEngine._env, name
+                assert c._start is tar.ArangoEngine._start and c._launch is tar.ArangoEngine._launch, name
     for d in (
         "table_lanes",
         "document_lanes",

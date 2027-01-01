@@ -12,7 +12,7 @@ sys.path.insert(0, HERE)
 
 # Lane scripts: the cells (e2, e3, e4, l1 to l6 and the l5 variants), the vector lane package and the smoke that removes a lane database.
 # l6_restart.py names /tmp/trace.txt twice: that is a file inside the strace sidecar container, not a host path.
-LITERAL_OK = {"lifecycle_lane/lifecycle_engines.py": 2}  # a path inside the database's own container
+LITERAL_OK = {}
 
 
 def lane_scripts():

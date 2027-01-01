@@ -71,6 +71,22 @@ CHECK_WORKLOAD = "G12"  # the smallest write, the one `strict` check cell of the
 QUALIFY_OPS = 3  # operations of the untimed trial of each write cell
 OP_SEED = data.PARAM_SEED + 1  # its own generator: the bindings of the read cells stay as they were
 COUNTED = ("person", "knows", "message", "tag", "has_tag")
+# The cells whose operation can be sent again as another honest one (a new id, or another value): with several clients they fill the window. A delete cannot.
+REPEATABLE = ("G10", "G11", "G12")
+
+
+class FreshIds:
+    """The versions of one insert for `client_runner`'s `variants`, made when they are sent and never held: version r is the operation with its id moved up by r
+    strides, as the argument list (*head, op)."""
+
+    def __init__(self, head, op, field, stride):
+        self.head, self.op, self.field, self.stride = head, op, field, stride
+
+    def __len__(self):
+        return sys.maxsize
+
+    def __getitem__(self, r):
+        return (*self.head, {**self.op, self.field: self.op[self.field] + r * self.stride})
 
 
 # ---------------------------------------------------------------- the operations and the oracle
@@ -193,16 +209,46 @@ def draw(tables, k):
     for a in rnd.sample(with_friends, min(k, len(with_friends))):
         b = rnd.choice(sorted(base.adj[a]))
         ops["G12"].append({"a": a, "b": b, "city": other_city(base.person[a][1]), "since": base.knows[(a, b)] + 10000})
+    was = [(base.person[o["a"]][1], base.knows[(o["a"], o["b"])]) for o in ops["G12"]]
     golden = {}
     for q in IDS:
         state = State(tables)
         golden[q] = [state.apply(q, op) for op in ops[q]]
-    for e, op in zip(
-        golden["G14"], ops["G14"]
-    ):  # the directed friendships of the loaded state that go with this person
+    for e, op, (city, since) in zip(golden["G12"], ops["G12"], was):
+        # the second version a client sends: a date and, where the data has a third city, a city that are neither the loaded nor the first ones
+        other = next((c for c in cities if c not in (city, op["city"])), city)
+        e["then"] = [other, since + 20000]
+    _edges(base, golden["G14"], ops["G14"])
+    return ops, golden
+
+
+def _edges(base, entries, ops):
+    """The directed friendships of the loaded state that go with each removed person."""
+    for e, op in zip(entries, ops):
         p = op["p"]
         e["edges"] = [list(x) for f in sorted(base.adj[p]) for x in ((p, f), (f, p)) if x in base.knows]
-    return ops, golden
+
+
+def draw_deletes(tables, ops):
+    """({cell: [operation]}, {cell: [expected]}) of the delete cells with several clients. A delete cannot be sent again, so the list is as long as the data allows:
+    the one-client operations first, then every other friendship (`G13`) and every other person with a friend (`G14`), in a seeded order."""
+    rnd = random.Random(OP_SEED + 1)
+    base = State(tables)
+    longer = {}
+    for q, every in (
+        ("G13", [{"a": a, "b": b} for a, b in sorted(base.knows) if a < b]),
+        ("G14", [{"p": p} for p, _, _ in sorted(tables["person"]) if base.adj.get(p)]),
+    ):
+        taken = {tuple(o.values()) for o in ops[q]}
+        rest = [o for o in every if tuple(o.values()) not in taken]
+        rnd.shuffle(rest)
+        longer[q] = ops[q] + rest
+    golden = {}
+    for q, sent in longer.items():
+        state = State(tables)
+        golden[q] = [state.apply(q, op) for op in sent]
+    _edges(base, golden["G14"], longer["G14"])
+    return longer, golden
 
 
 def check(eng, expected, before):
@@ -318,11 +364,25 @@ def withhold(row, timed, clients):
 
 
 def run_write_clients(eng, cell, params, golden, row, on_cap):
-    """One write cell with several clients on a fresh copy of the store. The operations are the one-client cell's, dealt to the clients, each sent once; the window
-    ends after the run time or when they are used up. The state is then compared with the loaded one changed by exactly the operations that were acknowledged, from
-    the prepared expectations (the order between clients does not change it)."""
+    """One write cell with several clients on a fresh copy of the store, dealt to the clients. An insert or a change (`REPEATABLE`) is sent again as a new version
+    at each round, so the window of `client_runner` is filled; a delete is sent once, from the longer list of `draw_deletes`, and the window also ends when that is
+    used up. The state is then compared with the loaded one changed by exactly the operations that were acknowledged."""
     q, clients = client_runner.split(cell["workload"])
-    items, n_warm = list(zip(params[q], golden[q])), params["warm"][q]
+    repeat = q in REPEATABLE
+    old = (
+        any("then" not in e for e in golden[q])
+        if q == "G12"
+        else q not in REPEATABLE and "client_deletes" not in params
+    )
+    if old:
+        raise RuntimeError("these write operations were prepared by an older harness: run prepare again")
+    source = (params, golden) if repeat else (params["client_deletes"], golden["client_deletes"])
+    items, n_warm = list(zip(source[0][q], source[1][q])), params["warm"][q]
+    versions = _versions(q, items)  # one stride for what is sent and what is read back, whatever is left out below
+    if q == "G12":  # two operations on one friendship, from two clients, would leave its date to the order between them
+        seen = set()
+        items = [(o, e) for o, e in items if not ((k := frozenset((o["a"], o["b"]))) in seen or seen.add(k))]
+        n_warm = min(n_warm, len(items) - 1)
     if q == "G11":
         n_warm -= n_warm % (2 * clients)  # the warm-up takes whole rounds of pairs, and what is left of it is timed
         warm, timed = paired(items[:n_warm], clients), paired(items[n_warm:], clients)
@@ -334,24 +394,74 @@ def run_write_clients(eng, cell, params, golden, row, on_cap):
     client_runner.announce(row, clients, mode)
     try:
         many = client_runner.run(
-            opener, [(o,) for o, _ in warm], [(o,) for o, _ in timed], mode, cap=True, clients=clients, once=True
+            opener,
+            [versions(o, e) for o, e in warm],
+            [versions(o, e) for o, e in timed],
+            mode,
+            cap=True,
+            clients=clients,
+            variants=repeat,
+            warm_rounds=repeat,
+            one_pass=False,
+            once=not repeat,
         )
     except tcells.OpOverCap:
         if on_cap:
             on_cap(time.perf_counter())
         raise
-    acked = [e for _, e in warm] + [e for (_, e), n in zip(timed, many["runs"]) if n]
-    ok, note = check(eng, acknowledged(q, acked), params["counts_before"])
+    if repeat:
+        expected = _repeated(q, versions, warm, many["warm_runs"], timed, many["runs"])
+    else:
+        acked = [e for _, e in warm] + [e for (_, e), n in zip(timed, many["runs"]) if n]
+        expected = acknowledged(q, acked)
+    ok, note = check(eng, expected, params["counts_before"])
     row.update(
         {
             "warm_ops": many["warm_ops"],
             "bindings_available": len(timed),
-            "ops_used_up": many["ops"] == len(timed),
+            "ops_used_up": not repeat and many["ops"] == len(timed),
             **client_runner.row_fields(many, mode, eng.klass == "in-process", ok, note),
         }
     )
     withhold(row, len(timed), clients)
     return row
+
+
+def _versions(q, items):
+    """What the clients send for one (operation, expected): the argument list, or for a repeated cell its versions."""
+    if q in ("G10", "G11"):
+        field = "m" if q == "G10" else "id"
+        stride = len(
+            {o[field] for o, _ in items}
+        )  # the ids of the list are consecutive: a stride per round keeps them new
+        return lambda o, e: FreshIds((), o, field, stride)
+    if q == "G12":  # two changes in turn, both unlike the loaded record
+        return lambda o, e: ((o,), ({**o, "city": e["then"][0], "since": e["then"][1]},))
+    return lambda o, e: (o,)
+
+
+def _repeated(q, versions, warm, warm_runs, timed, runs):
+    """The expected state of a repeated cell as `check` takes it. The counts follow from how often each operation ran; the reads are those of the first and of the
+    last version of each one (the counts cover the versions between), in the order they ran, so that a later write of the same thing wins."""
+    delta, reads = [0] * len(COUNTED), []
+    for phase, (listed, counts) in enumerate(((warm, warm_runs), (timed, runs))):
+        for i, ((op, e), n) in enumerate(zip(listed, counts)):
+            if not n:
+                continue
+            delta = [d + n * x for d, x in zip(delta, e["delta"])]
+            for r in {0, n - 1}:
+                v = versions(op, e)
+                sent = v[r % len(v)][0]
+                if q == "G10":
+                    found = [["message", [sent["m"]], e["reads"][0][2]]]
+                elif q == "G11":
+                    found = [["person", [sent["id"]], [[sent["first_name"], sent["city"]]]]]
+                else:
+                    a, b = sent["a"], sent["b"]
+                    found = [["person", [a], [[e["reads"][0][2][0][0], sent["city"]]]]]
+                    found += [["edge", [x, y], [sent["since"]]] for x, y in ((a, b), (b, a))]
+                reads.append(((phase, r, i), found))
+    return [{"delta": delta, "reads": [x for _, found in sorted(reads) for x in found]}]
 
 
 def trial(eng, q, params, golden, classify):

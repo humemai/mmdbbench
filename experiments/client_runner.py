@@ -274,6 +274,7 @@ def _client(
     one_pass,
     interrupted=None,
     once=False,
+    warm_rounds=False,
 ):
     session = None
     try:
@@ -297,7 +298,10 @@ def _client(
                 raise PeerFailed("warm-up interrupted")
             k = warm_ops % len(warm)
             with guard(), _pilot_guard():
-                answer = _one(session, warm[k][0] if variants else warm[k])[0]
+                x = warm[k]
+                if variants:  # the first version, or with `warm_rounds` the next one at each round of the warm-up
+                    x = x[(warm_ops // len(warm)) % len(x) if warm_rounds else 0]
+                answer = _one(session, x)[0]
             if keep_all:
                 warm_every.append((k, answer))
             elif warm_ops < len(warm):
@@ -562,12 +566,14 @@ def run(
     one_pass=True,
     reads=False,
     once=False,
+    warm_rounds=False,
 ):
     """`warm` and `timed` are the lane's own operation lists; they are dealt to the clients in turn. Returns a dict: `ops`, `wall_s`, `ops_per_s`, `median_ms`,
     `p99_ms` (None under 1,000 operations), `retries`, `per_client`, `answers` ([(position in `timed`, answer)]: every operation that ran, once, and once more
     where a later run of it answered differently), `warm_answers` ([(position in `warm`, answer)]) and `runs` (how often each timed operation ran). With
     `variants`, an operation is a sequence of argument lists and each round of a client takes the next one, so that a repeated write changes the record again
-    (an identical update is a no-op in several engines); warm-up takes the first. With `keep_all`, `answers` and `warm_answers` hold the answer of every run of
+    (an identical update is a no-op in several engines); warm-up takes the first, or with `warm_rounds` the next one at each of its own rounds
+    (an insert whose versions are new records; `warm_runs` says how often each warm-up operation ran). With `keep_all`, `answers` and `warm_answers` hold the answer of every run of
     every operation (a lane that counts what the database did). Without `one_pass`, the window ends at its time even where a client has not been through its
     share (a share that is a long stream and not a list of cases that must all be answered).
 
@@ -607,7 +613,7 @@ def run(
                     keep_all,
                     one_pass,
                 ),
-                kwargs={"interrupted": interrupted, "once": once},
+                kwargs={"interrupted": interrupted, "once": once, "warm_rounds": warm_rounds},
             )
             for t in range(clients)
         ]
@@ -639,6 +645,7 @@ def run(
                     one_pass,
                     None,  # interrupted: threads only
                     once,
+                    warm_rounds,
                 ),
                 daemon=True,
             )
@@ -687,6 +694,11 @@ def run(
         done, size = len(results[t]["lat"]), len(parts[t])
         for k in range(size):
             runs[t + k * clients] = (done - k + size - 1) // size
+    warm_runs = [0] * len(warm)
+    for t in range(clients):
+        done, size = results[t]["warm_ops"], len(warm_parts[t])
+        for k in range(size):
+            warm_runs[t + k * clients] = (done - k + size - 1) // size
     lat = _merged([r["lat"] for r in results.values()])  # in seconds, sorted
     wall = max(r["t_last"] for r in results.values()) - min(r["t_first"] for r in results.values())
     ops = len(lat)
@@ -713,6 +725,7 @@ def run(
         "answers": answers,
         "warm_answers": warm_answers,
         "runs": runs,
+        "warm_runs": warm_runs,
         "client_stats": [results[t]["stats"] for t in range(clients) if results[t]["stats"]],
     }
 

@@ -226,3 +226,60 @@ def test_two_removed_friends_share_one_friendship(tmp_path):
     assert [x["delta"][1] for x in writes.acknowledged("G14", [e])] == [-2]
     ops, golden = writes.draw(TINY, 2)
     assert len(ops["G11"]) == 8 and all("edges" in x for x in golden["G14"])
+
+
+@pytest.mark.parametrize("clients", writes.client_runner.CLIENT_COUNTS)
+@pytest.mark.parametrize("q", writes.IDS)
+def test_write_cells_with_clients_fill_the_window_unless_they_delete(loaded, tmp_path, monkeypatch, q, clients):
+    # a long window for the deletes, which end when their list is used up: every friendship of the stand-in takes a few seconds on a busy runner
+    monkeypatch.setenv(writes.client_runner.RUN_ENV, "0.5" if q in writes.REPEATABLE else "60")
+    _, store, params, golden = loaded
+    eng = ge.GraphSQLite(cpus="0", mem_gb=1, durability=bc.BOUNDED)
+    eng.open(store, str(tmp_path / "run"), True)
+    try:
+        cell = {"workload": f"{q}.{clients}clients", "durability_class": bc.BOUNDED}
+        row = writes.run_write_clients(eng, cell, params, golden, {}, None)
+    finally:
+        eng.close()
+    assert row["answer_ok"], row["answer_note"]
+    if q in writes.REPEATABLE:  # far more operations than the list holds
+        assert not row["ops_used_up"] and row["ops"] > 2 * row["bindings_available"] and row["total_s"] >= 0.4
+    else:
+        assert row["ops_used_up"] and row["ops"] == row["bindings_available"]
+
+
+def test_the_delete_lists_of_the_clients_start_with_the_one_client_ones_and_take_all_the_data():
+    ops, _ = writes.draw(TINY, 1)
+    longer, golden = writes.draw_deletes(TINY, ops)
+    assert longer["G13"][:1] == ops["G13"] and longer["G14"][:1] == ops["G14"]
+    assert sorted((o["a"], o["b"]) for o in longer["G13"]) == [(1, 2), (1, 3)]
+    assert sorted(o["p"] for o in longer["G14"]) == [1, 2, 3]
+    assert [len(golden[q]) for q in ("G13", "G14")] == [2, 3] and all("edges" in e for e in golden["G14"])
+
+
+def test_a_lost_repeated_insert_is_found(loaded, tmp_path, monkeypatch):
+    monkeypatch.setenv(writes.client_runner.RUN_ENV, "0.5")
+    _, store, params, golden = loaded
+
+    class _Loses(ge.GraphSQLite):
+        n = 0
+
+        def w_add(self, op):
+            _Loses.n += 1
+            if _Loses.n != 7:
+                super().w_add(op)
+
+    eng = _Loses(cpus="0", mem_gb=1, durability=bc.BOUNDED)
+    items = list(zip(params["G10"], golden["G10"]))
+    versions = writes._versions("G10", items)
+    expected = writes._repeated("G10", versions, [], [], items, [3] * len(items))
+    assert expected[0]["delta"][2] == 3 * len(params["G10"])
+    eng.open(store, str(tmp_path / "run"), True)
+    try:
+        for i, op in enumerate(params["G10"]):
+            for r in range(3):
+                eng.w_add(versions(op, None)[r][0])
+        ok, note = writes.check(eng, expected, params["counts_before"])
+    finally:
+        eng.close()
+    assert not ok and "counts" in note, note

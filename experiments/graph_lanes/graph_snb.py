@@ -1541,6 +1541,7 @@ def run_update(eng, cell, params, row, cap_s, clock=time.perf_counter):
 
 
 # the id an update makes, and the kind of node each parameter names: what an update needs from an earlier one
+FRESH_ID = 10**15  # above every node id of the SNB data and its stream
 _MADE = {"INS1": "personId", "INS4": "forumId", "INS6": "postId", "INS7": "commentId"}
 _NAMES = {
     **dict.fromkeys(("personId", "person1Id", "person2Id", "authorPersonId", "moderatorPersonId"), "person"),
@@ -1576,41 +1577,69 @@ def client_updates(ops, q):
 
 
 def run_update_clients(eng, cell, params, row, on_cap):
-    """An INS cell with several clients on a writable copy: each update is sent once, the first tenth as the warm-up, and the window ends after the run time or when
-    they are used up. The counts must then be the loaded ones plus what the acknowledged updates add."""
+    """An INS cell with several clients on a writable copy. An update that makes a node (INS1, INS4, INS6, INS7) is sent again with a new id at each round, so the
+    window is filled. One that only adds a relationship (INS2, INS3, INS5, INS8) is sent once, from every update of the published stream: the first tenth as the
+    warm-up, and the window ends after the run time or when they are used up. The counts must then be the loaded ones plus what the acknowledged updates add."""
     q, clients = client_runner.split(cell["workload"])
-    first, mine = client_updates(sd.ops(params["ops_root"]), q)
+    first, mine = client_updates(sd.client_ops(params["ops_root"]), q)
     if not mine:
         raise RuntimeError(f"{params['ops_root']} has no {q} operation to time")
     for o in first:
         with tcells.capped_op():
             eng.snb_update(o["q"], o["p"])
-    n_warm = len(mine) // 10
-    args = [(o["q"], o["p"]) for o in mine]
+    repeat = q in _MADE
+    if repeat:
+        mine = mine * -(-clients // len(mine))  # every client has one, each with ids of its own
+        n = len(mine)
+
+        def versions(
+            part,
+        ):  # ids above every id of the data, never the same twice (`part`: the warm-up, then the window)
+            return [
+                graph_writes.FreshIds((q,), {**o["p"], _MADE[q]: FRESH_ID + part * n + i}, _MADE[q], 2 * n)
+                for i, o in enumerate(mine)
+            ]
+
+        warm, timed, warm_ops, timed_ops = versions(0), versions(1), mine, mine
+    else:
+        n_warm = len(mine) // 10
+        args = [(o["q"], o["p"]) for o in mine]
+        warm, timed, warm_ops, timed_ops = args[:n_warm], args[n_warm:], mine[:n_warm], mine[n_warm:]
     mode, opener = client_runner.form_opener(eng, "graph_snb", "snb_update", q, True)
     client_runner.announce(row, clients, mode)
     try:
-        many = client_runner.run(opener, args[:n_warm], args[n_warm:], mode, cap=True, clients=clients, once=True)
+        many = client_runner.run(
+            opener,
+            warm,
+            timed,
+            mode,
+            cap=True,
+            clients=clients,
+            variants=repeat,
+            warm_rounds=repeat,
+            one_pass=False,
+            once=not repeat,
+        )
     except tcells.OpOverCap:
         if on_cap:
             on_cap(time.perf_counter())
         raise
-    acked = first + mine[:n_warm] + [o for o, n in zip(mine[n_warm:], many["runs"]) if n]
     want = manifest_counts(params["ops_root"])
-    for o in acked:
+    ran = [(o, 1) for o in first] + list(zip(warm_ops, many["warm_runs"])) + list(zip(timed_ops, many["runs"]))
+    for o, times in ran:
         for k, v in sd.added(o["q"], o["p"]).items():
-            want[k] += v
+            want[k] += v * times
     got = eng.snb_counts()
     note = "" if got == want else f"(stored, expected): { {k: (got[k], want[k]) for k in want if got[k] != want[k]} }"
     row.update(
         {
             "warm_ops": many["warm_ops"],
-            "bindings_available": len(args) - n_warm,
-            "ops_used_up": many["ops"] == len(args) - n_warm,
+            "bindings_available": len(timed),
+            "ops_used_up": not repeat and many["ops"] == len(timed),
             **client_runner.row_fields(many, mode, eng.klass == "in-process", got == want, note),
         }
     )
-    graph_writes.withhold(row, len(args) - n_warm, clients)
+    graph_writes.withhold(row, len(timed), clients)
     return row
 
 

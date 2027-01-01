@@ -258,6 +258,7 @@ def draw_params(tables, profile):
     for q in writes.IDS:
         params[q], golden[q] = ops[q], expected[q]
         params["warm"][q] = min(PROFILES[profile].get("WARM", 0), len(ops[q]) - 1)
+    params["client_deletes"], golden["client_deletes"] = writes.draw_deletes(tables, ops)
     params["counts_before"] = {t: len(rows) for t, rows in tables.items()}
     return params, golden
 

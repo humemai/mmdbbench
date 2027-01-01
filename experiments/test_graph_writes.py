@@ -231,7 +231,8 @@ def test_two_removed_friends_share_one_friendship(tmp_path):
 @pytest.mark.parametrize("clients", writes.client_runner.CLIENT_COUNTS)
 @pytest.mark.parametrize("q", writes.IDS)
 def test_write_cells_with_clients_fill_the_window_unless_they_delete(loaded, tmp_path, monkeypatch, q, clients):
-    monkeypatch.setenv(writes.client_runner.RUN_ENV, "0.5")
+    # a long window for the deletes, which end when their list is used up: every friendship of the stand-in takes a few seconds on a busy runner
+    monkeypatch.setenv(writes.client_runner.RUN_ENV, "0.5" if q in writes.REPEATABLE else "60")
     _, store, params, golden = loaded
     eng = ge.GraphSQLite(cpus="0", mem_gb=1, durability=bc.BOUNDED)
     eng.open(store, str(tmp_path / "run"), True)

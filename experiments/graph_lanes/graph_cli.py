@@ -92,6 +92,8 @@ def suite_of(root):
 BACKENDS = list(ge.ENGINES) + list(ge.STUBS)
 
 
+CLIENT_DELETES = "client_deletes.json.gz"
+
 def p(work, *a):
     return os.path.join(work, *a)
 
@@ -189,6 +191,10 @@ def cmd_prepare(a):
     else:
         params, golden = data.draw_params(data.read_tables(a.data_root), a.profile)
     params["profile"] = a.profile
+    # the long delete lists go to a file of their own, which only the delete cells with clients read: no other cell pays their memory
+    if "client_deletes" in params:
+        with gzip.open(p(a.work, CLIENT_DELETES), "wt") as fh:
+            json.dump([params.pop("client_deletes"), golden.pop("client_deletes")], fh)
     params["answers_sha256"] = data.answers_sha256(golden)
     params["inputs_sha256"] = core.sha256_file(p(a.data_root, "inputs.json"))
     params["tables"] = man["tables"]
@@ -865,6 +871,9 @@ def cmd_run_one(a):
     forms = read_json(fpath) if os.path.exists(fpath) else {}
     params = read_json(p(a.work, "params.json"))
     golden = read_json(p(a.work, "golden.json.gz"), gz=True)
+    q, clients = client_runner.split(cell["workload"])
+    if clients and q in ("G13", "G14") and os.path.exists(p(a.work, CLIENT_DELETES)):
+        params["client_deletes"], golden["client_deletes"] = read_json(p(a.work, CLIENT_DELETES), gz=True)
 
     def emit(row, hard):
         sys.stdout.write("ROW " + json.dumps(row, default=str) + "\n")

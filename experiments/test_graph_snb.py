@@ -190,3 +190,6 @@ def test_the_clients_take_their_updates_from_the_whole_stream_where_the_root_has
     assert [o["q"] for o in sd.client_ops(str(tmp_path))] == ["INS2"]
     (tmp_path / "inputs.json").write_text('{"files": {"ops.jsonl": {}, "updates_all.jsonl": {}}}')
     assert [o["q"] for o in sd.client_ops(str(tmp_path))] == ["INS2", "INS3"]
+    (tmp_path / "inputs.json").write_text('{"files": {}, "generator": {"kind": "ldbc"}}')
+    with pytest.raises(RuntimeError, match="make-snb"):
+        sd.client_ops(str(tmp_path))

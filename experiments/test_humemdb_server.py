@@ -292,7 +292,9 @@ def test_the_vector_arm_answers_as_the_embedded_arm_does(in_container, tmp_path,
 
     def run(arm, scope):
         monkeypatch.setenv("VECLANE_SERVER_DIR", str(tmp_path / f"server-{scope}"))
-        metric = "cosine" if scope else "l2"  # the search within a scope ranks by cosine, and only such an index answers it
+        metric = (
+            "cosine" if scope else "l2"
+        )  # the search within a scope ranks by cosine, and only such an index answers it
         eng = scoped.engine_class(arm, scope)(engines.Config(8, metric, 2, workdir=str(tmp_path / f"{arm}-{scope}")))
         eng.open()
         try:

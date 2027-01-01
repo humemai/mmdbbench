@@ -122,7 +122,9 @@ class HumemDBServed(tl.ChildServer):
             self.start_server(path)
 
     def server_connect(self):
-        return connect(self.url, self.token, time_limits.INDEX_WAIT_S if self.long_limits else time_limits.CLIENT_WAIT_S)
+        return connect(
+            self.url, self.token, time_limits.INDEX_WAIT_S if self.long_limits else time_limits.CLIENT_WAIT_S
+        )
 
     def load(self, data_dir, store, **kwargs):
         """The embedded class's load, through a server that ends with it: a run serves its own copy."""

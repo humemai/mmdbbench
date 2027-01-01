@@ -50,17 +50,53 @@ class FakeDocker:
         return [a for c in self.calls if c[1] == "rm" for a in c[3:] if a != "-v"]
 
 
-def test_a_container_carries_the_harness_label_and_its_owner():
-    args = engines.PgVector(engines.Config(8, "l2", 6, mem_gib=24, cpuset="0-5", run_id="t")).docker_args()
-    labels = [args[i + 1] for i, a in enumerate(args) if a == "--label"]
-    assert (
-        containers.LABEL in labels and containers.STUDY_LABEL in labels
-    )  # the table driver does not call a vector container foreign (mixed pass)
-    assert f"{containers.PID_KEY}={os.getpid()}" in labels
-    assert f"{containers.START_KEY}={containers.pid_start(os.getpid())}" in labels
-    assert args.index("--label") < args.index(
-        engines.PG_IMAGE
-    )  # options before the image: docker would pass later ones to the server
+def test_the_one_container_of_a_cell_carries_the_harness_label_and_its_owner(monkeypatch, tmp_path):
+    from vector_lane import contained
+
+    seen = {}
+
+    def command(argv, **kw):
+        seen.update(kw, argv=argv)
+        return ["true"]
+
+    monkeypatch.setattr(contained.one_container, "command", command)
+    monkeypatch.delenv("VECLANE_MEM_LIMIT_MB", raising=False)
+    monkeypatch.delenv(contained.CIDFILE_ENV, raising=False)
+    rc, oom, _ = contained.run(
+        ["cell"],
+        engines.PgVector,
+        cpus="0-1",
+        mem_gib=8,
+        workdir=str(tmp_path),
+        data_root=str(tmp_path),
+        run_cmd=lambda a, **k: types.SimpleNamespace(returncode=0, stdout="sha256:x\n"),
+    )
+    assert (rc, oom) == (0, False)
+    assert containers.LABEL in seen["labels"] and containers.STUDY_LABEL in seen["labels"]
+    assert f"{containers.PID_KEY}={os.getpid()}" in seen["labels"]
+    assert f"{containers.START_KEY}={containers.pid_start(os.getpid())}" in seen["labels"]
+    assert seen["image"] == engines.PG_IMAGE and seen["memory_mib"] == 8192 and seen["shm_bytes"] == "5g"
+    assert seen["env"]["VECLANE_MEM_LIMIT_MB"] == seen["env"]["TABLELANES_MEM_LIMIT_MB"] == "8192"
+
+
+def test_inside_the_one_container_there_is_nothing_to_sweep(monkeypatch):
+    monkeypatch.setattr(containers.one_container, "inside", lambda: True)
+    fake = FakeDocker([("dead", {"vector_lane": "1"})])
+    assert containers.sweep_dead_owners(run=fake) == [] and fake.calls == []
+
+
+def test_only_the_server_data_of_a_launcher_that_is_gone_is_removed(tmp_path):
+    from vector_lane import contained
+
+    root = tmp_path / contained.SERVERS
+    me = os.getpid()
+    live = root / f"{me}-{containers.pid_start(me)}-0123abcd"
+    dead = root / "2147483000-5-0123abcd"
+    kept = [live, root / "server-2026-12-10", tmp_path / "server-2147483000-5-0123abcd"]
+    for d in (*kept, dead):
+        d.mkdir(parents=True)
+    contained.sweep_server_dirs(str(tmp_path))
+    assert all(d.is_dir() for d in kept) and not dead.exists()
 
 
 def test_sweep_removes_only_labelled_containers_whose_owner_is_gone():
@@ -93,11 +129,11 @@ def test_sweep_with_nothing_to_remove_calls_no_rm_and_a_dead_daemon_is_no_error(
 def test_close_removes_the_container_even_when_the_connection_close_fails_or_open_never_finished(monkeypatch):
     calls = []
     monkeypatch.setattr(containers, "remove", lambda name, run=None: calls.append(name))
-    e = engines.PgVector(engines.Config(8, "l2", 6, run_id="abc"))
+    e = engines.SurrealDBServer(engines.Config(8, "l2", 6, run_id="abc"))
     e.close()  # open() never ran: no connection, no name, nothing to do
     assert calls == []
     e.name = "vector_lane-abc"
-    e.cx = types.SimpleNamespace(close=lambda: (_ for _ in ()).throw(RuntimeError("connection lost")))
+    e.db = types.SimpleNamespace(close=lambda: (_ for _ in ()).throw(RuntimeError("connection lost")))
     with pytest.raises(RuntimeError):
         e.close()
     assert calls == ["vector_lane-abc"]

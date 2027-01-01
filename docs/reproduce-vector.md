@@ -65,9 +65,9 @@ After the unfiltered Cohere cell writes its row, one client adds, replaces, and 
 
 ## Smoke: 10,000 vectors, seconds
 
-The smoke runs every arm on the first 10,000 base rows and the first 100 queries, with exact answers by brute force (the rows say `bruteforce-smoke`, and no result comes from it). It needs Docker for `pgvector`.
+The smoke runs every arm on the first 10,000 base rows and the first 100 queries, with exact answers by brute force (the rows say `bruteforce-smoke`, and no result comes from it). It needs Docker for `pgvector` and `qdrant`.
 
-A `pgvector` cell starts one container with the label `vector_lane=1` and the pid of the cell. The cell removes it when it ends, also when the driver stops it with SIGTERM, and every cell and every phase sweeps the labelled containers whose cell process is gone (`experiments/vector_lane/containers.py`). A container without the label is never touched. After a killed run, `docker ps -a --filter label=vector_lane=1` lists what is left.
+A `pgvector` or `qdrant` cell runs in [one container](multi-client.md): the command starts itself again in the database's image, and the server is a child of the cell, so both share one CPU quota and one memory limit (`experiments/vector_lane/contained.py`). The server's data is a directory in the work folder, and the row's `cgroup_peak_mib` covers the whole test. The other served arms start a container for the server alone. Either kind of container has the label `vector_lane=1` and the pid of the process that started it. That process removes it when it ends, also when the driver stops it with SIGTERM, and every cell and every phase sweeps the labelled containers whose cell process is gone (`experiments/vector_lane/containers.py`). A container without the label is never touched. After a killed run, `docker ps -a --filter label=vector_lane=1` lists what is left.
 
 ```bash
 cd experiments

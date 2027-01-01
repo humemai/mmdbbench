@@ -10,10 +10,11 @@ import sys
 import time
 
 from . import cell as cellmod
-from . import changes, containers, datasets, engines, limits, queue_run, schedule, scoring, verdict
+from . import changes, contained, containers, datasets, engines, limits, queue_run, schedule, scoring, verdict
 
 import bench_common  # noqa: E402  (engines puts experiments/ on sys.path)
 import humemdb_pin  # noqa: E402
+import one_container  # noqa: E402
 import row_provenance  # noqa: E402
 import shared_queue as sq  # noqa: E402
 import worker_sets  # noqa: E402
@@ -48,6 +49,9 @@ def cell_argv(arm, ds, args_list, arcadedb_spec=""):
     withs = []
     for d in ARM_DEPS[arm] + ["h5py"]:
         withs += ["--with", d.format(spec=arcadedb_spec)]
+    if engines.ENGINES[arm].in_test_container:
+        # the interpreter runs inside the database's image too: the system's cannot (`one_container.python_paths`)
+        withs = ["--managed-python", *withs]
     return [
         "env",
         f"PYTHONPATH={EXPERIMENTS}",
@@ -131,6 +135,10 @@ def cmd_cell(a):
     query it is in into a slot file, and this process ends it, with its group and its container, when a query is past the cap plus the grace. It then writes the
     run's row as `over cap`. A run whose store build passed the load cap writes that row at once and opens nothing."""
     containers.install_term_handlers()  # the driver ends a `repeat` run with SIGTERM: the engine must still be closed (containers.py)
+    if engines.ENGINES[a.arm].in_test_container and not one_container.inside():
+        return cell_in_container(a)
+    if one_container.inside():
+        one_container.adopt()
     core = limits.core
     if getattr(a, "out", None):
         os.environ.setdefault("VECLANE_SERVER_LOG", os.path.abspath(a.out) + ".server.log")
@@ -154,6 +162,56 @@ def cmd_cell(a):
         return core.run_supervised(lambda: _cell_once(a), slot_path, lambda slot, path: _record_killed(a, slot, path))
     finally:
         containers.sweep_dead_owners()  # the end of the claim: a killed run's container goes with it
+
+
+def cell_in_container(a):
+    """The cell as the one container of its test (`contained.py`). A cell that the kernel ended for memory before it wrote its row gets one here."""
+    out = os.path.abspath(a.out) if a.out else None
+    before = len(queue_run.read_log(out)) if out else 0
+    before_changes = len(queue_run.read_log(changes.path_for(out))) if out else 0
+    paths = [os.path.dirname(os.path.abspath(p)) for p in (a.out, a.oppoints) if p]
+    for p in paths:
+        os.makedirs(p, exist_ok=True)
+    rc, oom, peak = contained.run(
+        a.argv,
+        engines.ENGINES[a.arm],
+        cpus=a.cpus,
+        mem_gib=a.mem_gib,
+        workdir=a.workdir,
+        data_root=a.data_root,
+        writable=paths,
+        # a part file named on the command may lie outside the data root; its folder is mounted
+        readable=[os.path.dirname(os.path.abspath(a.smoke_base))] if a.smoke_base else [],
+    )
+    if oom and out:
+        note_container_oom(a, out, (before, before_changes), rc, peak)
+    return rc
+
+
+def note_container_oom(a, out, seen, rc, peak):
+    """The rows of a cell whose container ran out of memory: one here when the run wrote none, and one for the changes when it ended in them."""
+    mine = os.environ.get("VECLANE_EXEC")
+    before, before_changes = seen  # how many rows and changes rows were there before this run
+    error = f"the test's container ran out of memory (exit {rc})"
+    rows = [r for r in queue_run.read_log(out)[before:] if r.get("exec_id") == mine]
+    if not rows:
+        row = cellmod.base_row(a.arm, a.dataset, a.rep, a.mode, {})
+        row.update(outcome="error", error=error, server_oom_killed=True, cgroup_peak_mib=peak)
+        cellmod.append_row(out, row)
+        return
+    row = rows[-1]
+    second = changes.path_for(out)
+    if (
+        rc
+        and changes.wanted(datasets.SPECS[a.dataset], row)
+        and not row.get("server_oom_killed")
+        and not any(r.get("exec_id") == mine for r in queue_run.read_log(second)[before_changes:])
+    ):
+        lost = {k: row[k] for k in changes.COPIED if k in row}
+        lost.update(
+            workload=changes.WORKLOAD, cap_phase="changes", outcome="error", error=error, server_oom_killed=True
+        )
+        cellmod.append_row(second, lost)
 
 
 def _append_over_cap(a, row):
@@ -198,7 +256,7 @@ def _record_killed(a, slot, slot_path):
     )
     containers.note_oom_of(getattr(slot, "child_pid", None))  # the run that was ended did not say it (#952)
     # `.oom`: the run had removed the killed container itself before it was ended
-    if containers.OOM_KILLED or os.path.exists(slot_path + ".oom"):
+    if containers.OOM_KILLED or os.path.exists(slot_path + ".oom") or cellmod.killed_inside():
         row["server_oom_killed"] = True
     containers.sweep_dead_owners()
     if row.get("cap_phase") == "changes":
@@ -694,8 +752,10 @@ def run_block(a, s, cfg, spec, cells, peaks, peaks_path, calibration, cap_mb=Non
 
 
 def served_cell(cell):
-    """True for an arm that runs in a server container (no store copy): its memory is the client's and the container's."""
-    return engines.ENGINES[schedule.split_cell(cell)[0]].COPY_KIND is None
+    """True for an arm that runs in a server container of its own (no store copy): its memory is the client's and the container's. A server in one container
+    with its client (`contained.py`) has one peak, that container's."""
+    eng = engines.ENGINES[schedule.split_cell(cell)[0]]
+    return eng.COPY_KIND is None and not eng.in_test_container
 
 
 def save_peaks_file(a, rows_path, log_path, peaks_path):
@@ -1068,13 +1128,46 @@ def _smoke_changes(a, engine, row, ds, spec):
     return second
 
 
+def smoke_in_container(a, arm, ds_id):
+    """The smoke of one cell of an arm that runs in the test's one container."""
+    argv = ["smoke", "--arms", arm, "--datasets", ds_id]
+    for flag, value in (
+        ("--data-root", a.data_root),
+        ("--workdir", a.workdir),
+        ("--out-dir", a.out_dir),
+        ("--mem-gib", a.mem_gib),
+        ("--durability", a.durability),
+        ("--cpus", a.cpus),
+        ("--heap", a.heap),
+        ("--n-base", a.n_base),
+        ("--n-queries", a.n_queries),
+    ):
+        if value is not None:
+            argv += [flag, str(value)]
+    rc, _, _ = contained.run(
+        argv,
+        engines.ENGINES[arm],
+        cpus=a.cpus,
+        mem_gib=a.mem_gib,
+        workdir=a.workdir,
+        data_root=a.data_root,
+        writable=[a.out_dir],
+    )
+    return rc
+
+
 def cmd_smoke(a):
     """Every scheduled arm on a 10,000-vector prefix with brute-force answers (labelled bruteforce-smoke), seconds, nothing timed."""
     containers.install_term_handlers()
+    if one_container.inside():
+        one_container.adopt()
     rc = 0
     os.makedirs(a.out_dir, exist_ok=True)
     for arm in a.arms or engines.SCHEDULED:
         for ds_id in a.datasets:
+            if engines.ENGINES[arm].in_test_container and not one_container.inside():
+                rc |= smoke_in_container(a, arm, ds_id) != 0
+                continue
             spec = datasets.SPECS[ds_id]
             smoke_base, smoke_query = smoke_files(a.data_root, spec)
             if spec.engine_metric not in engines.ENGINES[arm].metrics:
@@ -1267,7 +1360,9 @@ def parser():
 
 
 def main(argv=None):
+    argv = sys.argv[1:] if argv is None else list(argv)
     a = parser().parse_args(argv)
+    a.argv = argv  # what a cell in one container runs again there
     return a.f(a)
 
 

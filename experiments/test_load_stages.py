@@ -205,7 +205,10 @@ def test_the_container_of_every_served_vector_engine_is_on_the_meter():
     for arm, cls in engines.ENGINES.items():
         engine = cls.__new__(cls)
         engine.name = "vector_lane-x"
-        assert engines.container_of(engine) == ("vector_lane-x" if arm in served else None), arm
+        apart = (
+            arm in served and not cls.in_test_container
+        )  # a server in the test's one container is in the meter's own cgroup (#1112)
+        assert engines.container_of(engine) == ("vector_lane-x" if apart else None), arm
 
 
 def test_the_real_memory_of_a_stage_is_seen():

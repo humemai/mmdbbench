@@ -9,7 +9,9 @@ import datetime
 import json
 import os
 import stat
+import subprocess
 import sys
+import tempfile
 import time
 
 import pytest
@@ -734,16 +736,21 @@ def test_qdrant_is_a_served_class_at_the_pin_of_the_vector_lane_and_is_no_stub()
 
 
 @pytest.mark.parametrize("klass", ["bounded", "strict"])
-def test_qdrant_settings_are_set_explicitly_read_back_and_the_same_in_both_classes(klass):
+def test_qdrant_settings_are_set_explicitly_read_back_and_the_same_in_both_classes(klass, tmp_path, monkeypatch):
     cls = le.ENGINES["qdrant"]
-    spec = cls.container(klass, 4)
+    server, launch, port = cls.child(klass, 4)
     assert cls.expected_settings(klass) == {"wal_capacity_mb": 32, "wal_segments_ahead": 0, "flush_interval_sec": 5}
-    assert (
-        spec["mount"] == "/qdrant/storage"
-        and spec["port"] == 6333
-        and spec["host_user"]
-        and spec["env"]["QDRANT__STORAGE__SNAPSHOTS_PATH"].startswith("/qdrant/storage/")
-    )
+    import one_container
+
+    started = {}
+    monkeypatch.setattr(one_container, "inside", lambda: True)
+    monkeypatch.setattr(tempfile, "gettempdir", lambda: str(tmp_path))  # the server's log
+    monkeypatch.setattr(subprocess, "Popen", lambda argv, **kw: started.update(kw, argv=argv))
+    launch(str(tmp_path))
+    assert port == 6333 and started["argv"] == ["/qdrant/qdrant"] and started["cwd"] == "/qdrant"
+    assert started["env"]["QDRANT__STORAGE__STORAGE_PATH"] == str(tmp_path)
+    assert all(started["env"][f"QDRANT__STORAGE__{k}_PATH"].startswith(str(tmp_path)) for k in ("SNAPSHOTS", "TEMP"))
+    assert started["env"]["QDRANT__TELEMETRY_DISABLED"] == "true"
     assert (
         "wal_config" in le.BY_KEY["qdrant"]["note"]
         and "flush_interval_sec" in le.BY_KEY["qdrant"]["note"]

@@ -54,6 +54,7 @@ HUMEMDB_SERVER_CLIS = (
     "table_cli.py",
     "time_series_cli.py",
     "text_search_cli.py",
+    "cross_model_cli.py",
 )
 POSTGRES_CLIS = ("table_cli.py", "document_cli.py", "time_series_cli.py", "text_search_cli.py")
 

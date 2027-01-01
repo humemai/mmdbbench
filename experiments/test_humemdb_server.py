@@ -185,3 +185,45 @@ def test_the_text_server_class_searches_over_http(in_container, tmp_path, config
     finally:
         eng.close()
     assert server.poll() == 0
+
+
+def test_the_cross_model_server_class_asks_the_vector_index_over_http(in_container, tmp_path):
+    cm = _module("cross_model_lane", "cross_model_engines")
+    root = str(tmp_path / "data")
+    cm.data.generate(root, "micro")
+    eng = cm.ENGINES["humemdb_server"]()
+    assert eng.load(root, str(tmp_path / "store"))
+    assert eng.server is None and eng.url is None
+
+
+def test_the_lifecycle_server_is_killed_and_restarts_with_what_it_acknowledged(in_container, tmp_path, monkeypatch):
+    le = _module("lifecycle_lane", "lifecycle_engines")
+    served = _module("lifecycle_lane", "lifecycle_served")
+    cls = le.ENGINES["humemdb_server"]
+    assert cls.IMAGE == humemdb_server.IMAGE
+    box = served.ChildBox(cls, "strict", str(tmp_path / "store"))
+    box.start()
+    try:
+        for k, v in box.env().items():
+            monkeypatch.setenv(k, v)
+        eng = cls(str(tmp_path / "store"), "strict", 1, 8)
+        info = eng.open(True)
+        assert info["settings"] == cls.expected_settings("strict") and "humemdb serve" in info["version"]
+        eng.apply({"k": "insert"}, [(i, 1, "court", "j", "t", "2020-01-01") for i in range(1, 6)])
+        pid = box.pid
+        box.kill()
+        assert not _runs(pid) and not box.running() and "Exited" in eng.server_failed()
+        box.restart()
+        assert box.pid != pid
+        eng.open(False)
+        eng.PAGE = 2
+        assert [r[0] for r in eng.rows()] == [1, 2, 3, 4, 5] and eng.integrity()["status"] == "ok"
+        with pytest.raises(Exception, match="VACUUM are refused"):  # the refusal the row reports: when a release lifts it, run it
+            eng.cx.execute("VACUUM")
+        assert eng.FORMS["maintain"].startswith("cannot express")
+        eng.apply({"k": "maintain"}, None)
+        eng.apply({"k": "checkpoint"}, None)
+        eng.close()
+        box.stop()
+    finally:
+        box.remove()

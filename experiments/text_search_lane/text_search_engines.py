@@ -56,6 +56,7 @@ import client_runner  # noqa: E402
 import table_engine_surrealdb as ts  # noqa: E402
 import graph_engine_bolt as gb  # noqa: E402
 import table_engine_arangodb as tar  # noqa: E402
+import arango_server  # noqa: E402
 
 EXP = os.path.dirname(HERE)
 if EXP not in sys.path:
@@ -2485,7 +2486,7 @@ class TextNeo4j(TextMixin, neo4j_server.Neo4jServer, tl.Engine):
 
 
 class TextArango(TextMixin, tar.ArangoEngine):
-    """ArangoDB 3.12.15 (served): the table lanes' pinned container and `python-arango` over HTTP, one collection `docs` in the database `textsearch`, searched through an `arangosearch` view with
+    """ArangoDB 3.12.15 (served): the table lanes' pinned server and `python-arango` over HTTP, one collection `docs` in the database `textsearch`, searched through an `arangosearch` view with
     a link on `docs`, in AQL (`SEARCH`, `ANALYZER`, `PHRASE`, `STARTS_WITH`), ranked by `BM25(d, 1.2, 0.75)` with k1 and b given in every query (ArangoSearch takes them per query, not in the view;
     https://docs.arango.ai/arangodb/3.12/aql/functions/arangosearch/#bm25). Aligned: the documented analyzers of the pinned version either keep ICU word segmentation (a decimal point or an underscore does not split
     a token) or break on one fixed delimiter, so the configuration is a named rewrite: the document carries the published `contents` and a second attribute `tokens`, the lane's own tokens
@@ -2549,16 +2550,10 @@ class TextArango(TextMixin, tar.ArangoEngine):
             None,
             None,
         )
-        self.cname = None
 
     @classmethod
     def unavailable_reason(cls):
-        if importlib.util.find_spec("arango") is None:
-            return "the `python-arango` client is not installed"
-        if not shutil.which("docker"):
-            return "docker is not available"
-        r = tl.subprocess.run(["docker", "image", "inspect", cls.IMAGE], capture_output=True, text=True)
-        return None if r.returncode == 0 else f"the image {cls.IMAGE} is not present (docker pull it)"
+        return arango_server.unavailable_reason(cls.IMAGE)
 
     @property
     def analyzer(self):
@@ -2588,18 +2583,17 @@ class TextArango(TextMixin, tar.ArangoEngine):
         if self.fresh:
             os.makedirs(run_dir, exist_ok=True)
             self.store_dir = run_dir
-            self.golden_vol = f"tl_arango_text_golden_{tl.uuid.uuid4().hex[:8]}"
-            tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, self.golden_vol)
-            self._start(self.golden_vol)
-            self.sysdb.create_database(self.DBNAME)
-            self._connect()
-            self._define_schema()
+            self.golden_vol = self.new_golden(run_dir, "tx_arango_golden")
+            try:
+                self._start(self.golden_vol)
+                self.sysdb.create_database(self.DBNAME)
+                self._connect()
+                self._define_schema()
+            except BaseException:
+                self.close()  # a store that did not open is dropped, and its server ends
+                raise
             return
-        vol = json.load(open(os.path.join(store, "store.json")))["volume"]
-        self.run_vol = f"tl_arango_text_run_{tl.uuid.uuid4().hex[:10]}"
-        tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, self.run_vol)
-        r = tl.copy_volume(vol, self.run_vol, self.IMAGE, self.mem_gb)
-        self.clone_checked(r)
+        self.run_vol = self.clone_store(store, run_dir)
         self._start(self.run_vol)
         self._connect()
         self.db.collection("docs").configure(
@@ -2613,15 +2607,17 @@ class TextArango(TextMixin, tar.ArangoEngine):
             self.db.create_analyzer("aligned", "delimiter", {"delimiter": " "}, ["frequency", "norm", "position"])
 
     def close(self):
-        if self.fresh and self._loaded and self.client is not None:
-            self.client.close()
-            self.client = self.db = None
-            self._stop()
-            with open(os.path.join(self.store_dir, "store.json"), "w") as fh:
-                json.dump({"volume": self.golden_vol, "image": self.IMAGE}, fh)
-            self._loaded = False
-            self.cname = None
-        tar.ArangoEngine.close(self)
+        try:
+            if self.fresh and self._loaded and self.client is not None:
+                self.stop_server()
+                golden, self.golden_vol = self.golden_vol, None  # it stays: from here the store's mark may name it
+                self.save_store(self.store_dir, golden, self.IMAGE)
+                self._loaded = False
+        finally:
+            unpublished, self.golden_vol = self.golden_vol, None
+            if unpublished:  # a load that failed
+                self.drop_golden(unpublished)
+            tar.ArangoEngine.close(self)
 
     def run_stats(self):
         out = {**tl.PostgresEngine.run_stats(self), **TextMixin.run_stats(self)}
@@ -2707,23 +2703,7 @@ class TextArango(TextMixin, tar.ArangoEngine):
         self._loaded = True
 
     def apparent_bytes(self):
-        r = tl._sh(
-            "docker",
-            "run",
-            *tl.JOB_LABEL,
-            "--rm",
-            *tl.memory_flags(tl.HELPER_MEMORY),
-            "--label",
-            tl.RUN_LABEL,
-            "--entrypoint",
-            "du",
-            "-v",
-            f"{self.golden_vol}:/d:ro",
-            tl.PG_IMAGE,
-            "-sb",
-            "/d",
-        )
-        return int(r.stdout.split()[0])
+        return surreal_server.apparent_bytes(self.run_vol or self.golden_vol)
 
     def settle(self):
         """Wait until the view has applied every acknowledged write: a query with `waitForSync: true` returns after the view's next commit."""

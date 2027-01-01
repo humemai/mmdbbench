@@ -2207,11 +2207,11 @@ ARANGO_IMAGE = os.environ.get(
     "LIFELANE_ARANGODB_IMAGE", "arangodb@sha256:93c1d1d36b7e6882f85b9b6fc4c48d2a724f25be4608d54497b481cfdaa56975"
 )  # 3.12.15, the pin of COMPARATORS.md
 ARANGO_DOCS = "https://docs.arangodb.com/3.12/"
-ARANGO_PASSWORD = ""  # the image's own `ARANGO_NO_AUTH=1`: its root-password initialisation does not finish under the harness user (the container sat in "Initializing root user"), and the port is bound to 127.0.0.1
+ARANGO_PASSWORD = ""  # the image's own `ARANGO_NO_AUTH=1`; the server listens in a container with no network
 
 
 class ArangoLife(ServedLife):
-    """ArangoDB 3.12.15 in a container (the digest of COMPARATORS.md, RocksDB storage) on the bind-mounted `/var/lib/arangodb3`, the client python-arango over HTTP. The class is the `waitForSync`
+    """ArangoDB 3.12.15 (the digest of COMPARATORS.md, RocksDB storage), a child of the harness in the test's one container, on the data directory, the client python-arango over HTTP. The class is the `waitForSync`
     property of the two collections: `false` at `bounded` (the server's default, set explicitly when the collection is created, with `rocksdb.sync-interval` at its default of 100 ms, the window
     of 6.6) and `true` at `strict`; both are read back from the collection properties and from `/_admin/options`. One write transaction is one stream transaction over the two collections
     (`begin_transaction`, one AQL statement of the operation, the two ledger moves, `commit_transaction`). A case is a document `cases/<id>` with persistent indexes on the court and the date;
@@ -2220,6 +2220,21 @@ class ArangoLife(ServedLife):
     name = "arangodb"
     key = "arangodb"
     IMAGE = ARANGO_IMAGE
+    NEEDS_GLIBC = True  # the image is Alpine: its one container has a glibc runtime beside the server (`glibc_image`)
+
+    @staticmethod
+    def _server_module():
+        if os.path.join(EXPERIMENTS, "table_lanes") not in sys.path:
+            sys.path.insert(0, os.path.join(EXPERIMENTS, "table_lanes"))
+        import table_engines  # noqa: F401  (before `arango_server`: its classes import that module)
+        import arango_server
+
+        return arango_server
+
+    @classmethod
+    def unavailable_reason(cls):
+        return cls._server_module().unavailable_reason(cls.IMAGE)
+
     DB = "lifelane"
     ATTRS = ("court_full_name", "court_jurisdiction", "court_type", "date_filed")
     SYNC = {"bounded": False, "strict": True}
@@ -2236,28 +2251,16 @@ class ArangoLife(ServedLife):
     sysdb = db = cases = ledger_c = None
 
     @classmethod
-    def container(cls, durability, mem_gb):
+    def child(cls, durability, mem_gb):
+        """The server of the lanes (`arango_server`), with no authentication; the class is a property of the collections, so both classes start it alike."""
         require_class(durability)
-        env = {"ARANGO_NO_AUTH": "1"}
-        if mem_gb:
-            env["ARANGODB_OVERRIDE_DETECTED_TOTAL_MEMORY"] = str(int(mem_gb) * 1024**3)
-
-        def of_cpus(cpus):
-            """(environment, server flags) that follow the cores of the container placed on `cpus` (the share, under the queue)."""
-            import arango_common
-
-            n = hostjob.cores_of(cpus)
-            return arango_common.server_env(n, mem_gb), arango_common.pool_flags(n)
-
-        return {
-            "image": cls.IMAGE,
-            "port": 8529,
-            "mount": "/var/lib/arangodb3",
-            "env": env,
-            "world_writable": True,  # the image runs as its own user: the entrypoint did not finish its database initialisation under the harness user
-            "args": ["arangod", "--server.options-api", "admin"],
-            "of_cpus": of_cpus,
-        }
+        arango_server = cls._server_module()
+        server = arango_server.ArangoServer()
+        server.mem_gb, server.ROOT_PASSWORD = mem_gb, None
+        server.cpus = ",".join(
+            map(str, sorted(os.sched_getaffinity(0)))
+        )  # the harness names the cell's own (`ChildBox`)
+        return server, lambda data: server._launch(data), arango_server.PORT
 
     @classmethod
     def expected_settings(cls, durability=DEFAULT_CLASS):
@@ -2267,36 +2270,6 @@ class ArangoLife(ServedLife):
     def settings_of_cpus(cpus):
         """What the row records beside the settings read back from the server: the variable only the container's start knows."""
         return {"OMP_NUM_THREADS": str(hostjob.cores_of(cpus))}
-
-    def server_state(self):
-        """The base text, and the log of the image's initialisation server (`/tmp/init-log`), which the entrypoint writes while it starts a temporary `arangod` before the real one."""
-        import subprocess
-
-        base = super().server_state()
-        r = subprocess.run(
-            ["docker", "ps", "-q", "--filter", f"publish={self.endpoint()[1]}"], capture_output=True, text=True
-        )
-        ids = r.stdout.split()
-        if len(ids) != 1:
-            return base
-        e = subprocess.run(
-            [
-                "docker",
-                "exec",
-                ids[0],
-                "sh",
-                "-c",
-                "tail -n 25 /tmp/init-log 2>&1; ls -ld /var/lib/arangodb3 /var/lib/arangodb3-apps /tmp 2>&1; id 2>&1",
-            ],
-            capture_output=True,
-            text=True,
-        )
-        return (
-            "init-log (end): "
-            + " | ".join(ln[:240] for ln in (e.stdout + e.stderr).strip().splitlines()[-14:])[-2000:]
-            + "; container: "
-            + (base or "")[:700]
-        )
 
     def _connect(self):
         import arango_common

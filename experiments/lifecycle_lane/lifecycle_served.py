@@ -219,9 +219,11 @@ class ChildBox:
     """A served engine's server as a child of the harness in the test's one container, with the interface of `ServedContainer`. The class gives
     `child(durability, mem_gb)`: (a `table_engines.ChildServer`, a function that starts it on a data directory without waiting, the port it listens on)."""
 
-    def __init__(self, cls, durability, data_dir, mem_gb=None):
+    def __init__(self, cls, durability, data_dir, mem_gb=None, cpus=None):
         self.data_dir = data_dir
         self.server, self.launch, self.port = cls.child(durability, mem_gb)
+        if cpus:
+            self.server.cpus = cpus  # a server that sizes its pools from the cell's cores reads them here
         self.state_file = os.path.abspath(data_dir) + ".server"
         self.created = False
         self.kills, self.last_kill = [], {}
@@ -290,7 +292,7 @@ class ChildBox:
 def box(engine, cls, durability, data_dir, cpus=None, mem_gb=None):
     """The server of one life of `engine`: a child process in the test's container, or a container of its own."""
     if hasattr(cls, "child"):
-        return ChildBox(cls, durability, data_dir, mem_gb)
+        return ChildBox(cls, durability, data_dir, mem_gb, cpus)
     return ServedContainer(engine, cls.container(durability, mem_gb), data_dir, cpus, mem_gb)
 
 

@@ -306,8 +306,8 @@ def test_a_volume_of_an_earlier_harness_is_refused(tmp_path):
 def test_a_test_in_one_container_is_charged_once():
     import table_driver
 
-    ctx = {"served_backends": ["postgresql", "arangodb"]}
-    cells = {"a": {"backend": "postgresql"}, "b": {"backend": "arangodb"}}
+    ctx = {"served_backends": ["postgresql", "qdrant"]}
+    cells = {"a": {"backend": "postgresql"}, "b": {"backend": "qdrant"}}
     assert table_driver.queue_weights(ctx, cells) == {"b": 2}
 
 
@@ -736,7 +736,7 @@ def test_the_lifecycle_lane_runs_the_surrealdb_server_in_the_one_container(monke
 )
 def test_every_served_arcadedb_class_runs_in_the_one_container(monkeypatch, cli, lane, module):
     import arcadedb_build
-    import arcadedb_image
+    import glibc_image
     import arcadedb_process
 
     monkeypatch.syspath_prepend(os.path.join(HERE, lane))
@@ -747,7 +747,7 @@ def test_every_served_arcadedb_class_runs_in_the_one_container(monkeypatch, cli,
         cls = engines[name]
         assert issubclass(cls, arcadedb_process.ArcadeChild) and cls.server_in_scope
         assert cls.IMAGE == arcadedb_build.image(cls.ARCADEDB_BUILD)  # the row still names the server's pin
-        assert one_container.image_for(f"/x/{cli}", name) == arcadedb_image.tag(cls.IMAGE)
+        assert one_container.image_for(f"/x/{cli}", name) == glibc_image.tag(cls.IMAGE)
     for name in engines:
         if "embedded" in name and name.startswith("arcadedb"):
             assert one_container.image_for(f"/x/{cli}", name) is None
@@ -755,14 +755,14 @@ def test_every_served_arcadedb_class_runs_in_the_one_container(monkeypatch, cli,
 
 
 def test_the_lifecycle_lane_runs_both_arcadedb_servers_in_the_one_container(monkeypatch):
-    import arcadedb_image
+    import glibc_image
 
     monkeypatch.syspath_prepend(os.path.join(HERE, "lifecycle_lane"))
     import lifecycle_engines
 
     for name in ("arcadedb", "arcadedb_server_native"):
         cls = lifecycle_engines.ENGINES[name]
-        assert one_container.image_for("/x/lifecycle_cli.py", name) == arcadedb_image.tag(cls.IMAGE)
+        assert one_container.image_for("/x/lifecycle_cli.py", name) == glibc_image.tag(cls.IMAGE)
         server, _, port = cls.child("strict", 2)
         assert port == 2480 and server.ARCADEDB_BUILD == cls.ARCADEDB_BUILD
         assert "-Xmx1g " in server.java_opts() and server.java_opts().endswith("-Darcadedb.txWalFlush=1")
@@ -791,9 +791,9 @@ def test_the_arcadedb_child_is_launched_with_the_settings_of_the_server_containe
 
 
 def test_the_arcadedb_image_follows_the_server_image_it_was_built_from():
-    import arcadedb_image
+    import glibc_image
 
-    name, calls = arcadedb_image.tag("server@sha256:" + "1" * 64), []
+    name, calls = glibc_image.tag("server@sha256:" + "1" * 64), []
     ids = {"server@sha256:" + "1" * 64: "sha256:old"}
 
     def run(cmd, **kw):
@@ -806,21 +806,21 @@ def test_the_arcadedb_image_follows_the_server_image_it_was_built_from():
     def builds():
         return [c for c in calls if c[0][1] == "build"]
 
-    arcadedb_image.ensure("another:image", run)
+    glibc_image.ensure("another:image", run)
     assert not calls
-    arcadedb_image.ensure(name, run)  # this host has none
+    glibc_image.ensure(name, run)  # this host has none
     build, text = builds()[-1]
     assert build[:5] == ["docker", "build", "-q", "-t", name] and build[-1] == "-"
-    assert f"{arcadedb_image.BASE_LABEL}=sha256:old" in build
+    assert f"{glibc_image.BASE_LABEL}=sha256:old" in build
     assert f"SERVER=server@sha256:{'1' * 64}" in build and f"GLIBC={table_engines.PG_IMAGE}" in build
     assert "FROM ${SERVER}" in text
     ids[name] = "sha256:old"  # what the label of the built image says
-    arcadedb_image.ensure(name, run)
+    glibc_image.ensure(name, run)
     assert len(builds()) == 1
     ids["server@sha256:" + "1" * 64] = "sha256:new"  # the tag moved
-    arcadedb_image.ensure(name, run)
+    glibc_image.ensure(name, run)
     assert len(builds()) == 2
-    assert name != arcadedb_image.tag("server@sha256:" + "2" * 64)
+    assert name != glibc_image.tag("server@sha256:" + "2" * 64)
 
 
 def test_surreal_gets_the_query_memory_and_no_other_setting_of_the_driver():
@@ -913,3 +913,74 @@ def test_a_qdrant_without_its_neo4j_ends_before_the_ports_are_handed_back(monkey
     monkeypatch.setattr(mongo_server.MongoServer, "close_server", lambda self: events.append("ports"))
     stack.close_server()
     assert events == ["qdrant", "ports"]
+
+
+@pytest.mark.parametrize("cli", one_container.MONGO_CLIS)
+def test_every_lane_that_runs_arangodb_runs_it_in_the_one_container_with_a_glibc_runtime(cli, monkeypatch):
+    registry = one_container.MONGO_CLIS[cli]
+    (found,) = glob.glob(os.path.join(HERE, "*", registry + ".py"))
+    monkeypatch.syspath_prepend(os.path.join(HERE, "table_lanes"))
+    monkeypatch.syspath_prepend(os.path.dirname(found))
+    module = importlib.import_module(registry)
+    import glibc_image
+
+    cls = module.ENGINES["arangodb"]
+    assert cls.server_in_scope and cls.NEEDS_GLIBC
+    assert one_container.image_for(f"/x/{cli}", "arangodb") == glibc_image.tag(cls.IMAGE)
+    assert one_container.image_for("/x/vector_cli.py", "arangodb") is None
+
+
+def test_the_lifecycle_lane_runs_arangodb_in_the_one_container(monkeypatch):
+    monkeypatch.syspath_prepend(os.path.join(HERE, "lifecycle_lane"))
+    import glibc_image
+    import lifecycle_engines
+
+    cls = lifecycle_engines.ENGINES["arangodb"]
+    assert one_container.image_for("/x/lifecycle_cli.py", "arangodb") == glibc_image.tag(cls.IMAGE)
+
+
+@pytest.mark.parametrize("password", ["dbbenchpass", None])
+def test_the_arangodb_child_server_initializes_only_an_empty_directory_of_a_server_with_a_password(
+    monkeypatch, tmp_path, password
+):
+    import table_engines  # noqa: F401  (before `arango_server`: its classes import that module)
+    import arango_server
+    import mongo_server
+
+    ran, started = [], []
+    monkeypatch.setenv(one_container.ID_FILE_ENV, str(tmp_path / "cid"))
+    monkeypatch.setattr(mongo_server, "wait_port_free", lambda *a: None)
+    monkeypatch.setattr(arango_server.subprocess, "run", lambda argv, **kw: ran.append(argv))
+    monkeypatch.setattr(arango_server.subprocess, "Popen", lambda argv, **kw: started.append((argv, kw["env"])))
+    server = arango_server.ArangoServer()
+    server.cpus, server.mem_gb, server.ROOT_PASSWORD = "0-1", 2, password
+    data = tmp_path / "data"
+    data.mkdir()
+    server._launch(str(data), ("--vector-index", "true"))
+    (data / "SERVER").write_text("x")  # what an initialized directory holds
+    server._launch(str(data))
+    assert len(ran) == (1 if password else 0)
+    argv, env = started[0]
+    assert argv[:2] == ["/entrypoint.sh", "arangod"] and argv[argv.index("--database.directory") + 1] == str(data)
+    assert argv[-2:] == ["--vector-index", "true"] and "--server.options-api" in argv
+    assert env["SKIP_DATABASE_INIT"] == "1" and env.get("ARANGO_NO_AUTH") == (None if password else "1")
+
+
+def test_the_glibc_source_is_needed_only_to_build_the_derived_image():
+    import glibc_image
+
+    def host(images):
+        def run(cmd, **_):
+            ref, field = cmd[-1], cmd[-2]
+            if ref not in images:
+                return subprocess.CompletedProcess(cmd, 1, "", "")
+            return subprocess.CompletedProcess(cmd, 0, images[ref] if "Labels" in field else "id-" + ref, "")
+
+        return run
+
+    source, derived = glibc_image.glibc_source(), glibc_image.tag("srv")
+    assert glibc_image.missing("srv", host({})) == "srv"
+    assert glibc_image.missing("srv", host({"srv": ""})) == source
+    assert glibc_image.missing("srv", host({"srv": "", source: ""})) is None
+    assert glibc_image.missing("srv", host({"srv": "", derived: "id-srv"})) is None
+    assert glibc_image.missing("srv", host({"srv": "", derived: "id-other"})) == source

@@ -1,4 +1,4 @@
-"""ArangoDB in the graph lanes: a served engine (the container the document lanes pin by digest), AQL through `python-arango`, bulk load by the import endpoint.
+"""ArangoDB in the graph lanes: a served engine (the image the document lanes pin by digest, run as `arango_server` does), AQL through `python-arango`, bulk load by the import endpoint.
 
 Graph model: `person` and `message` and `tag` are document collections keyed by the id; `knows` (once per DIRECTION, as the file holds it) and `has_tag` are edge
 collections, with the numeric `src`/`dst` (`message`/`tag`) kept on the edge so that the whole-graph cells join on a persistent index. A message holds its
@@ -13,13 +13,10 @@ Analytics option (#272): ArangoDB 3.12 has none to switch (Pregel was removed in
 Durability: the write cells (#896) run with `waitForSync=false` on the collections (`bounded`) and the check cell with `waitForSync=true` (`strict`), read back with `rocksdb.sync-interval` from the server.
 """
 
-import json
 import os
 
-import subprocess
 import sys
 import time
-import uuid
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DOC = os.path.join(os.path.dirname(HERE), "document_lanes")
@@ -34,8 +31,8 @@ import bounded_class as bc  # noqa: E402
 import graph_base  # noqa: E402
 import graph_data as data  # noqa: E402
 import table_engines as tl  # noqa: E402
-import hostjob  # noqa: E402
 import arango_common  # noqa: E402
+import arango_server  # noqa: E402
 from document_engine_arangodb import ARANGO_IMAGE, PASSWORD, SYNTAX_ERRORS, cpu_count  # noqa: E402
 
 DBNAME = "graph"
@@ -85,15 +82,9 @@ def aql_binds(qid, binding):
     return {}
 
 
-def _sh(*args, check=True):
-    r = subprocess.run(list(args), capture_output=True, text=True)
-    if check and r.returncode:
-        raise RuntimeError(f"{args[1]} failed: {r.stderr.strip()[:300]}")
-    return r
-
-
-class GraphArangoDB(graph_base.GraphBase, tl.Engine):
+class GraphArangoDB(arango_server.ArangoServer, graph_base.GraphBase, tl.Engine):
     name = "arangodb"
+    IMAGE = ARANGO_IMAGE
     klass = "served"
     ph = "@"
     DESIGN_ROW = "arangodb"
@@ -109,69 +100,12 @@ class GraphArangoDB(graph_base.GraphBase, tl.Engine):
 
     def __init__(self, cpus="0-5", mem_gb=6, durability=bc.DEFAULT_CLASS, **kw):
         super().__init__(cpus, mem_gb, durability=durability, **kw)
-        self.cname = self.run_vol = self.db = None
+        self.run_vol = self.db = None
 
-    # -- container
-    def _start(self, volume):
-        cname = f"gl-arango-{uuid.uuid4().hex[:10]}"
-        self.cname = cname
-        env = [
-            "-e",
-            f"ARANGO_ROOT_PASSWORD={PASSWORD}",
-            *arango_common.env_flags(cpu_count(self.cpus), self.mem_gb),
-        ]
-        _sh(
-            "docker",
-            "run",
-            *tl.JOB_LABEL,
-            "-d",
-            "--name",
-            cname,
-            "--label",
-            tl.LABEL,
-            "--label",
-            tl.RUN_LABEL,
-            *hostjob.container_cpu_flags(self.cpus),
-            *tl.memory_flags(tl.docker_memory(self.mem_gb)),
-            *env,
-            "-v",
-            f"{volume}:/var/lib/arangodb3",
-            "-p",
-            "127.0.0.1::8529",
-            ARANGO_IMAGE,
-            "arangod",
-            "--server.options-api",
-            "admin",
-            *arango_common.pool_flags(tl.cores_of(self.cpus)),
-        )
-        port = int(_sh("docker", "port", cname, "8529/tcp").stdout.split(":")[-1].strip())
-        client = arango_common.client(f"http://127.0.0.1:{port}")
-        deadline = time.time() + 600
-        while True:
-            try:
-                self.sysdb = client.db("_system", username="root", password=PASSWORD, verify=True)
-                self.client = client
-                return
-            except Exception:
-                if time.time() > deadline:
-                    raise RuntimeError(
-                        "arangodb did not start: "
-                        + _sh("docker", "logs", "--tail", "5", cname, check=False).stderr[-300:]
-                    )
-                time.sleep(0.5)
-
-    def _stop(self):
-        if self.cname:
-            _sh("docker", "stop", "-t", "120", self.cname, check=False)
-            tl.remove_container(self.cname, check=False)
-            self.cname = None
-
+    # -- server
     def close(self):
-        self._stop()
-        if self.run_vol:
-            _sh("docker", "volume", "rm", "-f", self.run_vol, check=False)
-            self.run_vol = None
         self.db = None
+        self.close_server()
 
     # -- load and open
     def index_plan(self):
@@ -219,15 +153,15 @@ class GraphArangoDB(graph_base.GraphBase, tl.Engine):
 
     def load(self, data_dir, store):
         os.makedirs(store, exist_ok=True)
-        vol = f"gl_arango_golden_{uuid.uuid4().hex[:8]}"
-        _sh("docker", "volume", "create", "--label", tl.LABEL, "--label", tl.RUN_LABEL, vol)
+        golden = self.new_golden(store, "gl_arango_golden")
         tables = self.read_input(data_dir)
         t_start = time.time()
-        self._start(vol)
-        container_start_s = time.time() - t_start  # the container start is apart from the clock of the load (#883)
-        t0 = time.time()
-        memory_peak.stage("data")
+        ok = False
         try:
+            self._start(golden)
+            container_start_s = time.time() - t_start  # the server's start is apart from the clock of the load (#883)
+            t0 = time.time()
+            memory_peak.stage("data")
             self.sysdb.create_database(DBNAME)
             db = self.client.db(DBNAME, username="root", password=PASSWORD, verify=True)
             self.fill(db, tables)
@@ -236,47 +170,22 @@ class GraphArangoDB(graph_base.GraphBase, tl.Engine):
             )  # the load clock ends when the queries are allowed (indexes built); the counts are a check
             memory_peak.stage("check")
             counts = self.stored_counts(db)
-        finally:
-            self._stop()
-        with open(os.path.join(store, "store.json"), "w") as fh:
-            json.dump({"volume": vol, "image": ARANGO_IMAGE}, fh)
+            self.stop_server()
+            ok = True
+        finally:  # a failed load must not leave its server or its data directory behind
+            if not ok:
+                self.drop_golden(golden)
+        self.save_store(store, golden, ARANGO_IMAGE)
         return {
             "build_s": build_s,
             "container_start_s": container_start_s,
             "rows": counts,
             "bulk_path": self.BULK_PATH,
             "indexes": self.index_plan(),
-            "volume": vol,
         }
 
     def open(self, store, run_dir, writable):
-        vol = json.load(open(os.path.join(store, "store.json")))["volume"]
-        self.run_vol = f"gl_arango_run_{uuid.uuid4().hex[:10]}"
-        _sh("docker", "volume", "create", "--label", tl.LABEL, "--label", tl.RUN_LABEL, self.run_vol)
-        _sh(
-            "docker",
-            "run",
-            *tl.JOB_LABEL,
-            "--rm",
-            *tl.memory_flags(tl.docker_memory(self.mem_gb)),
-            "--label",
-            tl.LABEL,
-            "--label",
-            tl.RUN_LABEL,
-            "--entrypoint",
-            "cp",
-            "-v",
-            f"{vol}:/from:ro",
-            "-v",
-            f"{self.run_vol}:/to",
-            ARANGO_IMAGE,
-            "-a",
-            "/from/.",
-            "/to/",
-        )
-        tl.pagecache.DROPS.evict_volume(
-            "run volume", self.run_vol
-        )  # T6: the copy leaves the cache before the server starts on it
+        self.run_vol = self.clone_store(store, run_dir)
         self._start(self.run_vol)
         self.db = self.client.db(DBNAME, username="root", password=PASSWORD, verify=True)
         self.cx = self.db

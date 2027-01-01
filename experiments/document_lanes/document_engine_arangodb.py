@@ -1,4 +1,4 @@
-"""ArangoDB in the document lanes: one served engine (container, pinned by digest), works stored as documents in a collection `works`, queried in AQL and
+"""ArangoDB in the document lanes: one served engine (image pinned by digest), works stored as documents in a collection `works`, queried in AQL and
 through the document API of the server, one native form per cell.
 
 This is one engine among the peers of the lane. Nothing here is a claim about its quality: it records what the class does and why.
@@ -8,10 +8,10 @@ Registered in `document_engines.py` (`ENGINES`); every cell the class cannot ans
 
 What is chosen, and why (the same tuning rules as every engine of the lane, PREREG section 3):
 
-* Server: the image's own entrypoint, `arangod --server.options-api admin`. The option only lets the root user read `/_admin/options` (the default needs a superuser
+* Server: a child of the driver in the test's one container (`arango_server`, #1112), the image's own entrypoint, `arangod --server.options-api admin`. The option only lets the root user read `/_admin/options` (the default needs a superuser
   JWT); it is how the settings below are READ BACK from the running server and changes no behaviour. The vector index option (`--vector-index true`) of the
   vector lanes is not set: no document cell uses a vector index. Storage is RocksDB, the only engine of 3.12.
-* Memory budget: the container is capped at the cell's budget (`--memory`), and the server is told the same number through the documented environment variable
+* Memory budget: the test's container is capped at the cell's budget (`--memory`), and the server is told the same number through the documented environment variable
   `ARANGODB_OVERRIDE_DETECTED_TOTAL_MEMORY` (and `ARANGODB_OVERRIDE_DETECTED_NUMBER_OF_CORES` for the cpus of the cell). Without it the server sizes its RocksDB block
   cache, write buffers and document cache from the HOST's memory (read back on the laptop: 9.1 GB block cache and 12.2 GB of write buffers in a 4 GB container). With
   it the vendor's own proportions apply to the budget (read back at a 4 GiB budget: block cache 15 percent, total write buffers 20 percent, document cache 12.5
@@ -34,20 +34,17 @@ What is chosen, and why (the same tuning rules as every engine of the lane, PRER
   again when a run opens it, and `rocksdb.sync-interval` at its default of 100 ms (the loss window of 6.6), both READ BACK (`properties()` and `/_admin/options`).
   The check cell, D02 at `strict`, sets `waitForSync=true` on the collection, which makes the server sync the write-ahead log before it acknowledges a write.
   A read has no class. The flag column of 6.6 for this engine is none.
-* Writes run on a fresh copy of the loaded volume, as PostgreSQL does (`open`): stopped cleanly after the load, copied by `cp -a`, started again.
+* Writes run on a fresh copy of the loaded data directory, as PostgreSQL does (`open`): stopped cleanly after the load, copied, started again.
 * Capabilities (never timed): replace a document (`replace`), rollback (a stream transaction, aborted), distinct nested values (AQL `RETURN DISTINCT`), a join-like
   lookup (a nested `FOR` with a filter on `_key`), time to live (a TTL index on a scratch collection and a wait for the server's TTL thread; the check is that the
   document disappears), text search (not run here, it belongs to the text lane).
 """
 
-import json
 import os
 
 import re
-import subprocess
 import sys
 import time
-import uuid
 from contextlib import contextmanager
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -63,6 +60,7 @@ import table_engines as tl  # noqa: E402
 import memory_peak  # noqa: E402
 import hostjob  # noqa: E402
 import arango_common  # noqa: E402
+import arango_server  # noqa: E402
 
 # arangodb:3.12.15 by digest: the tag can move, the digest cannot (COMPARATORS.md, runner.py "arangodb_tpc").
 ARANGO_IMAGE = os.environ.get(
@@ -94,8 +92,9 @@ def cpu_count(spec):
     return hostjob.cores_of(spec)
 
 
-class DocArango(de.DocBase, tl.Engine):
+class DocArango(arango_server.ArangoServer, de.DocBase, tl.Engine):
     name = "arangodb"
+    IMAGE = ARANGO_IMAGE
     klass = "served"
     ph = "@"
     has_txn = True
@@ -110,93 +109,11 @@ class DocArango(de.DocBase, tl.Engine):
     }
     TABLE = COLLECTION
 
-    # ------------------------------------------------------------ container and connection
-
-    def _env(self):
-        return [
-            "-e",
-            f"ARANGO_ROOT_PASSWORD={PASSWORD}",
-            *arango_common.env_flags(cpu_count(self.cpus), self.mem_gb),
-        ]
-
-    def _start(self, volume, flags=()):
-        cname = f"tl-arango-{uuid.uuid4().hex[:10]}"
-        args = [
-            "docker",
-            "run",
-            *tl.JOB_LABEL,
-            "-d",
-            "--name",
-            cname,
-            "--label",
-            tl.LABEL,
-            "--label",
-            tl.RUN_LABEL,
-            *hostjob.container_cpu_flags(self.cpus),
-            *tl.memory_flags(tl.docker_memory(self.mem_gb)),
-            *self._env(),
-            "-v",
-            f"{volume}:/var/lib/arangodb3",
-            "-p",
-            "127.0.0.1::8529",
-            ARANGO_IMAGE,
-            "arangod",
-            "--server.options-api",
-            "admin",
-            *arango_common.pool_flags(tl.cores_of(self.cpus)),
-            *flags,
-        ]
-        r = subprocess.run(args, capture_output=True, text=True)
-        if r.returncode:
-            raise RuntimeError("docker run failed: " + r.stderr.strip()[:300])
-        self.cname = cname
-        self.port = int(tl._sh("docker", "port", cname, "8529/tcp").stdout.split(":")[-1].strip())
-        self.client = arango_common.client(f"http://127.0.0.1:{self.port}")
-        deadline = time.time() + 600
-        while True:
-            try:
-                self.sysdb = self.client.db("_system", username="root", password=PASSWORD, verify=True)
-                return self.sysdb
-            except Exception:
-                if time.time() > deadline:
-                    raise RuntimeError(
-                        "arangodb did not start: "
-                        + tl._sh("docker", "logs", "--tail", "5", cname, check=False).stderr[-300:]
-                    )
-                time.sleep(0.5)
-
-    def _stop(self):
-        tl._sh("docker", "stop", "-t", "120", self.cname)
-        tl.remove_container(self.cname, check=True)
+    # ------------------------------------------------------------ connection
 
     def _connect(self):
         self.db = self.client.db(DBNAME, username="root", password=PASSWORD, verify=True)
         self.col = self.db.collection(COLLECTION)
-
-    def _volume_bytes(self, vol):
-        r = tl._sh(
-            "docker",
-            "run",
-            *tl.JOB_LABEL,
-            "--rm",
-            *tl.memory_flags(tl.HELPER_MEMORY),
-            "--label",
-            tl.LABEL,
-            "--label",
-            tl.RUN_LABEL,
-            "--entrypoint",
-            "du",
-            "-v",
-            f"{vol}:/v:ro",
-            ARANGO_IMAGE,
-            "-sb",
-            "/v",
-            check=False,
-        )
-        try:
-            return int(r.stdout.split()[0])
-        except Exception:
-            return None
 
     # ------------------------------------------------------------ load and open
 
@@ -216,12 +133,12 @@ class DocArango(de.DocBase, tl.Engine):
 
     def load(self, data_dir, store):
         os.makedirs(store, exist_ok=True)
-        vol = f"tl_arango_golden_{uuid.uuid4().hex[:8]}"
-        tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, vol)
+        golden = self.new_golden(store, "tl_arango_golden")
         t0 = time.time()
         memory_peak.stage("data")
-        self._start(vol)
+        ok = False
         try:
+            self._start(golden)
             self.sysdb.create_database(DBNAME)
             self._connect()
             col = self.db.create_collection(COLLECTION, sync=self.CLASS_SETTINGS[tl.CLASS_BOUNDED]["waitForSync"])
@@ -235,20 +152,18 @@ class DocArango(de.DocBase, tl.Engine):
             self.create_indexes(col)
             index_s = time.time() - t1
             memory_peak.stage("check")
-        finally:
-            try:
-                self._stop()
-            except Exception:
-                tl.remove_container(self.cname, check=False)
-        with open(os.path.join(store, "store.json"), "w") as fh:
-            json.dump({"volume": vol, "image": ARANGO_IMAGE}, fh)
+            self.stop_server()
+            ok = True
+        finally:  # a failed load must not leave its server or its data directory behind
+            if not ok:
+                self.drop_golden(golden)
+        self.save_store(store, golden, ARANGO_IMAGE)
         return {
             "build_s": time.time() - t0,
             "load_s": t_load,
             "index_s": index_s,
             "rows": {"works": n},
-            "volume": vol,
-            "store_apparent_bytes": self._volume_bytes(vol),
+            "store_apparent_bytes": arango_server.apparent_bytes(golden),
             "indexes": self.index_plan(),
             "ingest_path": f"`POST /_api/import` (the endpoint `arangoimport` uses) through `import_bulk`, batches of {LOAD_BATCH}, `waitForSync=false`, indexes after the load",
         }
@@ -282,11 +197,7 @@ class DocArango(de.DocBase, tl.Engine):
             raise SystemExit(f"the import of {len(batch)} works answered {r}")
 
     def open(self, store, run_dir, writable):
-        vol = json.load(open(os.path.join(store, "store.json")))["volume"]
-        self.run_vol = f"tl_arango_run_{uuid.uuid4().hex[:10]}"
-        tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, self.run_vol)
-        r = tl.copy_volume(vol, self.run_vol, ARANGO_IMAGE, self.mem_gb)
-        self.clone_checked(r)
+        self.run_vol = self.clone_store(store, run_dir)
         self._start(self.run_vol)
         self._connect()
         # the class of the run, set explicitly on the collection (the setting is the collection's, so it is read back from it in `settings`)
@@ -307,14 +218,11 @@ class DocArango(de.DocBase, tl.Engine):
         try:
             self.cx = None
         finally:
-            if getattr(self, "cname", None):
-                tl.remove_container(self.cname, check=False)
-            if getattr(self, "run_vol", None):
-                tl._sh("docker", "volume", "rm", "-f", self.run_vol, check=False)
+            self.close_server()
 
     run_stats = (
         tl.PostgresEngine.run_stats
-    )  # the container's cgroup: peak memory, cpu time, bytes moved (it reads `self.cname` only)
+    )  # a server in the test's container has no figures of its own beyond the out-of-memory kill
 
     # ------------------------------------------------------------ what the server reports
 

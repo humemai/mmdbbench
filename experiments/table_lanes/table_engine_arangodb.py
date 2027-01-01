@@ -1,11 +1,11 @@
-"""ArangoDB in the table lanes (TPC-H, humemai/mmdbbench#328). A served multi-model engine: a container of the pinned image, one container per run on a copy of the loaded volume, the
+"""ArangoDB in the table lanes (TPC-H, humemai/mmdbbench#328). A served multi-model engine: a child of the driver in the test's one container, the pinned image (`arango_server`), on a copy of the loaded data directory for each run, the
 vendor's Python client `python-arango` over HTTP. Registered in `table_engines.py` (`ENGINES`; import `table_engines`, not this file).
 
 The engine does not take SQL: the 22 queries are AQL (`table_arango_queries.py`, one form `aql`, outcome `rewrite` in the lane's vocabulary) and the OLTP statements are AQL statements
 or document calls through the seven operations of `table_native.py`. Every query has a form in AQL, so no query of this class is `cannot express`.
 
   image       the pinned `arangodb@sha256:93c1d1d3...` (3.12.15, the pin of the document lanes and of the durability audit), the image's own `arangod --server.options-api admin` (only so that
-              the settings can be read back from `/_admin/options`; it changes no behaviour). The memory budget is given the way the document lanes give it: `--memory` and the documented
+              the settings can be read back from `/_admin/options`; it changes no behaviour). The memory budget is given the way the document lanes give it: the test's `--memory` and the documented
               `ARANGODB_OVERRIDE_DETECTED_TOTAL_MEMORY` and `ARANGODB_OVERRIDE_DETECTED_NUMBER_OF_CORES`, so that the vendor's proportions apply to the cell's budget and not to the host's.
   collections one per TPC-H table in the database `tpch`, one document per row with the table's column names as attributes, `_key` set to the primary key where it is one column (a lookup by key is a lookup by `_key`, the vendor's recommended form; a part of a composite key is a filter on its persistent index). Dates are ISO text and decimals doubles,
               as in the other classes.
@@ -20,14 +20,12 @@ or document calls through the seven operations of `table_native.py`. Every query
               single-server AQL write is. `TXN_CHECK` makes the adapter job run a `read_modify_write` whose second write fails and check that the first one is gone.
 """
 
-import json
 import os
 
-import subprocess
 import time
-import uuid
 
 import arango_common
+import arango_server
 import table_engines as tl
 import memory_peak  # noqa: E402
 import hostjob  # noqa: E402
@@ -42,7 +40,6 @@ ARANGO_IMAGE = os.environ.get(
 PASSWORD = "dbbenchpass"  # the image's own ARANGO_ROOT_PASSWORD, as in every other ArangoDB arm of the harness
 DBNAME = "tpch"
 BATCH = 5000
-IMAGE = ""
 
 
 def cpu_count(spec):
@@ -58,7 +55,8 @@ def with_key(schema, table, doc):
     return doc
 
 
-class ArangoEngine(nat.NativeMixin, tl.Engine):
+class ArangoEngine(arango_server.ArangoServer, nat.NativeMixin, tl.Engine):
+    IMAGE = ARANGO_IMAGE
     STORED_TYPES = (
         "money and rates double, dates and time stamps ISO text: ArangoDB has no exact decimal type and no date type"
     )
@@ -83,66 +81,6 @@ class ArangoEngine(nat.NativeMixin, tl.Engine):
 
     def index_plan(self):
         return [f"persistent {t}({', '.join(c)}){' unique' if u else ''}" for t, c, u in self.schema.INDEXES]
-
-    # ------------------------------------------------------------ the container
-    def _env(self):
-        return [
-            "-e",
-            f"ARANGO_ROOT_PASSWORD={PASSWORD}",
-            *arango_common.env_flags(cpu_count(self.cpus), self.mem_gb),
-        ]
-
-    def _start(self, volume):
-        cname = f"tl-arango-{uuid.uuid4().hex[:10]}"
-        args = [
-            "docker",
-            "run",
-            *tl.JOB_LABEL,
-            "-d",
-            "--name",
-            cname,
-            "--label",
-            tl.LABEL,
-            "--label",
-            tl.RUN_LABEL,
-            *hostjob.container_cpu_flags(self.cpus),
-            *tl.memory_flags(tl.docker_memory(self.mem_gb)),
-            *self._env(),
-            "-v",
-            f"{volume}:/var/lib/arangodb3",
-            "-p",
-            "127.0.0.1::8529",
-            ARANGO_IMAGE,
-            "arangod",
-            "--server.options-api",
-            "admin",
-            *arango_common.pool_flags(tl.cores_of(self.cpus)),
-            *self.SERVER_FLAGS,
-        ]
-        self.cname = cname  # recorded before the container exists, so close() removes it however `docker run -d` ends
-        with tl.term_deferred():
-            r = subprocess.run(args, capture_output=True, text=True)
-        if r.returncode:
-            raise RuntimeError("docker run failed: " + r.stderr.strip()[:300])
-        self.port = int(tl._sh("docker", "port", cname, "8529/tcp").stdout.split()[0].split(":")[-1])
-        self.client = arango_common.client(f"http://127.0.0.1:{self.port}")
-        deadline = time.time() + 600
-        while True:
-            try:
-                self.sysdb = self.client.db("_system", username="root", password=PASSWORD, verify=True)
-                return
-            except Exception:
-                if time.time() > deadline:
-                    raise RuntimeError(
-                        "arangodb did not start: "
-                        + tl._sh("docker", "logs", "--tail", "5", cname, check=False).stderr[-300:]
-                    )
-                time.sleep(0.5)
-
-    def _stop(self):
-        if getattr(self, "cname", None):
-            tl._sh("docker", "stop", "-t", "120", self.cname, check=False)
-            tl.remove_container(self.cname, check=False)
 
     def _connect(self):
         self.db = self.client.db(DBNAME, username="root", password=PASSWORD, verify=True)
@@ -181,33 +119,29 @@ class ArangoEngine(nat.NativeMixin, tl.Engine):
     # ------------------------------------------------------------ load and open
     def load(self, data_dir, store):
         os.makedirs(store, exist_ok=True)
-        vol = f"tl_arango_golden_{uuid.uuid4().hex[:8]}"
-        tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, vol)
+        golden = self.new_golden(store, "tl_arango_golden")
         t0 = time.time()
         memory_peak.stage("data")
         ok = False
         try:
-            self._start(vol)
+            self._start(golden)
             self.sysdb.create_database(DBNAME)
             self._connect()
             version = self.db.version()
             counts, index_s = self._load_data(data_dir)
             self.client.close()
             self.db = None
-            self._stop()
+            self.stop_server()
             ok = True
-        finally:  # a failed load must not leave its container or its volume behind
+        finally:  # a failed load must not leave its server or its data directory behind
             if not ok:
                 self.db = None
-                tl.remove_container(getattr(self, "cname", "none"), check=False)
-                tl._sh("docker", "volume", "rm", "-f", vol, check=False)
-        with open(os.path.join(store, "store.json"), "w") as fh:
-            json.dump({"volume": vol, "image": ARANGO_IMAGE}, fh)
+                self.drop_golden(golden)
+        self.save_store(store, golden, ARANGO_IMAGE)
         return {
             "build_s": time.time() - t0,
             "index_s": index_s,
             "rows": counts,
-            "volume": vol,
             "indexes": self.index_plan(),
             "server_version": version,
             "ingest_path": f"`POST /_api/import` (the endpoint `arangoimport` uses) through `import_bulk`, {BATCH} documents per call, `waitForSync=false`, one collection per table; "
@@ -221,11 +155,7 @@ class ArangoEngine(nat.NativeMixin, tl.Engine):
             raise SystemExit(f"the import of {len(batch)} documents answered {r}")
 
     def open(self, store, run_dir, writable):
-        vol = json.load(open(os.path.join(store, "store.json")))["volume"]
-        self.run_vol = f"tl_arango_run_{uuid.uuid4().hex[:10]}"
-        tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, self.run_vol)
-        r = tl.copy_volume(vol, self.run_vol, ARANGO_IMAGE, self.mem_gb)
-        self.clone_checked(r)
+        self.run_vol = self.clone_store(store, run_dir)
         self._start(self.run_vol)
         self._connect()
         for t in (
@@ -244,13 +174,7 @@ class ArangoEngine(nat.NativeMixin, tl.Engine):
                 self.client.close()
         finally:
             self.client = self.db = None
-            if getattr(self, "cname", None):
-                if self.keep_store:
-                    self._stop()  # a clean stop: the write-ahead log is on disk when the check's server starts on the volume
-                else:
-                    tl.remove_container(self.cname, check=False)
-            if getattr(self, "run_vol", None) and not self.keep_store:
-                tl._sh("docker", "volume", "rm", "-f", self.run_vol, check=False)
+            self.close_server()  # a kept store gets a clean stop: the write-ahead log is on disk when the check's server starts on it
 
     def _options(self):
         import requests

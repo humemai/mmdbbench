@@ -2085,10 +2085,6 @@ def test_arangodb_image_is_the_pin_of_the_document_lanes():
     assert f'"{ke.ARANGO_IMAGE}"' in doc, "the key-value lane and the document lanes must run the same pinned server"
 
 
-def test_arangodb_cpu_count():
-    assert ke.arango_cpu_count("0-5") == 6 and ke.arango_cpu_count("0,2-3") == 3
-
-
 # ---------------------------------------------------------------- CrateDB (#334)
 
 

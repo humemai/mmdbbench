@@ -205,7 +205,7 @@ def test_humemdb_ranks_by_two_keys_only_in_the_exact_search():
     e.set_exact()
     e.search(np.zeros(4), 10)
     assert "'cosine') LIMIT 10" in sent[0] and "'cosine'), id LIMIT 10" in sent[1]
-    assert e.one_point and e.breadth_kind is None
+    assert not e.one_point and e.breadth_kind == "search_list_size"
     assert "exact over the rows" in e.index_facts()["index_search"]
 
 

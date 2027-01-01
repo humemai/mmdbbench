@@ -51,6 +51,12 @@ class CannotExpress(Exception):
     pass
 
 
+# THE BUILD SETTINGS OF EVERY VECTOR INDEX OF THE LANE (humemai/mmdbbench#1315): 32-bit vectors and no codes, at most 32 links a vector on the bottom layer, build effort 100. Every
+# value is passed explicitly. pgvector, Qdrant, and SurrealDB hold 2 * m links on the bottom layer, so m = 16; ArcadeDB and HumemDB do not double.
+M, DEGREE, BUILD_EFFORT = 16, 32, 100
+ARCADE_METADATA = f'"maxConnections": {DEGREE}, "beamWidth": {BUILD_EFFORT}, "quantization": "NONE"'
+
+
 class Config:
     def __init__(
         self,
@@ -239,7 +245,7 @@ def chunks(base, size=CHUNK):
 
 
 class ArcadeDB(Engine):
-    """ArcadeDB embedded, JVector index through `CREATE INDEX ... LSM_VECTOR`, index defaults (no maxConnections or beamWidth set)."""
+    """ArcadeDB embedded, JVector index through `CREATE INDEX ... LSM_VECTOR`, `maxConnections` 32, `beamWidth` 100, no quantization (#1315)."""
 
     metrics = frozenset({"ip", "l2", "cosine"})
     breadth_kind = "efSearch"
@@ -317,7 +323,7 @@ class ArcadeDB(Engine):
         t0 = time.perf_counter()
         self.db.command(
             "sql",
-            f'CREATE INDEX ON Article (embedding) LSM_VECTOR METADATA {{ "dimensions": {self.cfg.dim}, "similarity": "{self.SIMILARITY[self.cfg.metric]}" }}',
+            f'CREATE INDEX ON Article (embedding) LSM_VECTOR METADATA {{ "dimensions": {self.cfg.dim}, "similarity": "{self.SIMILARITY[self.cfg.metric]}", {ARCADE_METADATA} }}',
         )
         self.index_s = time.perf_counter() - t0
 
@@ -325,7 +331,7 @@ class ArcadeDB(Engine):
         return self.facts(
             f"{max(1, self.cfg.n_cpus - 1)} (the build pool is the cores of the cell minus one)",
             "1 (one graph)",
-            "approximate (a graph index at the engine's default links and beam, set by no argument of the lane)",
+            f"approximate (a graph index, maxConnections {DEGREE}, beamWidth {BUILD_EFFORT})",
             "none",
             "the `CREATE INDEX ... LSM_VECTOR` build after the load; the load is `ingest_s`",
             build_vector_distance="SIMD (the wheel's libjvector library)"
@@ -507,15 +513,17 @@ class HumemDB(SqliteBase):
     """HumemDB's own vector index (DiskANN, a graph in SQLite tables of the same file), through the public Python API of the published release, default settings plus the class (humemai/mmdbbench#788).
 
     The documented path (HumemDB docs, "Keyword and vector search"): a table with a BLOB column of packed float32 (`id INTEGER PRIMARY KEY, embedding BLOB`), `CREATE VECTOR INDEX ... IF NOT EXISTS FOR (d:vec)
-    ON d.embedding OPTIONS {indexConfig: {`vector.dimensions`: N, `vector.similarity_function`: 'cosine' | 'euclidean'}}` in Cypher, and `CALL db.index.vector.queryNodes(name, k, $vector)` for the search. The index
-    is approximate and takes no search effort (docs, "Exact or approximate"), so there is one point and its recall is read as measured. The vector index takes cosine and
-    euclidean (L2) only. It searches by 8-bit codes, the default, set explicitly (`vector.quantization.bits`: 8); `vector.hnsw` settings are not sent. A built-in vector index over a plain table, not a built-in vector type: the column is a BLOB.
+    ON d.embedding OPTIONS {indexConfig: {...}}` in Cypher, and `CALL db.index.vector.queryNodes(name, k, $vector)` for the search. The index takes cosine and euclidean (L2) only.
+    It is built with `vector.quantization.bits` 32 (no codes), `vector.max_degree` 32 and `vector.build_list_size` 100 (#1315). Search effort is `search_list_size`, a setting of the handle, so each
+    step of the sweep closes the handle and opens it again with that value.
     The class is `humemdb.connect(path, durability="relaxed")` (WAL, `synchronous=NORMAL`) for `bounded` and `"strict"` (`synchronous=FULL`) for the check cell, set explicitly and read back with `PRAGMA`.
     """
 
     arm = "humemdb"
     metrics = frozenset({"l2", "cosine"})
-    breadth_note = "approximate, and the index takes no search breadth: one point, its recall read as measured"
+    breadth_kind = "search_list_size"
+    breadth_note = ""
+    ef = None  # the search list of the handle; None until the sweep sets one
     CANNOT = {
         "ip": "HumemDB's vector index takes cosine and euclidean only (`vector.similarity_function` is 'cosine' or 'euclidean'); the inner product is an exact scan of `vector_distance(..., 'ip')` that no index ranks by "
         "(https://github.com/humemai/humemdb/blob/main/docs/cypher.md, vector index and `vector_distance`)"
@@ -535,8 +543,8 @@ class HumemDB(SqliteBase):
         self.path = self.cfg.path or os.path.join(self.cfg.workdir, f"humemdb-{self.cfg.run_id}.db")
         os.makedirs(os.path.dirname(os.path.abspath(self.path)), exist_ok=True)
         self.cx = time_limits.humemdb_lock_wait(
-            humemdb.connect(self.path, durability=self.ARG[self.durability])
-        )  # the class, set explicitly
+            humemdb.connect(self.path, durability=self.ARG[self.durability], search_list_size=self.ef)
+        )  # the class and the search list, set explicitly
         self.verify_durability()
 
     def row_count(self):
@@ -546,8 +554,8 @@ class HumemDB(SqliteBase):
         return self.facts(
             "up to 8 (the engine's own choice)",
             "1 (one graph)",
-            "approximate (a DiskANN graph at the engine's defaults)",
-            "8 bits per dimension in the graph (the default, set explicitly), the distances of the answer from the full vectors",
+            f"approximate (a DiskANN graph, max_degree {DEGREE}, build_list_size {BUILD_EFFORT})",
+            "none (32-bit vectors in the graph)",
             "`CREATE VECTOR INDEX` after the load; the load is `ingest_s`",
         )
 
@@ -565,9 +573,20 @@ class HumemDB(SqliteBase):
         t0 = time.perf_counter()
         self.cx.cypher(
             f"CREATE VECTOR INDEX {self.INDEX} IF NOT EXISTS FOR (d:vec) ON d.embedding "
-            f"OPTIONS {{indexConfig: {{`vector.dimensions`: {int(self.cfg.dim)}, `vector.similarity_function`: '{self.FUNCTION[self.cfg.metric]}', `vector.quantization.bits`: 8}}}}"
+            f"OPTIONS {{indexConfig: {{`vector.dimensions`: {int(self.cfg.dim)}, `vector.similarity_function`: '{self.FUNCTION[self.cfg.metric]}', `vector.quantization.bits`: 32, `vector.max_degree`: {DEGREE}, `vector.build_list_size`: {BUILD_EFFORT}}}}}"
         )
         self.index_s = time.perf_counter() - t0
+        self.extra["humemdb_index_settings"] = dict(
+            self.cx.execute(
+                f"SELECT k, v FROM humemdb_vector_{self.INDEX}_meta WHERE k IN ('bits', 'max_degree', 'build_list_size')"
+            ).fetchall()
+        )
+
+    def set_breadth(self, value):
+        if value != self.ef:  # the setting belongs to the handle, and a second handle with another value is refused while one is open
+            self.ef = int(value)
+            self.cx.close()
+            self.open(existing=True)
 
     def search(self, q, k):
         rows = self.cx.cypher(self.SEARCH, k=int(k), q=np.ascontiguousarray(q, dtype=np.float32)).data()
@@ -590,7 +609,7 @@ class HumemDB(SqliteBase):
 class SurrealDB(Engine):
     """SurrealDB embedded (the Python SDK `surrealdb[embedded]==3.0.0`, core 4.0.0, on a SurrealKV store on disk): one table, a record per vector, and its documented vector index, `HNSW` (humemai/mmdbbench#788).
 
-    `DEFINE INDEX ix ON items FIELDS embedding HNSW DIMENSION <dim> DIST COSINE | EUCLIDEAN`, with the engine's defaults for everything else (`EFC 150`, `M 12`, the vector type; the definition is read back
+    `DEFINE INDEX ix ON items FIELDS embedding HNSW DIMENSION <dim> DIST COSINE | EUCLIDEAN`, `TYPE F32 EFC 100 M 16` (#1315; the definition is read back
     onto the row), and the search is the KNN operator `embedding <|k, ef|> $q` (https://surrealdb.com/docs/surrealql/statements/define/indexes#hnsw, https://surrealdb.com/docs/surrealql/operators#knn).
     The search breadth is `ef`. The vector is a plain `array<float>` field, not a built-in vector type. The index is defined before the load, the order the engine builds in (BUGS F41 and F134: a post-load `DEFINE INDEX`
     failed on this store at scale, and the index fills in the background), and the build waits inside its timer until a probe query answers at steady latency (`surreal_common.await_hnsw_settled`), so no timed query meets an index that has not caught up.
@@ -649,7 +668,7 @@ class SurrealDB(Engine):
         return int(rows[0]["count"]) if rows else 0
 
     def load(self, base):
-        ddl = f"DEFINE INDEX ix ON {self.TABLE} FIELDS embedding HNSW DIMENSION {int(self.cfg.dim)} DIST {self.DIST[self.cfg.metric]}"
+        ddl = f"DEFINE INDEX ix ON {self.TABLE} FIELDS embedding HNSW DIMENSION {int(self.cfg.dim)} DIST {self.DIST[self.cfg.metric]} TYPE F32 EFC {BUILD_EFFORT} M {M}"
         self.q(ddl)
         self.extra["surrealdb_index_ddl"] = ddl
         t0 = time.perf_counter()
@@ -682,7 +701,7 @@ class SurrealDB(Engine):
     def index_facts(self):
         return self.facts(
             "engine default (set by no argument of the lane)",
-            "1 (one graph: M 12, layer 0 24, EFC 150)",
+            f"1 (one graph: M {M}, layer 0 {DEGREE}, EFC {BUILD_EFFORT})",
             "approximate (HNSW)",
             "none (F32 vectors)",
             "the wait until the HNSW index has caught up with the load: the index is defined before the load and fills during it, so only `ingest_s` + `index_s` compares with other arms",
@@ -825,7 +844,7 @@ class ServedEngine(Engine):
 
 
 class PgVector(ServedEngine):
-    """PostgreSQL 19 with pgvector 1.0.0 (the image pinned by digest), in one container with its client; HNSW at the extension's defaults."""
+    """PostgreSQL 19 with pgvector 1.0.0 (the image pinned by digest), in one container with its client; HNSW with `m` 16 and `ef_construction` 100 (#1315)."""
 
     arm = "pgvector"
     metrics = frozenset({"ip", "l2", "cosine"})
@@ -951,7 +970,9 @@ class PgVector(ServedEngine):
         ops = self.OPS[self.cfg.metric][0]
         t0 = time.perf_counter()
         with self.cx.cursor() as c:
-            c.execute(f"CREATE INDEX ON t USING hnsw (embedding {ops})")
+            c.execute(f"CREATE INDEX ON t USING hnsw (embedding {ops}) WITH (m = {M}, ef_construction = {BUILD_EFFORT})")
+            c.execute("SELECT indexdef FROM pg_indexes WHERE tablename = 't' AND indexdef ILIKE '%USING hnsw%'")
+            self.extra["pgvector_index_definition"] = c.fetchone()[0]
         self.index_s = time.perf_counter() - t0
 
     def index_facts(self):
@@ -964,7 +985,7 @@ class PgVector(ServedEngine):
             pass
         return self.facts(
             f"{workers} parallel maintenance workers besides the leader (the server's setting, read back)",
-            "1 (one graph: m 16, ef_construction 64, the extension's defaults)",
+            f"1 (one graph: m {M}, ef_construction {BUILD_EFFORT})",
             "approximate (HNSW)",
             "none",
             "the `CREATE INDEX ... USING hnsw` after the load; the load is `ingest_s`",
@@ -1137,7 +1158,7 @@ class ArcadeServer(ServedEngine):
     def build_index(self):
         t0 = time.perf_counter()
         self._sql(
-            f'CREATE INDEX ON Article (embedding) LSM_VECTOR METADATA {{ "dimensions": {self.cfg.dim}, "similarity": "{self.SIMILARITY[self.cfg.metric]}" }}'
+            f'CREATE INDEX ON Article (embedding) LSM_VECTOR METADATA {{ "dimensions": {self.cfg.dim}, "similarity": "{self.SIMILARITY[self.cfg.metric]}", {ARCADE_METADATA} }}'
         )
         self.index_s = time.perf_counter() - t0
 
@@ -1156,7 +1177,7 @@ class ArcadeServer(ServedEngine):
         return self.facts(
             f"{max(1, self.cfg.n_cpus - 1)} (the build pool is the cores of the cell minus one; the client shares the cores)",
             "1 (one graph)",
-            "approximate (a graph index at the engine's default links and beam, set by no argument of the lane)",
+            f"approximate (a graph index, maxConnections {DEGREE}, beamWidth {BUILD_EFFORT})",
             "none",
             "the `CREATE INDEX ... LSM_VECTOR` build after the load; the load is `ingest_s`",
         )
@@ -1249,6 +1270,7 @@ class Qdrant(ServedEngine):
             vectors_config=qm.VectorParams(
                 size=self.cfg.dim, distance=getattr(qm.Distance, self.DISTANCE[self.cfg.metric].upper())
             ),
+            hnsw_config=qm.HnswConfigDiff(m=M, ef_construct=BUILD_EFFORT, indexing_effort="medium"),
         )
         t0 = time.perf_counter()
         for s, block in chunks(base, self.UPSERT):
@@ -1271,7 +1293,7 @@ class Qdrant(ServedEngine):
         facts = self.facts(
             "engine default (set by no argument of the lane)",
             "not read yet",
-            "approximate (HNSW graph at the engine's index defaults: m, `indexing_effort` and `indexing_algorithm` are read back into `qdrant_*`)",
+            f"approximate (HNSW graph, m {M}, the default builder at `indexing_effort` medium; read back into `qdrant_*`)",
             "none",
             "the wait until the collection is green: the engine indexes during the load, so only `ingest_s` + `index_s` compares with other arms",
         )

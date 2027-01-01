@@ -1,0 +1,138 @@
+"""The HumemDB server of the lanes (humemai/mmdbbench#1102): `humemdb serve` as a child of the driver, over loopback HTTP, inside the test's one container
+(`one_container`), so that client and server share one budget. The client is `humemdb.connect(url, token=...)` of the same release, and each client keeps its
+connection open. The workload, the statements and the expected answers are those of the embedded class a server class builds on.
+
+The server runs with its defaults, except the class's `--durability` and the limits of one request or transaction, which are raised so that none of them stops what
+the embedded class does: time limits and lock waits are the lanes' one limit (`time_limits.QUERY_LIMIT_S`), and the sizes of a request and of an answer are not a
+limit of these lanes. HumemDB has no server image that holds Python, so the container is the Python base image and the server is the command of the same wheel."""
+
+import importlib.util
+import os
+import re
+import secrets
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+
+import cell_budget
+import one_container
+import table_engines as tl
+import time_limits
+
+# The Python base image of the shared pilots (`shared_pilot.BASE`).
+IMAGE = "python@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016"
+START_S = 600
+LIMITS = (
+    ("--time-limit", time_limits.QUERY_LIMIT_S),
+    ("--write-wait", time_limits.QUERY_LIMIT_S),
+    ("--transaction-idle-limit", time_limits.QUERY_LIMIT_S),
+    ("--transaction-time-limit", time_limits.QUERY_LIMIT_S),
+    ("--row-limit", 10_000_000),
+    ("--request-limit", 1 << 30),
+    ("--answer-limit", 1 << 30),
+)
+FORM = "server: `humemdb serve` over loopback HTTP, one container with the client"
+
+
+def connect(url, token):
+    """One client, which its user keeps open."""
+    import humemdb
+
+    return humemdb.connect(url, token=token, timeout=time_limits.QUERY_LIMIT_S)
+
+
+class HumemDBServed(tl.ChildServer):
+    """A class lists this base before its embedded HumemDB class. The server starts at the first connection to a file and stops, cleanly, when the engine that
+    started it closes; a client process gets `url` and `token` with the engine's state and starts nothing."""
+
+    name = "humemdb_server"
+    klass = "served"
+    OWN_JOB = True
+    IMAGE = IMAGE
+    DURABILITY = {tl.CLASS_BOUNDED: "relaxed", tl.CLASS_STRICT: "strict"}
+    url = token = server_log = _owner = None
+
+    @classmethod
+    def unavailable_reason(cls):
+        if importlib.util.find_spec("humemdb") is None:
+            return "the humemdb package is not installed in this environment"
+        if one_container.inside():
+            return None
+        if not shutil.which("docker"):
+            return "docker is not available"
+        if subprocess.run(["docker", "image", "inspect", cls.IMAGE], capture_output=True, text=True).returncode:
+            return f"the image {cls.IMAGE} is not present (docker pull it)"
+        return None
+
+    def start_server(self, path):
+        """Start `humemdb serve` on the file `path`, on a free port, and wait until it says where it listens."""
+        if not one_container.inside():
+            raise RuntimeError("a HumemDB server of this lane starts inside the test's one container (`one_container`)")
+        self.token = secrets.token_hex(16)
+        handle, self.server_log = tempfile.mkstemp(prefix="humemdb-serve-", suffix=".log")  # the container's own /tmp
+        os.close(handle)
+        argv = [sys.executable, "-m", "humemdb", "serve", os.path.abspath(path), "--listen", "127.0.0.1:0"]
+        argv += ["--durability", self.DURABILITY[self.durability]]
+        argv += [str(x) for limit in LIMITS for x in limit]
+        with open(self.server_log, "ab") as log:
+            self.server = subprocess.Popen(
+                argv,
+                env=dict(os.environ, HUMEMDB_TOKEN=self.token),
+                stdin=subprocess.DEVNULL,
+                stdout=log,
+                stderr=log,
+            )
+        self._owner = os.getpid()
+        deadline = time.time() + START_S
+        while True:
+            with open(self.server_log, "rb") as fh:
+                said = fh.read().decode(errors="replace")
+            listening = re.search(r" on (http://\S+)\n", said)
+            if listening:
+                break
+            if self.server.poll() is not None or time.time() > deadline:
+                raise RuntimeError("humemdb serve did not start: " + said[-500:])
+            time.sleep(0.05)
+        self.url = listening[1]
+        self.server_member = cell_budget.scoped_pair(self.server.pid)["server"]
+
+    def stop_server(self):
+        self.url = None
+        super().stop_server()
+
+    def server_path(self, path):
+        """Start the server of `path` unless this engine, or the one whose state a client process took over, has one."""
+        if self.url is None:
+            self.start_server(path)
+
+    def server_connect(self):
+        return connect(self.url, self.token)
+
+    def close_server(self):
+        """A clean stop by the process that started the server, and only by it: a forked client holds the same `Popen`."""
+        if self.server is not None and self._owner == os.getpid():
+            self.stop_server()
+
+
+class HumemDBServedSQL(HumemDBServed):
+    """For the classes on `table_engine_humemdb.HumemDBEngine`, whose connections all go through `_connect`."""
+
+    def _connect(self, path):
+        import humemdb
+
+        self.humemdb = humemdb
+        self.server_path(path)
+        self.cx = self.server_connect()
+
+    def close(self):
+        try:
+            if self.cx is not None:
+                self.cx.close()
+                self.cx = None
+        finally:
+            self.close_server()
+
+    def version(self):
+        return f"{super().version()}, {FORM}"

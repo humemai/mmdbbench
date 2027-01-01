@@ -58,6 +58,7 @@ import vendor_memory  # noqa: E402
 import arango_common  # noqa: E402
 import hostjob  # noqa: E402
 import humemdb_pin  # noqa: E402
+import humemdb_server  # noqa: E402
 import surreal_common  # noqa: E402
 import time_limits  # noqa: E402
 
@@ -683,6 +684,15 @@ def humemdb_session(path, durability=kd.DEFAULT_CLASS):
     return SQLSession(cx)
 
 
+def humemdb_server_session(url, token, durability=kd.DEFAULT_CLASS):
+    """One client of `humemdb serve`, whose `--durability` is the class: `synchronous` is read back over the same connection."""
+    cx = humemdb_server.connect(url, token)
+    got = SYNC_NAMES[cx.execute("PRAGMA synchronous").fetchall()[0][0]]
+    if got != SYNCHRONOUS[durability]:
+        raise RuntimeError(f"a HumemDB server was asked for the class {durability} and reads back synchronous={got}")
+    return SQLSession(cx)
+
+
 class KVHumemDB(KVMixin, tl.Engine):
     """HumemDB (the version of humemdb_pin.py) through `humemdb.connect(path)`: the same keyed table as SQLite, declared `WITHOUT ROWID` as the library's own tables are, the same SQL, one connection per
     client process. The store is always copied for a run (the library has no read-only open)."""
@@ -708,9 +718,12 @@ class KVHumemDB(KVMixin, tl.Engine):
     def index_plan(self):
         return [f"{data.TABLE}({data.KEY_COLUMN}) primary key, WITHOUT ROWID"]
 
-    def load(self, data_dir, store):
+    def _load_connection(self, path):
         import humemdb
 
+        return time_limits.humemdb_lock_wait(humemdb.connect(path, durability=kd.HUMEMDB_DURABILITY[self.durability]))
+
+    def load(self, data_dir, store):
         spec = read_spec(data_dir)
         os.makedirs(store, exist_ok=True)
         path = os.path.join(store, self.FILE)
@@ -719,7 +732,7 @@ class KVHumemDB(KVMixin, tl.Engine):
                 os.remove(path + suffix)
         t0, n, batch = time.time(), 0, []
         memory_peak.stage("data")
-        cx = time_limits.humemdb_lock_wait(humemdb.connect(path, durability=kd.HUMEMDB_DURABILITY[self.durability]))
+        cx = self._load_connection(path)
         cx.execute(self.TABLE_DDL)
         sql = f"INSERT INTO {data.TABLE} VALUES ({', '.join('?' * (1 + data.FIELD_COUNT))})"
 
@@ -738,7 +751,7 @@ class KVHumemDB(KVMixin, tl.Engine):
         build = time.time() - t0
         memory_peak.stage("check")
         self.path = path
-        s = humemdb_session(path, self.durability)
+        s = self.session()
         try:
             dig = data.table_digest((k, [r[f] for f in data.FIELDS]) for k, r in s.all_rows())
         finally:
@@ -762,7 +775,7 @@ class KVHumemDB(KVMixin, tl.Engine):
         self.path = os.path.join(run_dir, self.FILE)
         tl.pagecache.copyfile(os.path.join(store, self.FILE), self.path)
         self.writable = writable
-        self.cx = humemdb_session(self.path, self.durability).cx
+        self.cx = self.session().cx
 
     def close(self):
         if self.cx is not None:
@@ -791,6 +804,44 @@ class KVHumemDB(KVMixin, tl.Engine):
             return int(s.cx.execute(f"SELECT count(*) FROM {data.TABLE}").fetchall()[0][0])
         finally:
             s.close()
+
+
+class KVHumemDBServer(humemdb_server.HumemDBServed, KVHumemDB):
+    """The same class against `humemdb serve` (humemdb_server.py): the load and every operation go over HTTP, one connection per client process."""
+
+    INGEST_PATH = KVHumemDB.INGEST_PATH + ", through `humemdb serve` over loopback HTTP"
+
+    def _load_connection(self, path):
+        self.server_path(path)
+        return self.server_connect()
+
+    def load(self, data_dir, store):
+        try:
+            return super().load(data_dir, store)
+        finally:
+            self.close_server()
+
+    def open(self, store, run_dir, writable):
+        import humemdb
+
+        self.humemdb = humemdb
+        super().open(store, run_dir, writable)
+
+    def session(self):
+        self.server_path(self.path)
+        return humemdb_server_session(self.url, self.token, self.durability)
+
+    def client_spec(self):
+        return humemdb_server_session, {"url": self.url, "token": self.token, "durability": self.durability}
+
+    def close(self):
+        try:
+            super().close()
+        finally:
+            self.close_server()
+
+    def version(self):
+        return f"{super().version()}, {humemdb_server.FORM}"
 
 
 # ---------------------------------------------------------------- ArcadeDB (document type `usertable`, UNIQUE index on `ycsb_key`, SQL)
@@ -2486,6 +2537,7 @@ ENGINES = {
         KVSQLite,
         KVRedis,
         KVHumemDB,
+        KVHumemDBServer,
         KVArcadeEmbedded,
         KVArcadeJVM,
         KVArcadeServer,

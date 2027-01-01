@@ -23,6 +23,7 @@ for p_ in (HERE, os.path.join(os.path.dirname(HERE), "table_lanes")):
 
 import document_data as data  # noqa: E402
 import document_engines as de  # noqa: E402
+import humemdb_server  # noqa: E402
 import memory_peak  # noqa: E402
 import table_engine_humemdb as th  # noqa: E402
 
@@ -98,5 +99,10 @@ class DocHumemDB(de.DocSQLite, th.HumemDBEngine):
         return "with conn.transaction(): DELETE ...; raise inside the block (the library rolls back); the work is still there"
 
 
-de.ENGINES[DocHumemDB.name] = DocHumemDB
-de.STUBS.pop(DocHumemDB.name, None)
+class DocHumemDBServer(humemdb_server.HumemDBServedSQL, DocHumemDB):
+    """The same class against `humemdb serve` (humemdb_server.py): the load, the operations and the transaction go over HTTP."""
+
+
+for c in (DocHumemDB, DocHumemDBServer):
+    de.ENGINES[c.name] = c
+    de.STUBS.pop(c.name, None)

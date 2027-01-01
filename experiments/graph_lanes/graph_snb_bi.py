@@ -948,7 +948,9 @@ class BiHumemDB(Bi, humem.GraphHumemDB):
             edges.append(
                 f"{name} SOURCE KEY (src) REFERENCES {src} (id) DESTINATION KEY (dst) REFERENCES {dst} (id) LABEL {etype} {listed}"
             )
-        for name in self.WEIGHTS:  # empty at the load of the files; `weight_ddl` fills BI19's and BI20's, and BI15 its own
+        for (
+            name
+        ) in self.WEIGHTS:  # empty at the load of the files; `weight_ddl` fills BI19's and BI20's, and BI15 its own
             tables.append(
                 (
                     name,
@@ -1057,7 +1059,9 @@ class BiHumemDB(Bi, humem.GraphHumemDB):
 
         if q != "BI15":
             return run(text)
-        write, search, delete = text.split(";\n")  # one transaction: the weights of these dates, the search, their removal
+        write, search, delete = text.split(
+            ";\n"
+        )  # one transaction: the weights of these dates, the search, their removal
         with self.cx.transaction():
             run(write)
             found = run(search)

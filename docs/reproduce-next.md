@@ -774,6 +774,8 @@ The read cells are shapes of queries of Interactive v1, BI, and LSQB (`graph_cel
 
 `make-ldbc` makes a data root from the pinned LDBC SNB Interactive v1 SF1 files: `--snb-dir` is the unpacked `social_network-sf1-CsvCompositeMergeForeign-LongDateFormatter` folder (`bash datasets/fetch-small.sh ldbc-snb-sf1` fetches the archive). `make-synth` writes a social graph of the same five tables from a seed for tests: its `inputs.json` says `kind: standin`, and no row on it is a result.
 
+The LDBC SNB Interactive and BI suites run HumemDB 0.11.0 ([#1301](https://github.com/humemai/mmdbbench/issues/1301)): in the commands below, replace the `humemdb` pin of `GL` with `HUMEMDB_SNB_VERSION` of `experiments/humemdb.env` for those two suites.
+
 ```bash
 GL="uv run --no-project --with duckdb==2.0.1 --with sqlean.py==3.55.0 --with humemdb==0.12.0 python -I experiments/graph_lanes/graph_cli.py"
 ROOT=$HOME/bench-data/graph_lanes-inputs W=$HOME/bench-data/graph_lanes-study

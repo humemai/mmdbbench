@@ -646,7 +646,9 @@ def _step_container(a, limit, image, cidfile, argv):
         rw=[a.work, *(f for f in (fn(a) for fn in STEP_FILES) if f)],
         ro=ro,
         labels=(engines.LABEL, engines.RUN_LABEL, *lifecycle_label),
-        shm_bytes=engines.PG_TABLE_SHM_BYTES,
+        shm_bytes=one_container.shm_bytes(
+            sys.argv[0], getattr(a, "backend", None), getattr(a, "mem_gb", None), hostjob.cores_of(cpus)
+        ),
     )
     return cmd, env
 

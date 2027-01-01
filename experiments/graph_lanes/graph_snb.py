@@ -1099,6 +1099,12 @@ class SnbMongo(_Own):
 
     QUERY_FORM = "mql"
     PORT = "mongodb"
+
+    def is_conflict(self, exc):
+        # the label the driver documents for a whole transaction to run again; an unknown commit result does not carry it
+        label = getattr(exc, "has_error_label", None)
+        return bool(label) and label("TransientTransactionError")
+
     NODE_COLLECTIONS = list(dict.fromkeys(x.lower() for x in BASES.values()))
     TO_ONE = {  # (file of the relationship) -> (collection, field, the file names the document second)
         "City_isPartOf_Country": ("place", "partOf", False),

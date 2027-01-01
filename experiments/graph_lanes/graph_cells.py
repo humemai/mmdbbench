@@ -330,7 +330,7 @@ def run_query_clients(eng, cell, form, params, golden, row, on_cap):
 
         return snb_run.run_update_clients(eng, cell, params, row, on_cap)
     if q in writes.IDS:
-        return writes.run_write_clients(eng, cell, params, row, on_cap)
+        return writes.run_write_clients(eng, cell, params, golden, row, on_cap)
     binds, exp = params[q], golden[q]
     equal = getattr(eng, "equal", data.equal)
     args = [(q, b) for b in binds]

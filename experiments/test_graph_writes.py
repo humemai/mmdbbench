@@ -218,3 +218,11 @@ def test_snb_updates_for_the_clients_and_what_is_applied_before_them():
     assert first == [ops[0], ops[1], ops[3]]
     assert mine == [ops[4]]  # the reply to a new comment is not sent
     assert snb.client_updates(ops, "INS1") == ([], [ops[0], ops[2]])
+
+
+def test_two_removed_friends_share_one_friendship(tmp_path):
+    e = {"delta": [-1, -2, 0, 0], "edges": [[1, 2], [2, 1]], "reads": []}
+    assert [x["delta"][1] for x in writes.acknowledged("G14", [e, e])] == [-2, 0]
+    assert [x["delta"][1] for x in writes.acknowledged("G14", [e])] == [-2]
+    ops, golden = writes.draw(TINY, 2)
+    assert len(ops["G11"]) == 8 and all("edges" in x for x in golden["G14"])

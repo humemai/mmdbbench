@@ -824,7 +824,13 @@ def effective_cap_mb(ctx, cell, full):
 
 
 def full_limit_mb(ctx, cfg, schedule, cell):
-    """What a full attempt can use. A fallback is a cap, but a measured solo peak still needs its margin."""
+    """What a full attempt can use, the same for every client count of one test."""
+    group = sq.client_group(cell, schedule["peaks_mb"]) or [cell]
+    return max(_own_full_limit_mb(ctx, cfg, schedule, c) for c in group)
+
+
+def _own_full_limit_mb(ctx, cfg, schedule, cell):
+    """The cell's own figure. A fallback is a cap, but a measured solo peak still needs its margin."""
     full = schedule["peaks_mb"][cell]
     if schedule.get("peak_source", {}).get(cell) == "solo":
         full = sq.need_mb(cfg, full)
@@ -1003,7 +1009,7 @@ def read_peaks(ctx, schedule):
     return {c: v for c, v in saved.items() if c not in stale}
 
 
-def timed_needs(schedule, peaks, ctx=None, cbid=None):
+def timed_needs(schedule, peaks, ctx=None, cbid=None, exclude=()):
     """{cell: need in MiB before the margin} of the timed queue: a cell with a learned peak needs ceil(1.2 x peak), never above its cap (the cap is its figure in the
     schedule); a cell with a measured solo peak keeps it; the A/A copy takes the figure of its original; the client counts of one test take the largest among them. With `ctx` and `cbid` {cell id: cell}, a need is never below its engine's
     stated smallest limit (`memory_floor_mb`): the queue admits what the run will really take (#883, #878)."""
@@ -1016,8 +1022,9 @@ def timed_needs(schedule, peaks, ctx=None, cbid=None):
         for c in out:
             if c in cbid:
                 out[c] = max(out[c], math.ceil(memory_floor_mb(ctx, cbid[c])))
-    # every client count of one test is booked with the largest need among them
-    shared = {c: max((out[o] for o in sq.client_group(c, out)), default=out[c]) for c in out}
+    # every client count of one test is booked with the largest need among them; a cell left out of the pass lends none
+    eligible = [c for c in out if c not in set(exclude)]
+    shared = {c: max((out[o] for o in sq.client_group(c, eligible)), default=out[c]) for c in out}
     return shared
 
 

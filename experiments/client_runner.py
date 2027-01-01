@@ -327,7 +327,7 @@ def _client(
                 answer, r = _one(session, x)
             lat.append(tm.seconds)
             retries += r
-            late += bool(deadline.value) and time.monotonic() > deadline.value
+            late += run_s > 0 and time.monotonic() > deadline.value  # `run_s=0`: a fixed pass, no window
             # the distinct answers of an operation are kept, up to MAX_DISTINCT: enough to check them without holding millions of rows
             if keep_all:
                 every.append((k, answer))

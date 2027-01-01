@@ -740,6 +740,7 @@ def run_cell(eng, cell, row, transactions=TRANSACTIONS, warm=WARM, *, pilot=Fals
             "client_mode": mode,
             "total_s": got["wall_s"],
             "ops_after_window": got["ops_after_window"],
+            "latency_samples": len(lat),  # `ops` counts the failed transactions too
             "median_ms": _pct(lat, 0.5),
             **metrics,
             **client_runner.tail_fields([x * 1000 for x in lat]),

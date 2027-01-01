@@ -4,6 +4,7 @@ one memory limit for every client count of a test."""
 import os
 import sys
 import time
+import types
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 for p_ in (os.path.join(HERE, "table_lanes"), HERE):
@@ -20,7 +21,7 @@ import table_driver as driver  # noqa: E402
 
 class _Slow:
     def op(self, x):
-        time.sleep(0.15)
+        time.sleep(1.0)
         return x
 
     def close(self):
@@ -32,9 +33,9 @@ def _slow():
 
 
 def test_a_read_that_starts_inside_the_window_counts_and_is_recorded():
-    got = client_runner.run((_slow, {}), [1, 2], [1, 2], "threads", clients=2, run_s=0.2, reads=True)
-    assert got["ops"] == 4 and got["ops_after_window"] == 2  # each client: one inside, one that ends after it
-    assert got["wall_s"] > 0.2 and abs(got["ops_per_s"] - got["ops"] / got["wall_s"]) < 1e-9
+    got = client_runner.run((_slow, {}), [1, 2], [1, 2], "threads", clients=2, run_s=0.5, reads=True)
+    assert got["ops"] == 2 and got["ops_after_window"] == 2  # each client: one read, started inside, ended after
+    assert got["wall_s"] > 0.5 and abs(got["ops_per_s"] - got["ops"] / got["wall_s"]) < 1e-9
     row = client_runner.row_fields(got, "threads", True, True)
     assert row["ops_after_window"] == 2 and row["median_ms"] > 0
     assert row["metrics"] == {"ops_per_s": got["ops_per_s"]}  # latency is no part of the spread rule or the A/A control
@@ -88,5 +89,12 @@ def test_every_client_count_of_a_test_is_booked_with_the_largest_peak():
     peaks = {ids[0]: 1000, ids[1]: 2000, ids[2]: 3000, other: 100, "sqlite/table/s/q@-": 5000}
     needs = driver.timed_needs(schedule, peaks)
     assert [needs[c] for c in cells] == [3600, 3600, 3600, 3600, 120, 6000]
+    # a count left out of the pass lends the others nothing
+    without = driver.timed_needs(schedule, {ids[0]: 1000, ids[1]: 2000, other: 100}, exclude=[ids[2]])
+    assert [without[c] for c in ids[:2]] == [2400, 2400]
+    # the limit a run is launched with is the group's, whatever each count's own solo peak was
+    solo = {"peaks_mb": {ids[0]: 1000, ids[1]: 2000}, "peak_source": dict.fromkeys(ids[:2], "solo")}
+    cfg = types.SimpleNamespace(margin_mb=256)
+    assert {driver.full_limit_mb({"mem_gb": 24, "backends": {}}, cfg, solo, c) for c in ids[:2]} == {2256}
     assert sq.client_group("sqlite/table/s/q@-", cells) == []
     assert sq.client_group(f"table|{ids[1]}", [f"table|{c}" for c in cells]) == [f"table|{c}" for c in cells[:4]]

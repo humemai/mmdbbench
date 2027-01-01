@@ -64,12 +64,12 @@ def _environment(env, data):
     return {**os.environ, **env, "NEO4J_server_directories_data": data}
 
 
-def run_admin(data, env, *args):
-    """`neo4j-admin` with the image's entry point on the data directory `data`, while no server runs on it."""
+def run_admin(data, env, *args, cwd=None):
+    """`neo4j-admin` with the image's entry point on the data directory `data`, while no server runs on it. A relative path of `args` is taken from `cwd`."""
     r = subprocess.run(
         [ENTRYPOINT, "neo4j-admin", *args],
         env=_environment(env, data),
-        cwd=os.environ["NEO4J_HOME"],
+        cwd=cwd or os.environ["NEO4J_HOME"],
         stdin=subprocess.DEVNULL,
         capture_output=True,
         text=True,

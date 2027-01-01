@@ -279,7 +279,8 @@ class GraphNeo4j(writes.CypherWrites, GraphBolt):
             neo4j_server.run_admin(
                 golden,
                 {"NEO4J_AUTH": "none", "NEO4J_server_memory_heap_max__size": heap},
-                *(a.replace(IMPORT_DIR, csv_dir) for a in self.import_args()),
+                *(a.replace(IMPORT_DIR, ".") for a in self.import_args()),
+                cwd=csv_dir,  # relative names: `neo4j-admin` splits a file list at commas, which a work folder's path may hold
             )
             self.import_s = time.time() - t0
             memory_peak.stage("prepare")  # the start of the server is no part of the import or the index build

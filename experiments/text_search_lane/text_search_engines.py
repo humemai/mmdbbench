@@ -2257,8 +2257,9 @@ class TextNeo4j(TextMixin, neo4j_server.Neo4jServer, tl.Engine):
         try:
             if self.fresh and self._loaded and self.driver is not None:
                 self.stop_server()
-                self.save_store(self.store_dir, self.golden_vol, self.IMAGE)
-                self.golden_vol, self._loaded = None, False  # published: it stays
+                golden, self.golden_vol = self.golden_vol, None  # it stays: from here the store's mark may name it
+                self.save_store(self.store_dir, golden, self.IMAGE)
+                self._loaded = False
         finally:
             self.close_driver()
             unpublished, self.golden_vol = self.golden_vol, None

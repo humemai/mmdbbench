@@ -350,7 +350,7 @@ class TextHumemDB(te.TextMixin, tl.Engine):
             )
         memory_peak.stage("index")
         self.cx.cypher(
-            f"CREATE VECTOR INDEX {VEC} IF NOT EXISTS FOR (d:docs) ON d.embedding OPTIONS {{indexConfig: {{`vector.dimensions`: {dim}, `vector.similarity_function`: 'cosine'}}}}"
+            f"CREATE VECTOR INDEX {VEC} IF NOT EXISTS FOR (d:docs) ON d.embedding OPTIONS {{indexConfig: {{`vector.dimensions`: {dim}, `vector.similarity_function`: 'cosine', `vector.quantization.bits`: 8}}}}"
         )
         self._vec_dim = dim
 

@@ -486,7 +486,7 @@ class HumemDB(SqliteBase):
     The documented path (HumemDB docs, "Keyword and vector search"): a table with a BLOB column of packed float32 (`id INTEGER PRIMARY KEY, embedding BLOB`), `CREATE VECTOR INDEX ... IF NOT EXISTS FOR (d:vec)
     ON d.embedding OPTIONS {indexConfig: {`vector.dimensions`: N, `vector.similarity_function`: 'cosine' | 'euclidean'}}` in Cypher, and `CALL db.index.vector.queryNodes(name, k, $vector)` for the search. The index
     is approximate and takes no search effort (docs, "Exact or approximate"), so there is one point and its recall is read as measured. The vector index takes cosine and
-    euclidean (L2) only: `vector.hnsw` and `vector.quantization` settings are ignored by the engine and are not sent. A built-in vector index over a plain table, not a built-in vector type: the column is a BLOB.
+    euclidean (L2) only. It searches by 8-bit codes, the default, set explicitly (`vector.quantization.bits`: 8); `vector.hnsw` settings are not sent. A built-in vector index over a plain table, not a built-in vector type: the column is a BLOB.
     The class is `humemdb.connect(path, durability="relaxed")` (WAL, `synchronous=NORMAL`) for `bounded` and `"strict"` (`synchronous=FULL`) for the check cell, set explicitly and read back with `PRAGMA`.
     """
 
@@ -524,7 +524,7 @@ class HumemDB(SqliteBase):
             "up to 8 (the engine's own choice)",
             "1 (one graph)",
             "approximate (a DiskANN graph at the engine's defaults)",
-            "one byte per dimension in the graph, the distances of the answer from the full vectors",
+            "8 bits per dimension in the graph (the default, set explicitly), the distances of the answer from the full vectors",
             "`CREATE VECTOR INDEX` after the load; the load is `ingest_s`",
         )
 
@@ -542,7 +542,7 @@ class HumemDB(SqliteBase):
         t0 = time.perf_counter()
         self.cx.cypher(
             f"CREATE VECTOR INDEX {self.INDEX} IF NOT EXISTS FOR (d:vec) ON d.embedding "
-            f"OPTIONS {{indexConfig: {{`vector.dimensions`: {int(self.cfg.dim)}, `vector.similarity_function`: '{self.FUNCTION[self.cfg.metric]}'}}}}"
+            f"OPTIONS {{indexConfig: {{`vector.dimensions`: {int(self.cfg.dim)}, `vector.similarity_function`: '{self.FUNCTION[self.cfg.metric]}', `vector.quantization.bits`: 8}}}}"
         )
         self.index_s = time.perf_counter() - t0
 

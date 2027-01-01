@@ -356,6 +356,8 @@ Before timing, [#1081](https://github.com/humemai/mmdbbench/issues/1081) superse
 
 For new runs, [#1104](https://github.com/humemai/mmdbbench/issues/1104) supersedes the earlier HumemDB pin with 0.10.0. The [registered 0.8.1 study](../../research/studies/small-pass-20261227/README.txt) retains its original inputs. Qualify the new release separately before timing.
 
+For new runs, [#1102](https://github.com/humemai/mmdbbench/issues/1102) moves the HumemDB pin to 0.11.0, with vector indexes at 8 bits per dimension. Qualify the new release before timing.
+
 ## Amendment for the next vector study after 26.12.1 (#1070)
 
 Use `cohere1m` and `sift1m` for small, `cohere10m` and `sift10m` for large. Run each size separately with the SQLite vec1 SIFT cell of that size as its A/A control. Keep the 11 deployments, 44 cells per size plus the control copy, and the existing repetition rule. The large load and cell limits are each 14,400 seconds and the query limit is 300 seconds. Qualify memory, CPU, and concurrency separately for each size before timing.

@@ -165,6 +165,13 @@ class TsBase:
         if a == b or not spec:
             return a == b
 
+        if spec["compare"] == "set":
+            try:  # the usual case, rows in another order with the same values: a plain sort, which costs the client far less between two queries
+                if sorted(map(tuple, a)) == sorted(map(tuple, b)):
+                    return True
+            except TypeError:  # a NULL beside a value
+                pass
+
         def norm(rows):
             out = [tuple(float(f"{v:.12g}") if isinstance(v, float) else v for v in r) for r in rows]
             return sorted(out, key=repr) if spec["compare"] == "set" else out

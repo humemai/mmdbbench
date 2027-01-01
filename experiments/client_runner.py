@@ -568,7 +568,7 @@ def run(
 
     With `once`, an operation runs at most once (an append that must not be repeated): the warm-up is the warm list, and the window ends at its time or when
     every client is through its share."""
-    one_pass = one_pass and not reads
+    one_pass = one_pass and not reads and not once
     run_s = run_seconds() if run_s is None else run_s
     if mode not in MODES:
         raise ValueError(f"client mode {mode!r}: one of {', '.join(MODES)}")

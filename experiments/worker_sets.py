@@ -3,9 +3,8 @@
 
 * The cores given are `HUMEM_HOST_CPUS`, else the affinity of this process.
 * A worker is a slot. Its CPU quota covers the hardware threads of whole physical cores (`thread_siblings_list`).
-  The mixed pass with `--part one` (cells without a client count) uses two cores per slot. Standalone lanes retain one. A slot of `--part clients`
-  (every cell that names its number of clients, 1 included, so that all counts have one quota) needs two three-core shares (its clients and its server
-  are busy at once), at least one slot.
+  The mixed pass uses two cores per slot, in both parts (`--part one`, and `--part clients`: every cell that names its number of clients, 1 included).
+  The database server and all clients of a test share that one quota (#1112). Standalone lanes retain one core.
 * One kind of core, read as Linux shows it (`cpu_core` and `cpu_atom` on a hybrid x86 machine, neither on a machine with one kind): the performance cores
   when the job holds any.
 * Every slot is placed on all whole cores of that kind. The cores of the other kind, and a core of which the job holds only some threads, stay idle, and
@@ -26,7 +25,9 @@ KINDS = {"cpu_core": "performance cores", "cpu_atom": "efficiency cores"}  # in 
 ONE_KIND = "cores of one kind"
 STANDALONE_CORES = 1
 MIXED_ONE_CLIENT_CORES = 2  # mixed_pass --part one, including calibration and planning
-CLIENT_COUNT_CORES = 3  # mixed_pass --part clients: the same at 1, 2 and 4 clients
+CLIENT_COUNT_CORES = (
+    2  # mixed_pass --part clients: the same at 1, 2 and 4 clients, one budget for the server and all clients
+)
 
 
 def given_cpus():
@@ -76,10 +77,6 @@ def worker_sets(cores_per_worker):
         raise sq.QueueError(f"the {kind} have different numbers of threads {sorted(threads)}: no one share fits them")
     placement = sorted(c for t in cores for c in t)
     share = cores_per_worker * threads.pop()
-    if (
-        cores_per_worker == CLIENT_COUNT_CORES
-    ):  # the clients and the server of a cell with a client count each have a quota of the share, and both are busy at once: the two together fill the placement
-        n = max(1, len(placement) // (2 * share))
     idle = {}
     for c in given:
         if c in placement:

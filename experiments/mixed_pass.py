@@ -58,7 +58,7 @@ PARTS = (
     "one",
     "clients",
 )  # the two parts of a pass (#898): the cells without a client count in their name (one operation after another), and the cells that name one, 1 included,
-# which run on bigger workers: the same CPU quota at every client count (#1065)
+# which run as their own queue: the same CPU quota at every client count, for the server and all clients together (#1065)
 
 
 def in_part(cid, part):
@@ -104,9 +104,9 @@ class Lane:
         self.store_of_cell = store_of_cell  # (work, cell) -> the store the cell opens, None when it opens none, or None for the lane: no store check
         self.setup()
         self.cbid = {core.cell_id(c): c for c in cells}
-        aa = schedule.get("aa")
-        if aa and aa["cell"] in self.cbid:
-            self.cbid[aa["copy"]] = self.cbid[aa["cell"]]  # the A/A copy of this lane's control cell
+        for aa in core.aa_pairs(schedule):  # the A/A copies of this lane's control cells
+            if aa["cell"] in self.cbid:
+                self.cbid[aa["copy"]] = self.cbid[aa["cell"]]
 
     @property
     def seed(self):
@@ -136,6 +136,11 @@ class Lane:
         """The lane's calibration block (its own, as `driver.parallel_pass` runs it): returns the learned peaks {cell: MiB}. An excluded cell is retried when its cap fits the budget."""
         self.setup()
         return driver.calibrate(self.ctx, cfg, self.schedule, self.cbid, log, exclude=exclude)
+
+    def refuse_client_cells(self, cells):
+        """The driver's refusal of a test with a client count that cannot have one budget (`refuse_clients_beside_server`), before anything runs."""
+        self.setup()
+        driver.refuse_clients_beside_server(self.ctx, [self.cbid[c] for c in cells])
 
     def calibration_plan(self, cfg, exclude=()):
         """{cell: {"full": cap in MiB, "first": first limit or None, "weight": charges}} of the cells that still need a calibration run (the driver's own list), for the one calibration queue of all lanes (#878)."""
@@ -190,6 +195,7 @@ class Lane:
             [c for c in self.schedule["needed"] if c in self.cbid], set(exclude), core.AA_SUFFIX
         )
         queued, solo = sq.split_by_peak(cells, lp, cfg)
+        queued = self.add_controls(queued, lp)
         items = {
             c: dict(
                 needed=self.schedule["needed"][c],
@@ -203,6 +209,26 @@ class Lane:
             for c in queued
         }
         return items, dict(self.schedule.get("solo_only", {}), **solo, **{c: EXCLUDED_WHY for c in out})
+
+    def add_controls(self, queued, lp):
+        """`queued` with an A/A control for every client count (and for the cells without one) that lost the schedule's: left out by `calibrate
+        --allow-missing` or over the budget. It is picked from the admitted cells the same way (`core.aa_cell`), so a restart picks the same one."""
+        covered = {core.client_count(c) for c in queued if c.endswith(core.AA_SUFFIX)}
+        pools = {}
+        for c in queued:
+            if core.client_count(c) not in covered:
+                pools.setdefault(core.client_count(c), []).append(c)
+        s = self.schedule
+        for pool in pools.values():
+            c = core.aa_cell(s["cells"], pool)
+            copy = c + core.AA_SUFFIX
+            for name in ("cells", "classes", "peaks_mb", "peak_source", "needed"):
+                if c in s.get(name, {}):
+                    s[name][copy] = s[name][c]
+            self.cbid[copy] = self.cbid[c]
+            lp[copy] = lp[c]
+            queued = [*queued, copy]
+        return queued
 
     def hooks(self, cfg, pass_id, learned, log):
         """The `start` and `finish` of `shared_queue.run_queue` for this lane's runs (their job `cell` is the lane's own cell id)."""
@@ -576,11 +602,11 @@ def check_env(lanes):
 
 
 def refuse_mixed_parts(cells, cfg, part):
-    """A cell with a client count and its server may each use a full share, so beside other runs on the smaller workers they would take their neighbours' CPUs."""
+    """A cell with a client count needs the two-core workers of `--part clients`: a pass without `--part` has one-core workers."""
     clients = [k for k in cells if core.is_client_cell(split_key(k)[1])]
     if part is None and cfg.n > 1 and clients:
         raise sq.QueueError(
-            f"{len(clients)} cells with a client count (first: {clients[0]}) need their own workers: run `--part one` and `--part clients`"
+            f"{len(clients)} cells with a client count (first: {clients[0]}) need their own queue: run `--part one` and `--part clients`"
         )
 
 
@@ -603,6 +629,9 @@ def merge(lanes, cfg, learned=None, seed=None, tries=sq.TRIES, exclude=(), part=
     for ln in lanes:
         mine = {split_key(k)[1] for k in excluded if split_key(k)[0] == ln.name}
         items, solo = ln.items((learned or {}).get(ln.name, {}), cfg, exclude=mine)
+        clients = [c for c in items if in_part(c, part) and core.is_client_cell(c)]
+        if clients:
+            ln.refuse_client_cells(clients)
         for c, why in solo.items():
             if in_part(c, part):
                 solo_only[key(ln.name, c)] = why
@@ -691,9 +720,10 @@ def balance_report(queue, top=3):
     cells = sorted(queue["needed"])
     durations, classes = queue.get("durations") or {}, queue.get("classes") or None
     order = [(j["cell"], j["rep"]) for j in queue["jobs"]]
-    conflicts, imbalance, score = sq.neighbour_score(order, queue["n_workers"], durations, classes, mods or None)
+    workers = min(queue["n_workers"], len(queue["needed"]))  # no cell runs twice at once: the other workers stay idle
+    conflicts, imbalance, score = sq.neighbour_score(order, workers, durations, classes, mods or None)
     pair, beside = {}, {}  # beside[(cell, modality)]: time of the cell beside cells of that modality
-    for ci, cj, ov in sq.overlap_events(order, queue["n_workers"], durations):
+    for ci, cj, ov in sq.overlap_events(order, workers, durations):
         if ci == cj:
             continue
         pair[(ci, cj) if ci < cj else (cj, ci)] = pair.get((ci, cj) if ci < cj else (cj, ci), 0.0) + ov
@@ -704,13 +734,13 @@ def balance_report(queue, top=3):
         f"the queue file records score {queue['score']:g}"
         + ("" if abs(score - queue["score"]) <= 1e-6 * max(1.0, abs(score)) else " (they differ)")
     ]
-    alone = queue["n_workers"] == 1
+    alone = workers == 1
     needed, timed = queue["needed"], [c for c in cells if c in durations]
     hours = sum(needed[c] * durations[c] for c in timed) / 3600
     untimed = [(mods or {}).get(c, "?") for c in cells if c not in durations]
     left_out = ", ".join(f"{m} {untimed.count(m)}" for m in sorted(set(untimed)))
     lines.append(
-        f"  estimate: {hours:.1f} worker-hours at the queued runs, about {hours / queue['n_workers']:.1f} h on {queue['n_workers']} workers "
+        f"  estimate: {hours:.1f} worker-hours at the queued runs, about {hours / workers:.1f} h on {workers} workers "
         + (
             "before any replacements or historical spread top-ups"
             if queue.get("needed_spread")
@@ -886,11 +916,28 @@ def calibrate_together(lanes, cfg, log=print, exclude=None, part=None):
     needs a peak at its first limit (the lane's smaller one, else its cap); step 2 runs again, at the cap, the cells that reached the first limit or failed at it. Each run's peak is written as the run ends
     (the lane's hooks), so an interrupted calibration keeps what it measured. Returns {lane: peaks}."""
     exclude = exclude or {}
+    for ln in lanes:  # every queued cell of every lane, before the first run of any
+        out = set(exclude.get(ln.name, ()))
+        clients = [
+            c
+            for c in getattr(ln, "schedule", {}).get("needed", {})
+            if c in ln.cbid
+            and in_part(c, part)
+            and core.is_client_cell(c)
+            and c.removesuffix(core.AA_SUFFIX) not in out
+        ]
+        if clients:
+            ln.refuse_client_cells(clients)
     plans = {
         ln.name: {c: p for c, p in ln.calibration_plan(cfg, exclude.get(ln.name, ())).items() if in_part(c, part)}
         for ln in lanes
     }  # a part's cells run on that part's workers, the ones they are timed on
     by_name = {ln.name: ln for ln in lanes}
+    # an excluded cell whose cap fits the budget is calibrated again: it is planned, so it is checked too
+    for ln in lanes:
+        retried = [c for c in plans[ln.name] if core.is_client_cell(c)]
+        if retried:
+            ln.refuse_client_cells(retried)
     refuse_mixed_parts([key(n, c) for n, p in plans.items() for c in p], cfg, part)
     if not any(plans.values()):
         log("calibration: every cell has a peak, nothing to calibrate")
@@ -1106,7 +1153,7 @@ def main(argv=None):
     ap.add_argument(
         "--part",
         choices=PARTS,
-        help="calibrate, plan, balance and parallel: only the cells without a client count (two physical cores of quota each), or only the cells that name one, 1 included (on bigger workers, the same for every count, worker_sets.py); default: every cell, on one-core workers, which refuses cells with a client count",
+        help="calibrate, plan, balance and parallel: only the cells without a client count or only the cells that name one, 1 included (two physical cores of quota each in both parts, shared by the server and all clients, worker_sets.py); default: every cell, on one-core workers, which refuses cells with a client count",
     )
     a = ap.parse_args(argv)
     if a.fresh and a.cmd != "calibrate":

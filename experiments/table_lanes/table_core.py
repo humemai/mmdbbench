@@ -1984,18 +1984,27 @@ CLIENT_CELL_SUFFIX = re.compile(
 )  # the end of the workload name of a cell that names its number of clients, 1 included: all counts of a test need the same CPU quota (#1065)
 
 
+def client_count(cid):
+    """The number of clients the id of a cell, or of its A/A copy, names; None when it names none."""
+    m = CLIENT_CELL_SUFFIX.search(cid.removesuffix(AA_SUFFIX).split("@")[0])
+    return int(re.search(r"\d+", m[0])[0]) if m else None
+
+
 def is_client_cell(cid):
     """True for the id of a cell that names its number of clients (`backend/lane/scale/<workload>.<n>clients@durability`, `.1clients` included) and for its
-    A/A copy: a mixed pass runs these apart, on bigger workers."""
-    return bool(CLIENT_CELL_SUFFIX.search(cid.removesuffix(AA_SUFFIX).split("@")[0]))
+    A/A copy: a mixed pass runs these apart, as `--part clients`."""
+    return client_count(cid) is not None
 
 
-def aa_cell(cells, queued):
-    """The cell whose copy is the A/A control: the queued cell with the shortest wall time, ties by id (a cheap cell, so five more runs cost little). A cell without a client
-    count when there is one: the A/A copy belongs to the part of a mixed pass that holds those cells (#898). A cell whose calibration runs did not answer has no
-    figure to compare, so it is the control only when no other cell is left (#794)."""
-    queued = [c for c in queued if cells[c].get("answered", True)] or queued
-    pool = [c for c in queued if not is_client_cell(c)] or queued
+def aa_pairs(schedule):
+    """Every A/A control of a schedule as {"cell", "copy"}: `aa` (the cells without a client count) and `aa_clients` (one per client count)."""
+    return [a for a in (schedule.get("aa"), *schedule.get("aa_clients", ())) if a]
+
+
+def aa_cell(cells, pool):
+    """The cell of `pool` whose copy is an A/A control: the one with the shortest wall time, ties by id (a cheap cell, so five more runs cost little); None for an empty pool.
+    A cell whose calibration runs did not answer has no figure to compare, so it is the control only when no other cell is left (#794)."""
+    pool = [c for c in pool if cells[c].get("answered", True)] or pool
     return min(pool, key=lambda c: (cells[c]["wall"], c)) if pool else None
 
 
@@ -2159,16 +2168,22 @@ def build_schedule(
     }
     source = {x["id"]: x.get("peak_source", "solo") for x in stats}
     need = {c: needed for c in queued}  # the first runs; `needed_spread` and `spread_limit` ride in the schedule
-    aa = aa_cell(cell_info, queued)
-    if aa:
-        cp = aa + AA_SUFFIX
+    # one control among the cells without a client count, and one for each client count: they run in different parts of a mixed pass, and each
+    # count has neighbours of its own (#898, #1065)
+    pools = {}
+    for c in queued:
+        pools.setdefault(client_count(c), []).append(c)
+    controls = {n: aa_cell(cell_info, pool) for n, pool in pools.items()}
+    for c in controls.values():
+        cp = c + AA_SUFFIX
         classes[cp], cell_info[cp], peaks[cp], source[cp], need[cp] = (
-            classes[aa],
-            dict(cell_info[aa]),
-            peaks[aa],
-            source[aa],
-            need[aa],
+            classes[c],
+            dict(cell_info[c]),
+            peaks[c],
+            source[c],
+            need[c],
         )
+    pairs = {n: {"cell": c, "copy": c + AA_SUFFIX} for n, c in controls.items()}
     out = {
         "seed": seed,
         "classes": classes,
@@ -2177,7 +2192,8 @@ def build_schedule(
         "peak_source": source,
         "needed": need,
         "solo_only": solo_only,
-        "aa": {"cell": aa, "copy": aa + AA_SUFFIX} if aa else None,
+        "aa": pairs.get(None),
+        "aa_clients": [pairs[n] for n in sorted(n for n in pairs if n is not None)],
         **sq.rule_of(needed, needed_spread, spread_limit),
     }
     # A solo row without RSS and a replan after calibration both use cap peaks too.
@@ -2200,6 +2216,6 @@ def schedule_check(sched):
             problems.append(f"{c}: no class or no peak")
         if n != next(iter(sched["needed"].values())):
             problems.append(f"{c}: needs {n} runs, the first cell needs {next(iter(sched['needed'].values()))}")
-    if sched.get("aa") and sched["aa"]["copy"] not in sched["needed"]:
-        problems.append("the A/A copy is not queued")
+    if any(a["copy"] not in sched["needed"] for a in aa_pairs(sched)):
+        problems.append("an A/A copy is not queued")
     return problems

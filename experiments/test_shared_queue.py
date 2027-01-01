@@ -178,9 +178,13 @@ def test_conflict_is_predicted_and_priced():
     assert sq.neighbour_score(order, 2)[0] == 1
 
 
-def test_too_few_cells_for_the_workers_is_refused():
-    with pytest.raises(sq.QueueError):
-        sq.build_queue(["a", "b"], 3)
+@pytest.mark.parametrize("cells", ["a", "abc"])
+def test_a_queue_with_fewer_cells_than_workers_leaves_workers_idle(cells):
+    import mixed_pass
+
+    q = sq.build_queue(list(cells), 4, tries=5)
+    assert q["n_workers"] == 4 and sq.check_queue(q) == []  # no cell twice at once, so at most one run of each
+    assert "conflicts 0" in mixed_pass.balance_report(q)[0]
 
 
 def test_per_cell_needed_and_spares():

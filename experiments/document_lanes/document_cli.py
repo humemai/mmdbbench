@@ -398,9 +398,7 @@ def cmd_analyze(a):
     )  # an engine whose load passed its limit shows as over cap, not as missing
     json.dump(v, open(p(a.work, "verdicts.json"), "w"), indent=1, default=str)
     open(p(a.work, "verdicts.md"), "w").write(analyze.table(v) + over_cap_md)
-    aa = v["aa"] or {}
-    ratio = f", ratio {aa['ratio']:.3f}" if "ratio" in aa else ""
-    print("cells", len(v["cells"]), "A/A", aa.get("verdict", "none"), ratio.lstrip(", "))
+    print("cells", len(v["cells"]), "A/A", analyze.aa_summary(v))
     return 0
 
 

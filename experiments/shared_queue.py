@@ -419,8 +419,9 @@ def build_queue(
     cells = sorted(cells)
     if n_workers < 1:
         raise QueueError("n_workers must be at least 1")
-    if n_workers > 1 and len(cells) < n_workers:
-        raise QueueError(f"{len(cells)} cells cannot fill {n_workers} workers without running one cell twice at once")
+    at_once = min(
+        n_workers, len(cells)
+    )  # no cell runs twice at once (`run_queue`): with fewer cells than workers, workers stay idle
     need = {c: (needed[c] if isinstance(needed, dict) else needed) for c in cells}
     spare = {
         c: (spares[c] if isinstance(spares, dict) else spares) if spares is not None else spares_for(need[c])
@@ -431,9 +432,9 @@ def build_queue(
         rng = random.Random(f"{seed}/{variant}")
         block1 = [(c, r) for c in cells for r in range(1, need[c] + 1)]
         block2 = [(c, need[c] + r) for c in cells for r in range(1, spare[c] + 1)]
-        block1 = _shuffle_apart(block1, rng, n_workers)
-        order = block1 + _shuffle_apart(block2, rng, n_workers, [c for c, _ in block1])
-        conflicts, imbalance, score = neighbour_score(order, n_workers, durations, classes, modalities)
+        block1 = _shuffle_apart(block1, rng, at_once)
+        order = block1 + _shuffle_apart(block2, rng, at_once, [c for c, _ in block1])
+        conflicts, imbalance, score = neighbour_score(order, at_once, durations, classes, modalities)
         if best is None or score < best[0]:
             best = (score, variant, order, conflicts, imbalance)
         if score == 0:
@@ -475,7 +476,7 @@ def check_queue(q):
     blocks = [j["block"] for j in q["jobs"]]
     if blocks != sorted(blocks):
         problems.append("block 2 does not follow block 1")
-    k = q["n_workers"]
+    k = min(q["n_workers"], len(q["needed"]))
     jobs = q["jobs"]
     for i in range(len(jobs)):
         window = [j["cell"] for j in jobs[i : i + k]]

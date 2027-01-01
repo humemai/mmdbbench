@@ -116,6 +116,24 @@ GRAPH_QUERIES = (
 # The vector lane's arms whose stores `multi_client_vector_native` opens. The embedded ones share one handle between threads.
 VECTOR_EMBEDDED_ARMS = ("arcadedb_jvm", "arcadedb_native", "surrealdb")
 VECTOR_NATIVE_ARMS = (*VECTOR_EMBEDDED_ARMS, *ARCADE_TS_SERVER, "surrealdb_server", "arangodb")
+# The HumemDB server has no pilot: its concurrent paths are its lane's own cells with 1, 2, and 4 clients (`cell_list` of each lane), and the lifecycle lane
+# has none. {(lane, suite): (reads, writes, what those cells leave out)}; the graph suites share the graph lane's cells.
+SERVER_CELLS = {
+    ("table", "OLTP"): ("point_read", "read_modify_write, TPC-C", "other writes"),
+    ("table", "OLAP"): ("TPC-H Q1-Q22", "", ""),
+    ("document", "OLTP"): ("D01", "D04a", "other writes"),
+    ("document", "OLAP"): ("D08-D19", "", ""),
+    ("kv", "YCSB"): ("read, scan", "update, insert, read-modify-write", ""),
+    ("ts", "time series"): ("time-series queries", "appends", ""),
+    ("text", "search"): ("T01-T08", "", "T09-T11 writes"),
+    ("graph", "OLTP"): ("G01-G05", "G10-G14 writes", ""),
+    ("graph", "OLAP"): ("G06-G09", "", ""),
+    ("graph_lsqb", "LSQB"): ("LSQB Q1-Q9", "", ""),
+    ("graph_snb", "SNB interactive"): ("IC1-IC14 and IS1-IS7", "INS1-INS8", ""),
+    ("graph_snb_bi", "SNB BI"): ("BI1-BI20", "", ""),
+    ("cross_model", "linked"): ("CM01-CM04, CM11 and CM12", "", "CM06-CM10 writes"),
+    ("vector", "vector"): ("vector searches", "", "writes between searches"),
+}
 # The BI requests the read pilots leave out: BI15 writes its weights (HumemDB), or the pinned adapter cannot execute its GDS call (LadybugDB).
 BI_EXCLUDED = {"humemdb": ("BI15",), "ladybugdb": ("BI15",)}
 
@@ -289,6 +307,10 @@ def matrix():
                     *ARCADE_TS_SERVER,
                     "elasticsearch",
                 )
+                # The HumemDB server has no pilot: its concurrent path is its lane's own client cells, which every lane but the lifecycle lane has.
+                own_cells = backend == "humemdb_server" and (lane, suite) in SERVER_CELLS
+                if own_cells:
+                    reads, writes, missing = SERVER_CELLS[(lane, suite)]
                 checked = f"{reads}, {writes}" if time_series or vector or linked or lifecycle else "unverified"
                 if lane == "kv" and backend in (*PILOT, *CONTAINER_KV, *ARCADE_KV, *ARCADE_TS_SERVER):
                     checked = "read, disjoint update, hot row update"
@@ -313,12 +335,14 @@ def matrix():
                     "backend": backend,
                     "label": label,
                     "deployment": deployment(roster, cls),
-                    "adapter": "path present" if candidate else "missing",
+                    "adapter": "path present" if candidate or own_cells else "missing",
                     "concurrent_reads": reads,
                     "concurrent_writes": writes,
                     "missing_concurrent_path": missing,
                     "inapplicable": "writes" if suite in READ_ONLY or view_repeat else "",
-                    "client_model": "threads, shared handle"
+                    "client_model": "processes, independent sessions"
+                    if own_cells
+                    else "threads, shared handle"
                     if (linked and backend.endswith(("_embedded", "_embedded_native")))
                     or ((arcade_ts or document or document_oltp) and backend in ARCADE_TS)
                     or (lifecycle and backend in (*ARCADE_TS, "surrealdb_embedded"))
@@ -347,7 +371,9 @@ def matrix():
                     else client_model(lane, cls)
                     if candidate
                     else "unverified",
-                    "restriction": restriction(lane, backend, candidate),
+                    "restriction": "no pilot here: the lane's own cells run it with 1, 2, and 4 clients"
+                    if own_cells
+                    else restriction(lane, backend, candidate),
                     "pilot": reads if read_pilot and not (vector or linked) else checked,
                 }
 

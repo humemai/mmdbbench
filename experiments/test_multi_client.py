@@ -28,8 +28,17 @@ def test_matrix_matches_kit_deployments():
     assert {r["lane"] for r in rows} == set(config["LANES"].split())
     for lane, roster in pilot.LANES.items():
         var = "SNB_BACKENDS" if lane.startswith("graph_snb") else kit.LANE_VAR[roster]
-        assert {r["backend"] for r in rows if r["lane"] == lane} == set(config[var].split(","))
+        # the sealed kit's engines and the ones that joined the roster after it
+        after = set(kit.AFTER_SEAL) if "humemdb" in config[var].split(",") else set()
+        assert {r["backend"] for r in rows if r["lane"] == lane} == set(config[var].split(",")) | after
     assert {r["deployment"] for r in rows} == {"embedded", "server", "stack"}
+    # the HumemDB server has no pilot: its lane's own client cells are its path, and the lifecycle lane has none
+    served = [r for r in rows if r["backend"] == "humemdb_server"]
+    assert served and all(r["pilot"] == "unverified" and r["deployment"] == "server" for r in served)
+    assert all(r["adapter"] == ("missing" if r["lane"] == "lifecycle" else "path present") for r in served)
+    assert all(bool(r["concurrent_reads"]) == (r["lane"] != "lifecycle") for r in served)
+    assert {(r["lane"], r["suite"]) for r in served if r["lane"] != "lifecycle"} == set(pilot.SERVER_CELLS)
+    rows = [r for r in rows if r["backend"] != "humemdb_server"]
     assert {r["backend"] for r in rows if r["pilot"] != "unverified"} == {
         "surrealdb_served",
         "sqlite",

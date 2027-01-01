@@ -715,6 +715,10 @@ The [active harness](../experiments/humemdb.env) uses HumemDB 0.11.0 for all lan
 
 HumemDB is also measured as a server (`humemdb serve` over loopback HTTP, backend `humemdb_server`), with client and server in one container and one budget. It is a deployment of its own: an embedded result does not stand in for it. Every single-client lane that runs HumemDB has it, except the vector lane. It joins the roster when the next study is registered; the registered small pass keeps its cells.
 
+## The HumemDB server joins the roster (2027-01-01)
+
+`humemdb_server` follows HumemDB embedded in every lane of the roster, the vector tests included ([#1102](https://github.com/humemai/mmdbbench/issues/1102)). This replaces the sentences above that leave out the vector tests and put off the roster. No timed row of the next pass exists yet. The sealed kit `small-pass-20261227` keeps its registered engines.
+
 ## A large test may use up to 48 GiB (2027-01-01)
 
 For [#174](https://github.com/humemai/mmdbbench/issues/174). A large test may use up to 48 GiB of memory, the database and its clients together, the same for every database. A small test stays at 24 GiB. The 10,000,000 Cohere vectors of 768 numbers each take about 29 GiB at 32 bits before any index, so 24 GiB cannot hold them, and the 64 GB benchmark host cannot give one test much more than 48 GiB and still run. A test books 1.2 times its measured peak, never more than its 48 GiB cap, and the queue adds its margin ([memory rule](methodology.md#memory-and-cores)). So tests that need little still run four at once, and a test that needs close to 48 GiB runs alone or beside very small ones. Under the [heap rule](methodology.md#jvm-heap-policy-for-new-runs), a 48 GiB budget gives a Java server 24 GiB of heap.

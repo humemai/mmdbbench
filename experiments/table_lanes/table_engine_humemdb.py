@@ -64,9 +64,9 @@ class HumemDBEngine(HumemDBSearchList, tl.SQLiteEngine):
         import humemdb
 
         self.humemdb = humemdb
-        self.cx = time_limits.humemdb_lock_wait(
-            humemdb.connect(path, durability=DURABILITY[self.durability], search_list_size=self.search_list_size)
-        )
+        # named only when set: the LDBC SNB suites run a release that has no such argument (`HUMEMDB_SNB_VERSION`)
+        effort = {} if self.search_list_size is None else {"search_list_size": self.search_list_size}
+        self.cx = time_limits.humemdb_lock_wait(humemdb.connect(path, durability=DURABILITY[self.durability], **effort))
 
     def load(self, data_dir, store):
         os.makedirs(store, exist_ok=True)

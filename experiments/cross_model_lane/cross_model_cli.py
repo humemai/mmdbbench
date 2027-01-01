@@ -92,14 +92,19 @@ def prepared(work, *, qualify=False):
     return params, golden
 
 
+def without_operations(forms):
+    """The forms file of a study whose indexes were built with other settings (#1315), without what it found of any operation: vector steps, the writes whose state is
+    checked by a vector search, and the rest, all on a store that is built again."""
+    return {k: v for k, v in forms.items() if k.startswith("_")}
+
+
 def read_forms(path, split):
     forms = read_json(path) if os.path.exists(path) else {}
     expected = {"sha256": split} if split else None
     if set(forms) - {"_index_settings"} and forms.get("_split_sha256") != expected:
         raise SystemExit(f"{path}: cached forms belong to a different tuning split")
     if forms and forms.get("_index_settings") != FORMS_SETTINGS:
-        # a vector step qualified on an index of other settings: its form, effort, or outcome says nothing about this one (#1315)
-        forms = {k: v for k, v in forms.items() if k not in ceff.VECTOR_OPS}
+        forms = without_operations(forms)
     return forms
 
 
@@ -108,7 +113,7 @@ def stamp_forms(path):
     supervisor adds for a query it had to end belongs to them too."""
     forms = read_json(path) if os.path.exists(path) else {}
     if forms.get("_index_settings") != FORMS_SETTINGS:
-        forms = {k: v for k, v in forms.items() if k not in ceff.VECTOR_OPS}
+        forms = without_operations(forms)
         core.write_json_atomic(path, {**forms, "_index_settings": FORMS_SETTINGS})
 
 
@@ -120,6 +125,14 @@ def check_store(store):
     path = os.path.join(store, "load.json")
     if not os.path.exists(path) or read_json(path).get("index_settings") != index_settings.TAG:
         raise SystemExit(f"{store}: built under other vector index settings than {index_settings.TAG}, load it again")
+
+
+def drop_old_forms(a):
+    """Before a check: `stamp_forms`, after the store and the tuning split were looked at, so that a check that is refused leaves the file as it is."""
+    check_store(p(a.work, "store", a.backend))
+    fpath, ppath = p(a.work, f"forms_{a.backend}.json"), p(a.work, "params.json")
+    read_forms(fpath, read_json(ppath).get("split_sha256") if os.path.exists(ppath) else None)
+    stamp_forms(fpath)
 
 
 def open_or_close(eng, *args):
@@ -381,7 +394,7 @@ def cmd_qualify(a):
     if core.load_over_cap_for_qualify(a.work, name):
         print(name, "load over cap: no queries to check")
         return 0
-    stamp_forms(p(a.work, f"forms_{a.backend}.json"))
+    drop_old_forms(a)
     return core.qualify_supervised(
         a.work,
         name,

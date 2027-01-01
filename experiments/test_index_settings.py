@@ -75,11 +75,11 @@ def test_vector_forms_found_on_other_settings_are_dropped_before_they_are_used(t
     }
     with open(path, "w") as fh:
         json.dump(old, fh)
-    assert set(cli.read_forms(path, None)) == {"CM06"}
+    assert cli.read_forms(path, None) == {}
     cli.stamp_forms(path)
     with open(path) as fh:
         stamped = json.load(fh)
-    assert stamped == {"CM06": old["CM06"], "_index_settings": cli.FORMS_SETTINGS}
+    assert stamped == {"_index_settings": cli.FORMS_SETTINGS}
     stamped["CM01"] = {"outcome": "over cap"}  # as the supervisor adds one
     with open(path, "w") as fh:
         json.dump(stamped, fh)

@@ -710,7 +710,9 @@ def test_the_cells_are_the_ones_the_kit_runs():
     }
     assert set(of_kit) == set(rp.KITS)
     for kit, prefix in of_kit.items():
-        ran = {c["backend"] for c in rp.registered_cells(kit).values()} - {"humemdb_server"}  # joined after the kit was sealed
+        ran = {c["backend"] for c in rp.registered_cells(kit).values()} - {
+            "humemdb_server"
+        }  # joined after the kit was sealed
         assert ran == set(listed[f"{prefix}_BACKENDS"].split(",")), kit
     assert f"TPCC_WAREHOUSES={rp.TPCC_WAREHOUSES}\n" in text
 

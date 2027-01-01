@@ -202,6 +202,13 @@ def answers_sha256(ids):
     return hashlib.sha256(json.dumps([[int(x) for x in r] for r in ids], separators=(",", ":")).encode()).hexdigest()
 
 
+def note_server(row, engine):
+    """The server of a served arm on the row: its process is in the driver's container, so its peak and CPU are theirs. Read again after the search effort is
+    applied, which for HumemDB starts another server."""
+    if member := getattr(engine, "member", None):
+        row["scoped_server"] = dict(member)
+
+
 def _measure_scoped(row, engine, spec, ds, cell, calibrate, calibrate_if_missing, oppoints_path, clients=None):
     """The passes of a search within a scope (scoped.py, #899): the effort on tuning queries, else the exact search within the scope; then warm and timed passes on other queries."""
     n, queries = ds.n_base, ds.queries
@@ -248,6 +255,7 @@ def _measure_scoped(row, engine, spec, ds, cell, calibrate, calibrate_if_missing
             engine.set_exact()
         elif not one_point:
             engine.set_breadth(point["breadth"])
+    note_server(row, engine)
     exact_scan = point["outcome"] == "exact"
     if exact_scan:
         time_idx = time_idx[: scoped.EXACT_MEASURED]
@@ -616,8 +624,7 @@ def run_cell(
                 limits.core.publish_cap_row(row)  # preserve the rejection if the supervisor ends cleanup
                 return row
             row["driver_budget_rechecked"] = True
-        if member := getattr(engine, "member", None):
-            row["scoped_server"] = dict(member)  # the server is in the driver's container: its peak and CPU are theirs
+        note_server(row, engine)
         row.update(cell_budget.shared_fields(row, separate=False))
         row["cap_phase"] = "query"
         limits.core.publish_cap_row(
@@ -661,6 +668,7 @@ def run_cell(
         row["calibration_tried"] = point["tried"] or None
         if engine.breadth_kind is not None:
             engine.set_breadth(point["breadth"])
+        note_server(row, engine)
         if clients:
             scored = functools.partial(scoring.recall_by_score, spec.score_metric, ds.base)
             client_cells.measure(

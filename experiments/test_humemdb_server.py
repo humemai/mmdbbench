@@ -283,7 +283,7 @@ def test_the_checks_of_a_whole_table_go_by_pages(in_container, tmp_path):
 
 def test_the_vector_arm_answers_as_the_embedded_arm_does(in_container, tmp_path, monkeypatch):
     np = pytest.importorskip("numpy")
-    from vector_lane import changes, engines, index_readback, scoped
+    from vector_lane import cell, changes, engines, index_readback, scoped
 
     assert engines.HumemDBServer.container_image == humemdb_server.IMAGE
     rng = np.random.default_rng(1)
@@ -298,7 +298,13 @@ def test_the_vector_arm_answers_as_the_embedded_arm_does(in_container, tmp_path,
             eng.build_index()
             if eng.in_test_container:
                 eng.restart_cold()
+            row = {}
+            cell.note_server(row, eng)
             eng.set_breadth(40)
+            if eng.in_test_container:  # the search list started another server, and the row names that one
+                assert row["scoped_server"] != eng.member == {"server": eng.server.server.pid}
+                cell.note_server(row, eng)
+                assert row["scoped_server"] == eng.member
             if scope:
                 eng.cond = int(eng.values(len(base))[0])
             found = [eng.search(q, 10) for q in queries]

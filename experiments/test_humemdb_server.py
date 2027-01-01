@@ -264,5 +264,12 @@ def test_the_checks_of_a_whole_table_go_by_pages(in_container, tmp_path):
         paged = eng.state_digests()
         eng.PAGE = 100
         assert paged == eng.state_digests() and paged["m"]["rows"] == 6
+        eng.exec('CREATE TABLE n ("time" INTEGER, v REAL)')  # a measurement without the host tag
+        eng.many("INSERT INTO n VALUES (?, ?)", [(t % 2, 1.5) for t in range(6)])
+        eng.schema = type("S", (), {"m": ["n"], "columns": lambda self, m: ["time", "v"]})()
+        eng.PAGE = 4
+        paged = eng.state_digests()
+        eng.PAGE = 100
+        assert paged == eng.state_digests() and paged["n"]["rows"] == 6
     finally:
         eng.close()

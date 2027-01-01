@@ -2268,7 +2268,7 @@ class TextNeo4j(TextMixin, neo4j_server.Neo4jServer, tl.Engine):
             self.close_server()
 
     def run_stats(self):
-        return {**TextMixin.run_stats(self), **self.settings()}
+        return {**TextMixin.run_stats(self), **self.settings(), **tl.PostgresEngine.run_stats(self)}
 
     def version(self):
         return self.server_version()

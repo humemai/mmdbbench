@@ -14,6 +14,7 @@ import time
 from pathlib import Path
 
 import cell_budget
+import memory_peak
 import mongo_server
 import one_container
 
@@ -76,6 +77,7 @@ def run_admin(data, env, *args, cwd=None):
         preexec_fn=mongo_server._tie_to_caller(),
     )
     if r.returncode:
+        memory_peak.note_java_oom(r.stdout + r.stderr)
         raise RuntimeError(f"neo4j-admin {' '.join(args[:3])} failed: " + (r.stdout + r.stderr).strip()[-600:])
 
 
@@ -93,6 +95,9 @@ class Neo4jServer(mongo_server.MongoServer):
         if not self.server_log:
             handle, self.server_log = tempfile.mkstemp(prefix="neo4j-", suffix=".log")  # the container's own /tmp
             os.close(handle)
+            memory_peak.watch_java_log(self.server_log)
+            # a request that failed may be logged here only
+            memory_peak.watch_java_log(os.path.join(environment["NEO4J_HOME"], "logs", "debug.log"))
         mongo_server.wait_port_free(PORT)  # a server ended with its forked child may still hold it
         with open(self.server_log, "ab") as log:
             self.server = subprocess.Popen(

@@ -334,9 +334,7 @@ def run_query_clients(eng, cell, form, params, golden, row, on_cap):
     binds, exp = params[q], golden[q]
     equal = getattr(eng, "equal", data.equal)
     args = [(q, b) for b in binds]
-    mode, opener = client_runner.form_opener(
-        eng, engine_module(cell["scale"]), form, q, q in sd.BI_WRITING, call=call
-    )
+    mode, opener = client_runner.form_opener(eng, engine_module(cell["scale"]), form, q, q in sd.BI_WRITING, call=call)
     client_runner.announce(row, clients, mode)
     n_warm = min(int((params.get("warm") or {}).get(q, 0)), max(len(binds) - 1, 0))
     try:

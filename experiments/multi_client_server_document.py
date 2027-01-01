@@ -108,7 +108,7 @@ def mongo_store(root, session, works, cell, *, create):
     settings = {"packages": client_package("mongodb"), **MONGO_NO_RETRY}
     owner = lane_engine("mongodb", cell)
     lane = sys.modules[type(owner).__module__]
-    owner.port, owner.cname = MONGO_PORT, None
+    owner.port = MONGO_PORT
     directory = root / "db"
     directory.mkdir(exist_ok=not create)
     command = ["mongod", *owner.server_flags(), "--dbpath", str(directory), "--port", str(MONGO_PORT)]

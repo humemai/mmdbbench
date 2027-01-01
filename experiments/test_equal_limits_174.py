@@ -213,17 +213,18 @@ def test_every_mongodb_server_the_harness_starts_gets_the_query_limit():
         "--setParameter",
         "maxTransactionLockRequestTimeoutMillis=300000",
     )
-    # a start names the `mongod` of the image, or starts the image with MongoDB Search, whose entrypoint passes the arguments on
-    found = {name for name, text in STARTS.items() if '"mongod",' in text or "f\"{vols['state_volume']}" in text}
-    assert found == {
+    # `mongo_server` alone names the `mongod` of the image (the multi-client server too); every file that starts one through it gives it the limits
+    assert {name for name, text in STARTS.items() if '"mongod",' in text} == {
+        "multi_client_server_document.py",
+        "table_lanes/mongo_server.py",
+    }
+    for name in (
+        "lifecycle_lane/lifecycle_engines.py",
         "document_lanes/document_engine_mongodb.py",
         "key_value_lane/key_value_engines.py",
-        "lifecycle_lane/lifecycle_engines.py",
         "mongo_search_common.py",
-        "multi_client_server_document.py",
         "table_lanes/table_engine_mongodb.py",
-    }
-    for name in found - {"multi_client_server_document.py"}:
+    ):
         assert "*time_limits.MONGO_SERVER_ARGS" in STARTS[name], name
     # the multi-client server takes the flags of the document lane's class
     assert '["mongod", *owner.server_flags()' in STARTS["multi_client_server_document.py"]

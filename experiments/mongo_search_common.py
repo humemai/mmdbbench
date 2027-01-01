@@ -1,22 +1,19 @@
-"""MongoDB with MongoDB Search (`mongot`) in one container, shared by the lane classes that use it: the text search lane's `mongodb_search` and the cross-model lane's `mongodb`
+"""MongoDB with MongoDB Search (`mongot`), shared by the lane classes that use it: the text search lane's `mongodb_search` and the cross-model lane's `mongodb`
 (humemai/mmdbbench#332, #335). The image is `dbbench:mongo-search`, built from `Dockerfile.mongosearch` (mongod 9.0.9 and mongot 1.80.0, both by digest; the CI job builds it before the
-adapter starts). One container is one replica set of one member with access control on, which `mongot` needs; the client is `pymongo` with the root user the entrypoint creates.
+adapter starts). It is the image of the test's one container (`one_container`, #1112): the image's entry point starts both processes as children of the driver, as one replica set of one
+member with access control on, which `mongot` needs; the client is `pymongo` with the root user the entry point creates.
 
-A loaded store is TWO volumes, because the two processes keep their state apart: `/data/db` (the collections) and `/mongot-state` (the search indexes and the keyfile). The adapters
-clone both for every run (`clone_volumes`) and start the container on the clones, so that a run never touches the loaded store. A store is stopped with `docker stop`, which the entrypoint
-turns into a clean stop of `mongot` first and `mongod` after.
+A loaded store is one directory with two folders, because the two processes keep their state apart: `db` (the collections) and `state` (the search indexes and the keyfile). The adapters
+copy it for every run, so that a run never touches the loaded store. A store is stopped with SIGTERM, which the entry point turns into a clean stop of `mongot` first and `mongod` after.
 """
 
-import json
 import os
-
-import shutil
 import subprocess
+import tempfile
 import time
-import uuid
 
-import table_engines as tl
-import hostjob  # noqa: E402  (after `table_engines`, which puts experiments/ on the path)
+import cell_budget  # noqa: E402  (after `table_engines`, which puts experiments/ on the path)
+import mongo_server  # noqa: E402
 import time_limits  # noqa: E402
 
 IMAGE = os.environ.get("MMDB_MONGO_SEARCH_IMAGE", "dbbench:mongo-search")
@@ -25,6 +22,7 @@ USER, PASSWORD = (
     "dbbenchpass",
 )  # the entrypoint of the image creates this user (the vector lane's MongoDB arm uses the same)
 READY = "DBBENCH mongod+mongot ready"
+ENTRYPOINT = "/usr/local/bin/mongo-search-entrypoint.sh"  # in the image
 JOURNAL_INTERVAL_MS = 100
 BUILD = (
     "dbbench:mongo-search",
@@ -38,111 +36,70 @@ def cache_gb(mem_gb):
     return max(0.25, round(0.5 * (mem_gb - 1), 3))
 
 
-def unavailable_reason(client_module="pymongo"):
-    import importlib.util
-
-    if importlib.util.find_spec(client_module) is None:
-        return f"the {client_module} package is not installed in this environment"
-    if not shutil.which("docker"):
-        return "docker is not available"
-    if subprocess.run(["docker", "image", "inspect", IMAGE], capture_output=True, text=True).returncode:
+def unavailable_reason():
+    reason = mongo_server.unavailable_reason(IMAGE)
+    if reason and "is not present" in reason:
         return f"the image {IMAGE} is not present (build it: docker build -t {IMAGE} -f experiments/Dockerfile.mongosearch experiments)"
-    return None
+    return reason
 
 
-def new_volumes(prefix):
-    """Two labelled volumes (data, search state) of one store."""
-    tag = uuid.uuid4().hex[:8]
-    out = {"volume": f"{prefix}_data_{tag}", "state_volume": f"{prefix}_state_{tag}"}
-    for v in out.values():
-        tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, v)
-    return out
+class MongoSearchServer(mongo_server.MongoServer):
+    """`mongod` and `mongot`, started by the image's entry point. A class gives `mem_gb` and lists this base before its `Engine`."""
 
+    IMAGE = IMAGE
+    DATA_DIR = "mongosearchdata"
+    search_data = None
 
-def clone_volumes(store_json, prefix, mem_gb):
-    """Copy both volumes of a loaded store into two new ones (the store itself is read only) and return their names. The copy runs under the run's memory limit (`mem_gb`)."""
-    src = json.load(open(store_json))
-    dst = new_volumes(prefix)
-    for key in ("volume", "state_volume"):
-        r = tl.copy_volume(src[key], dst[key], IMAGE, mem_gb)
-        if r.returncode:
-            remove_volumes(dst)
-            raise RuntimeError(f"clone of {key} failed: " + r.stderr.strip()[:300])
-        tl.pagecache.DROPS.evict_volume(
-            f"run volume {key}", dst[key]
-        )  # T6: the copy leaves the cache before the server starts on it
-    return dst
+    def command(self, data, args):
+        db, state = os.path.join(data, "db"), os.path.join(data, "state")
+        os.makedirs(db, exist_ok=True)
+        os.makedirs(state, exist_ok=True)
+        return [ENTRYPOINT, "--dbpath", db, "--port", str(mongo_server.PORT), *args], dict(
+            os.environ, MONGOT_STATE=state
+        )
 
+    def start_search(self, data):
+        """Start both processes on the data directory `data`, wait for the entry point's ready line and a writable primary, and connect `self.cl` as root."""
+        import pymongo
 
-def remove_volumes(vols):
-    for v in vols.values():
-        tl._sh("docker", "volume", "rm", "-f", v, check=False)
+        self._start_processes(data)
+        self.cl = pymongo.MongoClient(
+            f"mongodb://{USER}:{PASSWORD}@127.0.0.1:{self.port}/?directConnection=true&authSource=admin",
+            serverSelectionTimeoutMS=60000,
+            retryReads=False,
+            retryWrites=False,
+        )
+        wait(lambda: bool(self.cl.admin.command("hello").get("isWritablePrimary")), "a writable primary", 600)
 
+    def _resume(self):
+        self._start_processes(self._started[0])  # the client of the first start reconnects by itself
 
-def start(eng, vols, prefix):
-    """Start the container on the two volumes, wait for the entrypoint's ready line and a writable primary, and connect `eng.cl` (a `pymongo.MongoClient` as root). Sets `eng.cname` and `eng.port`."""
-    import pymongo
-
-    cname = f"{prefix}-{uuid.uuid4().hex[:10]}"
-    args = [
-        "docker",
-        "run",
-        *tl.JOB_LABEL,
-        "-d",
-        "--name",
-        cname,
-        "--label",
-        tl.LABEL,
-        "--label",
-        tl.RUN_LABEL,
-        *hostjob.container_cpu_flags(eng.cpus),
-        *tl.memory_flags(tl.docker_memory(eng.mem_gb)),
-        "-v",
-        f"{vols['volume']}:/data/db",
-        "-v",
-        f"{vols['state_volume']}:/mongot-state",
-        "--tmpfs",
-        "/data/configdb",
-        "-p",
-        "127.0.0.1::27017",
-        IMAGE,
-        "--wiredTigerCacheSizeGB",
-        str(cache_gb(eng.mem_gb)),
-        "--journalCommitInterval",
-        str(JOURNAL_INTERVAL_MS),
-        *time_limits.MONGO_SERVER_ARGS,  # the entrypoint passes these to mongod
-    ]
-    eng.cname = cname  # recorded before the container exists, so close() removes it however `docker run -d` ends
-    with tl.term_deferred():
-        r = subprocess.run(args, capture_output=True, text=True)
-    if r.returncode:
-        raise RuntimeError("docker run failed: " + r.stderr.strip()[:300])
-    eng.port = int(tl._sh("docker", "port", cname, "27017/tcp").stdout.split()[0].split(":")[-1])
-    deadline = time.time() + 600
-    while True:
-        out = subprocess.run(["docker", "logs", cname], capture_output=True, text=True)
-        if READY in out.stdout + out.stderr:
-            break
-        if (
-            time.time() > deadline
-            or tl._sh("docker", "inspect", "-f", "{{.State.Running}}", cname, check=False).stdout.strip() != "true"
-        ):
-            raise RuntimeError("mongod and mongot did not report ready: " + (out.stdout + out.stderr)[-400:])
-        time.sleep(0.5)
-    eng.cl = pymongo.MongoClient(
-        f"mongodb://{USER}:{PASSWORD}@127.0.0.1:{eng.port}/?directConnection=true&authSource=admin",
-        serverSelectionTimeoutMS=60000,
-        retryReads=False,
-        retryWrites=False,
-    )
-    wait(lambda: bool(eng.cl.admin.command("hello").get("isWritablePrimary")), "a writable primary", 600)
-
-
-def stop(eng):
-    """A clean stop (the entrypoint stops `mongot`, then `mongod`), then remove the container."""
-    if getattr(eng, "cname", None):
-        tl._sh("docker", "stop", "-t", "300", eng.cname, check=False)
-        tl.remove_container(eng.cname, check=False)
+    def _start_processes(self, data):
+        self._take_port()
+        self._started = (data, None)
+        self.search_data = data
+        if os.path.exists(os.path.join(tempfile.gettempdir(), "mongod.log")):
+            os.remove(os.path.join(tempfile.gettempdir(), "mongod.log"))  # an earlier start's ready line
+        self._launch(
+            data,
+            [
+                "--wiredTigerCacheSizeGB",
+                str(cache_gb(self.mem_gb)),
+                "--journalCommitInterval",
+                str(JOURNAL_INTERVAL_MS),
+                *time_limits.MONGO_SERVER_ARGS,  # the entry point passes these to mongod
+            ],
+        )
+        self.port = mongo_server.PORT
+        deadline = time.time() + mongo_server.START_S
+        while True:
+            with open(self.server_log, "rb") as fh:
+                if READY.encode() in fh.read():
+                    break
+            if time.time() > deadline or self.server.poll() is not None:
+                raise RuntimeError("mongod and mongot did not report ready: " + self.log_tail(1500))
+            time.sleep(0.5)
+        self.server_member = cell_budget.scoped_pair(self.server.pid)["server"]
 
 
 class IndexFailed(RuntimeError):
@@ -198,6 +155,6 @@ def mongot_version(cl):
 
 
 def state_bytes(eng):
-    """The size of what `mongot` keeps for the indexes (`/mongot-state/data`), by `du` inside the container."""
-    r = subprocess.run(["docker", "exec", eng.cname, "du", "-sb", "/mongot-state/data"], capture_output=True, text=True)
+    """The size of what `mongot` keeps for the indexes (`state/data` of the store), by `du`."""
+    r = subprocess.run(["du", "-sb", os.path.join(eng.search_data, "state", "data")], capture_output=True, text=True)
     return int(r.stdout.split()[0]) if r.returncode == 0 and r.stdout.split() else 0

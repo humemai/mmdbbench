@@ -48,6 +48,7 @@ import arcadedb_build as ab  # noqa: E402
 import key_value_data as data  # noqa: E402
 import key_value_durability as kd  # noqa: E402
 import table_engines as tl  # noqa: E402
+import mongo_server  # noqa: E402
 import one_container  # noqa: E402
 import redis_server  # noqa: E402
 import memory_peak  # noqa: E402
@@ -1555,12 +1556,12 @@ class MongoSession:
         self.cl.close()
 
 
-class KVMongoDB(KVMixin, tl.Engine):
-    """MongoDB 9.0.9 in a container (`MONGO_IMAGE`, pinned by digest), a standalone `mongod` (a key-value lane needs no transaction, so no replica set and no oplog write), the collection `usertable`
+class KVMongoDB(KVMixin, mongo_server.MongoServer, tl.Engine):
+    """MongoDB 9.0.9 (`MONGO_IMAGE`, pinned by digest) in the test's one container, a standalone `mongod` (a key-value lane needs no transaction, so no replica set and no oplog write), the collection `usertable`
     with the key as `_id` and the ten fields as string fields, pymongo, one client per process. Load: `mongoimport`, the documented bulk loader of the pinned image. The class is
     the write concern of the collection handle (`{w: 1, j: false}` for `bounded`, `{w: 1, j: true}` for `strict`) with the journal interval fixed at 100 ms at the start of the
-    server (design 6.6); both are read back, the write concern from the handle of the engine's client and of every session, the interval from `getParameter`. One container per run on
-    a clone of the loaded volume."""
+    server (design 6.6); both are read back, the write concern from the handle of the engine's client and of every session, the interval from `getParameter`. Every run starts on
+    a copy of the loaded data directory."""
 
     name = "mongodb"
     klass = "served"
@@ -1570,16 +1571,11 @@ class KVMongoDB(KVMixin, tl.Engine):
 
     def __init__(self, cpus="0-5", mem_gb=6, durability=kd.DEFAULT_CLASS):
         kd.init_engine(self, cpus, mem_gb, durability)
-        self.cname = self.run_vol = self.port = self.cl = self.coll = None
+        self.run_vol = self.port = self.cl = self.coll = None
 
     @classmethod
     def unavailable_reason(cls):
-        if importlib.util.find_spec("pymongo") is None:
-            return "the pymongo package is not installed in this environment"
-        if not shutil.which("docker"):
-            return "docker is not available"
-        r = subprocess.run(["docker", "image", "inspect", cls.IMAGE], capture_output=True, text=True)
-        return None if r.returncode == 0 else f"the image {cls.IMAGE} is not present (docker pull it)"
+        return mongo_server.unavailable_reason(cls.IMAGE)
 
     def index_plan(self):
         return [f"{data.KEY_COLUMN} is `_id`, the collection's own unique index (no second index)"]
@@ -1588,84 +1584,41 @@ class KVMongoDB(KVMixin, tl.Engine):
         """The WiredTiger cache of the cell: the vendor's default proportion of the budget (50 percent of the memory minus 1 GB, at least 0.25 GB)."""
         return max(0.25, round(0.5 * (self.mem_gb - 1), 3))
 
-    def _start(self, volume):
-        import uuid
-
-        cname = f"kv-mongo-{uuid.uuid4().hex[:10]}"
-        args = [
-            "docker",
-            "run",
-            *tl.JOB_LABEL,
-            "-d",
-            "--name",
-            cname,
-            "--label",
-            tl.LABEL,
-            "--label",
-            tl.RUN_LABEL,
-            *hostjob.container_cpu_flags(self.cpus),
-            *tl.memory_flags(tl.docker_memory(self.mem_gb)),
-            "-v",
-            f"{volume}:/data/db",
-            "--tmpfs",
-            "/data/configdb",
-            "-p",
-            "127.0.0.1::27017",
-            self.IMAGE,
-            "mongod",
-            "--bind_ip_all",
-            "--nounixsocket",
-            "--wiredTigerCacheSizeGB",
-            str(self.cache_gb()),
-            "--journalCommitInterval",
-            str(MONGO_JOURNAL_MS),
-            *time_limits.MONGO_SERVER_ARGS,
-        ]
-        r = subprocess.run(args, capture_output=True, text=True)
-        if r.returncode:
-            raise RuntimeError("docker run failed: " + r.stderr.strip()[:300])
-        self.cname = cname
-        self.port = int(tl._sh("docker", "port", cname, "27017/tcp").stdout.split()[0].split(":")[-1])
+    def _start(self, data):
+        """Start the server on the data directory `data` and return a client that got an answer."""
         import pymongo
 
-        cl = pymongo.MongoClient(
+        self.start_server(
+            data,
+            [
+                "--bind_ip_all",
+                "--nounixsocket",
+                "--wiredTigerCacheSizeGB",
+                str(self.cache_gb()),
+                "--journalCommitInterval",
+                str(MONGO_JOURNAL_MS),
+                *time_limits.MONGO_SERVER_ARGS,
+            ],
+        )
+        return pymongo.MongoClient(
             f"mongodb://127.0.0.1:{self.port}/?directConnection=true",
             serverSelectionTimeoutMS=3000,
             retryReads=False,
             retryWrites=False,
         )
-        deadline = time.time() + 600
-        while True:
-            try:
-                cl.admin.command("ping")
-                return cl
-            except pymongo.errors.PyMongoError:
-                if time.time() > deadline:
-                    raise RuntimeError(
-                        "mongod did not start: "
-                        + tl._sh("docker", "logs", "--tail", "5", cname, check=False).stderr[-300:]
-                    )
-                time.sleep(0.5)
 
     def load(self, data_dir, store):
-        import uuid
-
         spec = read_spec(data_dir)
         os.makedirs(store, exist_ok=True)
-        vol = f"kv_mongo_golden_{uuid.uuid4().hex[:8]}"
-        tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, vol)
+        golden = self.new_golden(store, "kv_mongo_golden")
         t0, ok = time.time(), False
         memory_peak.stage("data")
-        cl = self._start(vol)
         try:
-            tool = tl._sh("docker", "exec", self.cname, "mongoimport", "--version").stdout.splitlines()[0].strip()
+            cl = self._start(golden)
+            tool = tl._sh("mongoimport", "--version").stdout.splitlines()[0].strip()
             log = open(os.path.join(store, "mongoimport.log"), "wb")
             p = subprocess.Popen(
                 [
-                    "docker",
-                    "exec",
-                    "-i",
-                    self.cname,
                     "mongoimport",
                     "--db",
                     MONGO_DB,
@@ -1697,21 +1650,15 @@ class KVMongoDB(KVMixin, tl.Engine):
             dig = data.table_digest((k, [r[f] for f in data.FIELDS]) for k, r in s.all_rows())
             version = cl.server_info()["version"]
             cl.close()
-            tl._sh("docker", "stop", "-t", "300", self.cname)
-            tl.remove_container(self.cname, check=True)
-            self.cname = None
+            self.stop_server()
             ok = True
         finally:
             if not ok:
-                if self.cname:
-                    tl.remove_container(self.cname, check=False)
-                tl._sh("docker", "volume", "rm", "-f", vol, check=False)
-        with open(os.path.join(store, "store.json"), "w") as fh:
-            json.dump({"volume": vol, "image": self.IMAGE}, fh)
+                self.drop_golden(golden)
+        self.save_store(store, golden, self.IMAGE)
         return {
             "build_s": time.time() - t0,
             "rows": {data.TABLE: stored},
-            "volume": vol,
             "indexes": self.index_plan(),
             "ingest_path": f"{self.INGEST_PATH} ({tool})",
             "server_version": version,
@@ -1724,14 +1671,7 @@ class KVMongoDB(KVMixin, tl.Engine):
         }
 
     def open(self, store, run_dir, writable):
-        import uuid
-
-        with open(os.path.join(store, "store.json")) as fh:
-            vol = json.load(fh)["volume"]
-        self.run_vol = f"kv_mongo_run_{uuid.uuid4().hex[:10]}"
-        tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, self.run_vol)
-        r = tl.copy_volume(vol, self.run_vol, self.IMAGE, self.mem_gb)
-        self.clone_checked(r)
+        self.run_vol = self.clone_store(store, run_dir)
         self.cl = self._start(self.run_vol)
         self.coll = self.session().coll
         self.cx = self.coll
@@ -1743,12 +1683,7 @@ class KVMongoDB(KVMixin, tl.Engine):
                 self.cl.close()
         finally:
             self.cl = self.coll = self.cx = None
-            if self.cname:
-                tl.remove_container(self.cname, check=False)
-                self.cname = None
-            if self.run_vol:
-                tl._sh("docker", "volume", "rm", "-f", self.run_vol, check=False)
-                self.run_vol = None
+            self.close_server()
 
     def version(self):
         return "mongodb " + self.cl.server_info()["version"] + " image " + self.IMAGE.split("@")[-1][:19]

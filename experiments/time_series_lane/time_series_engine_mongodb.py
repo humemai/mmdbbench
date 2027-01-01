@@ -1,8 +1,8 @@
 """MongoDB in the time-series lane: the engine class `TsMongoDB` (registered by `time_series_engines.py`, which imports this file at its end; import that, not this file).
 
 What runs
-  mongod 9.0.9 from the table lanes' pinned image (`table_engine_mongodb.MONGO_IMAGE`, a digest), a single-node replica set since #547, one container per run on a copy of the loaded data volume, `--cpuset-cpus`
-  and `--memory` of the cell, the WiredTiger cache at the vendor's own default proportion of the cap, client `pymongo`. The class is the table lane's (`tm.MongoEngine`) for the
+  mongod 9.0.9 from the table lanes' pinned image (`table_engine_mongodb.MONGO_IMAGE`, a digest), a single-node replica set since #547, a child of the driver in the test's one container (`mongo_server`, #1112), one per run on a copy of the loaded data directory,
+  the WiredTiger cache at the vendor's own default proportion of the cap, client `pymongo`. The class is the table lane's (`tm.MongoEngine`) for the
   container, the clone and the close.
 
 How the data is stored
@@ -23,9 +23,7 @@ Queries: the lane's 15 query types as one aggregation pipeline (or one `find`) e
 
 import json
 import os
-import subprocess
 import time
-import uuid
 
 import time_series_engines as te  # noqa: E402
 import memory_peak  # noqa: E402
@@ -131,20 +129,12 @@ class TsMongoDB(te.TsBase, tm.MongoEngine):
 
     def __init__(self, cpus="0-5", mem_gb=6, durability=bc.DEFAULT_CLASS, **kw):
         super().__init__(cpus, mem_gb, durability, **kw)
-        self.cname = self.run_vol = None
+        self.run_vol = None
         self.ndjson_dir = None
 
     @classmethod
     def unavailable_reason(cls):
-        import importlib.util
-        import shutil
-
-        if importlib.util.find_spec("pymongo") is None:
-            return "the pymongo package is not installed in this environment"
-        if not shutil.which("docker"):
-            return "docker is not available"
-        r = subprocess.run(["docker", "image", "inspect", cls.IMAGE], capture_output=True, text=True)
-        return None if r.returncode == 0 else f"the image {cls.IMAGE} is not present (docker pull it)"
+        return tm.mongo_server.unavailable_reason(cls.IMAGE)
 
     @property
     def wc(self):
@@ -200,7 +190,6 @@ class TsMongoDB(te.TsBase, tm.MongoEngine):
 
     def ingest_bulk(self, schema, batches, run_dir):
         mb.import_files(
-            self.cname,
             DBNAME,
             {m: os.path.join(self.ndjson_dir, f"{m}.ndjson") for m in schema.m},
             self.cpus,
@@ -228,14 +217,13 @@ class TsMongoDB(te.TsBase, tm.MongoEngine):
     def load(self, data_dir, store):
         os.makedirs(store, exist_ok=True)
         prep = data.prepare_batches(data.files_of(data_dir), 10_000)
-        vol = f"ts_mongo_golden_{uuid.uuid4().hex[:8]}"
-        tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, vol)
+        golden = self.new_golden(store, "ts_mongo_golden")
         tmp = os.path.join(store, "ndjson")
         t0 = time.time()
         memory_peak.stage("data")
         ok = False
         try:
-            self._up(vol)
+            self._up(golden)
             version = self.cl.server_info()["version"]
             self.create_schema(prep[0], with_indexes=False)
             memory_peak.aside("prepare", lambda: self.bulk_prepare(prep, tmp))
@@ -245,34 +233,26 @@ class TsMongoDB(te.TsBase, tm.MongoEngine):
             memory_peak.stage("check")
             self.cl.close()
             self.cl = self.db = None
-            self._stop()
+            self.stop_server()
             ok = True
-        finally:  # a failed load must not leave its container or its volume behind
+        finally:  # a failed load must not leave its server or its data directory behind
             import shutil
 
             shutil.rmtree(tmp, ignore_errors=True)
             if not ok:
                 self.cl = self.db = None
-                tl.remove_container(self.cname or "none", check=False)
-                tl._sh("docker", "volume", "rm", "-f", vol, check=False)
-        with open(os.path.join(store, "store.json"), "w") as fh:
-            json.dump({"volume": vol, "image": self.IMAGE}, fh)
+                self.drop_golden(golden)
+        self.save_store(store, golden, self.IMAGE)
         return {
             "build_s": build,
             "rows": counts,
-            "volume": vol,
             "bulk_path": info["path"],
             "indexes": self.index_plan(),
             "server_version": version,
         }
 
     def open(self, store, run_dir, writable):
-        self.run_vol = f"ts_mongo_run_{uuid.uuid4().hex[:10]}"
-        tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, self.run_vol)
-        if not self.fresh:
-            vol = json.load(open(os.path.join(store, "store.json")))["volume"]
-            r = tl.copy_volume(vol, self.run_vol, self.IMAGE, self.mem_gb)
-            self.clone_checked(r)
+        self.run_vol = self.new_run(run_dir, "ts_mongo_run") if self.fresh else self.clone_store(store, run_dir)
         self._up(self.run_vol)
 
     # -- durability read-back

@@ -259,7 +259,7 @@ def test_a_smoke_step_of_postgresql_runs_the_lane_command_in_the_container(monke
 @pytest.mark.parametrize("cli", one_container.POSTGRES_CLIS)
 def test_postgresql_has_moved_in_the_lanes_that_share_its_class(cli):
     assert one_container.image_for("/x/" + cli, "postgresql") == table_engines.PG_IMAGE
-    assert one_container.image_for("/x/" + cli, "mongodb") is None
+    assert one_container.image_for("/x/vector_cli.py", "mongodb") is None
 
 
 def test_another_lane_keeps_its_own_launch():
@@ -281,8 +281,8 @@ def test_a_volume_of_an_earlier_harness_is_refused(tmp_path):
 def test_a_test_in_one_container_is_charged_once():
     import table_driver
 
-    ctx = {"served_backends": ["postgresql", "mongodb"]}
-    cells = {"a": {"backend": "postgresql"}, "b": {"backend": "mongodb"}}
+    ctx = {"served_backends": ["postgresql", "arangodb"]}
+    cells = {"a": {"backend": "postgresql"}, "b": {"backend": "arangodb"}}
     assert table_driver.queue_weights(ctx, cells) == {"b": 2}
 
 
@@ -615,3 +615,30 @@ def test_the_sync_check_of_a_served_engine_needs_no_container(monkeypatch):
     monkeypatch.setattr(core, "write_step_record", lambda a, rc: None)
     a = argparse.Namespace(cmd="sync-check", backend="redis", mem_gb=2, f=lambda ns: 7)
     assert core.run_step(a) == 7
+
+
+@pytest.mark.parametrize("cli", one_container.MONGO_CLIS)
+def test_every_lane_that_runs_mongodb_runs_it_in_the_one_container(cli):
+    module = importlib.import_module(one_container.MONGO_CLIS[cli])
+    names = [n for n in one_container.MONGO_BACKENDS if getattr(module.ENGINES.get(n), "IMAGE", None)]
+    assert names
+    for name in names:
+        assert one_container.image_for(f"/x/{cli}", name) == module.ENGINES[name].IMAGE
+
+
+def test_mongod_gets_the_memory_defaults_of_a_server_under_the_tests_own_limit():
+    """The values that `getParameter` gave for mongod 9.0.9 in a container with a cgroup namespace of its own, at these limits."""
+    import mongo_server
+
+    for mib, sort_bytes, cpu_cache in (
+        (1024, 2**30, 2**24),
+        (2048, 2**30, 2**25),
+        (8192, 1717986918, 2**26),
+        (24576, 5153960755, 2**26),
+    ):
+        got = mongo_server.memory_params(mib, 65536)
+        assert got["internalQueryMaxMemoryUsageBytesPerOperation"] == sort_bytes
+        assert got["tcmallocMaxPerCPUCacheSize"] == cpu_cache
+    got = mongo_server.memory_params(2048, 65536)
+    assert got["planCacheSize"] == "102.4MB" and got["spillWiredTigerCacheSizeMaxMB"] == 100
+    assert got["queryMemoryLoadSheddingHighMarkPercent"] == 3 and got["maxIteratorsMemoryUsagePercentage"] == 0.003125

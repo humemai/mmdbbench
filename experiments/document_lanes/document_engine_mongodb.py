@@ -3,10 +3,10 @@
 Import `document_engines`, not this file: the registry imports this module after `DocBase` exists, and this module takes `DocBase` from the registry.
 
 What runs
-  mongod 9.0.9 from the pinned image `mongo@sha256:d1abe5d5...` (COMPARATORS.md), one container per run, started from a copy of the loaded data volume (the clone of the
-  PostgreSQL class), `--cpuset-cpus` and `--memory` of the cell, client `pymongo`. No access control (the harness's document arm of every earlier lane runs the same way);
-  the container's port is published on 127.0.0.1 only. A single-node replica set (`--replSet rs0`, initiated once at the load), because the capability probe of a multi-document
-  transaction needs one (MongoDB refuses a transaction on a standalone server); the oplog is capped at 1,024 MB (`--oplogSize`) so that the copy of a loaded volume is the data
+  mongod 9.0.9 from the pinned image `mongo@sha256:d1abe5d5...` (COMPARATORS.md), a child of the driver in the test's one container (`mongo_server`, #1112), one per run, started on a copy of the loaded data
+  directory, client `pymongo`. No access control (the harness's document arm of every earlier lane runs the same way);
+  A single-node replica set (`--replSet rs0`, initiated once at the load), because the capability probe of a multi-document
+  transaction needs one (MongoDB refuses a transaction on a standalone server); the oplog is capped at 1,024 MB (`--oplogSize`) so that the copy of a loaded store is the data
   and not the data twice. The replica set costs one oplog write per commit, and every engine's journal or log is on the same footing (the durability audit ran this deployment).
 
 How the works are stored
@@ -15,11 +15,11 @@ How the works are stored
   Reads project `_id` out, so a work comes back as the record it was loaded as.
 
 Bulk load (design 3.3, "one load path"): `mongoimport` (MongoDB database tools 100.x, shipped in the pinned image), the documented bulk loader. The harness streams the decompressed
-  records of the data root into `docker exec -i mongoimport` without parsing them, with one insertion worker per core of the cell (at most 8), write concern `{w: 1, j: false}`
+  records of the data root into `mongoimport` beside the server without parsing them, with one insertion worker per core of the cell (at most 8), write concern `{w: 1, j: false}`
   (the class `bounded`), then builds the indexes after the load in one `createIndexes` call (one collection scan), then stops the server cleanly (the data is checkpointed) so that
   every run starts from a clean copy. The load row names the path and the time.
 
-Memory: the cell's budget is the container's `--memory`; the WiredTiger cache is set explicitly to the vendor's own default proportion, `max(0.25, 0.5 * (budget - 1)) GB`
+Memory: the cell's budget is the limit of the test's one container, which the driver shares; the WiredTiger cache is set explicitly to the vendor's own default proportion, `max(0.25, 0.5 * (budget - 1)) GB`
   (the manual: 50 percent of RAM minus 1 GB), through `--wiredTigerCacheSizeGB`, and read back from `serverStatus` at every run, so that the cache does not depend on how a
   container's memory is seen by the server.
 
@@ -57,14 +57,12 @@ Capabilities (untimed): replace a document (`replace_one`), transaction with rol
   thrown away), text search (not run: it belongs to the text lane, as for every engine).
 """
 
-import json
 import os
 
 import re
 import subprocess
 import sys
 import time
-import uuid
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TL = os.path.join(os.path.dirname(HERE), "table_lanes")
@@ -76,6 +74,7 @@ import document_engines as de  # noqa: E402
 import memory_peak  # noqa: E402
 import document_indexes as idx  # noqa: E402
 import table_engines as tl  # noqa: E402
+import mongo_server  # noqa: E402
 import hostjob  # noqa: E402
 import time_limits  # noqa: E402
 
@@ -116,10 +115,6 @@ def import_workers(spec):
     return min(MAX_IMPORT_WORKERS, cpu_count(spec))
 
 
-def mongoimport_args(cname, workers):
-    return ["docker", "exec", "-i", cname, *mongoimport_command(workers)]
-
-
 def mongoimport_command(workers):
     return [
         "mongoimport",
@@ -145,8 +140,9 @@ def prefix_regex(prefix):
     return "^" + re.escape(prefix)
 
 
-class DocMongoDB(de.DocBase, tl.Engine):
+class DocMongoDB(de.DocBase, mongo_server.MongoServer, tl.Engine):
     name = "mongodb"
+    IMAGE = MONGO_IMAGE
     klass = "served"
     SCAN_CELLS = set()
     REPLACE_STMT = "replace_one({id: K}, <document>)"
@@ -193,36 +189,8 @@ class DocMongoDB(de.DocBase, tl.Engine):
             *time_limits.MONGO_SERVER_ARGS,
         ]
 
-    def _start(self, volume):
-        cname = f"dl-mongo-{uuid.uuid4().hex[:10]}"
-        args = [
-            "docker",
-            "run",
-            *tl.JOB_LABEL,
-            "-d",
-            "--name",
-            cname,
-            "--label",
-            tl.LABEL,
-            "--label",
-            tl.RUN_LABEL,
-            *hostjob.container_cpu_flags(self.cpus),
-            *tl.memory_flags(tl.docker_memory(self.mem_gb)),
-            "-v",
-            f"{volume}:/data/db",
-            "--tmpfs",
-            "/data/configdb",
-            "-p",
-            "127.0.0.1::27017",
-            MONGO_IMAGE,
-            "mongod",
-            *self.server_flags(),
-        ]
-        r = subprocess.run(args, capture_output=True, text=True)
-        if r.returncode:
-            raise RuntimeError("docker run failed: " + r.stderr.strip()[:300])
-        self.cname = cname
-        self.port = int(tl._sh("docker", "port", cname, "27017/tcp").stdout.split()[0].split(":")[-1])
+    def _start(self, data):
+        self.start_server(data, self.server_flags())
 
     def _connect(self, initiate=False, wait_s=600):
         """A client against the primary. The replica set is initiated only on the first start of an empty data directory (the load). The client is opened a second time
@@ -249,10 +217,7 @@ class DocMongoDB(de.DocBase, tl.Engine):
                 pass
             # A node that answers `hello` but never turns primary must end here too.
             if time.time() > deadline:
-                log = ""  # without a container of its own, the caller holds the server's log
-                if self.cname:
-                    log = tl._sh("docker", "logs", "--tail", "5", self.cname, check=False).stderr[-300:]
-                raise RuntimeError(f"mongod did not become primary: {log}")
+                raise RuntimeError(f"mongod did not become primary: {self.log_tail()}")
             time.sleep(0.5)
         cl.close()
         cl = pymongo.MongoClient(uri, serverSelectionTimeoutMS=60000, retryReads=False, retryWrites=False)
@@ -266,10 +231,6 @@ class DocMongoDB(de.DocBase, tl.Engine):
             time.sleep(0.5)
         return cl
 
-    def _stop(self):
-        tl._sh("docker", "stop", "-t", "300", self.cname)
-        tl.remove_container(self.cname, check=True)
-
     # ---------------------------------------------------------------- load
 
     def index_plan(self):
@@ -280,20 +241,19 @@ class DocMongoDB(de.DocBase, tl.Engine):
 
     def load(self, data_dir, store):
         os.makedirs(store, exist_ok=True)
-        vol = f"dl_mongo_golden_{uuid.uuid4().hex[:8]}"
-        tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, vol)
+        golden = self.new_golden(store, "dl_mongo_golden")
         t0 = time.time()
         memory_peak.stage("data")
-        self._start(vol)
         ok = False
         try:
+            self._start(golden)
             cl = self._connect(initiate=True)
             version = cl.server_info()["version"]
-            tool = tl._sh("docker", "exec", self.cname, "mongoimport", "--version").stdout.splitlines()[0].strip()
+            tool = tl._sh("mongoimport", "--version").stdout.splitlines()[0].strip()
             t_imp = time.time()
             log = open(os.path.join(store, "mongoimport.log"), "wb")
             p = subprocess.Popen(
-                mongoimport_args(self.cname, import_workers(self.cpus)),
+                mongoimport_command(import_workers(self.cpus)),
                 stdin=subprocess.PIPE,
                 stdout=log,
                 stderr=subprocess.STDOUT,
@@ -319,20 +279,17 @@ class DocMongoDB(de.DocBase, tl.Engine):
             memory_peak.stage("check")
             st = cl[DBNAME].command("collStats", COLL)
             cl.close()
-            self._stop()
+            self.stop_server()
             ok = True
         finally:
             if not ok:
-                tl.remove_container(self.cname, check=False)
-                tl._sh("docker", "volume", "rm", "-f", vol, check=False)
-        with open(os.path.join(store, "store.json"), "w") as fh:
-            json.dump({"volume": vol, "image": MONGO_IMAGE}, fh)
+                self.drop_golden(golden)
+        self.save_store(store, golden, MONGO_IMAGE)
         return {
             "build_s": time.time() - t0,
             "import_s": import_s,
             "index_s": index_s,
             "rows": {"works": n},
-            "volume": vol,
             "indexes": self.index_plan(),
             "storage_bytes": st.get("storageSize"),
             "index_bytes": st.get("totalIndexSize"),
@@ -355,11 +312,7 @@ class DocMongoDB(de.DocBase, tl.Engine):
         )
 
     def open(self, store, run_dir, writable):
-        vol = json.load(open(os.path.join(store, "store.json")))["volume"]
-        self.run_vol = f"dl_mongo_run_{uuid.uuid4().hex[:10]}"
-        tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, self.run_vol)
-        r = tl.copy_volume(vol, self.run_vol, MONGO_IMAGE, self.mem_gb)
-        self.clone_checked(r)
+        self.run_vol = self.clone_store(store, run_dir)
         self._start(self.run_vol)
         self.bind(self._connect(initiate=False))
 
@@ -375,13 +328,10 @@ class DocMongoDB(de.DocBase, tl.Engine):
                 self.cl.close()
         finally:
             self.cl = None
-            if getattr(self, "cname", None):
-                tl.remove_container(self.cname, check=False)
-            if getattr(self, "run_vol", None):
-                tl._sh("docker", "volume", "rm", "-f", self.run_vol, check=False)
+            self.close_server()
 
     def run_stats(self):
-        """Peak memory, CPU time and bytes moved of the server container, from its cgroup (the PostgreSQL class's reading, which only needs `self.cname`)."""
+        """A server in the test's container has no figures of its own (the PostgreSQL class's reading): only an out-of-memory kill there is reported."""
         return tl.PostgresEngine.run_stats(self)
 
     def version(self):

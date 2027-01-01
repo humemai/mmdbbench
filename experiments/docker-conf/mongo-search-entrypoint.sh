@@ -15,7 +15,8 @@
 set -eu
 
 MONGOT_DIR=/mongot-community
-STATE=/mongot-state
+STATE=${MONGOT_STATE:-/mongot-state}
+CONFIG=$MONGOT_DIR/config.default.yml
 ROOT_USER=${MONGO_BENCH_USER:-root}
 ROOT_PW=${MONGO_BENCH_PASSWORD:-dbbenchpass}
 MONGOT_USER=mongotUser
@@ -23,6 +24,12 @@ MONGOT_PW=${MONGOT_PASSWORD:-dbbenchmongot}
 RS=${MONGO_BENCH_REPLSET:-rs0}
 
 mkdir -p "$STATE/data"
+# A state folder in the test's store (humemai/mmdbbench#1112): the config names it, and the two files of an earlier start (mode 400) go first.
+if [ "$STATE" != /mongot-state ]; then
+    sed "s#/mongot-state#$STATE#g" "$CONFIG" > /tmp/mongot.yml
+    CONFIG=/tmp/mongot.yml
+fi
+rm -f "$STATE/keyfile" "$STATE/passwordFile"
 # The key file is internal replica-set auth, which mongod requires as soon as
 # access control is on. Generated per container: a key baked into the image
 # would be a credential in a public repository.
@@ -69,7 +76,7 @@ done
 mongosh_try "db.getSiblingDB('admin').createUser({user:'$ROOT_USER', pwd:'$ROOT_PW', roles:[{role:'root', db:'admin'}]})" >/dev/null 2>&1 || true
 mongosh_auth "db.getSiblingDB('admin').createUser({user:'$MONGOT_USER', pwd:'$MONGOT_PW', roles:[{role:'searchCoordinator', db:'admin'}]})" >/dev/null 2>&1 || true
 
-"$MONGOT_DIR/mongot" --config "$MONGOT_DIR/config.default.yml" &
+"$MONGOT_DIR/mongot" --config "$CONFIG" &
 MONGOT_PID=$!
 
 # HEALTH OVER bash's /dev/tcp, NOT curl. The mongo image ships no curl and no

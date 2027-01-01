@@ -236,9 +236,9 @@ def test_the_cache_is_the_vendors_proportion_of_the_budget():
 def test_the_load_streams_into_mongoimport_with_a_worker_per_core():
     assert M.cpu_count("0-5") == 6 and M.cpu_count("12-15") == 4 and M.cpu_count("0-1,8") == 3 and M.cpu_count("3") == 1
     assert M.import_workers("0-5") == 6 and M.import_workers("0-23") == M.MAX_IMPORT_WORKERS
-    a = M.mongoimport_args("c", 4)
+    a = M.mongoimport_command(4)
     assert (
-        a[:5] == ["docker", "exec", "-i", "c", "mongoimport"]
+        a[0] == "mongoimport"
         and a[a.index("--numInsertionWorkers") + 1] == "4"
         and a[a.index("--writeConcern") + 1] == "{w: 1, j: false}"
     )

@@ -37,11 +37,27 @@ REDIS_CLIS = {"key_value_cli.py": "key_value_engines", "time_series_cli.py": "ti
 POSTGRES_CLIS = ("table_cli.py", "document_cli.py", "time_series_cli.py", "text_search_cli.py")
 
 
+# The lane CLIs that run MongoDB, and the registry of each: every MongoDB class starts `mongod` in the test's container (`mongo_server`).
+MONGO_CLIS = {
+    "table_cli.py": "table_engines",
+    "document_cli.py": "document_engines",
+    "key_value_cli.py": "key_value_engines",
+    "time_series_cli.py": "time_series_engines",
+    "text_search_cli.py": "text_search_engines",
+    "graph_cli.py": "graph_engines",
+    "cross_model_cli.py": "cross_model_engines",
+}
+MONGO_BACKENDS = ("mongodb", "mongodb_text", "mongodb_search")
+
+
 def image_for(cli, backend):
     """The image of the one container of a test of `backend` under the lane CLI `cli`, or None when it has not moved into one container."""
     if os.path.basename(cli or "") == LIFECYCLE_CLI:
         cls = importlib.import_module("lifecycle_engines").ENGINES.get(backend)
         return cls.IMAGE if hasattr(cls, "child") else None
+    if backend in MONGO_BACKENDS and os.path.basename(cli or "") in MONGO_CLIS:
+        engines = importlib.import_module(MONGO_CLIS[os.path.basename(cli)])
+        return getattr(engines.ENGINES.get(backend), "IMAGE", None)  # a stub, and a name the lane has not, has none
     if backend == "postgresql" and os.path.basename(cli or "") in POSTGRES_CLIS:
         import table_engines
 

@@ -1607,7 +1607,7 @@ def test_a_served_engine_reads_the_containers_oom_flag_into_server_oom_killed(mo
 
     answer = ["true"]
     monkeypatch.setattr(engines, "_sh", fake_sh)
-    e = engines.MongoEngine()  # a server in a container of its own
+    e = engines.ServedPostgres()  # a server in a container of its own
     e.cname = "mmdb-x"
     assert e.run_stats()["server_oom_killed"] is True
     answer[0] = "false"
@@ -2564,15 +2564,15 @@ def test_a_cell_with_a_first_cap_run_is_not_refused_for_a_fallback_that_does_not
 
 def test_served_cells_at_the_first_cap_pack_two_at_a_time_where_unserved_pack_five(tmp_path, monkeypatch):
     ctx, _, cs = _queue_study(tmp_path, 6)
-    cs = [dict(c, backend="mongodb") for c in cs]
-    assert driver.queue_weights(dict(ctx, served_backends=["mongodb"]), {core.cell_id(c): c for c in cs}) == {
+    cs = [dict(c, backend="arangodb") for c in cs]
+    assert driver.queue_weights(dict(ctx, served_backends=["arangodb"]), {core.cell_id(c): c for c in cs}) == {
         core.cell_id(c): 2 for c in cs
     }
     assert driver.queue_weights(ctx, {core.cell_id(c): c for c in cs}) == {}
     sched = _cap_schedule(cs, 8)
     clock = _FakeClock()
     _cap_children(monkeypatch, clock, {c["query"]: 3000.0 for c in cs})
-    ctx = dict(_cap_ctx(ctx), served_backends=["mongodb"])
+    ctx = dict(_cap_ctx(ctx), served_backends=["arangodb"])
     driver.calibrate(ctx, driver.queue_config(ctx), sched, {core.cell_id(c): c for c in cs}, log=lambda *_: None)
     rows = [r for r in core.read_rows(str(tmp_path / "rows.jsonl")) if r["mode"] == "calibration"]
     assert len(rows) == 6 and _max_overlap(rows) == 2  # 45 GiB budget, 2 x (8 + 1) = 18 GiB each: two at once, not five
@@ -2580,11 +2580,11 @@ def test_served_cells_at_the_first_cap_pack_two_at_a_time_where_unserved_pack_fi
 
 def test_a_served_fallback_calibration_at_24_gib_runs_alone_in_a_45_gib_budget(tmp_path, monkeypatch):
     ctx, _, cs = _queue_study(tmp_path, 3)
-    cs = [dict(c, backend="mongodb") for c in cs]
+    cs = [dict(c, backend="arangodb") for c in cs]
     sched = _cap_schedule(cs, None)
     clock = _FakeClock()
     _cap_children(monkeypatch, clock, {c["query"]: 3000.0 for c in cs})
-    ctx = dict(_cap_ctx(ctx), served_backends=["mongodb"])
+    ctx = dict(_cap_ctx(ctx), served_backends=["arangodb"])
     driver.calibrate(ctx, driver.queue_config(ctx), sched, {core.cell_id(c): c for c in cs}, log=lambda *_: None)
     rows = [r for r in core.read_rows(str(tmp_path / "rows.jsonl")) if r["mode"] == "calibration"]
     assert len(rows) == 3 and {r["peak_mb"] for r in rows} == {24 * 1024.0} and _max_overlap(rows) == 1
@@ -2646,7 +2646,7 @@ def test_a_clone_helper_killed_at_its_memory_limit_reads_as_a_breach_of_the_cap(
 
     monkeypatch.setattr(table_engines, "_sh", lambda *a, **k: SimpleNamespace(stdout=""))
     for code, breach in ((137, True), (1, False)):
-        e = table_engines.MongoEngine()
+        e = table_engines.ServedPostgres()
         with pytest.raises(RuntimeError, match="clone failed"):
             e.clone_failed(SimpleNamespace(returncode=code, stderr="killed"))
         row = dict(e.run_stats(), valid=False, invalid_reason="errored", outcome="error")
@@ -2684,7 +2684,7 @@ def test_every_engine_makes_its_run_volume_before_its_clone_helper_can_fail():
                     start = max(i for i in range(n) if re.match(r"    def ", lines[i]))
                     assert any("self.run_vol = " in x for x in lines[start:n]), f"{path}:{n + 1}"
                     found += 1
-    assert found >= 20
+    assert found >= 14  # the engines that still copy a Docker volume
 
 
 def test_remove_container_drops_anonymous_volumes_and_takes_several_names(monkeypatch):

@@ -933,7 +933,9 @@ class HumemDBServedLife(ServedLife, HumemDBLife):
         return info
 
     def apply(self, op, payload):
-        if op["k"] not in self.NOT_SENT:  # refused by the server (`FORMS`): not run, and its time stays out of the medians
+        if (
+            op["k"] not in self.NOT_SENT
+        ):  # refused by the server (`FORMS`): not run, and its time stays out of the medians
             super().apply(op, payload)
 
     def rows(self):

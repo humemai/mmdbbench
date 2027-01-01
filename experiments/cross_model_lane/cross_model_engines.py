@@ -747,12 +747,12 @@ class CmArango(EffortMixin, DocArango):
         self.dim = src["dim"]
         golden = self.new_golden(store, "cm_arango_golden")
         t_start = time.time()
-        self._start(golden)
-        container_start_s = time.time() - t_start  # the server's start is apart from the clock of the load (#883)
-        t0 = time.time()
-        memory_peak.stage("data")
         ok = False
         try:
+            self._start(golden)
+            container_start_s = time.time() - t_start  # the server's start is apart from the clock of the load (#883)
+            t0 = time.time()
+            memory_peak.stage("data")
             self.sysdb.create_database(self.DBNAME)
             self._connect()
             sync = self.CLASS_SETTINGS[tl.CLASS_BOUNDED]["waitForSync"]

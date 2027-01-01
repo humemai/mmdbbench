@@ -2584,10 +2584,14 @@ class TextArango(TextMixin, tar.ArangoEngine):
             os.makedirs(run_dir, exist_ok=True)
             self.store_dir = run_dir
             self.golden_vol = self.new_golden(run_dir, "tx_arango_golden")
-            self._start(self.golden_vol)
-            self.sysdb.create_database(self.DBNAME)
-            self._connect()
-            self._define_schema()
+            try:
+                self._start(self.golden_vol)
+                self.sysdb.create_database(self.DBNAME)
+                self._connect()
+                self._define_schema()
+            except BaseException:
+                self.close()  # a store that did not open is dropped, and its server ends
+                raise
             return
         self.run_vol = self.clone_store(store, run_dir)
         self._start(self.run_vol)

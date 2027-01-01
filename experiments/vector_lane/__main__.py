@@ -634,7 +634,9 @@ def valid_have(rows_path, log_path, calibration, mixed_pass=None):
             and r.get("mode") == ("calibration" if calibration else "parallel")
             and r.get("mixed_pass") == mixed_pass
         ):
-            ok, _ = verdict.run_valid(r, None if calibration else rec, rec["foreign_busy_cores"])
+            ok, _ = verdict.run_valid(
+                r, None if calibration else rec, rec["foreign_busy_cores"], foreign_voids=not calibration
+            )
             if ok:
                 have[rec["cell"]] = have.get(rec["cell"], 0) + 1
     if not calibration:

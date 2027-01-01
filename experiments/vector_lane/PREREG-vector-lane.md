@@ -321,6 +321,8 @@ In the `changing_top10` test the list can end early at 300 s, so a kind of opera
 
 A calibration run that ended with a censored outcome (over a limit, not finished, or out of memory at the lane cap) is a finished calibration, not a missing one, in every lane. Its saved peak is the memory it used; for a run out of memory at the cap, and for a run at the cap whose memory was not read (a served engine whose server went before its peak was read), it is the cap. `peaks_censored.json`, beside `peaks.json`, names the cell and the outcome. The cell is queued, its first timed run settles it (a `not finished` run too, as the amendment of 2026-12-22 says), and the result shows the outcome. A run that failed for another reason (a crash, a wrong answer, a setting that differs, foreign load) gives no peak, and `calibrate` stops and lists the cell, as before.
 
+Since 2027-01-01 ([#794](https://github.com/humemai/mmdbbench/issues/794)), foreign load (CPU or container) never voids a calibration run, which only measures a memory peak: it is recorded in `foreign_load`. Timed runs are voided for it as before.
+
 Why: a cell that is always over its limit stopped the calibration of the whole pass, and leaving it out by hand showed it as `not run`.
 
 ## Amendment of 2026-12-23: a served engine cannot swap, as an embedded engine cannot (Refs #957, #794; added before any timed run of the next pass)
@@ -372,7 +374,7 @@ For new measurements, the [JVM heap policy](../../docs/methodology.md#jvm-heap-p
 
 ## Watchdog stops in new runs (#1189)
 
-Apply the existing host checks before counting a watchdog stop. Mean foreign load above 0.5 busy core voids the attempt. Use the timed interval when available and record `whole run` when the child left no usable start sample. Package throttling above 3% of elapsed time voids timed attempts only. Save the reason in `queue.jsonl` before learning a peak or settling a cell. An invalid stop supplies neither a calibration duration nor a valid run. A confirmed memory kill at the full cap remains terminal even under throttling.
+Apply the existing host checks before counting a watchdog stop. Mean foreign load above 0.5 busy core voids a timed attempt (never a calibration one, #794). Use the timed interval when available and record `whole run` when the child left no usable start sample. Package throttling above 3% of elapsed time voids timed attempts only. Save the reason in `queue.jsonl` before learning a peak or settling a cell. An invalid stop supplies neither a calibration duration nor a valid run. A confirmed memory kill at the full cap remains terminal even under throttling.
 
 For fresh runs, apply the [updated package pins](../COMPARATORS.md#fresh-comparison). Earlier registrations keep their original versions.
 

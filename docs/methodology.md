@@ -77,7 +77,7 @@ The table gives the **small size**, with the shorter limits inside a step. At [l
 - Repeat a load or untimed query check that exceeded its limit beside other jobs [once in isolation](decisions.md#a-limit-passed-beside-other-jobs-is-tried-once-more-2026-12-24). Use the second outcome.
 - In the [timed queue](../experiments/shared_queue.py), stop that cell on a wrong answer, a limit breach, a recorded noncompletion, or exhaustion of the full memory cap. Keep the outcome without a speed figure. A wrong answer also stops the A/A counterpart. Score vector `changing_top10` separately.
 - Keep errors and crashes. Three invalid attempts attributable to the cell mark it `broken` with reasons. After three completed top-up blocks in a row without a new valid run, stop retrying incomplete cells that have no attempt in flight. Report incomplete cells.
-- Retry a memory failure below the full cap at the full cap. Replace documented interference, including foreign load above 0.5 busy core or host thermal throttling above 3% of wall time. A slow valid run counts.
+- Retry a memory failure below the full cap at the full cap. Replace documented interference, including foreign load above 0.5 busy core or host thermal throttling above 3% of wall time. A slow valid run counts. A calibration run, which only measures a memory peak, is not replaced for foreign load or heat; both are recorded.
 - [Sustained vectors](streaming-vector.md#search-and-scoring) have a separate qualification rule. Stop a stream when its full-trace search p99 can no longer pass. The first valid failure ends that target's pair at that size and dataset. Do not apply this latency gate to other lanes.
 
 ## The lanes and their rule files

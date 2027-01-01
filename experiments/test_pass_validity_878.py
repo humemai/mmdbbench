@@ -1046,3 +1046,24 @@ def test_the_fallback_limit_respects_the_engine_startup_floor_inside_the_budget(
     schedule = {"peaks_mb": {CELL: 8192}, "peak_source": {CELL: "cap"}}
     assert driver.full_limit_mb(ctx, cfg, schedule, CELL) == 23552
     assert driver.full_limit_mb(dict(ctx, mem_gb=16), cfg, schedule, CELL) == 16384
+
+
+# ---------------------------------------------------------------- foreign load never voids a calibration run (#794)
+
+
+@pytest.mark.parametrize(
+    ("load", "why"), [({"foreign_cores_mean": 7.97}, "foreign CPU 7.97 cores"), ({"foreign_containers": 2}, "foreign container")]
+)
+def test_foreign_load_voids_a_timed_run_and_is_only_recorded_on_a_calibration_run(load, why):
+    row = {"outcome": "answered", "metrics": {"median_ms": 1.0}, **load}
+    assert driver.judge(dict(row, mode="parallel"), {}) == why
+    calibration = dict(row, mode="calibration")
+    assert driver.judge(calibration, {}) is None
+    assert calibration["foreign_load"] == why
+    assert driver.judge(dict(calibration, outcome="error"), {}) == "errored"  # its own failure still voids it
+
+
+def test_the_vector_verdict_ignores_foreign_load_for_a_calibration_run_only():
+    assert not vv.run_valid(vrow("a"), None, 7.97)[0]
+    assert vv.run_valid(vrow("a"), None, 7.97, foreign_voids=False)[0]
+    assert not vv.run_valid(vrow("a", "error", error="x"), None, 7.97, foreign_voids=False)[0]

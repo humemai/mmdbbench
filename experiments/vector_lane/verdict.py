@@ -315,7 +315,7 @@ def run_outcome(row, rec):
     return None if row is None else row.get("outcome")
 
 
-def run_valid(row, rec, foreign_busy_cores=0.0):
+def run_valid(row, rec, foreign_busy_cores=0.0, foreign_voids=True):
     """PREREG section 12, with the shared queue (#378). `rec` is the driver's record of this run; returns (valid, reason).
     How busy the workers were (`rec["busy_fraction"]`) is recorded, never a validity rule (#378).
 
@@ -336,7 +336,7 @@ def run_valid(row, rec, foreign_busy_cores=0.0):
         return False, "wrong cpus"
     if row.get("outcome") == "wrong":
         return True, ""  # the database's own fault, never noise: no host reason voids it, and it settles its cell
-    if foreign_busy_cores > sq.FOREIGN_MAX_CORES:
+    if foreign_voids and foreign_busy_cores > sq.FOREIGN_MAX_CORES:
         return False, f"foreign load above {sq.FOREIGN_MAX_CORES} busy core"
     if (
         rec is not None

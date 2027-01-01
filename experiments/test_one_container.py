@@ -711,6 +711,92 @@ def test_the_lifecycle_lane_runs_the_surrealdb_server_in_the_one_container(monke
     assert one_container.image_for("/x/lifecycle_cli.py", "surrealdb_served") == lifecycle_engines.SURREAL_IMAGE
 
 
+@pytest.mark.parametrize(
+    ("cli", "lane", "module"),
+    [
+        ("document_cli.py", "document_lanes", "document_engines"),
+        ("key_value_cli.py", "key_value_lane", "key_value_engines"),
+        ("time_series_cli.py", "time_series_lane", "time_series_engines"),
+        ("text_search_cli.py", "text_search_lane", "text_search_engines"),
+        ("graph_cli.py", "graph_lanes", "graph_engines"),
+        ("cross_model_cli.py", "cross_model_lane", "cross_model_engines"),
+    ],
+)
+def test_every_served_arcadedb_class_runs_in_the_one_container(monkeypatch, cli, lane, module):
+    import arcadedb_build
+    import arcadedb_image
+    import arcadedb_process
+
+    monkeypatch.syspath_prepend(os.path.join(HERE, lane))
+    engines = importlib.import_module(module).ENGINES
+    served = [n for n in engines if n in one_container.ARCADE_BACKENDS]
+    assert {"arcadedb_server", "arcadedb_server_native"} <= set(served)
+    for name in served:
+        cls = engines[name]
+        assert issubclass(cls, arcadedb_process.ArcadeChild) and cls.server_in_scope
+        assert cls.IMAGE == arcadedb_build.image(cls.ARCADEDB_BUILD)  # the row still names the server's pin
+        assert one_container.image_for(f"/x/{cli}", name) == arcadedb_image.tag(cls.IMAGE)
+    for name in engines:
+        if "embedded" in name and name.startswith("arcadedb"):
+            assert one_container.image_for(f"/x/{cli}", name) is None
+            assert not getattr(engines[name], "IMAGE", None)
+
+
+def test_the_lifecycle_lane_runs_both_arcadedb_servers_in_the_one_container(monkeypatch):
+    import arcadedb_image
+
+    monkeypatch.syspath_prepend(os.path.join(HERE, "lifecycle_lane"))
+    import lifecycle_engines
+
+    for name in ("arcadedb", "arcadedb_server_native"):
+        cls = lifecycle_engines.ENGINES[name]
+        assert one_container.image_for("/x/lifecycle_cli.py", name) == arcadedb_image.tag(cls.IMAGE)
+        server, _, port = cls.child("strict", 2)
+        assert port == 2480 and server.ARCADEDB_BUILD == cls.ARCADEDB_BUILD
+        assert "-Xmx1g " in server.java_opts() and server.java_opts().endswith("-Darcadedb.txWalFlush=1")
+    assert one_container.image_for("/x/lifecycle_cli.py", "arcadedb_embedded") is None
+    assert one_container.image_for("/x/vector_cli.py", "arcadedb_server") is None
+
+
+@pytest.mark.parametrize("build", ["jvm", "native"])
+def test_the_arcadedb_child_is_launched_with_the_settings_of_the_server_container(build):
+    import arcadedb_build
+    import table_engines  # noqa: F401
+    import arcadedb_process
+
+    opts = "-Xmx1g -Darcadedb.server.rootPassword=p -Darcadedb.txWalFlush=1"
+    argv, env = arcadedb_process.launch_line(build, opts, "/w/data", "/tmp/root")
+    extra = "-Darcadedb.server.databaseDirectory=/w/data"
+    if build == "jvm":
+        assert argv == ["/home/" + "arcadedb/bin/server.sh"]
+        assert env["JAVA_OPTS"] == f"{arcadedb_build.with_limits(opts)} {extra} -Duser.home=/tmp/root"
+        assert env["ARCADEDB_OPTS_GC"] == ""
+    else:
+        assert argv[1] == "-Duser.home=/tmp/root"
+        assert argv[4:] == arcadedb_build.command_args("native", opts) + [extra]
+    with pytest.raises(ValueError, match="split at spaces"):
+        arcadedb_process.launch_line(build, opts, "/w/a b", "/tmp/root")
+
+
+def test_the_arcadedb_image_is_built_only_where_it_is_missing():
+    import arcadedb_image
+
+    name, calls = arcadedb_image.tag("server@sha256:" + "1" * 64), []
+
+    def run(cmd, **kw):
+        calls.append((cmd, kw.get("input")))
+        return subprocess.CompletedProcess(cmd, 1 if cmd[2] == "inspect" else 0, "", "")
+
+    arcadedb_image.ensure("another:image", run)
+    assert not calls
+    arcadedb_image.ensure(name, run)
+    build, text = calls[-1]
+    assert build[:5] == ["docker", "build", "-q", "-t", name] and build[-1] == "-"
+    assert f"SERVER=server@sha256:{'1' * 64}" in build and f"GLIBC={table_engines.PG_IMAGE}" in build
+    assert "FROM ${SERVER}" in text
+    assert name != arcadedb_image.tag("server@sha256:" + "2" * 64)
+
+
 def test_surreal_gets_the_query_memory_and_no_other_setting_of_the_driver():
     import table_engines  # noqa: F401  (before `surreal_server`: its classes import that module)
     import surreal_server

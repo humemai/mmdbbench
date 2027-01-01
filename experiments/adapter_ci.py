@@ -943,7 +943,13 @@ def run_job(lane, backends, work, expected, cpus, mem_gb):
         # a served ArcadeDB class whose image (or the JVM image its volume copy needs) is not on the host skips its load with exit 0: the job fails here, with the reason
         cls = registry(lane).get(b)
         if getattr(cls, "ARCADEDB_BUILD", "") and getattr(cls, "IMAGE", ""):
-            why = arcadedb_build.images_reason(cls.IMAGE) if lane == "vector" else cls.unavailable_reason()
+            # a served class of the other lanes needs no JVM image since #1112: its data is a directory
+            check = (
+                arcadedb_build.images_reason
+                if lane == "vector"
+                else importlib.import_module("arcadedb_process").unavailable_reason
+            )
+            why = check(cls.IMAGE)
             if why:
                 failures.append(f"{b}: {why}")
     if failures:

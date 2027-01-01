@@ -60,10 +60,6 @@ class TextArcadeServer(te.ArcadeTextSql, te.TextMixin, tas.ArcadeServerEngine):
         )
         self.store_dir = None
 
-    @classmethod
-    def unavailable_reason(cls):
-        return tas.ab.images_reason(cls.IMAGE)
-
     # HTTP -------------------------------------------------------------
     def run(self, sql, params=None, language="sql"):
         body = {"language": language, "command": sql, "params": params or {}}

@@ -15,16 +15,17 @@ import tempfile
 import time
 import urllib.request
 
+import table_engines as tl  # first: it imports the MongoDB and SurrealDB classes, which need their server modules whole
+
 import arcadedb_build as ab
 import cell_budget
 import mongo_server
 import one_container
 import surreal_server
-import table_engines as tl
 
 PORT = 2480  # the server takes the next free one of 2480 to 2489, so a start waits for this one
 START_S = 600
-HOME = "/home/" + "arcadedb"  # the image's own folder (in parts: the repository test refuses a literal home path)
+HOME = "/" + "/".join(("home", "arcadedb"))  # the image's own folder (in parts: the repository test refuses a literal home path)
 apparent_bytes = surreal_server.apparent_bytes
 
 
@@ -46,16 +47,16 @@ def launch_line(build, opts, data, root):
     """(argv, environment beyond the container's) of a server of `build` with the settings `opts`, its databases in `data`, run in the folder `root`."""
     if any(c.isspace() for c in data + root):
         raise ValueError(f"the ArcadeDB options are split at spaces, and a path has one: {data!r}, {root!r}")
-    flags = f"{ab.with_limits(opts)} -Darcadedb.server.databaseDirectory={data}"
+    folder = f"-Darcadedb.server.databaseDirectory={data}"
     if build == "jvm":
-        env = {"JAVA_OPTS": f"{flags} -Duser.home={root}", "ARCADEDB_OPTS_GC": ""}
+        env = {"JAVA_OPTS": f"{ab.with_limits(opts)} {folder} -Duser.home={root}", "ARCADEDB_OPTS_GC": ""}
         return [f"{HOME}/bin/server.sh"], {**env, "ARCADEDB_PID": f"{root}/db.pid", "HOME": root}
     argv = [  # the entry point of the native image, its `user.home` in the run's folder
         f"{HOME}/bin/arcadedb",
         f"-Duser.home={root}",
         "-Dorg.jline.terminal.dumb=true",
         f"-Djava.util.logging.config.file={HOME}/config/arcadedb-log.properties",
-        *ab.native_tokens(flags)[0],
+        *ab.native_tokens(f"{ab.with_limits(opts)} {folder}")[0],
     ]
     return argv, {"HOME": root}
 

@@ -2145,3 +2145,20 @@ def test_integrity_under_the_limit_gives_the_normal_output(tmp_path, monkeypatch
     assert key_value_cli.cmd_integrity(a) == 0
     assert "0 records, 0 wrong, digest equal" in capfd.readouterr().out
     assert not [f for f in os.listdir(tmp_path) if f.startswith("check_over_cap")]
+
+
+def test_the_engine_in_its_own_interpreter_is_planned_without_its_wheel_here(tmp_path, monkeypatch):
+    """The small pass plans in the environment of one ArcadeDB wheel and runs the other engine in its own: its cells were dropped from the plan."""
+    import importlib.metadata as md
+
+    def missing(name):
+        raise md.PackageNotFoundError(name)
+
+    monkeypatch.setattr(md, "version", missing)
+    monkeypatch.delenv("MMDB_CHILD_PYTHON", raising=False)
+    assert "not installed" in ke.KVArcadeEmbedded.unavailable_reason()
+    python = tmp_path / "python"
+    python.write_text("")
+    monkeypatch.setenv("MMDB_CHILD_PYTHON", json.dumps({"arcadedb": str(python)}))
+    assert ke.KVArcadeEmbedded.unavailable_reason() is None
+    assert "not installed" in ke.KVArcadeJVM.unavailable_reason()  # no interpreter of its own is named for it

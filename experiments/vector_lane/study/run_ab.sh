@@ -55,15 +55,15 @@ case "$OUT" in
         arcadedb_native) deps=(--with numpy==2.6.0 --with "arcadedb==$AVER") ;;
         arcadedb_jvm) deps=(--with numpy==2.6.0 --with "arcadedb-jvm==$AVER") ;;
         sqlite_vec1) deps=(--with numpy==2.6.0 --with apsw==3.55.0.0) ;;
-        arcadedb_server) deps=(--with numpy==2.6.0) ;;
-        arcadedb_server_native) deps=(--with numpy==2.6.0) ;;
+        arcadedb_server) deps=(--managed-python --with numpy==2.6.0) ;;
+        arcadedb_server_native) deps=(--managed-python --with numpy==2.6.0) ;;
         humemdb) deps=(--with numpy==2.6.0 --with "humemdb==$HUMEMDB_VERSION") ;;
         surrealdb) deps=(--with numpy==2.6.0 --with 'surrealdb[embedded]==3.0.0') ;;
-        surrealdb_server) deps=(--with numpy==2.6.0 --with 'surrealdb[embedded]==3.0.0') ;;
-        pgvector) deps=(--with numpy==2.6.0 --with 'psycopg[binary]==3.3.11' --with pgvector==0.5.1) ;;
-        qdrant) deps=(--with numpy==2.6.0 --with qdrant-client==1.21.0) ;;
-        arangodb) deps=(--with numpy==2.6.0 --with python-arango==8.4.0) ;;
-      esac
+        surrealdb_server) deps=(--managed-python --with numpy==2.6.0 --with 'surrealdb[embedded]==3.0.0') ;;
+        pgvector) deps=(--managed-python --with numpy==2.6.0 --with 'psycopg[binary]==3.3.11' --with pgvector==0.5.1) ;;
+        qdrant) deps=(--managed-python --with numpy==2.6.0 --with qdrant-client==1.21.0) ;;
+        arangodb) deps=(--managed-python --with numpy==2.6.0 --with python-arango==8.4.0) ;;
+      esac  # a served arm's interpreter also runs inside the database's image: the system's cannot
       uv run --no-project "${deps[@]}" python -m vector_lane smoke --data-root "$DATA" --workdir "$WORK" \
         --out-dir "$HERE/$OUT" --arms "$arm" --heap 4g --mem-gib 6
     done ;;

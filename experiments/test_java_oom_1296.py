@@ -40,7 +40,8 @@ def test_the_log_of_a_server_container_says_it_ran_out(monkeypatch):
         def fake(cmd, **kw):
             if cmd[1] == "inspect":
                 return SimpleNamespace(returncode=0, stdout="false\n", stderr="")
-            return SimpleNamespace(returncode=0, stdout="", stderr=log)
+            assert cmd[1] == "exec" and "java-server-logs" in cmd[-1]  # the child server's log, read inside
+            return SimpleNamespace(returncode=0 if "java.lang.OutOfMemoryError" in log else 1, stdout="", stderr="")
 
         return fake
 

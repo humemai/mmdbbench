@@ -254,9 +254,7 @@ def _record_killed(a, slot, slot_path):
             "cap_enforced_by": "driver",
         }
     )
-    containers.note_oom_of(getattr(slot, "child_pid", None))  # the run that was ended did not say it (#952)
-    # `.oom`: the run had removed the killed container itself before it was ended
-    if containers.OOM_KILLED or os.path.exists(slot_path + ".oom") or cellmod.killed_inside():
+    if cellmod.killed_inside():
         row["server_oom_killed"] = True
     containers.sweep_dead_owners()
     if row.get("cap_phase") == "changes":
@@ -723,7 +721,6 @@ def run_block(a, s, cfg, spec, cells, peaks, peaks_path, calibration, cap_mb=Non
         calibration=calibration,
         change_rows=lambda: read_rows(changes.path_for(rows_path)),
         after_run=save_learned_peaks if calibration else None,
-        weights=calibration_weights(cells) if calibration else None,
     )
     print(
         f"{what} done: valid runs {sum(res['valid'].values())}, cells short {res['short']}, broken {res['broken'] or 'none'}, stopped {res['stopped'] or 'none'}, never started {len(res['dropped'])}"
@@ -751,13 +748,6 @@ def run_block(a, s, cfg, spec, cells, peaks, peaks_path, calibration, cap_mb=Non
         )
 
 
-def served_cell(cell):
-    """True for an arm that runs in a server container of its own (no store copy): its memory is the client's and the container's. A server in one container
-    with its client (`contained.py`) has one peak, that container's."""
-    eng = engines.ENGINES[schedule.split_cell(cell)[0]]
-    return eng.COPY_KIND is None and not eng.in_test_container
-
-
 def save_peaks_file(a, rows_path, log_path, peaks_path):
     """Merge what the calibration runs on file say into peaks.json, atomically, and the censored ones into the file beside it (`sq.write_marks`). Returns the
     peaks learned from those runs."""
@@ -767,7 +757,6 @@ def save_peaks_file(a, rows_path, log_path, peaks_path):
         rows=read_rows(rows_path),
         full_mb=a.mem_gib * 1024,
         changes=read_rows(changes.path_for(rows_path)),
-        served=served_cell,
         marks=marks,
     )
     had = {}
@@ -780,11 +769,6 @@ def save_peaks_file(a, rows_path, log_path, peaks_path):
     os.replace(tmp, peaks_path)
     sq.write_marks(os.path.dirname(os.path.abspath(peaks_path)), marks)
     return learned
-
-
-def calibration_weights(cells):
-    """{cell: 2} for a served arm in a calibration block: its client scope and its server container can each reach the limit, so the queue charges the cell twice (#678, #878). An arm with a store copy is one process."""
-    return {c: 2 for c in cells if served_cell(c)}
 
 
 FIRST_LIMIT_GIB = 8  # the first limit of a calibration run: several fit the budget at once; a run that reaches 95 percent of it, or fails for memory, runs again at the cap (#878)
@@ -831,7 +815,7 @@ def cells_over_first_limit(log_path, cells, cap_mb):
             if r["cell"] in set(cells)
             and not r.get("invalid_reason")
             and (r.get("need_mb") or 0) < cap_mb
-            and queue_run.reached_limit(r, *readings(r), cap_mb)
+            and queue_run.reached_limit(r, readings(r), cap_mb)
         }
     )
 

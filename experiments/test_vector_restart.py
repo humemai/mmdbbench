@@ -47,10 +47,10 @@ def test_an_engine_that_cannot_reopen_fails_clearly(monkeypatch):
         Dead().restart_cold()
 
 
-def test_every_scheduled_served_arm_keeps_its_store_in_a_named_volume():
+def test_every_scheduled_served_arm_restarts_its_server_on_its_own_store():
     for arm in ("arangodb", "surrealdb_server", "arcadedb_server", "arcadedb_server_native"):
         cls = engines.ENGINES[arm]
-        assert issubclass(cls, engines.ServedEngine) and cls.DATA_DIR and cls.RESTARTABLE, arm
+        assert issubclass(cls, engines.ServedEngine) and cls.COPY_KIND is None and cls.RESTARTABLE, arm
 
 
 def test_qdrant_settles_by_state_before_the_measured_restart():

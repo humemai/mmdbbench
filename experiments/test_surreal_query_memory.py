@@ -17,7 +17,6 @@ import surreal_common  # noqa: E402
 STARTS = (
     "multi_client.py",
     "table_lanes/surreal_server.py",  # the server of the single-client lanes
-    "vector_lane/engines.py",
 )
 
 

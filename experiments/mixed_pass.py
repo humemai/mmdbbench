@@ -370,8 +370,7 @@ class VectorLane:
         cap = float(a.mem_gib * 1024)
         first = float(getattr(a, "calibration_first_gb", vm.FIRST_LIMIT_GIB) or 0) * 1024
         two = bool(first) and first < cap and not a.no_cgroup
-        weights = vm.calibration_weights(missing)
-        return {c: {"full": cap, "first": first if two else None, "weight": weights.get(c, 1)} for c in missing}
+        return {c: {"full": cap, "first": first if two else None, "weight": 1} for c in missing}
 
     def calibration_hooks(self, cfg, caps, log):
         a, vm = self.a, self.vm

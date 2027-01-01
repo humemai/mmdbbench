@@ -175,18 +175,6 @@ def test_a_vector_calibration_run_that_filled_its_first_limit_gives_no_peak_and_
         assert vm.cells_over_first_limit(p, ["x/d", "y/d"], 24576) == ["x/d"]
 
 
-def test_a_vector_served_cell_is_charged_twice_in_calibration():
-    from vector_lane import __main__ as vm
-    from vector_lane import engines
-
-    served = [a for a, e in engines.ENGINES.items() if e.COPY_KIND is None and not e.in_test_container]
-    own = [a for a, e in engines.ENGINES.items() if e.COPY_KIND is not None]
-    assert served and own
-    # a server in one container with its client is one budget, charged once (#1112)
-    w = vm.calibration_weights([f"{served[0]}/sift1m", f"{own[0]}/sift1m", "pgvector/sift1m", "qdrant/sift1m"])
-    assert w == {f"{served[0]}/sift1m": 2}
-
-
 def test_the_vector_calibration_hook_reports_each_run_as_it_ends(tmp_path, monkeypatch):
     from vector_lane import containers, queue_run
 

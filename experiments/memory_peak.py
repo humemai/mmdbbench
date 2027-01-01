@@ -151,16 +151,6 @@ def loosest_swap(values):
     return None if not values else -1 if -1 in values else max(values)
 
 
-def container_peak_by_name_mib(name, run=subprocess.run, cgroup_root=CGROUP_ROOT):
-    """`container_peak_mib` of a running container given by name (one `docker inspect` for its id); None when it is gone or unreadable."""
-    try:
-        p = run(["docker", "inspect", "-f", "{{.Id}}", name], capture_output=True, text=True)
-    except OSError:
-        return None
-    cid = (p.stdout or "").strip()
-    return None if p.returncode or not cid else container_peak_mib(cid, cgroup_root)
-
-
 # A Java server whose heap ran out is not killed by the kernel: it throws this into its log, and exits by itself (`-XX:+ExitOnOutOfMemoryError`: the JVM image of
 # ArcadeDB, Elasticsearch) or stays up and fails its requests (Neo4j, ArcadeDB native). For the harness both are a run out of memory (#1296).
 JAVA_OOM = b"java.lang.OutOfMemoryError"
@@ -196,16 +186,17 @@ def java_oom_count():
 
 
 def container_java_oom(name, run=None):
-    """True when the log of the container `name` says that its Java heap ran out; False when it is gone or unreadable. Only the end of the log is read, within a
-    limit of time: the watchdog asks this before it stops a run."""
+    """True when a child server's log in the running container `name` says that its Java heap ran out; False when the container is gone or unreadable. The log is
+    a file of the container's own /tmp (`watch_java_log`), not its output, so it is read inside, within a limit of time: the watchdog asks this before it stops a
+    run."""
+    script = f'for f in $(cat /tmp/java-server-logs-*); do grep -qF {JAVA_OOM.decode()} "$f" && exit 0; done; exit 1'
     try:
         p = (run or subprocess.run)(
-            ["docker", "logs", "--tail", "20000", name], capture_output=True, text=True, errors="replace", timeout=10
+            ["docker", "exec", name, "sh", "-c", script], capture_output=True, text=True, timeout=10
         )
     except (OSError, subprocess.SubprocessError):
         return False
-    marker = JAVA_OOM.decode()
-    return p.returncode == 0 and (marker in (p.stdout or "") or marker in (p.stderr or ""))
+    return p.returncode == 0
 
 
 def container_oom_killed(name, run=None):

@@ -196,21 +196,6 @@ def test_a_step_of_the_harness_inside_a_load_goes_back_to_the_stage_before():
     assert memory_peak.aside("check", lambda: 8) == 8  # no load is measured
 
 
-def test_the_container_of_every_served_vector_engine_is_on_the_meter():
-    """Until 2026-12-26 only pgvector's was: the memory and CPU of the other four were those of the client alone."""
-    from vector_lane import engines
-
-    served = {a for a, c in engines.ENGINES.items() if issubclass(c, engines.ServedEngine)}
-    assert {"pgvector", "qdrant", "arangodb", "surrealdb_server", "arcadedb_server"} <= served
-    for arm, cls in engines.ENGINES.items():
-        engine = cls.__new__(cls)
-        engine.name = "vector_lane-x"
-        apart = (
-            arm in served and not cls.in_test_container
-        )  # a server in the test's one container is in the meter's own cgroup (#1112)
-        assert engines.container_of(engine) == ("vector_lane-x" if apart else None), arm
-
-
 def test_the_real_memory_of_a_stage_is_seen():
     memory_peak.start_stages(period_s=0.02)
     memory_peak.stage("data")

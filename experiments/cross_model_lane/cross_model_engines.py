@@ -405,6 +405,10 @@ class CmSQLite(CmBase, tl.SQLiteEngine):
         super().open(store, run_dir, writable)
         self._register()
 
+    def client_connect(self, writes):
+        super().client_connect(writes)
+        self._register()  # a function belongs to its connection
+
     def rollback(self):
         self.cx.execute("ROLLBACK")
 
@@ -547,6 +551,12 @@ class CmPostgres(EffortMixin, CmBase, tl.PostgresEngine):
         )
         cx.execute("SET hnsw.iterative_scan = strict_order")
         return cx
+
+    def client_connect(self, writes):
+        import psycopg
+
+        self.psycopg = psycopg
+        self.cx = self._connect()
 
     @classmethod
     def unavailable_reason(cls):
@@ -1858,6 +1868,13 @@ class CmSurrealEmbedded(CmSurreal):
         )
 
     IMAGE = ""
+
+    # several clients (#1065): one process holds the store, so the clients are its threads
+    def client_mode(self, writes):
+        return "threads"
+
+    def client_close(self):
+        pass  # the connection is the cell's
 
     def _open_store(self, path):
         import surreal_common

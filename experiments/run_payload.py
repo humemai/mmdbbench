@@ -764,7 +764,7 @@ def workload_label(lane, workload):
         if client_runner.counted(workload):
             return f"{wl}, {clients} client{'' if clients == 1 else 's'}, timed window"
         return f"{wl}, one query after another" if wl in document_cells.OLAP else wl
-    if lane.startswith("graph") or lane == "time_series" or (lane == "table" and workload.startswith("q")):
+    if lane.startswith("graph") or lane in ("time_series", "cross_model") or (lane == "table" and workload.startswith("q")):
         wl, clients = client_runner.split(workload)
         if client_runner.counted(workload):
             return f"{wl}, {clients} client{'' if clients == 1 else 's'}, timed window"
@@ -861,8 +861,8 @@ def kit_tables(kit, verdict, source, *, one_client=False):
         # are outside this pass, so they must not suppress the one-client rankings.
         for cid in list(registered):
             workload = registered[cid]["workload"]
-            # a one-client pass has no graph, time-series, or TPC-H cell with a client count, not even `.1clients`: those cells are the ones without
-            without = lane in ("graph", "time_series") or (lane == "table" and workload.startswith("q"))
+            # a one-client pass has no graph, time-series, cross-model, or TPC-H cell with a client count, not even `.1clients`: those cells are the ones without
+            without = lane in ("graph", "time_series", "cross_model") or (lane == "table" and workload.startswith("q"))
             if client_runner.split(workload)[1] > 1 or (without and client_runner.counted(workload)):
                 cell = found.pop(cid, {})
                 if cell.get("n_valid") or cell.get("n_own_invalid") or cell.get("runs_used") or cell.get("wrong_run"):

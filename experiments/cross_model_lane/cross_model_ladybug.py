@@ -18,6 +18,7 @@ the row reads back the engine's checkpoint settings and the thread count (`CALL 
 (the graph lanes' rule), read back.
 """
 
+import copy
 import os
 import re
 import shutil
@@ -214,6 +215,18 @@ class CmLadybug(EffortMixin, tl.Engine):
     def close(self):
         self.cx = None
         self.db = None
+
+    # several clients (#1065): one process holds the database, so the clients are its threads, each with its own connection
+    def client_mode(self, writes):
+        return "threads"
+
+    def client_thread_copy(self):
+        one = copy.copy(self)
+        one.cx = self.lb.Connection(self.db)
+        return one
+
+    def client_close(self):
+        self.cx.close()
 
     def run_stats(self):
         # every row says which class it ran in, read cells too (#723)

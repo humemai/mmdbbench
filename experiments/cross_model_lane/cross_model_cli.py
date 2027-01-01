@@ -33,6 +33,7 @@ for p_ in (HERE, TL):
         sys.path.insert(0, p_)
 
 import cross_model_cells as cc  # noqa: E402
+import client_runner  # noqa: E402  (experiments/, on the path since the import above)
 import cross_model_data as data  # noqa: E402
 import cross_model_effort as ceff  # noqa: E402
 import cross_model_engines as ce  # noqa: E402
@@ -553,7 +554,7 @@ def _study_cells(a):
         for c in cc.cell_list([b], scale):
             if only and c["workload"] not in only:
                 continue
-            w = c["workload"]
+            w = client_runner.split(c["workload"])[0]  # a client count shares the form of its operation
             f = stub_form(ENGINES[b], w) if getattr(ENGINES[b], "STUB", False) else forms.get(w, {})
             out.append((c, f))
     return out

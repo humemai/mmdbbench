@@ -197,7 +197,9 @@ def draw(tables, k):
     for q in IDS:
         state = State(tables)
         golden[q] = [state.apply(q, op) for op in ops[q]]
-    for e, op in zip(golden["G14"], ops["G14"]):  # the directed friendships of the loaded state that go with this person
+    for e, op in zip(
+        golden["G14"], ops["G14"]
+    ):  # the directed friendships of the loaded state that go with this person
         p = op["p"]
         e["edges"] = [list(x) for f in sorted(base.adj[p]) for x in ((p, f), (f, p)) if x in base.knows]
     return ops, golden

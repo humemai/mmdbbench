@@ -74,7 +74,7 @@ def test_the_vector_arms_say_why_the_inner_product_cannot_be_expressed():
         assert cls.metrics == frozenset({"l2", "cosine"}) and "https://" in cls.CANNOT["ip"], arm
         with pytest.raises(ve.CannotExpress, match="https://"):
             cls.check_metric("ip")
-    assert ve.ENGINES["humemdb"].breadth_kind is None and ve.ENGINES["surrealdb"].breadth_kind == "ef"
+    assert ve.ENGINES["humemdb"].breadth_kind == "search_list_size" and ve.ENGINES["surrealdb"].breadth_kind == "ef"
     assert ve.ENGINES["humemdb"].DESIGN_ROW == "humemdb" and ve.ENGINES["surrealdb"].DESIGN_ROW == "surrealdb_embedded"
 
 

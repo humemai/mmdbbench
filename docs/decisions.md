@@ -718,3 +718,7 @@ HumemDB is also measured as a server (`humemdb serve` over loopback HTTP, backen
 ## A large test may use up to 48 GiB (2027-01-01)
 
 For [#174](https://github.com/humemai/mmdbbench/issues/174). A large test may use up to 48 GiB of memory, the database and its clients together, the same for every database. A small test stays at 24 GiB. The 10,000,000 Cohere vectors of 768 numbers each take about 29 GiB at 32 bits before any index, so 24 GiB cannot hold them, and the 64 GB benchmark host cannot give one test much more than 48 GiB and still run. A test books 1.2 times its measured peak, never more than its 48 GiB cap, and the queue adds its margin ([memory rule](methodology.md#memory-and-cores)). So tests that need little still run four at once, and a test that needs close to 48 GiB runs alone or beside very small ones. Under the [heap rule](methodology.md#jvm-heap-policy-for-new-runs), a 48 GiB budget gives a Java server 24 GiB of heap.
+
+## One set of vector index settings in the vector tests (2027-01-01)
+
+Every database of the vector tests builds its index with 32-bit vectors and no codes, at most 32 links per vector on the bottom layer, and build effort 100. Search effort is tuned per database to the recall target ([#1315](https://github.com/humemai/mmdbbench/issues/1315), table in [the vector rules](../experiments/vector_lane/PREREG-vector-lane.md)). With each product's defaults, the rows compared settings as much as databases.

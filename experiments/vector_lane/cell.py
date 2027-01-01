@@ -68,6 +68,11 @@ def parse_cpus(spec):
     return out
 
 
+OPPOINT_TAG = (
+    "@32bit-d32-b100"  # a saved choice of search effort belongs to the index settings it was measured on (#1315)
+)
+
+
 def load_oppoints(path):
     if path and os.path.exists(path):
         with open(path, encoding="utf-8") as f:
@@ -219,7 +224,7 @@ def _measure_scoped(row, engine, spec, ds, cell, calibrate, calibrate_if_missing
     one_point = getattr(engine, "one_point", False)
     choice = engine.breadth_kind is not None or one_point
     if choice:
-        stored = load_oppoints(oppoints_path).get(cell)
+        stored = load_oppoints(oppoints_path).get(cell + OPPOINT_TAG)
         if calibrate or (calibrate_if_missing and not stored):
             qs, cs, answers = subset(cal_idx)
 
@@ -230,7 +235,7 @@ def _measure_scoped(row, engine, spec, ds, cell, calibrate, calibrate_if_missing
 
             point = scoped.choose(measure, engine.set_exact, (None,) if one_point else scoring.LADDER)
             if oppoints_path and cal_idx is not time_idx:  # a choice made on the timed queries is for this run only
-                save_oppoint(oppoints_path, cell, point)
+                save_oppoint(oppoints_path, cell + OPPOINT_TAG, point)
             row["calibrated"] = True
         elif not stored:
             raise RuntimeError(
@@ -626,7 +631,7 @@ def run_cell(
             return row
         if engine.breadth_kind is None:
             point = {"outcome": "reached", "breadth": None, "recall": None, "tried": []}
-        elif calibrate or (calibrate_if_missing and not load_oppoints(oppoints_path).get(cell)):
+        elif calibrate or (calibrate_if_missing and not load_oppoints(oppoints_path).get(cell + OPPOINT_TAG)):
             cal = cal_ds or ds  # a dataset with too few queries to hold some back chooses on the timed ones
 
             def measure(b):
@@ -636,10 +641,10 @@ def run_cell(
 
             point = scoring.select_operating_point(measure, target=scoring.CHOICE_TARGET)
             if oppoints_path:
-                save_oppoint(oppoints_path, cell, point)
+                save_oppoint(oppoints_path, cell + OPPOINT_TAG, point)
             row["calibrated"] = True
         else:
-            known = load_oppoints(oppoints_path).get(cell)
+            known = load_oppoints(oppoints_path).get(cell + OPPOINT_TAG)
             if not known:
                 raise RuntimeError(
                     f"no operating point stored for {cell}; run the first run of the cell with --calibrate or --calibrate-if-missing"

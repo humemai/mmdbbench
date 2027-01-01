@@ -115,7 +115,8 @@ def cmd_engines(a):
     print(
         "| engine | `bounded` setting (timed) | loss window | within 1 s | strict (check cell) | flag | classes of the kill workload | runs here |\n|---|---|---|---|---|---|---|---|"
     )
-    for e, key, default, strict, note, _ in le.DURABILITY:
+    server = tuple(le.BY_KEY["humemdb_server"].values())  # a deployment beside the databases of 6.6
+    for e, key, default, strict, note, _ in [*le.DURABILITY, server]:
         runs = (
             "yes"
             if key in le.ENGINES and not le.ENGINES[key].unavailable_reason()

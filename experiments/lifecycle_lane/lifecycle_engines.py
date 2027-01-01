@@ -478,9 +478,11 @@ for _k in ARCADEDB_VERSIONS:
     BY_KEY[_k] = BY_KEY["arcadedb"]
     BOUNDED_BY_KEY[_k] = BOUNDED_BY_KEY["arcadedb"]
     WINDOWS[_k] = WINDOWS["arcadedb"]
-# HumemDB as a server (#1102): the row of HumemDB, with the setting as a server takes it
+# HumemDB as a server (#1102) is a deployment of HumemDB, not a database of 6.6: the row of HumemDB, with the settings as a server takes them
 BY_KEY["humemdb_server"] = {
     **BY_KEY["humemdb"],
+    "engine": "HumemDB server",
+    "key": "humemdb_server",
     "strict": "`humemdb serve --durability strict`: WAL with `synchronous=FULL`",
 }
 BOUNDED_BY_KEY["humemdb_server"] = {

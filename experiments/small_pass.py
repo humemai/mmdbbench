@@ -167,6 +167,8 @@ ROSTER = {
         ("sqlite", "SQLite (reference)"),
     ],
 }
+# Engines that joined the roster after the kit of run 26.12.1 (small-pass-20261227) was sealed (#1102): that run has no cell of theirs, the next one does.
+AFTER_SEAL = ("humemdb_server",)
 # what the lane CLI takes as `--backends` for an engine that the lane registry names differently from the roster (none today)
 CLI_NAME = {}
 

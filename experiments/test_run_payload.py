@@ -58,11 +58,11 @@ def write_fields(lane, engine, klass):
     return {**bc.row_fields("sqlite", klass, back), "durability_flag": None}
 
 
-def kit_verdict(lane, special=None):
+def kit_verdict(lane, special=None, *, sealed=False):
     """The real verdict of every registered cell of a kit, three runs each. `special`: {cell id: outcome, or None for no row at all}."""
     special = special or {}
     rows, t = [], 0.0
-    for cid, c in rp.registered_cells(lane).items():
+    for cid, c in rp.registered_cells(lane, sealed=sealed).items():  # `sealed`: the cells of run 26.12.1
         outcome = special.get(cid, "answered")
         if outcome is None:
             continue
@@ -149,7 +149,9 @@ def work_root(tmp_path, special=None, vector=None, *, legacy=False):
     root = tmp_path / "work"
     for lane, (folder, _, _) in rp.KITS.items():
         (root / folder / "work").mkdir(parents=True)
-        (root / folder / "work" / "verdicts.json").write_text(json.dumps(kit_verdict(lane, (special or {}).get(lane))))
+        (root / folder / "work" / "verdicts.json").write_text(
+            json.dumps(kit_verdict(lane, (special or {}).get(lane), sealed=legacy))
+        )
     check = text_search_cli.sample_check(
         {"ndcg_cut_10": 0.25, "recall_100": 0.5}, {"ndcg_cut_10": 0.21, "recall_100": 0.41}, SAMPLE_IDS, ["q1"] * 3452
     )
@@ -710,10 +712,14 @@ def test_the_cells_are_the_ones_the_kit_runs():
     }
     assert set(of_kit) == set(rp.KITS)
     for kit, prefix in of_kit.items():
-        ran = {c["backend"] for c in rp.registered_cells(kit).values()} - {
-            "humemdb_server"
-        }  # joined after the kit was sealed
+        ran = {c["backend"] for c in rp.registered_cells(kit, sealed=True).values()}
         assert ran == set(listed[f"{prefix}_BACKENDS"].split(",")), kit
+        # the next run also expects the engines that joined the roster after the sealed kit
+        later = {c["backend"] for c in rp.registered_cells(kit).values()} - ran
+        assert later == ({"humemdb_server"} if "humemdb" in ran else set()), kit
+    for legacy in (True, False):
+        arms = {c.split("/")[0] for c in rp.registered_vector_cells(legacy=legacy)}
+        assert ("humemdb_server" in arms) is not legacy
     assert f"TPCC_WAREHOUSES={rp.TPCC_WAREHOUSES}\n" in text
 
 

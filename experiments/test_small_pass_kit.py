@@ -29,8 +29,8 @@ LANE_VAR = {
 }
 
 
-# Engines that joined the roster after this kit was sealed (humemai/mmdbbench#1102): the sealed kit keeps its registered engines, and the kit of the next study takes them.
-AFTER_SEAL = ("humemdb_server",)
+# The sealed kit keeps its registered engines; the ones that joined the roster later (`small_pass.AFTER_SEAL`) are for the kit of the next study.
+AFTER_SEAL = sp.AFTER_SEAL
 
 
 def sealed_backends(lane):

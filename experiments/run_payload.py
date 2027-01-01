@@ -214,6 +214,8 @@ def registered_vector_cells(scale="small", legacy=False):
     from vector_lane import engines, schedule
 
     roster = {name for name, _ in small_pass.ROSTER["vector"]}
+    if legacy:
+        roster -= set(small_pass.AFTER_SEAL)
     support = {a: m for a, m in engines.support_table().items() if a in roster}
     if legacy:
         if scale != "small":
@@ -232,12 +234,14 @@ def lane_of(kit):
     return LANE_OF.get(kit, kit)
 
 
-def registered_cells(kit):
-    """{cell id: cell} of a kit, for the engines of the roster."""
+def registered_cells(kit, *, sealed=False):
+    """{cell id: cell} of a kit, for the engines of the roster; `sealed` for run 26.12.1, without the engines added after its kit."""
     _, cell_list, scales = KITS[kit]
     names = [name for name, _ in small_pass.ROSTER[lane_of(kit)]]
     if kit in SNB_KITS:
         names = [name for name in names if not name.endswith("_nogav")]
+    if sealed:
+        names = [name for name in names if name not in small_pass.AFTER_SEAL]
     return {table_core.cell_id(c): c for scale in scales for c in cell_list(names, scale)}
 
 
@@ -878,7 +882,7 @@ def scored(table, registered, notes):
 def kit_tables(kit, verdict, source, *, one_client=False):
     """({slug: (tables, blocks)} of one kit, missing cell ids)."""
     lane = lane_of(kit)
-    registered = registered_cells(kit)
+    registered = registered_cells(kit, sealed=one_client)  # `one_client` is run 26.12.1
     found = {cid: c for cid, c in verdict.get("cells", {}).items() if not cid.endswith(table_core.AA_SUFFIX)}
     check_cells(kit, found, registered)
     if one_client:
@@ -1426,7 +1430,7 @@ def build_payload(results, run):
         if lane == "text_search":
             notes = sample_check_notes(results, verdict, absent)
             for table in tables.get("text-search", ([], []))[0]:
-                scored(table, registered_cells(lane), notes)
+                scored(table, registered_cells(lane, sealed=name == "26.12.1"), notes)
         missing += [f"no file {p}" for p in absent] + lost
         for slug, (of_slug, blocks) in tables.items():  # the suites of a section come after its own tables
             section = by_slug.setdefault(section_of(slug)[0], ([], []))

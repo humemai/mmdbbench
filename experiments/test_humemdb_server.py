@@ -218,7 +218,9 @@ def test_the_lifecycle_server_is_killed_and_restarts_with_what_it_acknowledged(i
         eng.open(False)
         eng.PAGE = 2
         assert [r[0] for r in eng.rows()] == [1, 2, 3, 4, 5] and eng.integrity()["status"] == "ok"
-        with pytest.raises(Exception, match="VACUUM are refused"):  # the refusal the row reports: when a release lifts it, run it
+        with pytest.raises(
+            Exception, match="VACUUM are refused"
+        ):  # the refusal the row reports: when a release lifts it, run it
             eng.cx.execute("VACUUM")
         assert eng.FORMS["maintain"].startswith("cannot express")
         eng.apply({"k": "maintain"}, None)

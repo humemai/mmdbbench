@@ -869,7 +869,9 @@ class HumemDBServedLife(ServedLife, HumemDBLife):
     key = "humemdb_server"
     IMAGE = "python@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016"  # `humemdb_server.IMAGE`
     TOKEN = "lifecycle"  # loopback in a container with no network; the worker is another process than the one that starts the server
-    PAGE = 100_000  # rows of one answer where the checks read the whole table: one answer has a limit (`--answer-limit`)
+    PAGE = (
+        100_000  # rows of one answer where the checks read the whole table: one answer has a limit (`--answer-limit`)
+    )
     FORMS = {
         **HumemDBLife.FORMS,
         "maintain": "cannot express: `humemdb serve` refuses VACUUM (`a restricted database reaches no other file, so ATTACH, DETACH, and VACUUM are refused`)",

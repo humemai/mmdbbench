@@ -15,6 +15,7 @@ import uuid
 
 import cell_budget  # noqa: E402
 import memory_peak  # noqa: E402
+import one_container  # noqa: E402
 import shared_queue as sq  # noqa: E402
 import numpy as np
 
@@ -80,6 +81,18 @@ def split_queries(n):
     cal = [i for i in range(n) if i % scoring.CALIBRATION_EVERY == scoring.CALIBRATION_EVERY - 1]
     cal_set = set(cal)
     return cal, [i for i in range(n) if i not in cal_set]
+
+
+def served_apart(eng_cls):
+    """True for an arm whose server still has a container of its own."""
+    return issubclass(eng_cls, ServedEngine) and not eng_cls.in_test_container
+
+
+def shared_group(row):
+    """The one cgroup of the client and the server of a test in one container, or None."""
+    eng = ENGINES.get(row.get("backend"))
+    budget = row.get("driver_budget")
+    return budget["group"] if budget and eng is not None and eng.in_test_container else None
 
 
 def engine_cores(cpus):
@@ -313,7 +326,7 @@ def build_cell(
         large=spec.size == "large" and not (smoke_base or n_base),
     )
     engine = eng_cls(cfg)
-    memory_peak.start_stages(server_names=lambda: [container_of(engine)], served=issubclass(eng_cls, ServedEngine))
+    memory_peak.start_stages(server_names=lambda: [container_of(engine)], served=served_apart(eng_cls))
     t0 = time.perf_counter()
     try:
         engine.open()
@@ -414,9 +427,8 @@ def run_cell(
         return row
     containers.sweep_dead_owners()  # a container that an owner that is gone left behind holds memory the cell may need
     sampler = covariates.Sampler().start()
-    meter = (
-        memory_peak.start_meter()
-    )  # owned and file memory, one reading per second, client and containers at the same tick (#901)
+    # owned and file memory, one reading per second, client and containers at the same tick (#901). In the test's one container the cgroup holds the server too.
+    meter = memory_peak.start_meter(shared_group=shared_group(row))
     engine = None
     full_ds = None
     run_id = uuid.uuid4().hex[:8]
@@ -490,9 +502,7 @@ def run_cell(
             load_cap = limits.load_cap_s(spec)
             if load_cap:
                 limits.core.arm_cap(load_cap)
-            memory_peak.start_stages(
-                server_names=lambda: [container_of(engine)], served=issubclass(eng_cls, ServedEngine)
-            )
+            memory_peak.start_stages(server_names=lambda: [container_of(engine)], served=served_apart(eng_cls))
             try:
                 memory_peak.stage("data")
                 engine.load(ds.base)
@@ -578,9 +588,9 @@ def run_cell(
                 limits.core.publish_cap_row(row)  # preserve the rejection if the supervisor ends cleanup
                 return row
             row["driver_budget_rechecked"] = True
-        row.update(
-            cell_budget.shared_fields(row, separate=bool(container_of(engine)) or issubclass(eng_cls, ServedEngine))
-        )
+        if member := getattr(engine, "member", None):
+            row["scoped_server"] = dict(member)  # the server is in the driver's container: its peak and CPU are theirs
+        row.update(cell_budget.shared_fields(row, separate=served_apart(eng_cls)))
         row["cap_phase"] = "query"
         limits.core.publish_cap_row(
             row
@@ -593,6 +603,7 @@ def run_cell(
         ):  # a search within a scope has its own passes (#899); the `finally` below ends its run like every other
             _measure_scoped(row, engine, spec, ds, cell, calibrate, calibrate_if_missing, oppoints_path)
             row.update(meter.cpu_fields())
+            require_cpu_reading(row)
             row.update(engine.row_fields())
             return row
         if engine.breadth_kind is None:
@@ -645,6 +656,7 @@ def run_cell(
             ("reached" if rec >= scoring.TARGET else "not reached") if point["outcome"] == "reached" else "not reached"
         )
         row["best_recall10"] = point["recall"] if point["outcome"] != "reached" else rec
+        require_cpu_reading(row)
         row.update(engine.row_fields())
     except limits.OverCap as e:
         row.update({"outcome": "over cap", "cap_s": e.cap_s, "error": str(e)})
@@ -659,6 +671,8 @@ def run_cell(
         )
     except NotInstalled as e:
         row.update({"outcome": "error", "error": f"not installed: {e}"})
+    except cell_budget.Rejected as e:  # the server's placement or limit, as the checks of the driver's own
+        row.update(outcome="error", invalid_reason=sq.DRIVER_BUDGET, error=str(e))
     except Exception as e:  # a failure is a result
         row.update({"outcome": "error", "error": f"{type(e).__name__}: {e}"})
     finally:
@@ -702,9 +716,22 @@ def _finish_row(row, sampler):
     row["container_peak_mib"] = (
         containers.recorded_peak_mib()
     )  # a served engine's own peak, read before its container was stopped; None for an in-process engine
-    if containers.OOM_KILLED:
+    if one_container.inside():
+        row["cgroup_peak_mib"] = memory_peak.own_peak_mib()  # one peak, the test's container's, with the server in it
+    if containers.OOM_KILLED or killed_inside():
         row["server_oom_killed"] = True
     row.update(sampler.stop())
+
+
+def require_cpu_reading(row):
+    """An answer whose CPU window could not be read (`cpu_meter_error`) is no valid run, as in the other lanes; a wrong answer stays one."""
+    if row.get("cpu_meter_error") and row.get("outcome") in ("reached", "not reached"):
+        row.update(outcome="error", error=row["cpu_meter_error"], invalid_reason=row["cpu_meter_error"])
+
+
+def killed_inside():
+    """True when the kernel killed a process of the test's one container for memory (or a child server's Java heap ran out)."""
+    return one_container.inside() and (memory_peak.oom_kill_count() or 0) > 0
 
 
 def append_row(path, row):

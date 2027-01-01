@@ -146,7 +146,13 @@ LANES = {
             "pyarrow==27.0.0",
         ],
     },
-    "vector": {"dir": "vector_lane", "cli": None, "registry": None, "deps": None},
+    "vector": {
+        "dir": "vector_lane",
+        "cli": None,
+        "registry": None,
+        "deps": None,
+        "paths": ["experiments/table_lanes/qdrant_server.py"],
+    },
     "graph": {
         "dir": "graph_lanes",
         "cli": "graph_cli.py",

@@ -17,6 +17,7 @@ import tempfile
 import time
 
 import cell_budget
+import mongo_server
 import one_container
 import table_engines as tl
 import time_limits
@@ -86,6 +87,8 @@ class HumemDBServed(tl.ChildServer):
                 stdin=subprocess.DEVNULL,
                 stdout=log,
                 stderr=log,
+                # a worker that the lane kills at a cap runs no `close`, and its server would share the next one's budget
+                preexec_fn=mongo_server._tie_to_caller(),
             )
         self._owner = os.getpid()
         deadline = time.time() + START_S

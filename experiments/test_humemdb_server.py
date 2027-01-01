@@ -1,7 +1,9 @@
 """The HumemDB server setup (humemdb_server.py, humemai/mmdbbench#1102) against a real `humemdb serve`: the container and the budget checks are stood in for."""
 
+import multiprocessing
 import os
 import sys
+import time
 
 import pytest
 
@@ -51,6 +53,35 @@ def test_one_server_for_the_engine_and_its_clients_and_it_stops_with_the_engine(
         first.close()
         eng.close()
     assert server.poll() == 0 and eng.server is None and eng.url is None  # a clean stop
+
+
+def _start_and_wait(path, send):
+    eng = ke.ENGINES["humemdb_server"]()
+    eng.start_server(path)
+    send.send(eng.server.pid)
+    time.sleep(60)
+
+
+def test_the_server_ends_with_a_killed_worker(in_container, tmp_path):
+    ctx = multiprocessing.get_context("fork")
+    receive, send = ctx.Pipe(duplex=False)
+    worker = ctx.Process(target=_start_and_wait, args=(str(tmp_path / "t.db"), send))
+    worker.start()
+    server = receive.recv()
+    worker.kill()
+    worker.join()
+    deadline = time.time() + 10
+    while _runs(server) and time.time() < deadline:
+        time.sleep(0.05)
+    assert not _runs(server)
+
+
+def _runs(pid):
+    try:
+        with open(f"/proc/{pid}/stat") as fh:
+            return fh.read().rsplit(")", 1)[1].split()[0] != "Z"
+    except FileNotFoundError:
+        return False
 
 
 def test_a_whole_table_scan_goes_by_pages(in_container, tmp_path, monkeypatch):

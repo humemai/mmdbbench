@@ -89,10 +89,13 @@ ROSTER = {
         ("postgresql", "PostgreSQL (reference)"),
     ],
     "graph": _STD
-    # the second arm of the Graph Analytical View: ArcadeDB embedded JVM again without the view; the other three builds' `_nogav` classes stay registered and are not in the pass,
-    # which must stay small (#794, "Limits of this pass")
+    # the second arm of the Graph Analytical View: every ArcadeDB build again without the view, for the analytics reads of the graph, LSQB, and SNB BI suites (#1346).
+    # Writes have no such arm (the view does not follow them), and neither has SNB Interactive, whose root builds no view.
     + [
         ("arcadedb_embedded_nogav", f"{ARCADE} embedded JVM, no analytical view"),
+        ("arcadedb_embedded_native_nogav", f"{ARCADE} embedded native, no analytical view"),
+        ("arcadedb_server_nogav", f"{ARCADE} server JVM, no analytical view"),
+        ("arcadedb_server_native_nogav", f"{ARCADE} server native, no analytical view"),
         ("arangodb", "ArangoDB server"),
         ("surrealdb_embedded", "SurrealDB embedded"),
         ("surrealdb_server", "SurrealDB server"),
@@ -167,8 +170,13 @@ ROSTER = {
         ("sqlite", "SQLite (reference)"),
     ],
 }
-# Engines that joined the roster after the kit of run 26.12.1 (small-pass-20261227) was sealed (#1102): that run has no cell of theirs, the next one does.
-AFTER_SEAL = ("humemdb_server",)
+# Engines that joined the roster after the kit of run 26.12.1 (small-pass-20261227) was sealed (#1102, #1346): that run has no cell of theirs, the next one does.
+AFTER_SEAL = (
+    "humemdb_server",
+    "arcadedb_embedded_native_nogav",
+    "arcadedb_server_nogav",
+    "arcadedb_server_native_nogav",
+)
 # what the lane CLI takes as `--backends` for an engine that the lane registry names differently from the roster (none today)
 CLI_NAME = {}
 
@@ -219,10 +227,10 @@ NATIVE_ARM = {"vector": "arcadedb_native", "key_value": None}
 
 
 def driver_backends(lane):
-    """The engines of the roster that the lane's `run_ab.sh` runs in its own (driver) environment: `backends(lane)` without the native embedded arm. This is the default list of every lane's `run_ab.sh`
+    """The engines of the roster that the lane's `run_ab.sh` runs in its own (driver) environment: `backends(lane)` without the native embedded arm (with and without the view). This is the default list of every lane's `run_ab.sh`
     (test_lane_env_deps.py compares them), so a roster engine and the packages it needs cannot drift apart."""
     out = NATIVE_ARM.get(lane, "arcadedb_embedded_native")
-    return ",".join(b for b in backends(lane).split(",") if b != out)
+    return ",".join(b for b in backends(lane).split(",") if b not in (out, f"{out}_nogav"))
 
 
 WHEELS = (

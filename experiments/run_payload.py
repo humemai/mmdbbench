@@ -152,6 +152,9 @@ RECALL_MIN, RECALL_MEDIAN, RECALL_CHANGES = "recall@10 lowest", "recall@10 media
 # resource of a verdict cell -> (column, divisor)
 RESOURCES = {"mem_owned_mib": ("peak memory MiB", 1), "cpu_window_s": ("CPU s", 1), "disk_bytes": ("disk MiB", 1048576)}
 LOAD_COLUMN, MEMORY_COLUMN, CPU_COLUMN, DISK_COLUMN = "load s", "peak memory MiB", "CPU s", "disk MiB"
+# ArcadeDB's Graph Analytical View, built each time the `on` arm opens its store, apart from the clock of a query (row field -> column, divisor)
+VIEW_FIGURES = {"gav_build_s": ("view build s", 1), "gav_memory_bytes": ("view memory MiB", 1048576)}
+VIEW_COLUMNS = [column for column, _ in VIEW_FIGURES.values()]
 # the lanes whose load time is a cell of the timed pass: (workload of that cell, its metric)
 LOAD_CELL = {"text_search": ("bulk-load.aligned", "build_s"), "time_series": (time_series_cells.BULK, "ingest_s")}
 # the workload whose cells give a lane's memory and CPU figures; a lane not named here takes its first workload
@@ -238,7 +241,7 @@ def registered_cells(kit, *, sealed=False):
     """{cell id: cell} of a kit, for the engines of the roster; `sealed` for run 26.12.1, without the engines added after its kit."""
     _, cell_list, scales = KITS[kit]
     names = [name for name, _ in small_pass.ROSTER[lane_of(kit)]]
-    if kit in SNB_KITS:
+    if sealed and kit in SNB_KITS:  # the sealed BI had no off arm (SNB Interactive has none in any run: graph_cells)
         names = [name for name in names if not name.endswith("_nogav")]
     if sealed:
         names = [name for name in names if name not in small_pass.AFTER_SEAL]
@@ -453,7 +456,11 @@ def table_of(table_id, title, dataset, source, rows, column_order, conditions=()
         {c: "down" for c in columns if c.endswith((" p50 ms", " p99 ms")) and not c.startswith(("min ", "max "))}
     )
     directions.update(
-        {c: "down" for c in (LOAD_MEMORY["load"], MEMORY_COLUMN, CPU_COLUMN, DISK_COLUMN) if c in columns}
+        {
+            c: "down"
+            for c in (LOAD_MEMORY["load"], MEMORY_COLUMN, CPU_COLUMN, DISK_COLUMN, *VIEW_COLUMNS)
+            if c in columns
+        }
     )
     for column, direction in directions.items():
         if column in up:  # a quality score between 0 and 1: the ratio rule would mark nearly every database
@@ -1056,7 +1063,7 @@ def size_table(lane, slug, workloads, registered, found, loads, versions, source
     wanted = SOURCE_WORKLOAD.get(slug, workloads[0])
     wanted = wanted if wanted in workloads else workloads[0]
     load_cell = LOAD_CELL.get(lane)
-    rows = []
+    rows, views = [], []
     for name, label, deployment in engines_of(lane):
         if not keep(label):
             continue
@@ -1095,6 +1102,23 @@ def size_table(lane, slug, workloads, registered, found, loads, versions, source
         # load and disk are figures of the load, not of the query cell: they are ranked whatever the query cell ended as, unless the load itself failed
         e = size_entry(label, name, deployment, versions, label, cell, word, load, disk)
         rows.append(({**e, "not_ranked": failed_load}, None))
+        if lane == "graph":
+            views.append((e, cell, word))
+    columns, view_note = SIZE_COLUMNS, ""
+    if any((cell.get("resources") or {}).get(key) for _, cell, _ in views for key in VIEW_FIGURES):
+        for e, cell, word in views:
+            has_view = e["backend_key"].startswith("arcadedb") and not e["backend_key"].endswith("_nogav")
+            for key, (column, divisor) in VIEW_FIGURES.items():
+                value = (cell.get("resources") or {}).get(key)
+                if value and not word:
+                    e["metrics"][column] = median_stat({k: v / divisor if k != "n" else v for k, v in value.items()})
+                else:
+                    e["metrics"][column] = {"text": (word or "not recorded") if has_view else "no view"}
+        columns = [*SIZE_COLUMNS, *VIEW_COLUMNS]
+        view_note = (
+            " The view columns are ArcadeDB's Graph Analytical View: it is built each time the store is opened, before any query is timed, and the build "
+            "is not part of the load time."
+        )
     how = (
         "load time (index build included) is the bulk-load cell of the timed pass"
         if load_cell
@@ -1102,10 +1126,10 @@ def size_table(lane, slug, workloads, registered, found, loads, versions, source
     )
     note = (
         f"{_title(slug)}: peak memory (owned) and CPU seconds (timed parts) are each database's {workload_label(lane, wanted)} cell; "
-        f"{how}; disk is what that database's load left."
+        f"{how}; disk is what that database's load left.{view_note}"
     )
     table_id, title = table or (f"{slug}-size", f"{_title(slug)}: size and cost")
-    return page_build.keep_under(table_of(table_id, title, "medians", source, rows, SIZE_COLUMNS, runs=False), note)
+    return page_build.keep_under(table_of(table_id, title, "medians", source, rows, columns, runs=False), note)
 
 
 def failed_bulk_load(lane, name, registered, found):

@@ -194,6 +194,8 @@ def cell_list(backends, scale):
     bi = scale.startswith("snbbi_")
     for b in backends:
         if scale.startswith("snbiv1_"):  # the reads, and the updates in the class `bounded`
+            if b.endswith("_nogav"):  # SNB Interactive builds no view, so it has no second arm
+                continue
             for q in sd.IDS:
                 one = {"backend": b, "lane": LANE_OLTP, "scale": scale, "workload": q}
                 if q in sd.INS:

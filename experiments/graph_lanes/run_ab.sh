@@ -17,7 +17,7 @@ GL_DATA=${GL_DATA:?GL_DATA is the data root}
 GL_WORK=${GL_WORK:?GL_WORK is the study folder}
 GL_RUN=${GL_RUN:?GL_RUN is the run name, YY.MM}
 CPUS=${HUMEM_HOST_CPUS:-0-11}
-BACKENDS=${GL_BACKENDS:-arcadedb_embedded,arcadedb_server,arcadedb_server_native,arcadedb_embedded_nogav,arangodb,surrealdb_embedded,surrealdb_server,humemdb,humemdb_server,neo4j,ladybugdb}
+BACKENDS=${GL_BACKENDS:-arcadedb_embedded,arcadedb_server,arcadedb_server_native,arcadedb_embedded_nogav,arcadedb_server_nogav,arcadedb_server_native_nogav,arangodb,surrealdb_embedded,surrealdb_server,humemdb,humemdb_server,neo4j,ladybugdb}
 REAL=${GL_REAL:-sqlite}
 . "$HERE/../humemdb.env"  # HUMEMDB_VERSION
 # the SNB suites keep their own release (humemai/mmdbbench#1301): `inputs` and `smoke` generate the data of GL_SUITE, every other phase runs the suite its data root names

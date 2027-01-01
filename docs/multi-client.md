@@ -21,7 +21,7 @@ Start with every deployment in the [small study configuration](../research/studi
 | --- | --- | --- |
 | Tables | ArangoDB, both SurrealDB deployments, HumemDB, SQLite, PostgreSQL, DuckDB | Separate transactional and analytical tests |
 | Documents | Common group, SQLite, MongoDB, PostgreSQL | Separate transactional and analytical tests |
-| Graphs | Common group, Neo4j, LadybugDB | Separate interactive and analytical tests. Include embedded JVM ArcadeDB without its graph analytical view where the graph and LSQB schedules include that variant. |
+| Graphs | Common group, Neo4j, LadybugDB | Separate interactive and analytical tests. Run every ArcadeDB deployment with and without its graph analytical view in the graph, LSQB, and SNB BI reads. |
 | Vectors | Common group, SQLite vec1, Qdrant, pgvector | Search and update visibility |
 | Text search | Common group, SQLite FTS5, Elasticsearch | Search and update visibility |
 | Time series | Common group, SQLite, DuckDB, TimescaleDB | Queries and appends |
@@ -138,7 +138,7 @@ The timed runner (`experiments/mixed_pass.py --part clients`) runs the graph rea
 
 ### LSQB and SNB reads on the other graph databases
 
-`shared_pilot.py --graph --graph-suite lsqb`, `snb`, or `snb-bi` checks ArcadeDB (both embedded builds and both servers), ArangoDB, both SurrealDB deployments, and Neo4j with the driver and the database in [one container](#single-container-key-value-pilot). The embedded ArcadeDB arm without the graph analytical view runs LSQB only. Each client count gets a fresh store, loaded by the graph lane’s own loader on the generated stand-in (LSQB smoke, SNB micro) and checked by the lane’s record counts. Answers are compared with LSQB’s reference counts or the lane’s SQLite reference.
+`shared_pilot.py --graph --graph-suite lsqb`, `snb`, or `snb-bi` checks ArcadeDB (both embedded builds and both servers), ArangoDB, both SurrealDB deployments, and Neo4j with the driver and the database in [one container](#single-container-key-value-pilot). The four ArcadeDB deployments without the graph analytical view run LSQB and SNB BI, not SNB Interactive. Each client count gets a fresh store, loaded by the graph lane’s own loader on the generated stand-in (LSQB smoke, SNB micro) and checked by the lane’s record counts. Answers are compared with LSQB’s reference counts or the lane’s SQLite reference.
 
 Each binding is first sent once by one client. A query that fails there is listed in `single_client_failures`, the trial fails, and the concurrent part runs the remaining queries. Each client then runs every remaining binding, starting at a different one, and stops at its first failure. Every client reads all records before its requests, and again after them if every request succeeded. The pilot reads them again on a new connection and after reopening or restarting. No failed request is sent again, except for the embedded ArcadeDB `BI15` transaction described below.
 
@@ -153,7 +153,7 @@ The other databases take `python-arango==8.4.0`, `requests==2.34.2` (ArcadeDB se
 
 ## Concurrent workload coverage
 
-Each row counts deployments in one suite of the [roster](../experiments/small_pass.py), which is the sealed [small study](../research/studies/small-pass-20261227/config.env) and the HumemDB server. A database can appear in several rows. **Any concurrent path** means the harness can issue at least one operation in that suite from multiple clients. **Pilot** counts deployments with a repeatable, untimed correctness check in this repository. Neither column counts passed queries or qualified deployments.
+Each row counts deployments in one suite of the [roster](../experiments/small_pass.py), which is the sealed [small study](../research/studies/small-pass-20261227/config.env) the HumemDB server, and the other ArcadeDB arms without the graph analytical view. A database can appear in several rows. **Any concurrent path** means the harness can issue at least one operation in that suite from multiple clients. **Pilot** counts deployments with a repeatable, untimed correctness check in this repository. Neither column counts passed queries or qualified deployments.
 
 | Lane | Suite | Deployments | Any concurrent path | Pilot |
 | --- | --- | ---: | ---: | ---: |
@@ -165,14 +165,14 @@ Each row counts deployments in one suite of the [roster](../experiments/small_pa
 | `lifecycle` | steady state | 11 | 10 | 10 |
 | `ts` | time series | 12 | 12 | 11 |
 | `text` | search | 11 | 11 | 10 |
-| `graph` | OLTP | 12 | 12 | 11 |
-| `graph` | OLAP | 12 | 12 | 11 |
-| `graph_lsqb` | LSQB | 12 | 12 | 11 |
+| `graph` | OLTP | 15 | 15 | 14 |
+| `graph` | OLAP | 15 | 15 | 14 |
+| `graph_lsqb` | LSQB | 15 | 15 | 14 |
 | `graph_snb` | SNB interactive | 11 | 11 | 10 |
-| `graph_snb_bi` | SNB BI | 11 | 11 | 10 |
+| `graph_snb_bi` | SNB BI | 15 | 15 | 14 |
 | `cross_model` | linked | 11 | 11 | 10 |
 | `vector` | vector | 12 | 12 | 11 |
-| Total | | 166 | 165 | 151 |
+| Total | | 179 | 178 | 164 |
 
 The table analytics row counts the [stand-in and SF1 checks](#concurrent-table-analytics) for SQLite, PostgreSQL, HumemDB embedded, and DuckDB, and the [stand-in checks](#native-table-requests) for ArangoDB and both SurrealDB deployments. `humemdb_server` has no pilot. Its lane's own cells run it with 1, 2, and 4 clients, except in the lifecycle lane, which has no cells with a client count. The separate HumemDB HTTP checks and the PostgreSQL key-value pilot do not use the lane's server class and are not counted.
 
@@ -250,7 +250,7 @@ The vector check builds an L2 index over 128 synthetic vectors. Each client issu
 
 #### ArcadeDB and ArangoDB graph reads
 
-The four ArcadeDB deployments, embedded JVM ArcadeDB without its graph analytical view, and ArangoDB run the same G01 through G09 cells with the same client streams, in the [single-container setup](#single-container-key-value-pilot). The lane’s own loader and indexes build each store. As in the [LSQB and SNB checks](#lsqb-and-snb-reads-on-the-other-graph-databases), each query is first sent once by one client, and the records are read before the requests, after them, and after a reopen or restart.
+The four ArcadeDB deployments, each with and without its graph analytical view, and ArangoDB run the same G01 through G09 cells with the same client streams, in the [single-container setup](#single-container-key-value-pilot). The lane’s own loader and indexes build each store. As in the [LSQB and SNB checks](#lsqb-and-snb-reads-on-the-other-graph-databases), each query is first sent once by one client, and the records are read before the requests, after them, and after a reopen or restart.
 
 ```sh
 MMDB_CELL_CORES=2 uv run --no-project --python 3.13 --managed-python --with sqlean.py==3.55.0 --with numpy==2.6.0 --with arcadedb-jvm==26.12.1.post1 python -I experiments/shared_pilot.py arcadedb_embedded --graph

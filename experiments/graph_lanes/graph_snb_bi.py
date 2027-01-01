@@ -1196,12 +1196,10 @@ ENGINES = {}
 
 def register(mixin, classes):
     for c in classes:
-        if not c.name.endswith("_nogav"):
-            ENGINES[c.name] = type(
-                f"SnbBi_{c.name}",
-                humem.suite_bases(mixin, c),
-                {"FORMS": {q: [mixin.form(q)] for q in IDS}, "REWRITE_FORMS": ()},
-            )
+        attrs = {"FORMS": {q: [mixin.form(q)] for q in IDS}, "REWRITE_FORMS": ()}
+        if c.name.endswith("_nogav"):
+            attrs["ARM"] = c.ARM  # `off`: the methods in front say `on`, and must not build the view of this arm
+        ENGINES[c.name] = type(f"SnbBi_{c.name}", humem.suite_bases(mixin, c), attrs)
 
 
 for m_, c_ in _MIXINS:

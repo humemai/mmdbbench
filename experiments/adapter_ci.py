@@ -246,6 +246,8 @@ VECTOR_DATASETS = {
 # files that every lane shares: the table lanes' harness (the engine base classes, the driver, the oracle helpers) and this file
 SHARED = [
     "experiments/table_lanes/table_*.py",
+    "experiments/table_lanes/mongo_server.py",
+    "experiments/one_container.py",
     "experiments/bounded_class.py",
     "experiments/sync_trace.py",
     "experiments/adapter_ci.py",

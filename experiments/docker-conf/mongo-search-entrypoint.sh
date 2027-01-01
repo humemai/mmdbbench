@@ -26,7 +26,8 @@ RS=${MONGO_BENCH_REPLSET:-rs0}
 mkdir -p "$STATE/data"
 # A state folder in the test's store (humemai/mmdbbench#1112): the config names it, and the two files of an earlier start (mode 400) go first.
 if [ "$STATE" != /mongot-state ]; then
-    sed "s#/mongot-state#$STATE#g" "$CONFIG" > /tmp/mongot.yml
+    config=$(<"$CONFIG")
+    printf '%s\n' "${config//\/mongot-state/"$STATE"}" > /tmp/mongot.yml  # the quotes keep `&` literal
     CONFIG=/tmp/mongot.yml
 fi
 rm -f "$STATE/keyfile" "$STATE/passwordFile"
@@ -48,6 +49,15 @@ mongod --replSet "$RS" --bind_ip_all --keyFile "$STATE/keyfile" \
        --setParameter useGrpcForSearch=true \
        "$@" &
 MONGOD_PID=$!
+MONGOT_PID=
+# However this script ends, both processes end before it does: the next server takes the same port.
+_end_both() {
+    for pid in $MONGOT_PID $MONGOD_PID; do  # search first: it syncs from mongod
+        kill -TERM "$pid" 2>/dev/null || true
+        wait "$pid" 2>/dev/null || true
+    done
+}
+trap _end_both EXIT
 
 mongosh_try() {  # mongosh with the localhost exception, before any user exists
     mongosh --quiet --host 127.0.0.1 --port 27017 --eval "$1" 2>&1
@@ -118,12 +128,5 @@ echo "DBBENCH mongod+mongot ready"
 # docker killed them when its grace ran out. Forward it, search first (it syncs
 # from mongod), so both shut down cleanly; the restart lane (l6_restart.py)
 # times exactly that shutdown, and every other lane never stops the server.
-_stop() {
-    kill -TERM "$MONGOT_PID" 2>/dev/null || true
-    wait "$MONGOT_PID" 2>/dev/null || true
-    kill -TERM "$MONGOD_PID" 2>/dev/null || true
-    wait "$MONGOD_PID" 2>/dev/null || true
-    exit 0
-}
-trap _stop TERM INT
+trap 'exit 0' TERM INT  # the exit ends both (`_end_both`)
 wait -n "$MONGOD_PID" "$MONGOT_PID"

@@ -2,6 +2,7 @@
 
 import argparse
 import csv
+import glob
 import importlib
 import json
 import os
@@ -618,8 +619,12 @@ def test_the_sync_check_of_a_served_engine_needs_no_container(monkeypatch):
 
 
 @pytest.mark.parametrize("cli", one_container.MONGO_CLIS)
-def test_every_lane_that_runs_mongodb_runs_it_in_the_one_container(cli):
-    module = importlib.import_module(one_container.MONGO_CLIS[cli])
+def test_every_lane_that_runs_mongodb_runs_it_in_the_one_container(cli, monkeypatch):
+    registry = one_container.MONGO_CLIS[cli]
+    (found,) = glob.glob(os.path.join(HERE, "*", registry + ".py"))
+    monkeypatch.syspath_prepend(os.path.join(HERE, "table_lanes"))
+    monkeypatch.syspath_prepend(os.path.dirname(found))
+    module = importlib.import_module(registry)
     names = [n for n in one_container.MONGO_BACKENDS if getattr(module.ENGINES.get(n), "IMAGE", None)]
     assert names
     for name in names:

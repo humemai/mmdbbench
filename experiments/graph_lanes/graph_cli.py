@@ -630,7 +630,9 @@ def _release_killed(a):
     names = read_json(rpath)
     run = names.get("run_vol")  # a folder, for a server in the test's container: `close` removes it
     if run and os.path.isabs(run) and not os.path.realpath(run).startswith(os.path.realpath(p(a.work, "run")) + os.sep):
-        raise RuntimeError(f"{a.backend}: the record {rpath} names a run folder outside this work folder ({run}): nothing was removed")
+        raise RuntimeError(
+            f"{a.backend}: the record {rpath} names a run folder outside this work folder ({run}): nothing was removed"
+        )
     eng = make_engine(a.backend, a)
     for k, v in names.items():
         setattr(eng, k, v)

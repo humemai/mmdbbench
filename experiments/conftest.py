@@ -79,6 +79,7 @@ def pytest_collection_modifyitems(items):
         "test_changed_edge_fails_even_with_same_count",
         "test_missing_positive_answer_fails",
         "test_bi_unexpected_refusal_fails",
+        "test_updates_with_clients_fill_the_window_where_they_make_a_node",
     }
     for item in items:
         params = getattr(item, "callspec", None)

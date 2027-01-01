@@ -38,7 +38,7 @@ HARNESS = "time_series_lane/1"
 LANE_QUERY, LANE_INGEST = "time_series_query", "time_series_load"
 LANE_WRITE = "time_series_write"
 APPEND = "append"
-APPEND_BUDGET_S = 120  # of timed work; the number of steps is at most the profile's `append_steps`, 1,000 at every size
+APPEND_BUDGET_S = 60  # of timed work; the number of steps is at most the profile's `append_steps`, 1,000 at every size
 # the engines of the pass (config.env TS_BACKENDS): the ones whose class has a write form; no other engine is scheduled for the cell
 APPEND_ENGINES = (
     "arcadedb_embedded",

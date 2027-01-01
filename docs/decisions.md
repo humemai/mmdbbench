@@ -193,6 +193,8 @@ One LanceDB growth cell (`bounded`) held the mini for 11.8 h of the lifecycle pa
 
 Every lifecycle cell, a growth life or a kill life, now has a time budget of 2 h, counted from the start of the cell's body (`CELL_BUDGET_S` in `lifecycle_cells.py`; the variable `LIFECYCLE_CELL_BUDGET_S` changes it for a kit or a test). The check runs between two operations, so an operation in flight is never cut (it has its own bound, `OP_TIMEOUT_S`). A cell past the budget ends with outcome `not finished`, a valid row with no metrics, the text `not finished within 2 h: reached step S of 10, operation N of M` (a kill life says the operation and the kills made), and, for a growth life, the steps it completed. It is a result for the lane, a time bound like `over cap`, never a failure of the harness and never a blank. Its peak memory is still read for the calibration, as a lower bound.
 
+*Note of 2027-01-01: the budget in the code is 3,300 s, inside the 3,600 s limit of a whole cell, not 2 h.*
+
 The budget decides nothing about the engine's adapter. Whether the LanceDB adapter follows LanceDB's guidance for many small writes, and a courtesy message to its maintainers before any figure is published, stay with #740.
 
 ## Every cell has a CPU quota equal to its cores (2026-12-17)
@@ -237,7 +239,7 @@ That is 4 multi-model databases and 9 references: PostgreSQL (with pgvector and 
 
 ## Key-value tests have a time limit (2026-12-18)
 
-Every key-value test used to run its 1,000,000 operations however slow the database was: DuckDB did about 115 operations per second in workload A with one client, so that one test took 2.7 hours. From the next timed pass, a timed run ends after 120 s of the timed phase or when its 1,000,000 operations are done, whichever comes first, and the warm-up after 20 s or its operations. One deadline is shared by all clients, and the row reports the throughput and latency of the operations that were completed, the operations completed per client and in total, and whether the limit or the operation count ended the run. A row with fewer than 1,000 completed operations has no p99. The state check after the run counts only the operations that were acknowledged. The rule is registered in `experiments/key_value_lane/PREREG-key-value-lane.md` (amendment of 2026-12-18) before any timed run of the pass, and it is [#788](https://github.com/humemai/mmdbbench/issues/788). The published 26.12 rows ran every operation and keep their figures.
+Every key-value test used to run its 1,000,000 operations however slow the database was: DuckDB did about 115 operations per second in workload A with one client, so that one test took 2.7 hours. From the next timed pass, a timed run ends after 120 s of the timed phase or when its 1,000,000 operations are done, whichever comes first, and the warm-up after 20 s or its operations (60 s and 10 s since 2026-12-31). One deadline is shared by all clients, and the row reports the throughput and latency of the operations that were completed, the operations completed per client and in total, and whether the limit or the operation count ended the run. A row with fewer than 1,000 completed operations has no p99. The state check after the run counts only the operations that were acknowledged. The rule is registered in `experiments/key_value_lane/PREREG-key-value-lane.md` (amendment of 2026-12-18) before any timed run of the pass, and it is [#788](https://github.com/humemai/mmdbbench/issues/788). The published 26.12 rows ran every operation and keep their figures.
 
 ## The timed key-value design is workloads A, C and E at 1 and 8 clients (2026-12-18)
 
@@ -301,6 +303,8 @@ In the untimed table check the SurrealDB server (4.1.0) refused Q3 and Q5 with "
 - The scripts of the earlier campaign at the top of `experiments/` set neither variable.
 - The lifecycle lane's kill cells started their in-process worker without the cell's memory cap (found in review), so the embedded ArcadeDB ran there without its heap of 75 percent of the cap too. Every start and restart of the worker now gets it. No timed row exists.
 - The queries of the server that were refused or passed the time limit are checked again before anything is timed. No timed row exists.
+
+*Note of 2027-01-01: the ArcadeDB heap of 75 percent named above no longer holds for new runs. It is half the budget, capped at 26 GiB ([JVM heap policy](methodology.md#jvm-heap-policy-for-new-runs)).*
 
 ## Every listed database answers every query of its models, and a flaw is reported to its project (2026-12-20)
 
@@ -658,7 +662,7 @@ The separate quotas in the earlier [thread audit](#two-cores-of-cpu-time-per-wor
 
 For [#1065](https://github.com/humemai/mmdbbench/issues/1065). Each trial with 1, 2, or 4 clients has a warm-up of at least 10 s (and at least one pass over each client's operations), then 60 s of measurement, and is run three times. The 60 s are one window for all clients: a read that has not started when they end is not started. This is the same for every database and every test but the key-value test (below). Every test, the key-value test included, has the same total CPU and memory at every client count. It replaces the 10 s window and the 8 clients of the earlier table, document, and text search registrations, the 1 and 8 clients of the key-value test, and the 1, 4, and 16 clients of the transaction test. The code still measures the old way until the change for #1065 is merged, and no multi-client figure is timed for publication before that.
 
-**The one exception: the key-value test.** It runs with 1, 2, and 4 clients on its own fixed request trace: the warm-up is 10% as many operations as the timed part and ends after at most 20 s, and the timed part ends when its operations are done or after 120 s, whichever comes first. It replays a fixed list and checks the database against that list, so its length is a number of operations. That is how [YCSB](https://github.com/brianfrankcooper/YCSB/blob/master/core/src/main/java/site/ycsb/Client.java) usually runs: by its `operationcount` property, with the time limit `maxexecutiontime` off unless it is set.
+**The one exception: the key-value test.** It runs with 1, 2, and 4 clients on its own fixed request trace: the warm-up is 10% as many operations as the timed part and ends after at most 10 s, and the timed part ends when its operations are done or after 60 s, whichever comes first: the warm-up and window of the other tests (changed 2026-12-31 from 20 s and 120 s, which had no source outside this benchmark). It replays a fixed list and checks the database against that list, so its length is a number of operations. That is how [YCSB](https://github.com/brianfrankcooper/YCSB/blob/master/core/src/main/java/site/ycsb/Client.java) usually runs: by its `operationcount` property, with the time limit `maxexecutiontime` off unless it is set.
 
 There is no common standard for the lengths of the other tests. We follow one peer-reviewed precedent for a comparison of databases, Gaffney et al., [SQLite: Past, Present, and Future](https://www.vldb.org/pvldb/vol15/p3535-gaffney.pdf) (PVLDB 15, 2022), which compares SQLite with DuckDB: "Each experimental trial consists of a 10 second warmup period followed by a 60 second evaluation period." It also reports the mean of three trials. The [sample configurations of BenchBase](https://github.com/cmu-db/benchbase/blob/main/config/postgres/sample_tpcc_config.xml) use 60 s too. Others differ, and a reader should know it:
 
@@ -681,3 +685,20 @@ The rules of the single-client kit limited its timed part to 48 hours on the hos
 ## Tests with a client count: two cores each, four at once (2027-01-01)
 
 For [#1065](https://github.com/humemai/mmdbbench/issues/1065). A test with 1, 2, or 4 clients runs like a single-client test: two physical cores of CPU time, four tests at once on the eight performance cores of the benchmark host, at both sizes. The database server and all clients of the test share those two cores ([#1112](https://github.com/humemai/mmdbbench/issues/1112)). This replaces three cores for the clients and three for a server, one test at a time. A served database whose server still has a container of its own would get the two cores twice, so the harness refuses to plan or time its tests with a client count until it has moved. [How databases handle concurrent clients](multi-client.md#independent-tests-on-ex63) says what a large test that does not fit gets. Because four such tests now run beside each other, every lane queues one A/A copy for each client count, chosen like the copy of the one-client tests (the shortest test with that count). No multi-client figure had been timed for publication.
+
+## Numbers for the comparison with 1, 2, and 4 clients (2027-01-01)
+
+Changed, before any timed run that uses them:
+
+- A write that the database reports as a conflict, with nothing committed, is sent again at most 200 times everywhere; in TPC-C that holds for any of its transactions, the two read-only ones included. TPC-C used 50 attempts, the key-value clients 100, and the SurrealDB loads 8. The wait between the retries of a SurrealDB load still grows by 0.5 s per retry, now up to 3.5 s.
+- The timed part of the time series append ends after 60 s (was 120 s) or 1,000 steps.
+- The graph tests no longer have budgets for their phases (600 s and 1,800 s for point and write cells, 1,200 s and 1,500 s for SNB BI). Only the limit of a whole test ends them, 1 hour small and 4 hours large, as `over cap`.
+
+Kept, with the reason:
+
+| Number | Reason |
+|---|---|
+| An analytical query is timed 3 times after 1 cold run | These queries are slow, and each test also has 3 separate runs. A query whose cold run takes more than 60 s is timed once. |
+| A small test may use up to 24 GiB | Nobody recorded a reason when it was set. It stays because the EX63 has 62 GB, so two of the heaviest tests still run side by side, and most tests use about 2 GiB. |
+| A timed run books 1.2 times its measured peak | Our own margin. A run that ends for memory below the full limit is run again at the full limit, and that run does not count as one of the test's invalid runs. |
+| 1, 2, and 4 clients | Doubling, up to twice the 2 cores of a test. |

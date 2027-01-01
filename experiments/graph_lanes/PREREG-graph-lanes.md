@@ -234,3 +234,7 @@ For new runs, [#1104](https://github.com/humemai/mmdbbench/issues/1104) supersed
 For new measurements, the [JVM heap policy](../../docs/methodology.md#jvm-heap-policy-for-new-runs) sets `-Xmx` to half the nominal per-cell budget rounded down to whole MiB, capped at 26 GiB. ArcadeDB uses this ceiling in embedded and served deployments, including the native builds for parity. Neo4j uses the same ceiling and retains its page cache policy. The harness leaves `-Xms` unset. Earlier measurements retain their original settings. All other protocol settings stay in force.
 
 For fresh runs, apply the [updated package pins](../COMPARATORS.md#fresh-comparison). Earlier registrations keep their original versions.
+
+## Amendment of 2027-01-01: no phase budgets, and one retry limit (before any timed run that uses it)
+
+The budgets of the phases are removed: 600 s of warm-up and 1,800 s of timed work in the point and write cells, and 1,200 s cold and 1,500 s timed in the SNB BI cells. Every cell runs all its bindings, operations, and repetitions, and only the limit of the whole cell ends a slow one (3,600 s small, 14,400 s large), as `over cap`. The row no longer has `budget_reached`. In the SurrealDB load, a write that the database reports as a conflict, with nothing committed, is sent again at most 200 times (before: 7); the wait grows by 0.5 s per retry up to 3.5 s. See [decisions](../../docs/decisions.md#numbers-for-the-comparison-with-1-2-and-4-clients-2027-01-01).

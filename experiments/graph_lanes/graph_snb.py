@@ -1482,7 +1482,7 @@ def replay(eng, root, is_syntax_error, skip=(), track=None, log=lambda *a: None)
     return forms
 
 
-def run_update(eng, cell, params, row, cap_s, budget_s, clock=time.perf_counter):
+def run_update(eng, cell, params, row, cap_s, clock=time.perf_counter):
     """A timed INS cell: every update of the data root in order on a writable copy (an update may name what an earlier one made), the cell's own ones timed.
 
     The meter's window opens at the first timed update; the other updates between two timed ones fall inside it."""
@@ -1507,8 +1507,6 @@ def run_update(eng, cell, params, row, cap_s, budget_s, clock=time.perf_counter)
         if o["q"] == q:
             times.append(dt * 1000)
             spent += dt
-            if spent >= budget_s:
-                break
     memory_peak.window_mark("end", len(times))
     want = manifest_counts(params["ops_root"])
     for k, v in extra.items():
@@ -1523,8 +1521,6 @@ def run_update(eng, cell, params, row, cap_s, budget_s, clock=time.perf_counter)
             "bindings": len(times),
             "warm_ops": 0,
             "bindings_available": available,
-            "budget_reached": len(times) < available,
-            "w_reduced": len(times) < available,
             "cold_ms": None if replayed_first else times[0],
             "median_ms": median,
             **client_runner.tail_fields(ordered),

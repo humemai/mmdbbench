@@ -191,3 +191,7 @@ For new runs, [#1104](https://github.com/humemai/mmdbbench/issues/1104) supersed
 ## Amendment of 2027-01-01: two cores for a test with a client count (Refs #1065; added before any timed run for publication)
 
 A test with 1, 2, or 4 clients has two physical cores of CPU time, and the database server and all of the test's clients share them. Four tests run at once on the eight performance cores of the benchmark host. This replaces every earlier statement of this registration about the cores of a test with a client count, or about how many run at once. A database whose server still has a container of its own is not planned or timed with a client count until it has moved into one container (#1112). For each client count the lane queues one A/A copy, of its shortest test with that count, permuted with the others. The workloads, the client counts, and the windows do not change.
+
+## Amendment of 2027-01-01 for new runs: one retry limit
+
+In a TPC-C transaction (the two read-only ones included) and in the SurrealDB load, a conflict that the database reports with nothing committed is sent again at most 200 times (before: 50 attempts for TPC-C and 8 for the load). The wait of the load grows by 0.5 s per retry up to 3.5 s. Earlier measurements retain their original settings.

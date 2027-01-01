@@ -99,7 +99,7 @@ def _run(loaded, tmp_path, q, engine=ge.GraphSQLite, durability=bc.BOUNDED):
     eng.open(store, str(tmp_path / "run"), True)
     try:
         cell = {"workload": q, "durability_class": durability}
-        return writes.run_write(eng, cell, params, golden, {}, 60, 600, 600)
+        return writes.run_write(eng, cell, params, golden, {}, 60)
     finally:
         eng.close()
 

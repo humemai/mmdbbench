@@ -40,6 +40,7 @@ for p_ in (HERE, DOC, TL, os.path.dirname(HERE)):
     if p_ not in sys.path:
         sys.path.insert(0, p_)
 
+import client_runner  # noqa: E402
 import memory_peak  # noqa: E402
 import bounded_class as bc  # noqa: E402
 
@@ -180,15 +181,15 @@ class SurrealGraphMixin:
         return "Parse error" in t or "Invalid function/constant path" in t or "parse error" in t
 
     def _retry(self, text, vars=None):
-        for attempt in range(1, 9):
+        for attempt in range(1, client_runner.MAX_RETRIES + 2):
             try:
                 return self._raw(text, vars)
             except Exception as e:  # noqa: BLE001
                 t = str(e).lower()
-                if not ("transaction conflict" in t and "try again" in t) or attempt == 8:
+                if not ("transaction conflict" in t and "try again" in t) or attempt == client_runner.MAX_RETRIES + 1:
                     raise
                 self.load_conflict_retries += 1
-                time.sleep(0.5 * attempt)
+                time.sleep(0.5 * min(attempt, 7))
 
     # -- load
     def index_plan(self):

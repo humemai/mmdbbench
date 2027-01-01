@@ -295,3 +295,11 @@ The Redis server runs in one container with the harness, with one budget: a chil
 ## Amendment of 2027-01-01: two cores for a test with a client count (Refs #1065; added before any timed run for publication)
 
 A test with 1, 2, or 4 clients has two physical cores of CPU time, and the database server and all of the test's clients share them. Four tests run at once on the eight performance cores of the benchmark host. This replaces every earlier statement of this registration about the cores of a test with a client count, or about how many run at once. A database whose server still has a container of its own is not planned or timed with a client count until it has moved into one container (#1112). For each client count the lane queues one A/A copy, of its shortest test with that count, permuted with the others. The workloads, the client counts, and the windows do not change.
+
+## Amendment of 2026-12-31: a timed run ends after 60 s (before any timed run that uses it)
+
+A timed run ends after 60 s of the timed phase (before: 120 s) or when its operations are done, whichever comes first, and the warm-up ends after 10 s (before: 20 s) or when its operations are done. These are the window and warm-up of the other tests (`docs/decisions.md`, "How a multi-client trial is timed"). The operation counts, the check of the store against the operations that completed, and the rule that a row says which of the two ended a run do not change. The 120 s and 20 s had no source outside this benchmark.
+
+## Amendment of 2027-01-01: one retry limit (before any timed run that uses it)
+
+In every client of this lane, a write that the database reports as a conflict, with nothing committed, is sent again at most 200 times (before: 100 attempts inside the DuckDB, SurrealDB, and ArcadeDB clients).

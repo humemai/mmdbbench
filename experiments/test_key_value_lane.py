@@ -1405,6 +1405,7 @@ def test_every_engine_of_the_kit_is_registered_with_its_settings():
         "sqlite",
         "redis",
         "humemdb",
+        "humemdb_server",
         "arcadedb",
         "arcadedb_jvm",
         "arcadedb_server",

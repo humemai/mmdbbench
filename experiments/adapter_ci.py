@@ -258,6 +258,7 @@ SHARED = [
     "experiments/arcadedb_embedded.py",
     "experiments/arcadedb_server.py",
     "experiments/table_lanes/arcadedb_process.py",
+    "experiments/table_lanes/humemdb_server.py",
     "experiments/arcadedb_image.py",
     "experiments/Dockerfile.arcadedb",
     "experiments/vendor_memory.py",

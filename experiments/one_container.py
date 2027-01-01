@@ -46,6 +46,8 @@ ELASTIC_CLIS = {
 }  # each has its own image override
 LIFECYCLE_CLI = "lifecycle_cli.py"  # its own engine registry (`lifecycle_engines`): a class with `child` starts its server in the test's container
 REDIS_CLIS = {"key_value_cli.py": "key_value_engines", "time_series_cli.py": "time_series_engines"}
+# The lane CLIs that run the HumemDB server setup (`humemdb_server`).
+HUMEMDB_SERVER_CLIS = ("document_cli.py", "key_value_cli.py")
 POSTGRES_CLIS = ("table_cli.py", "document_cli.py", "time_series_cli.py", "text_search_cli.py")
 
 
@@ -96,6 +98,8 @@ def image_for(cli, backend):
     if backend in MONGO_BACKENDS + NEO4J_BACKENDS + SURREAL_BACKENDS and os.path.basename(cli or "") in MONGO_CLIS:
         engines = importlib.import_module(MONGO_CLIS[os.path.basename(cli)])
         return getattr(engines.ENGINES.get(backend), "IMAGE", None)  # a stub, and a name the lane has not, has none
+    if backend == "humemdb_server" and os.path.basename(cli or "") in HUMEMDB_SERVER_CLIS:
+        return importlib.import_module("humemdb_server").IMAGE
     if backend == "postgresql" and os.path.basename(cli or "") in POSTGRES_CLIS:
         import table_engines
 

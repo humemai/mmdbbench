@@ -20,6 +20,7 @@ CPUS=${HUMEM_HOST_CPUS:-0-11}
 BACKENDS=${GL_BACKENDS:-arcadedb_embedded,arcadedb_server,arcadedb_server_native,arcadedb_embedded_nogav,arangodb,surrealdb_embedded,surrealdb_server,humemdb,neo4j,ladybugdb}
 REAL=${GL_REAL:-sqlite}
 . "$HERE/../humemdb.env"  # HUMEMDB_VERSION
+case "${GL_SUITE:-lanes}" in snb | snb_bi) HUMEMDB_VERSION=$HUMEMDB_SNB_VERSION ;; esac  # humemai/mmdbbench#1301
 cli() { uv run --no-project --with "humemdb==$HUMEMDB_VERSION" --with duckdb==2.0.1 --with sqlean.py==3.55.0 --with python-arango==8.4.0 --with ladybug==0.24.1 --with neo4j==6.4.1 --with 'psycopg[binary]==3.3.11' --with pymongo==4.20.3 --with requests==2.34.2 --with 'surrealdb[embedded]==3.0.0' --with arcadedb-jvm==26.12.1.post1 --with numpy==2.6.0 python -I "$CLI" "$@"; }
 COMMON=(--data-root "$GL_DATA" --work "$GL_WORK" --mem-gb "${GL_MEM_GB:-24}" --cpus "$CPUS" --profile "${GL_PROFILE:-small}")
 STUDY=(--backends "$BACKENDS" --solo-cpus "$CPUS" ${QUEUE_BUDGET_GB:+--budget-gb "$QUEUE_BUDGET_GB"} ${QUEUE_MARGIN_MB:+--margin-mb "$QUEUE_MARGIN_MB"} --run-name "$GL_RUN")

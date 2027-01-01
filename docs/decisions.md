@@ -703,6 +703,10 @@ Kept, with the reason:
 | A timed run books 1.2 times its measured peak | Our own margin. The 1, 2, and 4 client counts of one test are all booked with the largest peak among them. A run that ends for memory below the full limit is run again at the full limit, and that run does not count as one of the test's invalid runs. |
 | 1, 2, and 4 clients | Doubling, up to twice the 2 cores of a test. |
 
+## HumemDB 0.12.0 (2027-01-01)
+
+The [active harness](../experiments/humemdb.env) uses HumemDB 0.12.0, embedded and server ([#1301](https://github.com/humemai/mmdbbench/issues/1301)). One exception: the LDBC SNB Interactive and BI graph suites stay on 0.11.0. Their schema gives a node two labels (`Post` and `Comment` are also `Message`) and one relationship type several pairs of labels. In 0.11.0 `CREATE PROPERTY GRAPH` declared that over the tables. 0.12.0 removed the statement, and its two other mappings (`CREATE NODE TABLE` and `CREATE REL TABLE`, or inference from keys) give a table one label and a type one pair, so Python and the server cannot declare the schema. Rows of those suites name 0.11.0.
+
 ## HumemDB 0.11.0 (2027-01-01)
 
 The [active harness](../experiments/humemdb.env) uses HumemDB 0.11.0 for all lanes ([#1102](https://github.com/humemai/mmdbbench/issues/1102)): every database runs its latest release. SQLite stays at 3.55.0. Vector indexes keep 8 bits per dimension, the default, which the adapters now set explicitly; the 1, 2, and 4 bit codes are experimental and are not measured. The registered study keeps 0.8.1. Before timing, rebuild the stores and repeat qualification and calibration.

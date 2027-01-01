@@ -117,7 +117,8 @@ def test_every_typed_humemdb_version_is_the_pin():
     bad = []
     for path in files:
         for spec in re.findall(r"humemdb==[0-9][0-9A-Za-z.]*[0-9A-Za-z]", open(path, encoding="utf-8").read()):
-            if spec != humemdb_pin.REQUIREMENT:
+            snb = path.endswith("test-experiments.yml") and spec == humemdb_pin.SNB_REQUIREMENT  # its SNB step (#1301)
+            if spec != humemdb_pin.REQUIREMENT and not snb:
                 bad.append(f"{os.path.relpath(path, root)}: {spec}")
     assert not bad, "\n".join(bad)
 

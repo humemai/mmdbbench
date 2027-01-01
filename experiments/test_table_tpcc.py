@@ -111,7 +111,8 @@ def test_a_cell_runs_the_mix_and_the_conditions_hold(loaded, clients):
     eng = _open(loaded, f"cell-{clients}")
     try:
         cell = {"workload": tpcc.workload_of(clients)}
-        row = tpcc.run_cell(eng, cell, {}, transactions=200, warm=20, pilot=True)  # the fixed stream, each run once
+        # the fixed stream, each run once; a refused write is sent again as in the lane (DuckDB refuses the writes that conflict)
+        row = tpcc.run_cell(eng, cell, {}, transactions=200, warm=20, pilot=True, lane_retries=True)
         row.update(tpcc.verdict(eng, row.pop("pending_check")))
     finally:
         eng.close()
@@ -220,7 +221,11 @@ def test_a_wrong_answer_in_a_client_makes_the_row_wrong(loaded, clients, monkeyp
     name, work, store = loaded
     if name == "surrealdb_embedded":
         pytest.skip("its transaction is one script, with no read in the client")
-    monkeypatch.setattr(tpcc, "run_cell", functools.partial(tpcc.run_cell, transactions=200, warm=20))
+    # the fixed stream once through, however long it takes: it holds the Delivery that reads the deleted orders, which a slow engine on a loaded machine
+    # does not reach in a timed window; a refused write is sent again as in the lane
+    monkeypatch.setattr(
+        tpcc, "run_cell", functools.partial(tpcc.run_cell, transactions=200, warm=20, pilot=True, lane_retries=True)
+    )
     cell = {
         "backend": name,
         "lane": "table_oltp",

@@ -1001,3 +1001,10 @@ def test_timescaledb_runs_in_the_one_container_and_its_tuning_is_told_the_contai
     )
     cls(mem_gb=2)._launch("d", None, ("-c", "x=1"))
     assert started == [("-c", "timescaledb.telemetry_level=off", "-c", "x=1")]
+
+
+def test_the_lifecycle_lane_runs_qdrant_in_the_one_container(monkeypatch):
+    monkeypatch.syspath_prepend(os.path.join(os.path.dirname(one_container.__file__), "lifecycle_lane"))
+    import lifecycle_engines
+
+    assert one_container.image_for("/x/lifecycle_cli.py", "qdrant") == lifecycle_engines.QDRANT_IMAGE

@@ -165,6 +165,7 @@ LANES = {
     # the lifecycle lane runs its own `smoke` command (every cell once per engine and class on the tiny `smoke` stand-in schedules, no timing is judged); a served engine is killed by
     # `docker kill --signal KILL` of its container and started again, and the recovery is checked against the oracle
     "lifecycle": {
+        "paths": ["experiments/table_lanes/qdrant_server.py"],
         "dir": "lifecycle_lane",
         "cli": "lifecycle_cli.py",
         "registry": "lifecycle_engines",
@@ -270,7 +271,8 @@ SHARED = [
 
 
 def lane_paths(lane):
-    return [f"experiments/{LANES[lane]['dir']}/*", f"experiments/test_{LANES[lane]['dir']}*.py"]
+    own = [f"experiments/{LANES[lane]['dir']}/*", f"experiments/test_{LANES[lane]['dir']}*.py"]
+    return own + LANES[lane].get("paths", [])  # files of another folder that this lane alone runs
 
 
 def registry(lane):

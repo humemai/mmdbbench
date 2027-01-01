@@ -791,6 +791,8 @@ def child_state(path):
     except OSError:
         gone = True
     with open(log, "rb") as fh:
+        # a wait for a server asks this again and again inside the measured recovery: read the end only
+        fh.seek(max(0, os.fstat(fh.fileno()).st_size - 65536))
         tail = fh.read().decode(errors="replace").strip().splitlines()[-30:]
     return (f"{pid} {'Exited' if gone else 'Up'}; " + " | ".join(tail))[:2600]
 
@@ -2874,7 +2876,7 @@ QDRANT_DOCS = "https://qdrant.tech/documentation/"
 
 
 class QdrantLife(ServedLife):
-    """Qdrant v1.21.0 in a container (the digest of COMPARATORS.md) on the bind-mounted `/qdrant/storage`, `qdrant-client` 1.21.0 over REST on 6333. A record is one point of the collection `cases`
+    """Qdrant v1.21.0 (the digest of COMPARATORS.md), a child of the harness in the test's one container, on the data directory, `qdrant-client` 1.21.0 over REST on 6333. A record is one point of the collection `cases`
     (the vector of the lane, the four attributes and the version as payload, the id as the point id) with a payload index on each secondary attribute (`court_type`, `court_full_name`, `date_filed`).
     Every write is `wait=true`: the call returns when the operation is in the write-ahead log and applied. There is no relaxed setting (6.6: about one sync per upsert, flagged `stricter than the class`),
     so the class has the one setting of `bounded` and `strict` alike, set when the collections are created and read back from `GET /collections/c`: `wal_config.wal_capacity_mb`,
@@ -2905,21 +2907,17 @@ class QdrantLife(ServedLife):
     cl = None
 
     @classmethod
-    def container(cls, durability, mem_gb):
+    def child(cls, durability, mem_gb):
+        """The server of the lanes (`qdrant_server`). The class has one setting (`CLASS_SETTINGS`), set when the collections are created."""
         require_class(durability)
-        return {
-            "image": cls.IMAGE,
-            "port": 6333,
-            "mount": "/qdrant/storage",
-            "host_user": True,
-            "env": {
-                "QDRANT__STORAGE__SNAPSHOTS_PATH": "/qdrant/storage/snapshots",
-                "QDRANT__STORAGE__TEMP_PATH": "/qdrant/storage/tmp",
-                "QDRANT__TELEMETRY_DISABLED": "true",
-                **time_limits.QDRANT_SERVER_ENV,
-            },
-            "args": [],
-        }
+        if os.path.join(EXPERIMENTS, "table_lanes") not in sys.path:
+            sys.path.insert(0, os.path.join(EXPERIMENTS, "table_lanes"))
+        import table_engines  # noqa: F401  (before `qdrant_server`: its classes import that module)
+        import qdrant_server
+
+        server = qdrant_server.QdrantServer()
+        env = {"QDRANT__TELEMETRY_DISABLED": "true", **time_limits.QDRANT_SERVER_ENV}
+        return server, lambda data: server._launch(data, env), qdrant_server.PORT
 
     @classmethod
     def expected_settings(cls, durability=DEFAULT_CLASS):

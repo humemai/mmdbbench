@@ -64,7 +64,13 @@ def test_a_search_effort_and_a_store_of_other_settings_are_refused(tmp_path):
 
 def test_no_vector_index_is_created_without_the_settings():
     """Every file that creates a vector index reads the one module of settings, so a new index cannot keep a database's defaults by accident."""
-    marks = ("CREATE VECTOR INDEX ", "LSM_VECTOR METADATA", "USING hnsw (", "HNSW DIMENSION ", "CALL CREATE_VECTOR_INDEX")
+    marks = (
+        "CREATE VECTOR INDEX ",
+        "LSM_VECTOR METADATA",
+        "USING hnsw (",
+        "HNSW DIMENSION ",
+        "CALL CREATE_VECTOR_INDEX",
+    )
     creating = []
     for path in glob.glob(os.path.join(HERE, "**", "*.py"), recursive=True):
         name = os.path.relpath(path, HERE)

@@ -686,7 +686,7 @@ class CmComposedServed(CmComposed, neo4j_server.Neo4jServer):
     qdrant = qdrant_log = None
     BUILD = (LOCAL_IMAGE, "experiments/Dockerfile.composed")
     MODELS = {"vector": "separate product (Qdrant)", "graph": "separate product (Neo4j)", "record": "table row"}
-    VECTOR_INDEX = "Qdrant with m 16, ef_construct 100, `indexing_effort` medium ( `indexing_algorithm` auto: PiPNN for segments of 30,000 points or more, read back into the build row), dot distance, a payload index on year"
+    VECTOR_INDEX = "Qdrant with m 16, ef_construct 100, `indexing_effort` medium (`indexing_algorithm` auto: PiPNN for segments of 30,000 points or more, read back into the build row), dot distance, a payload index on year"
     GRAPH_INDEX = "Neo4j unique constraint on Paper.id"
     BULK_PATH = (
         "SQLite: `executemany` in one transaction; Qdrant: upsert batches of 5,000 over gRPC, then the payload index and a wait for green; Neo4j: `UNWIND` batches over Bolt "

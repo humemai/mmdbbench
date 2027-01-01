@@ -29,7 +29,6 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 PUBLISHED_MANIFEST = os.path.join(os.path.dirname(HERE), "datasets", "manifest.json")
 ID_FILE_ENV = "MMDB_CONTAINER_ID_FILE"  # set in the container: the file `docker run --cidfile` wrote its full ID to
 FORWARDED = re.compile(r"^(MMDB_|HUMEMOPS_JOB$|HUMEMDB|TABLELANES_|[A-Z]*LANE[A-Z]*_|KV_|PYTHON|OMP_|OPENBLAS_|MKL_)")
-# The lane CLIs whose PostgreSQL tests run in one container. They share `table_engines.PostgresEngine`.
 KILL_TIMEOUT_S = 30
 # as `nice` does: a refused priority raise is a warning, and the command still runs
 NICE = """import os,sys
@@ -48,7 +47,16 @@ LIFECYCLE_CLI = "lifecycle_cli.py"  # its own engine registry (`lifecycle_engine
 REDIS_CLIS = {"key_value_cli.py": "key_value_engines", "time_series_cli.py": "time_series_engines"}
 # The lane CLIs that run the HumemDB server setup (`humemdb_server`).
 HUMEMDB_SERVER_CLIS = ("document_cli.py", "key_value_cli.py", "graph_cli.py")
-POSTGRES_CLIS = ("table_cli.py", "document_cli.py", "time_series_cli.py", "text_search_cli.py")
+# The lane CLIs whose PostgreSQL tests run in one container. They share `table_engines.PostgresEngine`.
+POSTGRES_CLIS = (
+    "table_cli.py",
+    "document_cli.py",
+    "key_value_cli.py",
+    "time_series_cli.py",
+    "text_search_cli.py",
+    "cross_model_cli.py",  # its own image (pgvector) and `/dev/shm`
+)
+CROSS_MODEL_CLI = "cross_model_cli.py"
 
 
 # The lane CLIs that run MongoDB, Neo4j or SurrealDB, and the registry of each: every MongoDB class starts `mongod` in the test's container (`mongo_server`).
@@ -101,6 +109,8 @@ def image_for(cli, backend):
     if backend == "humemdb_server" and os.path.basename(cli or "") in HUMEMDB_SERVER_CLIS:
         return importlib.import_module("humemdb_server").IMAGE
     if backend == "postgresql" and os.path.basename(cli or "") in POSTGRES_CLIS:
+        if os.path.basename(cli) == CROSS_MODEL_CLI:
+            return importlib.import_module("cross_model_engines").ENGINES[backend].IMAGE
         import table_engines
 
         return table_engines.PG_IMAGE
@@ -110,6 +120,15 @@ def image_for(cli, backend):
         engines = importlib.import_module(ELASTIC_CLIS[os.path.basename(cli)])
         return engines.ENGINES[backend].IMAGE
     return None
+
+
+def shm_bytes(cli, backend, mem_gb, cores):
+    """`/dev/shm` of the test's one container: `table_engines.PG_TABLE_SHM_BYTES`, or what the database's class asks (the cross-model PostgreSQL's index build)."""
+    import table_engines
+
+    if backend == "postgresql" and os.path.basename(cli or "") == CROSS_MODEL_CLI:
+        return importlib.import_module("cross_model_engines").ENGINES[backend].shm_bytes(mem_gb, cores)
+    return table_engines.PG_TABLE_SHM_BYTES
 
 
 def bind(source, target, *, writable=False):

@@ -47,6 +47,7 @@ import cross_model_data as data  # noqa: E402
 from cross_model_effort import EffortMixin, ef_ladder, nprobe_ladder  # noqa: E402
 import table_engines as tl  # noqa: E402
 import hostjob  # noqa: E402
+import one_container  # noqa: E402
 import time_limits  # noqa: E402
 from document_engine_arangodb import ARANGO_IMAGE, LOAD_BATCH, PASSWORD, SYNTAX_ERRORS, DocArango  # noqa: E402
 from document_engine_surrealdb import IMAGE as SURREAL_IMAGE, DocSurreal  # noqa: E402
@@ -447,12 +448,12 @@ class CmSQLite(CmBase, tl.SQLiteEngine):
 PGVECTOR_IMAGE = "pgvector/pgvector@sha256:c71e395d8274c161cbf7007138594676f3821bcab233632d51183cc996e63c40"  # 1.0.0-pg19, the image of the vector lane
 
 
-class CmPostgres(EffortMixin, CmBase, tl.VolumeStore, tl.PostgresEngine):
-    """PostgreSQL 19 with pgvector 1.0.0 in a container pinned by digest (the image of the vector lane), one database, three plain tables and an HNSW index on the vectors at the
+class CmPostgres(EffortMixin, CmBase, tl.PostgresEngine):
+    """PostgreSQL 19 with pgvector 1.0.0, a child server in the test's one container, its image pinned by digest (the image of the vector lane), one database, three plain tables and an HNSW index on the vectors at the
     extension's defaults (`vector_ip_ops`, m 16, ef_construction 64; the search effort `hnsw.ef_search` is chosen per operation by `qualify`, cross_model_effort), through psycopg in autocommit with explicit transactions. The vector step is the documented
     index form, `ORDER BY v <#> q LIMIT 10`, so it is approximate and its recall is measured against the exact top-10; for the filtered cell the documented answer to a filter that
     removes index candidates, `hnsw.iterative_scan = strict_order` (pgvector 0.8), is set on the connection and read back. The class is `synchronous_commit` as a server flag at the
-    start of the container (design 6.6), read back with `SHOW`; one container per run on a clone of the loaded volume. The hop is a join on the edge table (the AGE extension is a
+    start of the server (design 6.6), read back with `SHOW`; one server per run on a copy of the loaded data directory. The hop is a join on the edge table (the AGE extension is a
     separate arm). The sync calls of a served engine are counted on the server side by the durability audit (docs/durability-audit.md), so `qualify` records them as `not run` for this class."""
 
     name = "postgresql"
@@ -531,71 +532,15 @@ class CmPostgres(EffortMixin, CmBase, tl.VolumeStore, tl.PostgresEngine):
     def _flags(self):
         return ("-c", f"synchronous_commit={self.CLASS_SETTINGS[self.durability]['synchronous_commit']}")
 
-    def _start(self, volume, data_dir=None, flags=()):
-        """The table lanes' start of a container with this class's image (theirs is the plain PostgreSQL image)."""
-        import subprocess
-        import uuid
+    @classmethod
+    def shm_bytes(cls, mem_gb, cores):
+        """`/dev/shm` of the test's one container: what the parallel HNSW build asks (`hostjob.pg_hnsw_build`)."""
+        return int(hostjob.pg_hnsw_build(mem_gb, cores)[0].removesuffix("g")) << 30
 
-        cname = f"cm-pg-{uuid.uuid4().hex[:10]}"
-        shm_size, build_flags = hostjob.pg_hnsw_build(self.mem_gb, hostjob.cores_of(self.cpus))
-        args = [
-            "docker",
-            "run",
-            *tl.JOB_LABEL,
-            "-d",
-            "--name",
-            cname,
-            "--label",
-            tl.LABEL,
-            "--label",
-            tl.RUN_LABEL,
-            *hostjob.container_cpu_flags(self.cpus),
-            *tl.memory_flags(tl.docker_memory(self.mem_gb)),
-            "--shm-size",
-            shm_size,
-            "-e",
-            "POSTGRES_PASSWORD=bench",
-            "-v",
-            f"{volume}:/var/lib/postgresql",
-            "-p",
-            "127.0.0.1::5432",
-            self.IMAGE,
-            "postgres",
-            *self.memory_flags(),
-            *build_flags,
-            *flags,
-        ]
-        self.cname = cname
-        with tl.term_deferred():
-            r = subprocess.run(args, capture_output=True, text=True)
-        if r.returncode:
-            raise RuntimeError("docker run failed: " + r.stderr.strip()[:300])
-        port = tl._sh("docker", "port", cname, "5432/tcp").stdout.split(":")[-1].strip()
-        import psycopg
-
-        self.psycopg = psycopg
-        deadline = time.time() + 600
-        while True:
-            try:
-                cx = psycopg.connect(
-                    host="127.0.0.1",
-                    port=int(port),
-                    user="postgres",
-                    password="bench",
-                    dbname="postgres",
-                    autocommit=True,
-                    connect_timeout=3,
-                )
-                break
-            except Exception:  # noqa: BLE001
-                if time.time() > deadline:
-                    raise RuntimeError(
-                        "postgres did not start: "
-                        + tl._sh("docker", "logs", "--tail", "5", cname, check=False).stderr[-300:]
-                    )
-                time.sleep(0.5)
-        self.port = int(port)
-        return cx
+    def _launch(self, data, data_dir=None, flags=()):
+        """The table lanes' start of the server, with the settings of the index build before the class's."""
+        build_flags = hostjob.pg_hnsw_build(self.mem_gb, hostjob.cores_of(self.cpus))[1]
+        super()._launch(data, data_dir, (*build_flags, *flags))
 
     def _connect(self):
         cx = self.psycopg.connect(
@@ -611,6 +556,8 @@ class CmPostgres(EffortMixin, CmBase, tl.VolumeStore, tl.PostgresEngine):
 
         if importlib.util.find_spec("psycopg") is None:
             return "the psycopg package is not installed in this environment"
+        if one_container.inside():
+            return None  # this process is in the image, and it has no docker
         if not shutil.which("docker"):
             return "docker is not available"
         r = subprocess.run(["docker", "image", "inspect", cls.IMAGE], capture_output=True, text=True)
@@ -633,16 +580,11 @@ class CmPostgres(EffortMixin, CmBase, tl.VolumeStore, tl.PostgresEngine):
                         cp.write_row((first + k, self.qv(row)))
 
     def load(self, data_dir, store):
-        import json
-        import uuid
-
-        os.makedirs(store, exist_ok=True)
         self.dim = data.source_counts(data_dir)["dim"]
-        vol = f"cm_pg_golden_{uuid.uuid4().hex[:8]}"
-        tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, vol)
+        golden = self.new_golden(store, "cm_pg_golden")
         t_start = time.time()
-        cx0 = self._start(vol, None, self._flags())
-        container_start_s = time.time() - t_start  # the container start is apart from the clock of the load (#883)
+        cx0 = self._start(golden, None, self._flags())
+        container_start_s = time.time() - t_start  # the server start is apart from the clock of the load (#883)
         t0 = time.time()
         memory_peak.stage("data")
         cx0.execute(f"CREATE DATABASE {self.DBNAME}")
@@ -662,30 +604,27 @@ class CmPostgres(EffortMixin, CmBase, tl.VolumeStore, tl.PostgresEngine):
         rows = self.counts()
         self.cx.close()
         self.cx = None
-        tl._sh("docker", "stop", "-t", "120", self.cname)
-        tl.remove_container(self.cname, check=True)
-        self.cname = None
-        with open(os.path.join(store, "store.json"), "w") as fh:
-            json.dump({"volume": vol, "image": self.IMAGE}, fh)
+        self.stop_server()
+        self.save_store(store, golden, self.IMAGE)
         return {
             "build_s": build,
             "container_start_s": container_start_s,
             "rows": rows,
-            "volume": vol,
+            **self.golden_info(golden),
             "bulk_path": self.BULK_PATH,
             "indexes": self.index_plan(),
         }
 
     def open(self, store, run_dir, writable):
-        import uuid
+        self.run_vol = self.clone_store(store, run_dir)
+        self._serve()
 
-        vol = tl.check_store_image(store, self.IMAGE)["volume"]
-        self.run_vol = f"cm_pg_run_{uuid.uuid4().hex[:10]}"
-        tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, self.run_vol)
-        r = tl.copy_volume(vol, self.run_vol, self.IMAGE, self.mem_gb)
-        self.clone_checked(r)
+    def _serve(self):
+        """Also the start again of a server that a writable copy stopped (`PostgresEngine._give_back`): the new connection gets the search effort the closed one had."""
         self._start(self.run_vol, None, self._flags()).close()
         self.cx = self._connect()
+        if self.effort is not None:
+            self._apply_effort(self.effort)
 
     def version(self):
         return (

@@ -968,8 +968,35 @@ class PostgresEngine(ChildServer, Engine):
                 stderr=log,
             )
 
+    _running = None  # the engine of this process whose server holds the port
+    _suspended = None  # the engine whose server this one stopped, to start again at its close
+
+    def _take_port(self):
+        """Every server here listens on the one port. A query check opens a writable copy while its loaded store is open (each had a container of its own before
+        #1112): the earlier server is stopped cleanly, and `_give_back` starts it again."""
+        other = PostgresEngine._running
+        if other is not None and other is not self and other.server is not None:
+            other.cx.close()
+            other.stop_server()
+            self._suspended = other
+        PostgresEngine._running = self
+
+    def _give_back(self):
+        other, self._suspended = self._suspended, None
+        if PostgresEngine._running is self:
+            PostgresEngine._running = None
+        if other is not None and other.cx is not None:  # not closed in the meantime
+            other._serve()
+
+    def close_server(self):
+        try:
+            super().close_server()
+        finally:
+            self._give_back()
+
     def _start(self, data, data_dir=None, flags=()):
         """`_launch`, then wait until the server accepts a connection, and return one to its `postgres` database."""
+        self._take_port()
         self._launch(data, data_dir, flags)
         import psycopg
 

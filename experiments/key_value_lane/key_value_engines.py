@@ -1353,7 +1353,7 @@ class KVArcadeServer(arcadedb_process.ArcadeChild, KVMixin, tl.Engine):
         )
 
 
-# ---------------------------------------------------------------- PostgreSQL (a container; the table `usertable` with a primary key, the layout of YCSB's JDBC binding)
+# ---------------------------------------------------------------- PostgreSQL (a child server in the test's one container; the table `usertable` with a primary key, the layout of YCSB's JDBC binding)
 
 PG_DB = "kvbench"
 
@@ -1391,10 +1391,10 @@ class PGSession(SQLSession):
             last = rows[-1][0]
 
 
-class KVPostgres(KVMixin, tl.VolumeStore, tl.PostgresEngine):
-    """PostgreSQL in a container (`tl.PG_IMAGE`, pinned by digest), the keyed table `usertable(ycsb_key text PRIMARY KEY, field0 ... field9)` of YCSB's JDBC binding, SQL through psycopg,
+class KVPostgres(KVMixin, tl.PostgresEngine):
+    """PostgreSQL, a child server in the test's one container (`tl.PG_IMAGE`, pinned by digest), the keyed table `usertable(ycsb_key text PRIMARY KEY, field0 ... field9)` of YCSB's JDBC binding, SQL through psycopg,
     one connection per client process. The key column has the `C` collation, so that the ordered range read is byte order, the order of the oracle's keys (the image's default
-    collation is a locale's). `synchronous_commit` of the class is a server flag at the start of the container (one container per run on a clone of the loaded volume), read
+    collation is a locale's). `synchronous_commit` of the class is a server flag at the start of the server (one server per run on a copy of the loaded data directory), read
     back with `SHOW` through the engine's connection and by every client through its own; `fsync` stays on at both classes (design 6.6)."""
 
     name = "postgresql"
@@ -1417,6 +1417,8 @@ class KVPostgres(KVMixin, tl.VolumeStore, tl.PostgresEngine):
     def unavailable_reason(cls):
         if importlib.util.find_spec("psycopg") is None:
             return "the psycopg package is not installed in this environment"
+        if one_container.inside():
+            return None  # this process is in the image, and it has no docker
         if not shutil.which("docker"):
             return "docker is not available"
         r = subprocess.run(["docker", "image", "inspect", cls.IMAGE], capture_output=True, text=True)
@@ -1429,13 +1431,11 @@ class KVPostgres(KVMixin, tl.VolumeStore, tl.PostgresEngine):
         import psycopg
 
         spec = read_spec(data_dir)
-        os.makedirs(store, exist_ok=True)
-        vol = f"kv_pg_golden_{tl.uuid.uuid4().hex[:8]}"
-        tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, vol)
+        golden = self.new_golden(store, "kv_pg_golden")
         t0, n = time.time(), 0
         memory_peak.stage("data")
         cx = self._start(
-            vol, None, ("-c", f"synchronous_commit={self.CLASS_SETTINGS[self.durability]['synchronous_commit']}")
+            golden, None, ("-c", f"synchronous_commit={self.CLASS_SETTINGS[self.durability]['synchronous_commit']}")
         )
         cx.execute(f"CREATE DATABASE {self.DBNAME}")
         cx.close()
@@ -1458,15 +1458,12 @@ class KVPostgres(KVMixin, tl.VolumeStore, tl.PostgresEngine):
         dig = data.table_digest((k, [r[f] for f in data.FIELDS]) for k, r in s.all_rows())
         read_back = cx.execute("SHOW synchronous_commit").fetchone()[0]
         cx.close()
-        tl._sh("docker", "stop", "-t", "120", self.cname)
-        tl.remove_container(self.cname, check=True)
-        self.cname = None
-        with open(os.path.join(store, "store.json"), "w") as fh:
-            json.dump({"volume": vol, "image": tl.PG_IMAGE}, fh)
+        self.stop_server()
+        self.save_store(store, golden, self.IMAGE)
         return {
             "build_s": time.time() - t0,
             "rows": {data.TABLE: stored},
-            "volume": vol,
+            **self.golden_info(golden),
             "indexes": self.index_plan(),
             "ingest_path": self.INGEST_PATH,
             "load_durability": {"requested": self.durability, "synchronous_commit": read_back},

@@ -2688,7 +2688,7 @@ def test_every_engine_makes_its_run_volume_before_its_clone_helper_can_fail():
                     start = max(i for i in range(n) if re.match(r"    def ", lines[i]))
                     assert any("self.run_vol = " in x for x in lines[start:n]), f"{path}:{n + 1}"
                     found += 1
-    assert found >= 8  # the engines that still copy a Docker volume
+    assert found >= 7  # the engines that still copy a Docker volume
 
 
 def test_remove_container_drops_anonymous_volumes_and_takes_several_names(monkeypatch):

@@ -226,8 +226,16 @@ def new_ids(q, p):
     return [p[key]] if key else []
 
 
-def ops(root):
-    with open(os.path.join(root, "ops.jsonl"), encoding="utf-8") as fh:
+ALL_UPDATES = "updates_all.jsonl"  # every update of the published stream, for the INS cells with several clients
+
+
+def client_ops(root):
+    """The updates the INS cells with several clients take theirs from: `updates_all.jsonl` where the data root has it, else the operations of the study."""
+    return ops(root, ALL_UPDATES if os.path.exists(os.path.join(root, ALL_UPDATES)) else "ops.jsonl")
+
+
+def ops(root, name="ops.jsonl"):
+    with open(os.path.join(root, name), encoding="utf-8") as fh:
         for line in fh:
             yield json.loads(line)
 
@@ -375,9 +383,14 @@ def build(snb_dir, validation, root, sf, per_query=20, upto=50_000):
         "Person_knows_Person", read("dynamic", "person_knows_person")
     )  # both header columns are `Person.id`: a list, not a dict
 
+    with open(os.path.join(root, ALL_UPDATES), "w", encoding="utf-8") as fh:
+        for _, q, p, _, _ in _validation(validation, None):
+            if q in INS:
+                fh.write(json.dumps({"q": q, "p": p}, ensure_ascii=False) + "\n")
     return w.finish(
         sample(validation, per_query, upto),
         {"kind": "ldbc", "name": "snb_data.build", "sf": str(sf), "per_query": per_query, "upto": upto},
+        extra=[ALL_UPDATES],
     )
 
 

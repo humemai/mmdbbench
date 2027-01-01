@@ -162,3 +162,29 @@ def test_a_lost_update_is_reported_as_wrong(root, tmp_path):
     forms = snb.replay(eng, root, lambda e: False)
     eng.close()
     assert forms["INS8"]["outcome"] == "wrong" and forms["INS2"]["outcome"] == "answered", forms
+
+
+@pytest.mark.parametrize("clients", client_runner.CLIENT_COUNTS)
+@pytest.mark.parametrize("q", sd.INS)
+def test_updates_with_clients_fill_the_window_where_they_make_a_node(root, tmp_path, monkeypatch, q, clients):
+    monkeypatch.setenv(client_runner.RUN_ENV, "0.5")
+    eng = snb.ENGINES["humemdb"](cpus="0-1", mem_gb=1)
+    eng.load(root, str(tmp_path / "store"))
+    eng.open(str(tmp_path / "store"), str(tmp_path / "run"), True)
+    try:
+        cell = {"workload": f"{q}.{clients}clients"}
+        row = snb.run_update_clients(eng, cell, {"ops_root": root}, {}, None)
+    finally:
+        eng.close()
+    assert row["answer_ok"], row["answer_note"]
+    if q in snb._MADE:
+        assert not row["ops_used_up"] and row["ops"] > row["bindings_available"] and row["total_s"] >= 0.4
+    else:
+        assert row["ops_used_up"] and row["ops"] == row["bindings_available"]
+
+
+def test_the_clients_take_their_updates_from_the_whole_stream_where_the_root_has_it(tmp_path):
+    (tmp_path / "ops.jsonl").write_text('{"q": "INS2", "p": {}}\n')
+    assert [o["q"] for o in sd.client_ops(str(tmp_path))] == ["INS2"]
+    (tmp_path / sd.ALL_UPDATES).write_text('{"q": "INS2", "p": {}}\n{"q": "INS3", "p": {}}\n')
+    assert [o["q"] for o in sd.client_ops(str(tmp_path))] == ["INS2", "INS3"]

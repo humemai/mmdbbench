@@ -278,3 +278,19 @@ A served database is reached by one process per client, each with its own connec
 - `G11` sends each person twice. Both go to one client, so the second write follows the first. Each client gets the same number of persons, and any left over are not sent. The warm-up takes whole rounds of one person per client. A test with fewer operations than clients has no throughput figure (`too_few_ops`).
 - The other `G` writes end in the same state in every order.
 - An SNB update test first applies, with one client and outside the window, the updates of other kinds that make what its own updates name. The first tenth of its updates is the warm-up. A comment that replies to a comment of the same stream (`INS7`) is not sent, since clients at the same time do not keep that order. The counts of the database must equal the loaded ones plus what the acknowledged updates add, as with one client.
+
+## Amendment of 2027-01-01: the write tests with a client count fill the window where the operation can be sent again (Refs #1065; added before any timed run of the next pass)
+
+This replaces "each operation is sent once" in the writes paragraph above for the tests that add or change, so that a fast database is measured over the 60 s of the other tests. The one-client tests are unchanged.
+
+| Test | What a client sends | Window |
+|---|---|---|
+| `G10`, `G11`, `INS1`, `INS4`, `INS6`, `INS7` | the insert again at each round, with a new id | 60 s |
+| `G12` | the new city and date, then the loaded ones, in turn | 60 s |
+| `G13`, `G14` | each delete once: the 1,000 registered operations, then every other friendship, or every other person with a friend, in a seeded order (about 8,000 and 2,000 at `small`) | 60 s, or until used up |
+| `INS2`, `INS3`, `INS5`, `INS8` | each update once, from every update of the published validation file, not only its first 50,000 operations (`updates_all.jsonl` in the data root) | 60 s, or until used up |
+
+- A repeated test warms up for at least 10 s too, with new ids of its own. Where an `INS` test of this kind has fewer updates than clients, the list is repeated, each copy with its own ids. Its warm-up and its window go through the same updates.
+- A delete, and a second like, membership, or friendship, would be another operation, so those are not repeated. The row says `ops_used_up` when the list ran out, and its window was then shorter than 60 s. A database that deletes fast also works on a smaller graph by the end.
+- `G12` leaves out an operation whose friendship an earlier one already changes, since the date would depend on the order between clients.
+- The counts of the database must equal the loaded ones plus what every acknowledged operation adds. For `G10` to `G12` the first and the last version of each listed operation are also read back.

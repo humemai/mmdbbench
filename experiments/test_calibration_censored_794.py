@@ -179,7 +179,7 @@ def _vector(tmp_path, monkeypatch, kind, arm="sqlite_vec1"):
 
 @pytest.mark.parametrize("kind", ["load", "cell", "query", "slow", "oom", "served oom"])
 def test_a_vector_calibration_run_that_ended_censored_is_finished_and_the_pass_shows_it(tmp_path, monkeypatch, kind):
-    arm = "pgvector" if kind == "served oom" else "sqlite_vec1"
+    arm = "arcadedb_server" if kind == "served oom" else "sqlite_vec1"
     monkeypatch.setenv("MMDB_HARNESS_COMMIT", "0" * 40)
     lane, bad = _vector(tmp_path, monkeypatch, kind, arm)
     work = str(tmp_path / "mixed")
@@ -207,7 +207,7 @@ def test_a_vector_calibration_run_that_ended_censored_is_finished_and_the_pass_s
 
 def test_a_served_vector_cell_over_its_limit_saves_its_server_peak(tmp_path, monkeypatch):
     monkeypatch.setenv("CONTAINER_PEAK", "900")
-    lane, bad = _vector(tmp_path, monkeypatch, "query", "pgvector")
+    lane, bad = _vector(tmp_path, monkeypatch, "query", "arcadedb_server")
     assert mp.calibrate_all([lane], cfg(), log=lambda *_: None)["vector"][bad] == 900.0
 
 
@@ -420,7 +420,7 @@ def _killed_by_the_supervisor(tmp_path, monkeypatch, partial, rows_path):
     with open(slot_path + ".partial", "w") as f:
         json.dump(partial, f)
     os.remove(rows_path) if os.path.exists(rows_path) else None
-    a = SimpleNamespace(arm="pgvector", dataset="sift1m", rep=1, mode=partial["mode"], out=rows_path)
+    a = SimpleNamespace(arm="arcadedb_server", dataset="sift1m", rep=1, mode=partial["mode"], out=rows_path)
     slot = SimpleNamespace(overdue_entry=lambda grace: (0, 300.0), child_pid=4242)
     vm._record_killed(a, slot, slot_path)
 
@@ -447,7 +447,7 @@ def _vector_path(tmp_path, monkeypatch, served, ending, limit, calibration=True)
     from vector_lane import changes, containers, covariates, queue_run
 
     monkeypatch.setattr(containers, "sweep_dead_owners", lambda *a, **k: [])
-    cell = "pgvector/sift1m" if served else "sqlite_vec1/sift1m"
+    cell = "arcadedb_server/sift1m" if served else "sqlite_vec1/sift1m"
     tag = "_CALIBRATION" if calibration else ""
     rows_path, log_path = str(tmp_path / f"rows{tag}.jsonl"), str(tmp_path / f"queue{tag}.jsonl")
     peaks_path = str(tmp_path / "peaks.json")
@@ -552,7 +552,7 @@ def test_the_first_step_of_a_vector_lane_that_filled_its_limit_runs_again_at_the
     from vector_lane import queue_run
 
     monkeypatch.setenv("MMDB_HARNESS_COMMIT", "0" * 40)
-    lane, bad = _vector(tmp_path, monkeypatch, "fills", "pgvector")
+    lane, bad = _vector(tmp_path, monkeypatch, "fills", "arcadedb_server")
     hooked = queue_run.queue_hooks
     monkeypatch.setattr(queue_run, "queue_hooks", lambda *a, **k: hooked(*a, **dict(k, cgroup=False)))
     lane.a.no_cgroup, lane.a.calibration_first_gb = False, 2
@@ -662,7 +662,7 @@ def test_a_restarted_vector_calibration_goes_straight_to_the_cap_for_a_cell_that
     from vector_lane import queue_run
 
     monkeypatch.setenv("MMDB_HARNESS_COMMIT", "0" * 40)
-    lane, bad = _vector(tmp_path, monkeypatch, "ok", "pgvector")
+    lane, bad = _vector(tmp_path, monkeypatch, "ok", "arcadedb_server")
     hooked = queue_run.queue_hooks
     monkeypatch.setattr(queue_run, "queue_hooks", lambda *a, **k: hooked(*a, **dict(k, cgroup=False)))
     lane.a.no_cgroup, lane.a.calibration_first_gb = False, 2

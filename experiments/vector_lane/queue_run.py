@@ -13,11 +13,12 @@ import sys
 import time
 import uuid
 
-from . import containers, covariates, schedule, verdict
+from . import contained, containers, covariates, engines, schedule, verdict
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # experiments/: shared_queue.py
 import hostjob  # noqa: E402
 import memory_peak  # noqa: E402
+import one_container  # noqa: E402
 import shared_queue as sq  # noqa: E402
 
 STOP_WAIT_S = 120  # a stopped cell closes its engine (a container stop takes up to 5 s plus the removal); past this the group is killed
@@ -242,6 +243,13 @@ def queue_hooks(
         )
         env.pop("MMDB_CELL_NO_QUOTA", None)
         env.pop(hostjob.DRIVER_SCOPE_ENV, None)
+        env.pop(contained.CIDFILE_ENV, None)
+        peak_of = {}
+        if getattr(engines.ENGINES.get(schedule.split_cell(job["cell"])[0]), "in_test_container", False):
+            # the run's one peak is its container's; the scope here holds only the process that waits for it
+            cidfile = os.path.join(os.path.dirname(os.path.abspath(log_path)), exec_id + ".cid")
+            env[contained.CIDFILE_ENV] = cidfile
+            peak_of = {"peak_of": lambda _pid: one_container.peak_mib(cidfile)}
         if not cgroup:  # no scope, so no quota: the row says so (`hostjob.cell_fields`)
             env["MMDB_CELL_NO_QUOTA"] = "1"
         argv = argv_for(job)
@@ -262,6 +270,7 @@ def queue_hooks(
             cap_s=cap_s,
             exec_id=exec_id,
             read_stat=read_stat,
+            **peak_of,
         )
 
     def finish(job, child, rec):

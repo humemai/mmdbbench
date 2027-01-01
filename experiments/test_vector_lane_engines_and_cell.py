@@ -212,11 +212,10 @@ def test_pgvector_image_is_the_pinned_digest_of_the_repository_pin():
     pin = find(pins)
     assert pin
     assert engines.PG_IMAGE.endswith("@sha256:" + pin)
-    args = engines.PgVector(engines.Config(8, "l2", 6, mem_gib=24, cpuset="0-5", run_id="t")).docker_args()
-    assert args[args.index("--cpuset-cpus") + 1] == "0-5" and args[args.index("--memory") + 1] == "24g"
+    args = engines.PgVector(engines.Config(8, "l2", 6, mem_gib=24, cpuset="0-5", run_id="t")).server_flags()
     assert "shared_buffers=6GB" in args and "maintenance_work_mem=12GB" in args and "effective_cache_size=18GB" in args
     assert (
-        args.count("-c") == 6 + 2 and engines.PG_IMAGE in args
+        args.count("-c") == 6 + 2
     )  # six resource settings, and the two settings of the class (`synchronous_commit`, `fsync`), set explicitly (#354)
     assert "synchronous_commit=off" in args and "fsync=on" in args
 
@@ -226,19 +225,18 @@ def test_pgvector_image_is_the_pinned_digest_of_the_repository_pin():
     [(1, "256MB", "512MB", "768MB"), (2, "512MB", "1GB", "1GB"), (3, "768MB", "1GB", "2GB"), (4, "1GB", "2GB", "3GB")],
 )
 def test_pgvector_small_caps_start_without_changing_existing_whole_gib_settings(gib, buffers, maintenance, cache):
-    args = engines.PgVector(engines.Config(128, "l2", 2, mem_gib=gib, run_id="t")).docker_args()
+    args = engines.PgVector(engines.Config(128, "l2", 2, mem_gib=gib, run_id="t")).server_flags()
     assert f"shared_buffers={buffers}" in args
     assert f"maintenance_work_mem={maintenance}" in args
     assert f"effective_cache_size={cache}" in args
-    assert args[args.index("--memory") + 1] == f"{gib}g"
 
 
 @pytest.mark.parametrize("gib", [6, 24, 48])
 def test_pgvector_shared_memory_holds_the_maintenance_work_mem_the_parallel_build_asks_for(gib):
     """The parallel HNSW build takes a shared memory segment of maintenance_work_mem in /dev/shm (64 MB by default in a container)."""
-    args = engines.PgVector(engines.Config(768, "ip", 6, mem_gib=gib, cpuset="0-5", run_id="t")).docker_args()
+    args = engines.PgVector(engines.Config(768, "ip", 6, mem_gib=gib, cpuset="0-5", run_id="t")).server_flags()
     mwm = int(next(a for a in args if a.startswith("maintenance_work_mem=")).split("=")[1].removesuffix("GB"))
-    assert args[args.index("--shm-size") + 1] == f"{mwm + 1}g" and mwm + 1 < gib
+    assert engines.PgVector.shm_size(gib, 6) == f"{mwm + 1}g" and mwm + 1 < gib
 
 
 def test_every_arm_offers_the_metric_of_the_datasets_it_runs_or_says_cannot():
@@ -497,7 +495,7 @@ def test_every_scheduled_arm_names_its_row_in_design_6_6():
 @pytest.mark.parametrize("cls,flag", (("bounded", "off"), ("strict", "on")))
 def test_pgvector_starts_the_server_with_the_class_set_explicitly_and_checks_the_read_back(cls, flag):
     e = engines.PgVector(engines.Config(8, "l2", 4, durability=cls))
-    argv = e.docker_args()
+    argv = e.server_flags()
     i = argv.index(f"synchronous_commit={flag}")
     assert argv[i - 1] == "-c" and "fsync=on" in argv and ("synchronous_commit=on" in argv) == (cls == "strict")
 

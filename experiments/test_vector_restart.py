@@ -48,7 +48,7 @@ def test_an_engine_that_cannot_reopen_fails_clearly(monkeypatch):
 
 
 def test_every_scheduled_served_arm_keeps_its_store_in_a_named_volume():
-    for arm in ("pgvector", "qdrant", "arangodb", "surrealdb_server", "arcadedb_server", "arcadedb_server_native"):
+    for arm in ("arangodb", "surrealdb_server", "arcadedb_server", "arcadedb_server_native"):
         cls = engines.ENGINES[arm]
         assert issubclass(cls, engines.ServedEngine) and cls.DATA_DIR and cls.RESTARTABLE, arm
 

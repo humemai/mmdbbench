@@ -13,7 +13,8 @@ own cleanup alone. Three layers, each enough for the one before it to fail:
    remove each other's container, and a container without the label (another study's, a table lane's, a person's) is never listed.
 3. The driver ends a repeat by signalling the process group of the cell, so the python process gets the signal also when `uv run` does not forward it.
 
-The sweep reads the owner's pid in this host's /proc, so a harness that runs inside a container must not use it (the vector lane runs on the host).
+The sweep reads the owner's pid in this host's /proc, so a harness that runs inside a container must not use it. A cell of an arm that has moved into one
+container (`contained.py`, #1112) runs inside one: it has no docker, so every listing here is empty there, and the process that launched it does the sweeps.
 """
 
 import os
@@ -23,6 +24,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # experiments/: memory_peak.py
 import memory_peak  # noqa: E402
+import one_container  # noqa: E402
 
 LABEL_KEY = "vector_lane"
 LABEL = f"{LABEL_KEY}=1"
@@ -69,6 +71,8 @@ def _docker(run, *args):
 
 def labelled(run=subprocess.run):
     """[(container id, owner pid, owner start)] of every container, running or not, that has the label of this harness."""
+    if one_container.inside():
+        return []
     rc, out, _ = _docker(
         run,
         "ps",
@@ -129,6 +133,8 @@ def oom_under(pid, run=subprocess.run):
 
 def labelled_volumes(run=subprocess.run):
     """[(volume name, owner pid, owner start)] of every named volume that has the label of this harness."""
+    if one_container.inside():
+        return []
     rc, out, _ = _docker(
         run,
         "volume",

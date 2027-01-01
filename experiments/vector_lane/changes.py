@@ -385,7 +385,7 @@ def score(base, queries, gt_ids, gt_scores, ops, vectors, answers, tol, k=scorin
     return recalls, dead, live
 
 
-def _fill(out, engine, ds, spec, data_root, smoke, cap_s, left_s):
+def _fill(out, row, engine, ds, spec, data_root, smoke, cap_s, left_s):
     start = time.monotonic()
     counts = {k: c // SMOKE_DIVISOR for k, c in COUNTS.items()} if smoke else COUNTS
     ops, sources = make_ops(ds.n_base, len(ds.queries), counts)
@@ -409,7 +409,8 @@ def _fill(out, engine, ds, spec, data_root, smoke, cap_s, left_s):
     if left_s is not None and left_s - (time.monotonic() - start) < cap_s:
         out.update(outcome="not run", reason="preparation left less than the operation time cap")
         return
-    meter = memory_peak.start_meter()
+    # a server in the test's one container is in this cgroup (`cell.shared_group`)
+    meter = memory_peak.start_meter(shared_group=(row["driver_budget"]["group"] if row.get("scoped_server") else None))
     name = container_of(engine)
     if name:
         meter.add_container_name(name)
@@ -462,7 +463,7 @@ def run(engine, row, ds, spec, data_root, left_s=None):
     else:
         limits.core.publish_cap_row(out)  # the supervisor completes this row, not the cell's, if it has to end the run
         try:
-            _fill(out, engine, ds, spec, data_root, smoke, cap_s, left_s)
+            _fill(out, row, engine, ds, spec, data_root, smoke, cap_s, left_s)
         except limits.OverCap as e:
             out.update({"outcome": "over cap", "cap_s": e.cap_s, "error": str(e)})
         except Exception as e:  # noqa: BLE001  a failure is a result
@@ -474,6 +475,8 @@ def run(engine, row, ds, spec, data_root, left_s=None):
             )  # the cell's row is written already: a kill in the changes goes on this one
             if engine.name in containers.OOM_KILLED and not row.get("server_oom_killed"):
                 out["server_oom_killed"] = True
+        if row.get("scoped_server") and (memory_peak.oom_kill_count() or 0) > 0 and not row.get("server_oom_killed"):
+            out["server_oom_killed"] = True
     out["ended_at"] = time.time()
     return out
 

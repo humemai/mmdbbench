@@ -28,7 +28,9 @@ from hostjob import JOB_LABEL, container_cpu_flags, cores_of, memory_flags, pg_h
 import arcadedb_build  # noqa: E402
 import qdrant_index_facts  # noqa: E402  the algorithm and effort of the HNSW build, read back (v1.21.0)
 import bounded_class as bc  # noqa: E402
+import cell_budget  # noqa: E402
 import memory_peak  # noqa: E402
+import one_container  # noqa: E402
 import vendor_memory  # noqa: E402
 import pagecache  # noqa: E402  the drop of an engine's own files between the build and the queries (T6)
 import time_limits  # noqa: E402
@@ -90,6 +92,7 @@ class Engine:
     breadth_note = ""
     engine_backend = None
     container_image = None
+    in_test_container = False  # True: the server runs in one container with its client (`InContainerEngine`)
     CANNOT = {}  # metric -> the reason this engine's documented interface cannot express it, where the default sentence is not enough
     DESIGN_ROW = None  # the key of this engine's row in design 6.6 (`bounded_class.ROWS`); None: no row there
     COPY_KIND = None  # how a built store is copied for a measure run (store.py): "file", "directory", or None = it cannot be (the cell stays one claim)
@@ -723,14 +726,18 @@ class ServedEngine(Engine):
         memory_peak.stage("check")
         image = self.image_id()
         self._stop_container()
-        # the built store, after a clean stop (#901)
-        self.built_disk_bytes = memory_peak.store_disk_bytes(None, [self.vol], (image, pagecache.HELPER_IMAGE))
-        pagecache.DROPS.evict_volume("data volume", self.vol)
+        self._drop_store(image)
         self._start_again()
         after = self.row_count()
         if after != before:
             raise RuntimeError(f"{self.arm}: the store holds {after} vectors after the restart, {before} before")
         self.check_after_restart()
+
+    def _drop_store(self, image):
+        """Measure the stopped store and drop it from the page cache."""
+        # the built store, after a clean stop (#901)
+        self.built_disk_bytes = memory_peak.store_disk_bytes(None, [self.vol], (image, pagecache.HELPER_IMAGE))
+        pagecache.DROPS.evict_volume("data volume", self.vol)
 
     def _stop_container(self):
         self.close_client()
@@ -779,8 +786,74 @@ class ServedEngine(Engine):
         pass
 
 
-class PgVector(ServedEngine):
-    """PostgreSQL 19 with pgvector 1.0.0 in a container pinned by digest; HNSW at the extension's defaults."""
+class InContainerEngine(ServedEngine):
+    """A served engine whose server is a child of the cell's process, inside the test's one container (`contained.py`, #1112). Its data is a directory of the
+    work folder (the launcher names it and removes it), dropped from the page cache between the build and the queries like any store."""
+
+    in_test_container = True
+    server = None  # a `table_engines.ChildServer`
+    member = None  # what `cell_budget.scoped_pair` read of the running server
+
+    @classmethod
+    def shm_size(cls, mem_gib, cores):
+        """`--shm-size` of the test's container, or None for Docker's default."""
+        return None
+
+    def data_dir(self):
+        path = os.path.join(os.environ["VECLANE_SERVER_DIR"], "data")
+        os.makedirs(path, mode=0o700, exist_ok=True)
+        return path
+
+    def check_member(self):
+        self.member = cell_budget.scoped_pair(self.server.server.pid)["server"]
+
+    def wait_for(self, fn, what):
+        """`wait_until`, which ends at once when the server has ended, with the end of its log."""
+
+        def attempt():
+            if self.server.server.poll() is None:
+                return True, fn()
+            return False, None
+
+        alive, value = wait_until(attempt, what)
+        if not alive:
+            with open(self.server.server_log, "rb") as fh:
+                raise RuntimeError(f"{what} did not start: " + fh.read()[-400:].decode(errors="replace"))
+        return value
+
+    def image_id(self):
+        return os.environ.get("VECLANE_IMAGE_ID", "")
+
+    def _stop_container(self):
+        """A clean stop of the server, as `docker stop` of its own container."""
+        self.close_client()
+        self.server.stop_server()
+
+    def _drop_store(self, image):
+        self.built_disk_bytes = memory_peak.store_disk_bytes(self.data_dir())
+        pagecache.DROPS.evict("data volume", self.data_dir())
+
+    def close(self):
+        try:
+            self.close_client()
+        finally:
+            server = self.server
+            if server and server.server:
+                one_container.stop_server(server.server, server.STOP_SIGNAL, 5)
+                server.server = None
+                self._keep_server_log(server.server_log)
+
+    def _keep_server_log(self, log):
+        """As `containers.keep_evidence`: with VECLANE_SERVER_LOG set, the server's log goes there before the container takes it."""
+        path = os.environ.get("VECLANE_SERVER_LOG")
+        if path and log and os.path.exists(log):
+            with open(log, "rb") as src, open(path, "ab") as dst:
+                dst.write(f"--- server log {self.arm}\n".encode())
+                dst.write(src.read()[-400_000:])
+
+
+class PgVector(InContainerEngine):
+    """PostgreSQL 19 with pgvector 1.0.0 (the image pinned by digest), in one container with its client; HNSW at the extension's defaults."""
 
     arm = "pgvector"
     metrics = frozenset({"ip", "l2", "cosine"})
@@ -788,13 +861,12 @@ class PgVector(ServedEngine):
     container_image = PG_IMAGE
     OPS = {"ip": ("vector_ip_ops", "<#>"), "l2": ("vector_l2_ops", "<->"), "cosine": ("vector_cosine_ops", "<=>")}
     DESIGN_ROW = "postgresql"
-    DATA_DIR = "/var/lib/postgresql"
     SYNC_COMMIT = {
         bc.BOUNDED: "off",
         bc.STRICT: "on",
     }  # design 6.6: `synchronous_commit=off` with `fsync=on` is bounded, `on` is strict
     COPY_NOTE = (
-        "served: the copy would be a snapshot of the container's data volume (a `pg_dump` restore rebuilds the HNSW index, so it would be a second build); "
+        "served: the copy would be a snapshot of the server's data directory (a `pg_dump` restore rebuilds the HNSW index, so it would be a second build); "
         "not built yet, so its cells build and measure in one claim"
     )
 
@@ -811,7 +883,11 @@ class PgVector(ServedEngine):
     def expected_readback(self):
         return {"synchronous_commit": self.SYNC_COMMIT[self.durability], "fsync": "on"}
 
-    def docker_args(self):
+    @classmethod
+    def shm_size(cls, mem_gib, cores):
+        return pg_hnsw_build(mem_gib, cores)[0]
+
+    def server_flags(self):
         gib = self.cfg.mem_gib
 
         def pg_memory(quarters):
@@ -819,34 +895,12 @@ class PgVector(ServedEngine):
             whole = gib * quarters // 4
             return f"{whole}GB" if whole else f"{gib * quarters * 256}MB"
 
-        shm_size, build_flags = pg_hnsw_build(gib, self.cfg.n_cpus)
         a = [
-            "docker",
-            "run",
-            "-d",
-            "--name",
-            f"vector_lane-{self.cfg.run_id}",
-            *memory_flags(self.cfg.container_memory()),
-            "--shm-size",
-            shm_size,
-            "-e",
-            "POSTGRES_PASSWORD=vector_lane",
-            "-p",
-            "127.0.0.1::5432",
-            *self.volume_args(create=False),
-        ]
-        if self.cfg.cpuset:
-            a += container_cpu_flags(self.cfg.cpuset)
-        a += containers.owner_labels()  # the label of this harness and the owner process: the sweep removes what an owner that is gone left (containers.py)
-        a += JOB_LABEL  # the host's job runner finds a job's containers by this label (hostjob.py)
-        a += [
-            PG_IMAGE,
-            "postgres",
             "-c",
             f"shared_buffers={pg_memory(1)}",
             "-c",
             f"effective_cache_size={pg_memory(3)}",
-            *build_flags,
+            *pg_hnsw_build(gib, self.cfg.n_cpus)[1],
             "-c",
             f"synchronous_commit={self.SYNC_COMMIT[self.durability]}",
             "-c",
@@ -861,26 +915,21 @@ class PgVector(ServedEngine):
         if existing:
             raise NotInstalled("pgvector has no store copy yet (see COPY_NOTE)")
         import psycopg
+        import table_engines
 
-        self.name = f"vector_lane-{self.cfg.run_id}"
-        self.make_volume()
-        subprocess.run(self.docker_args(), check=True, capture_output=True, text=True)
-        port = (
-            subprocess.run(["docker", "port", self.name, "5432/tcp"], check=True, capture_output=True, text=True)
-            .stdout.split(":")[-1]
-            .strip()
-        )
-        end = time.time() + 600
-        while True:
-            try:
-                self.cx = psycopg.connect(
-                    f"host=127.0.0.1 port={port} dbname=postgres user=postgres password=vector_lane", autocommit=True
-                )
-                break
-            except psycopg.OperationalError:
-                if time.time() > end:
-                    raise
-                time.sleep(1.0)
+        if self.server is None:
+            self.server = table_engines.PostgresEngine(mem_gb=self.cfg.mem_gib)
+            self.server.memory_flags = list  # this lane's own memory settings are in `server_flags`
+        self.server._launch(self.data_dir(), None, self.server_flags())
+
+        def connect():
+            return psycopg.connect(
+                f"host=127.0.0.1 port={table_engines.PG_PORT} dbname=postgres user=postgres password=bench",
+                autocommit=True,
+            )
+
+        self.cx = self.wait_for(connect, "postgres")
+        self.check_member()
         from pgvector.psycopg import register_vector
 
         with self.cx.cursor() as c:
@@ -892,9 +941,7 @@ class PgVector(ServedEngine):
         register_vector(self.cx)
         self.verify_durability()
         self.version = f"pgvector {ev} on PostgreSQL {pv}"
-        self.extra["image_id"] = subprocess.run(
-            ["docker", "inspect", "--format", "{{.Image}}", self.name], capture_output=True, text=True
-        ).stdout.strip()
+        self.extra["image_id"] = self.image_id()
 
     def row_count(self):
         with self.cx.cursor() as c:
@@ -952,8 +999,8 @@ class PgVector(ServedEngine):
 
 
 def container_of(engine):
-    """The name of the container of a served engine, or None: what a meter adds to the client's memory and CPU."""
-    return engine.name if isinstance(engine, ServedEngine) else None
+    """The name of the server's own container, or None: what a meter adds to the client's memory and CPU. A server in the test's one container has none."""
+    return engine.name if isinstance(engine, ServedEngine) and not engine.in_test_container else None
 
 
 def start_container(cfg, image, ports, args=(), command=()):
@@ -1175,8 +1222,8 @@ class ArcadeServerNative(ArcadeServer):
     engine_backend = "native"
 
 
-class Qdrant(ServedEngine):
-    """Qdrant v1.21.0 in a container pinned by digest, one collection, the HNSW index at the engine's defaults (no `m`, `ef_construct`, `indexing_effort` or `indexing_algorithm` set: since v1.21.0 PiPNN builds the graph of segments of 30,000 points or more, and the row says which), over gRPC.
+class Qdrant(InContainerEngine):
+    """Qdrant v1.21.0 (the image pinned by digest) in one container with its client, one collection, the HNSW index at the engine's defaults (no `m`, `ef_construct`, `indexing_effort` or `indexing_algorithm` set: since v1.21.0 PiPNN builds the graph of segments of 30,000 points or more, and the row says which), over gRPC.
 
     gRPC is the transport the vendor recommends and the dense lane already uses (DECISIONS #169). Qdrant has no setting that loosens the commit (design 6.6, flagged
     `stricter`): the one cell runs at the only setting, every upsert waits for its acknowledgement (`wait=True`), and the WAL and flush settings are read back
@@ -1192,7 +1239,7 @@ class Qdrant(ServedEngine):
     DISTANCE = {"ip": "Dot", "l2": "Euclid", "cosine": "Cosine"}
     COLLECTION = "articles"
     UPSERT = 1000
-    DATA_DIR = "/qdrant/storage"
+    rest_port = 6333
 
     @property
     def ready_limit(self):
@@ -1200,19 +1247,21 @@ class Qdrant(ServedEngine):
 
     def open(self):
         from qdrant_client import QdrantClient
+        import table_engines  # noqa: F401  (before `qdrant_server`: its classes import that module)
+        import qdrant_server
 
-        self.name, ports = start_container(
-            self.cfg,
-            QDRANT_IMAGE,
-            [6333, 6334],
-            args=[
-                *self.volume_args(),
-                *(a for k, v in time_limits.QDRANT_SERVER_ENV.items() for a in ("-e", f"{k}={v}")),
-            ],
+        if self.server is None:
+            self.server = qdrant_server.QdrantServer()
+        self.server._launch(self.data_dir(), time_limits.QDRANT_SERVER_ENV)
+        self.cl = QdrantClient(
+            host="127.0.0.1",
+            port=qdrant_server.PORT,
+            grpc_port=qdrant_server.GRPC_PORT,
+            prefer_grpc=True,
+            timeout=600,
         )
-        self.rest_port = ports[6333]
-        self.cl = QdrantClient(host="127.0.0.1", port=ports[6333], grpc_port=ports[6334], prefer_grpc=True, timeout=600)
-        wait_until(self.cl.get_collections, "qdrant")
+        self.wait_for(self.cl.get_collections, "qdrant")
+        self.check_member()
         self.version = f"qdrant v{self.cl.info().version}"
         self.extra["image_id"] = self.image_id()
         self.extra["qdrant_transport"] = "grpc"

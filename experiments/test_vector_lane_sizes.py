@@ -102,5 +102,5 @@ def test_bigann_u8_converted_in_batches(tmp_path, monkeypatch):
 def test_pgvector_reserves_locks_for_the_large_partitioned_load():
     for large, scope in ((True, "tenant"), (True, "filtered"), (False, "tenant")):
         cls = scoped.engine_class("pgvector", scope)
-        args = cls(engines.Config(768, "cosine", 4, large=large)).docker_args()
+        args = cls(engines.Config(768, "cosine", 4, large=large)).server_flags()
         assert ("max_locks_per_transaction=1024" in args) == (large and scope == "tenant")

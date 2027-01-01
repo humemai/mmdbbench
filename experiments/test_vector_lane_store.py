@@ -323,7 +323,7 @@ def test_every_scheduled_engine_declares_its_copy_or_why_it_has_none():
         "surrealdb_server": None,
         "humemdb": "file",
     }
-    assert "volume" in engines.PgVector.COPY_NOTE and "one claim" in engines.PgVector.COPY_NOTE
+    assert "data directory" in engines.PgVector.COPY_NOTE and "one claim" in engines.PgVector.COPY_NOTE
 
 
 def test_build_argv_is_the_cell_command_of_the_arm_with_the_build_verb():

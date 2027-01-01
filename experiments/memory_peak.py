@@ -151,16 +151,6 @@ def loosest_swap(values):
     return None if not values else -1 if -1 in values else max(values)
 
 
-def container_peak_by_name_mib(name, run=subprocess.run, cgroup_root=CGROUP_ROOT):
-    """`container_peak_mib` of a running container given by name (one `docker inspect` for its id); None when it is gone or unreadable."""
-    try:
-        p = run(["docker", "inspect", "-f", "{{.Id}}", name], capture_output=True, text=True)
-    except OSError:
-        return None
-    cid = (p.stdout or "").strip()
-    return None if p.returncode or not cid else container_peak_mib(cid, cgroup_root)
-
-
 # A Java server whose heap ran out is not killed by the kernel: it throws this into its log, and exits by itself (`-XX:+ExitOnOutOfMemoryError`: the JVM image of
 # ArcadeDB, Elasticsearch) or stays up and fails its requests (Neo4j, ArcadeDB native). For the harness both are a run out of memory (#1296).
 JAVA_OOM = b"java.lang.OutOfMemoryError"

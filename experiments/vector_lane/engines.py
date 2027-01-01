@@ -13,7 +13,6 @@ engine's bulk path and takes no class of its own: it runs in the setting the eng
 
 import math
 import os
-import subprocess
 import sys
 import time
 import uuid
@@ -24,7 +23,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 if os.path.dirname(HERE) not in sys.path:
     sys.path.insert(0, os.path.dirname(HERE))
 import bench_common  # noqa: E402
-from hostjob import JOB_LABEL, container_cpu_flags, cores_of, memory_flags, pg_hnsw_build  # noqa: E402  the label of a host job's containers (humem-ops#971)
+from hostjob import cores_of, pg_hnsw_build  # noqa: E402
 import arcadedb_build  # noqa: E402
 import qdrant_index_facts  # noqa: E402  the algorithm and effort of the HNSW build, read back (v1.21.0)
 import bounded_class as bc  # noqa: E402
@@ -34,7 +33,7 @@ import one_container  # noqa: E402
 import vendor_memory  # noqa: E402
 import pagecache  # noqa: E402  the drop of an engine's own files between the build and the queries (T6)
 import time_limits  # noqa: E402
-from . import containers, limits  # noqa: E402
+from . import limits  # noqa: E402
 from .schedule import LARGE_RUN_CAP_S, RUN_CAP_S  # noqa: E402
 
 PG_IMAGE = "pgvector/pgvector@sha256:c71e395d8274c161cbf7007138594676f3821bcab233632d51183cc996e63c40"  # 1.0.0-pg19
@@ -77,7 +76,7 @@ class Config:
         self.run_id = run_id or uuid.uuid4().hex[:8]
 
     def container_memory(self):
-        """The `docker run --memory` of a served engine: the queue's limit for this run (the learned peak times 1.2 plus the margin, or the cap plus the margin
+        """The memory limit of the one container of a served engine: the queue's limit for this run (the learned peak times 1.2 plus the margin, or the cap plus the margin
         in the calibration block) but never above the cell's cap; without one, the cap. The user systemd scope of the run does not contain dockerd's containers,
         so this is what makes the per-run limit real for them."""
         cap = int(self.mem_gib * 1024)
@@ -689,112 +688,15 @@ class SurrealDB(Engine):
 
 
 class ServedEngine(Engine):
-    """An engine that runs in a container started by the cell: the container is removed on close, and by the sweep when the cell is killed."""
-
-    name = None
-    DATA_DIR = None  # where the engine keeps its store inside the container: a named volume is mounted there, so the store can be dropped from the page cache
-    vol = None
-    restarting = False
-
-    def make_volume(self):
-        """Create the labelled named volume (once)."""
-        if self.vol is None:
-            self.vol = f"vector_lane_{self.cfg.run_id}"
-            subprocess.run(
-                ["docker", "volume", "create", *containers.owner_labels(), self.vol],
-                check=True,
-                capture_output=True,
-                text=True,
-            )
-
-    def volume_args(self, create=True):
-        """`-v <named volume>:<DATA_DIR>`: made on first use (`create`), removed on close. The volume (not the container's own layer, where a drop proves
-        nothing) carries the store across the stop and the start of `restart_cold`."""
-        if create:
-            self.make_volume()
-        return ["-v", f"{self.vol or 'vector_lane_' + str(self.cfg.run_id)}:{self.DATA_DIR}"]
-
-    def restart_cold(self):
-        """T6 for a served arm: bring the store to a state that survives a restart (`settle_before_restart`), stop the container (graceful, so the
-        store is flushed), drop the volume's files from the page cache from a helper container, start a new container on the same volume, and wait
-        until it answers with the same number of rows and in the same state. Anything that reads the whole store (an optimizer) runs BEFORE the drop,
-        so the queries start from a cold cache like those of the other arms."""
-        before = self.row_count()
-        if type(self).settle_before_restart is not ServedEngine.settle_before_restart:
-            memory_peak.stage("finish")  # only where the engine has work left
-        self.settle_before_restart()
-        memory_peak.stage("check")
-        image = self.image_id()
-        self._stop_container()
-        self._drop_store(image)
-        self._start_again()
-        after = self.row_count()
-        if after != before:
-            raise RuntimeError(f"{self.arm}: the store holds {after} vectors after the restart, {before} before")
-        self.check_after_restart()
-
-    def _drop_store(self, image):
-        """Measure the stopped store and drop it from the page cache."""
-        # the built store, after a clean stop (#901)
-        self.built_disk_bytes = memory_peak.store_disk_bytes(None, [self.vol], (image, pagecache.HELPER_IMAGE))
-        pagecache.DROPS.evict_volume("data volume", self.vol)
-
-    def _stop_container(self):
-        self.close_client()
-        # the build container's peak memory, read before it is stopped: `containers.remove` records the query container's peak under the same name
-        containers.PEAKS_MIB.setdefault(
-            self.name + "#build", containers.memory_peak.container_peak_by_name_mib(self.name)
-        )
-        r = subprocess.run(["docker", "stop", "-t", "600", self.name], capture_output=True, text=True)
-        if r.returncode:
-            raise RuntimeError(f"{self.arm}: docker stop failed: {r.stderr.strip()[:200]}")
-        containers.note_oom(self.name)
-        r = subprocess.run(["docker", "rm", "-v", self.name], capture_output=True, text=True)  # the name is taken again
-        if r.returncode:
-            raise RuntimeError(f"{self.arm}: docker rm failed: {r.stderr.strip()[:200]}")
-
-    def _start_again(self):
-        self.restarting = True
-        try:
-            self.open()
-        except cell_budget.Rejected:
-            raise  # the host's budget, never the database's failure
-        except Exception as e:  # noqa: BLE001
-            raise RuntimeError(f"{self.arm} did not come back after the restart: {type(e).__name__}: {e}") from e
-        finally:
-            self.restarting = False
-
-    def settle_before_restart(self):
-        """What a served engine needs before the measured restart, while its files may still be warm (nothing for most)."""
-
-    def check_after_restart(self):
-        """What must hold after the measured restart, read without touching the store (nothing for most)."""
-
-    def image_id(self):
-        return subprocess.run(
-            ["docker", "inspect", "--format", "{{.Image}}", self.name], capture_output=True, text=True
-        ).stdout.strip()
-
-    def close(self):
-        try:
-            self.close_client()
-        finally:
-            if self.name:
-                containers.remove(self.name)
-            if self.vol:
-                subprocess.run(["docker", "volume", "rm", "-f", self.vol], capture_output=True)
-
-    def close_client(self):
-        pass
-
-
-class InContainerEngine(ServedEngine):
-    """A served engine whose server is a child of the cell's process, inside the test's one container (`contained.py`, #1112). Its data is a directory of the
+    """A served engine: its server is a child of the cell's process, inside the test's one container (`contained.py`, #1112). Its data is a directory of the
     work folder (the launcher names it and removes it), dropped from the page cache between the build and the queries like any store."""
 
     in_test_container = True
+    NEEDS_GLIBC = False  # True: the image has no glibc, so the one container has a runtime beside the server (`glibc_image`)
+    NEEDS_LIBZ = False  # True: the image has its own glibc and lacks only zlib, which `h5py` links against
     server = None  # a `table_engines.ChildServer`
     member = None  # what `cell_budget.scoped_pair` read of the running server
+    restarting = False
 
     @classmethod
     def shm_size(cls, mem_gib, cores):
@@ -826,14 +728,51 @@ class InContainerEngine(ServedEngine):
     def image_id(self):
         return os.environ.get("VECLANE_IMAGE_ID", "")
 
-    def _stop_container(self):
-        """A clean stop of the server, as `docker stop` of its own container."""
+    def restart_cold(self):
+        """T6 for a served arm: bring the store to a state that survives a restart (`settle_before_restart`), stop the server (graceful, so the
+        store is flushed), drop its files from the page cache, start the server again on the same directory, and wait
+        until it answers with the same number of rows and in the same state. Anything that reads the whole store (an optimizer) runs BEFORE the drop,
+        so the queries start from a cold cache like those of the other arms."""
+        before = self.row_count()
+        if type(self).settle_before_restart is not ServedEngine.settle_before_restart:
+            memory_peak.stage("finish")  # only where the engine has work left
+        self.settle_before_restart()
+        memory_peak.stage("check")
+        self._stop_server()
+        self._drop_store()
+        self._start_again()
+        after = self.row_count()
+        if after != before:
+            raise RuntimeError(f"{self.arm}: the store holds {after} vectors after the restart, {before} before")
+        self.check_after_restart()
+
+    def _stop_server(self):
+        """A clean stop of the server."""
         self.close_client()
         self.server.stop_server()
 
-    def _drop_store(self, image):
+    def _drop_store(self):
+        """Measure the stopped store and drop it from the page cache."""
+        # the built store, after a clean stop (#901)
         self.built_disk_bytes = memory_peak.store_disk_bytes(self.data_dir())
         pagecache.DROPS.evict("data volume", self.data_dir())
+
+    def _start_again(self):
+        self.restarting = True
+        try:
+            self.open()
+        except cell_budget.Rejected:
+            raise  # the host's budget, never the database's failure
+        except Exception as e:  # noqa: BLE001
+            raise RuntimeError(f"{self.arm} did not come back after the restart: {type(e).__name__}: {e}") from e
+        finally:
+            self.restarting = False
+
+    def settle_before_restart(self):
+        """What a served engine needs before the measured restart, while its files may still be warm (nothing for most)."""
+
+    def check_after_restart(self):
+        """What must hold after the measured restart, read without touching the store (nothing for most)."""
 
     def close(self):
         try:
@@ -846,15 +785,18 @@ class InContainerEngine(ServedEngine):
                 self._keep_server_log(server.server_log)
 
     def _keep_server_log(self, log):
-        """As `containers.keep_evidence`: with VECLANE_SERVER_LOG set, the server's log goes there before the container takes it."""
+        """With VECLANE_SERVER_LOG set, the server's log goes there before the container takes it."""
         path = os.environ.get("VECLANE_SERVER_LOG")
         if path and log and os.path.exists(log):
             with open(log, "rb") as src, open(path, "ab") as dst:
                 dst.write(f"--- server log {self.arm}\n".encode())
                 dst.write(src.read()[-400_000:])
 
+    def close_client(self):
+        pass
 
-class PgVector(InContainerEngine):
+
+class PgVector(ServedEngine):
     """PostgreSQL 19 with pgvector 1.0.0 (the image pinned by digest), in one container with its client; HNSW at the extension's defaults."""
 
     arm = "pgvector"
@@ -1000,45 +942,6 @@ class PgVector(InContainerEngine):
             cx.close()
 
 
-def container_of(engine):
-    """The name of the server's own container, or None: what a meter adds to the client's memory and CPU. A server in the test's one container has none."""
-    return engine.name if isinstance(engine, ServedEngine) and not engine.in_test_container else None
-
-
-def start_container(cfg, image, ports, args=(), command=()):
-    """`docker run` for a served engine of this lane, labelled so that `containers.sweep_dead_owners` removes it when its owner is gone. Returns the container
-    name and {container port: host port} (published on 127.0.0.1 only). The memory cap and the cpuset are the cell's, the one resource-fitting rule of the lane."""
-    name = f"vector_lane-{cfg.run_id}"
-    a = [
-        "docker",
-        "run",
-        "-d",
-        "--name",
-        name,
-        *memory_flags(cfg.container_memory()),
-    ]  # no `--rm`: `State.OOMKilled` is read before the removal
-    if cfg.cpuset:
-        a += container_cpu_flags(cfg.cpuset)
-    for p in ports:
-        a += ["-p", f"127.0.0.1::{p}"]
-    a += containers.owner_labels()
-    a += JOB_LABEL
-    mapped = {}
-    try:
-        subprocess.run([*a, *args, image, *command], check=True, capture_output=True, text=True)
-        for p in ports:
-            out = subprocess.run(
-                ["docker", "port", name, f"{p}/tcp"], check=True, capture_output=True, text=True
-            ).stdout
-            mapped[p] = int(out.splitlines()[0].split(":")[-1])
-    except BaseException:
-        containers.remove(
-            name
-        )  # the caller has no name yet: a server killed while it starts is read (`OOM_KILLED`) and removed here
-        raise
-    return name, mapped
-
-
 def wait_until(fn, what, seconds=600):
     """Call `fn` until it returns without raising; the last error is the error of the wait."""
     end = time.time() + seconds
@@ -1052,7 +955,7 @@ def wait_until(fn, what, seconds=600):
 
 
 class ArcadeServer(ServedEngine):
-    """ArcadeDB as a server (humemai/mmdbbench#788): the image of the build (`arcadedb_build.image`: the JVM image, or the `-native` one) in a container, the index and the SQL of the embedded arms
+    """ArcadeDB as a server (humemai/mmdbbench#788): the server of the build (`arcadedb_build.image`: the JVM image, or the `-native` one) in the test's one container, the index and the SQL of the embedded arms
     (`CREATE INDEX ... LSM_VECTOR`, index defaults; `vectorNeighbors`), over HTTP (`/api/v1/command` and `/api/v1/query`, named parameters). The load is the documented bulk path, `POST /api/v1/batch/<db>`
     (JSONL vertices, `wal=true`), 2,000 vectors per request. `txWalFlush` is `-Darcadedb.txWalFlush` in `JAVA_OPTS` (JVM image) or an argument of the executable (native image) and is read back from `schema:database`.
     The store is not copied (`COPY_KIND` None): the cell builds and measures in one claim, like the other served arms."""
@@ -1060,6 +963,7 @@ class ArcadeServer(ServedEngine):
     arm = "arcadedb_server"
     ARCADEDB_BUILD = "jvm"
     container_image = arcadedb_build.image("jvm")
+    NEEDS_GLIBC = True
     engine_backend = "jvm"
     metrics = frozenset({"ip", "l2", "cosine"})
     breadth_kind = "efSearch"
@@ -1068,7 +972,6 @@ class ArcadeServer(ServedEngine):
     TX_WAL_FLUSH = ArcadeDB.TX_WAL_FLUSH
     USER, PASSWORD, DB = "root", "vectorlane-local-only", "vectors"
     HTTP_BATCH = 2000  # vectors per request of the batch endpoint (about 20 MB of JSON at 768 dimensions, under the server's default body limit)
-    DATA_DIR = arcadedb_build.DB_FOLDER
 
     def java_opts(self):
         return f"-Xmx{self.cfg.heap} -Darcadedb.server.rootPassword={self.PASSWORD} -Darcadedb.txWalFlush={self.TX_WAL_FLUSH[self.durability]} {arcadedb_build.HTTP_BODY_MAX_OPT}"
@@ -1130,18 +1033,17 @@ class ArcadeServer(ServedEngine):
     def open(self, existing=False):
         if existing:
             raise NotInstalled(f"{self.arm} keeps no copy of a built store: the cell builds and measures in one claim")
-        sys.path.insert(0, os.path.dirname(HERE))
+        import table_engines  # noqa: F401  (before `arcadedb_process`: its classes import that module)
+        import arcadedb_process
+
         ab = arcadedb_build
         opts = self.java_opts()
-        self.name, ports = start_container(
-            self.cfg,
-            self.container_image,
-            [2480],
-            args=[*ab.env_args(self.ARCADEDB_BUILD, opts), *self.volume_args()],
-            command=ab.command_args(self.ARCADEDB_BUILD, opts),
-        )
-        self.url = f"http://127.0.0.1:{ports[2480]}"
-        wait_until(lambda: self._http("/api/v1/ready", None, "GET", timeout=5), "arcadedb server")
+        if self.server is None:
+            self.server = arcadedb_process.ArcadeChild()
+            self.server.name, self.server.IMAGE = "arcadedb", self.container_image
+            self.server.ARCADEDB_BUILD, self.server.java_opts = self.ARCADEDB_BUILD, self.java_opts
+        self.url = self.server.start_server(self.data_dir())
+        self.check_member()
         if not self.restarting:
             self._http("/api/v1/server", {"command": f"create database {self.DB}"})
         self.version = f"arcadedb server {self._http('/api/v1/server?mode=basic', None, 'GET').get('version', '')}"[:60]
@@ -1224,7 +1126,7 @@ class ArcadeServerNative(ArcadeServer):
     engine_backend = "native"
 
 
-class Qdrant(InContainerEngine):
+class Qdrant(ServedEngine):
     """Qdrant v1.21.0 (the image pinned by digest) in one container with its client, one collection, the HNSW index at the engine's defaults (no `m`, `ef_construct`, `indexing_effort` or `indexing_algorithm` set: since v1.21.0 PiPNN builds the graph of segments of 30,000 points or more, and the row says which), over gRPC.
 
     gRPC is the transport the vendor recommends and the dense lane already uses (DECISIONS #169). Qdrant has no setting that loosens the commit (design 6.6, flagged
@@ -1397,7 +1299,7 @@ class Qdrant(InContainerEngine):
             time.sleep(
                 flush * 2 ** (rnd - 1) + 1.0
             )  # Qdrant flushes its log every `flush_interval_sec` and not at SIGTERM; a longer wait each round, and the check below is on the state
-            self._stop_container()
+            self._stop_server()
             self._start_again()
             first = str(self.cl.get_collection(self.COLLECTION).status)
             if first.lower().endswith("green"):
@@ -1465,19 +1367,19 @@ SURREAL_IMAGE = "surrealdb/surrealdb@sha256:e6be8b4861a993cf2a6214723540c090716e
 
 
 class SurrealDBServer(SurrealDB, ServedEngine):
-    """SurrealDB as a server (humemai/mmdbbench#788): the pinned v4.1.5 image on a store (`rocksdb:` is a deprecated alias of SurrealKV in 4.x) inside the container, the vendor's Python SDK over the WebSocket RPC. The same table, record ids,
+    """SurrealDB as a server (humemai/mmdbbench#788): `surreal start` of the pinned v4.1.5 image on a RocksDB path (`rocksdb:` is a deprecated alias of SurrealKV in 4.x) in the test's one container, the vendor's Python SDK over the WebSocket RPC. The same table, record ids,
     `HNSW` definition and defaults, KNN operator and `cannot express` for inner product as the embedded arm, which this class inherits; only the store and the client differ.
-    The class is the `sync` option of the RocksDB path of `surreal start` (`1s` at `bounded`, `every` at `strict`, design 6.6), read back from the startup log of the container
-    (`Sync mode:`). The memory cap and the cpuset are the cell's. A served store is not copied: its cells build and measure in one claim."""
+    The class is the `sync` option of that path (`1s` at `bounded`, `every` at `strict`, design 6.6), read back from the startup log of the server
+    (`Sync mode:`). A served store is not copied: its cells build and measure in one claim."""
 
     arm = "surrealdb_server"
+    NEEDS_LIBZ = True
     FORM = "server"
     CORE_VERSION = "4.1.5"  # the image's version: not the embedded core's 4.0.0, so embedded against server is also a version comparison (#881)
     container_image = SURREAL_IMAGE
     DESIGN_ROW = "surrealdb_served"
     COPY_KIND = None
-    DATA_DIR = "/store"  # the RocksDB path of `surreal start`, in a named volume (see ServedEngine.volume_args)
-    COPY_NOTE = "served: the store is in a named volume, not copied; its cells build and measure in one claim"
+    COPY_NOTE = "served: the store is not copied; its cells build and measure in one claim"
     SYNC_WORDS = {
         bc.BOUNDED: "background syncing on interval",
         bc.STRICT: "every transaction commit",
@@ -1487,50 +1389,29 @@ class SurrealDBServer(SurrealDB, ServedEngine):
         return {"sync_mode": self.SYNC_WORDS[self.durability]}
 
     def durability_readback(self):
-        log = subprocess.run(["docker", "logs", self.name], capture_output=True, text=True)
         import surreal_common
 
-        mode, _interval = surreal_common.sync_readback((log.stdout or "") + (log.stderr or ""))  # 3.x and 4.x wording
+        mode, _interval = surreal_common.sync_readback(self.server._log())  # 3.x and 4.x wording
         return {"sync_mode": mode, "via": "the startup log of the server (`Sync mode:`)"}
 
     def open(self, existing=False):
         import surreal_common
+        import table_engines  # noqa: F401  (before `surreal_server`: its classes import that module)
+        import surreal_server
 
         if existing:
             raise NotInstalled("surrealdb_server has no copied store: its cells build and measure in one claim")
-        sync = surreal_common.SYNC_OPTION[self.durability]
-        self.name, ports = start_container(
-            self.cfg,
-            SURREAL_IMAGE,
-            [8000],
-            args=[
-                "--user",
-                "0:0",
-                *self.volume_args(),
-                *surreal_common.query_memory_args(self.cfg.mem_gib),
-            ],  # the volume at /store is the store; the image's default user cannot create /store
-            command=[
-                "start",
-                "--user",
-                "root",
-                "--pass",
-                "root",
-                "--log",
-                "info",
-                "--no-banner",
-                f"rocksdb:/store/db?sync={sync}",
-            ],
-        )
-        port = ports[8000]
-        self.db = wait_until(
-            lambda: surreal_common.served_client(
-                url=f"ws://127.0.0.1:{port}/rpc",
-                ns="bench",
-                db="vector",
-                reply_timeout_s=surreal_common.REPLY_TIMEOUT_S,
+        if self.server is None:
+            self.server = surreal_server.SurrealServer()
+            self.server.IMAGE, self.server.mem_gb = SURREAL_IMAGE, self.cfg.mem_gib
+        self.db = self.server.start_server(
+            self.data_dir(),
+            surreal_common.SYNC_OPTION[self.durability],
+            lambda url: surreal_common.served_client(
+                url=url, ns="bench", db="vector", reply_timeout_s=surreal_common.REPLY_TIMEOUT_S
             ),
-            "surrealdb server",
         )
+        self.check_member()
         self.version = (
             "surrealdb "
             + str(self.db.version()).replace("surrealdb-", "")
@@ -1564,6 +1445,7 @@ class ArangoDB(ServedEngine):
     arm = "arangodb"
     breadth_kind = "nProbe"
     container_image = ARANGO_IMAGE
+    NEEDS_GLIBC = True
     DESIGN_ROW = "arangodb"
     PASSWORD = "dbbenchpass"
     DB = "bench"
@@ -1576,7 +1458,6 @@ class ArangoDB(ServedEngine):
     }
     metrics = frozenset(FORMS)
     BATCH = 5000
-    DATA_DIR = "/var/lib/arangodb3"
 
     def sync(self):
         return self.durability == bc.STRICT
@@ -1602,32 +1483,18 @@ class ArangoDB(ServedEngine):
         return got
 
     def open(self):
-        import arango_common
+        import table_engines  # noqa: F401  (before `arango_server`: its classes import that module)
+        import arango_server
 
-        self.name, ports = start_container(
-            self.cfg,
-            ARANGO_IMAGE,
-            [8529],
-            args=[
-                "-e",
-                f"ARANGO_ROOT_PASSWORD={self.PASSWORD}",
-                # the memory and the cores of the cell, told to the server as in every other lane (a container limit is not detected by the server: it sized a 9.1 GB block cache and 12.2 GB
-                # of write buffers inside a 3 GB container); read back below
-                *arango_common.env_flags(self.cores(), self.cfg.mem_gib),
-                *self.volume_args(),
-            ],
-            command=[
-                "arangod",
-                "--vector-index",
-                "true",
-                "--server.options-api",
-                "admin",
-                *arango_common.pool_flags(self.cores()),
-            ],
-        )  # the second option only lets the root user read /_admin/options (the read-back)
-        self.port = ports[8529]
-        self.cl = arango_common.client(f"http://127.0.0.1:{self.port}")
-        sysdb = wait_until(lambda: self._sysdb(), "arangodb")
+        if self.server is None:
+            self.server = arango_server.ArangoServer()
+            self.server.IMAGE, self.server.mem_gb = ARANGO_IMAGE, self.cfg.mem_gib
+            self.server.cpus = self.cfg.cpuset or f"0-{self.cfg.n_cpus - 1}"
+            self.server.SERVER_FLAGS = ("--vector-index", "true")
+        # the server is told the memory and the cores of the cell, as in every other lane (it does not detect a container limit); read back below
+        sysdb = self.server._start(self.data_dir())
+        self.port, self.cl = self.server.port, self.server.client
+        self.check_member()
         if not self.restarting:
             sysdb.create_database(self.DB)
         self.db = self.cl.db(self.DB, username="root", password=self.PASSWORD)
@@ -1666,11 +1533,6 @@ class ArangoDB(ServedEngine):
 
     def row_count(self):
         return int(self.db.collection(self.COLLECTION).count())
-
-    def _sysdb(self):
-        db = self.cl.db("_system", username="root", password=self.PASSWORD, verify=True)
-        db.version()
-        return db
 
     def load(self, base):
         col = self.db.create_collection(self.COLLECTION, sync=self.sync())

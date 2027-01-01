@@ -37,15 +37,6 @@ _PROBE = textwrap.dedent("""
     box = served.ServedContainer("postgresql", {"image": "img", "port": 5432, "mount": "/d", "env": {}, "args": []}, "/tmp/x", "0-3", 4)
     out["lifecycle_served"] = box.run_args()
 
-    import vector_lane.engines as vec
-    cfg = types.SimpleNamespace(run_id="r", container_memory=lambda: "1g", cpuset="")
-    argv = []
-    vec.subprocess.run = lambda a, **k: argv.append(list(a)) or types.SimpleNamespace(stdout="0.0.0.0:1\\n", returncode=0)
-    try:
-        vec.start_container(cfg, "img", [80])
-    except Exception:
-        pass
-    out["vector_start_container"] = argv[0]
     print(json.dumps(out))
 """)
 
@@ -65,7 +56,7 @@ def _has(argv, label):
 def test_under_a_host_job_every_container_the_lane_helpers_build_names_the_job():
     with_job, without = _probe(JOB), _probe(None)
     assert with_job["table_engines"] == LABEL and without["table_engines"] == []
-    for key in ("one_container", "lifecycle_served", "vector_start_container"):
+    for key in ("one_container", "lifecycle_served"):
         assert _has(with_job[key], LABEL), (key, with_job[key])
         assert not any("humemops.job" in str(a) for a in without[key]), (key, without[key])
         # the one label is the only difference: dropping it gives the argv of a run by hand (the name and the ports differ per call, so compare their shape)

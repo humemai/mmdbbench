@@ -161,27 +161,26 @@ def test_lifecycle_execute_wraps_emit_with_the_cell_fields():
     assert "emit=hostjob.emit_with_cell_fields(emit,None)" in src
 
 
-def test_arango_vector_pools_follow_n_cpus_when_unpinned(monkeypatch):
+def test_arango_vector_pools_follow_n_cpus_when_unpinned(monkeypatch, tmp_path):
+    __import__("table_engines")  # load first because the ArangoDB modules and this one import each other
+    import arango_server
+
     from vector_lane import engines as ve
 
     got = {}
 
-    def fake_start(cfg, image, ports, args=None, command=None):
-        got["command"] = command
+    def fake_launch(self, data, flags=()):
+        got["cores"] = self.cores
         raise RuntimeError("stop")
 
-    monkeypatch.setattr(ve, "start_container", fake_start)
-    arango = types.ModuleType("arango")
-    arango.ArangoClient = object
-    monkeypatch.setitem(sys.modules, "arango", arango)
+    monkeypatch.setattr(arango_server.ArangoServer, "_launch", fake_launch)
+    monkeypatch.setenv("VECLANE_SERVER_DIR", str(tmp_path))
     for cpuset, cores in ((None, 32), ("0-3", 4)):
         eng = ve.ArangoDB.__new__(ve.ArangoDB)
         eng.cfg = ve.Config(8, "cosine", 32, cpuset=cpuset)
-        with pytest.raises(RuntimeError):
+        with pytest.raises(RuntimeError, match="stop"):
             eng.open()
-        c = got["command"]
-        assert c[c.index("--server.maximal-threads") + 1] == str(max(32, 2 * cores))
-        assert c[c.index("--server.io-threads") + 1] == str(max(1, cores // 4))
+        assert got["cores"] == cores
 
 
 def test_durability_children_pass_the_assigned_mask_to_the_engine(monkeypatch):

@@ -386,34 +386,6 @@ def test_the_verdict_command_adds_the_entry_and_leaves_the_cell_as_it_was(tmp_pa
     assert out["changes"][cid]["n"] == 2 and out["changes"][cid]["replace_p50_ms"] == 2.0
 
 
-def test_the_learned_peak_takes_the_higher_of_the_container_before_and_after_the_changes():
-    log = [
-        {"job": "c1", "cell": "a/x", "memory_peak_mib": 100.0},
-        {"job": "c2", "cell": "b/y", "memory_peak_mib": 100.0},
-    ]
-    rows = [{"job": j, "outcome": "reached", "container_peak_mib": 1000.0} for j in ("c1", "c2")]
-    after = [{"job": "c1", "container_peak_mib": 1500.0}, {"job": "c2", "container_peak_mib": None}]
-    assert queue_run.learn_peaks(log, rows, changes=after) == {"a/x": 1600.0, "b/y": 1100.0}
-
-
-def test_a_served_engines_changes_row_has_its_containers_peak(tmp_path, monkeypatch):
-    monkeypatch.setattr(changes.memory_peak, "container_peak_by_name_mib", lambda name, *a: 321.0)
-    for m in (cell, changes):
-        monkeypatch.setattr(m, "container_of", lambda e: "c")
-    _, second = run(tmp_path, monkeypatch, name="c")
-    assert second["container_peak_mib"] == 321.0
-
-
-def test_a_served_engines_changes_row_has_the_swap_its_server_could_use(tmp_path, monkeypatch):
-    stop = changes.memory_peak.Meter.stop
-    monkeypatch.setattr(changes.memory_peak.Meter, "stop", lambda self: {**stop(self), "server_swap_max_bytes": 0})
-    monkeypatch.setattr(changes.memory_peak, "container_peak_by_name_mib", lambda name, *a: 321.0)
-    for m in (cell, changes):
-        monkeypatch.setattr(m, "container_of", lambda e: "c")
-    _, second = run(tmp_path, monkeypatch, name="c")
-    assert second["server_swap_max_bytes"] == 0
-
-
 def test_the_verdict_carries_the_fewest_operations_of_each_kind_of_the_counted_runs():
     fig = verdict.changes_figure([_second(), _second(search_ops=700), _second("error", add_ops=3)])
     assert (fig["add_ops"], fig["search_ops"]) == (5000, 700)

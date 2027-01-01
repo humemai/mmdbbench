@@ -18,8 +18,7 @@ import time
 import memory_peak  # noqa: E402
 import numpy as np
 
-from . import containers, datasets, limits, scoring
-from .engines import container_of
+from . import datasets, limits, scoring
 
 WORKLOAD = "changing_top10"
 DATASETS = {"cohere1m", "cohere10m", "caselaw1536"}
@@ -411,9 +410,6 @@ def _fill(out, row, engine, ds, spec, data_root, smoke, cap_s, left_s):
         return
     # a server in the test's one container is in this cgroup (`cell.shared_group`)
     meter = memory_peak.start_meter(shared_group=(row["driver_budget"]["group"] if row.get("scoped_server") else None))
-    name = container_of(engine)
-    if name:
-        meter.add_container_name(name)
     meter.reset()
     try:
         secs, answers, done = execute(engine, writer, ops, vectors, ds.queries, cap_s, failure_row=out)
@@ -470,13 +466,6 @@ def run(engine, row, ds, spec, data_root, left_s=None):
             out.update({"outcome": "error", "error": f"{type(e).__name__}: {e}"})
         if out.get("cpu_meter_error") and out.get("outcome") in ("reached", "not reached"):
             out.update(outcome="error", error=out["cpu_meter_error"])
-        if container_of(engine):  # a served engine: its peak with the changes
-            out["container_peak_mib"] = memory_peak.container_peak_by_name_mib(engine.name)
-            containers.note_oom(
-                engine.name
-            )  # the cell's row is written already: a kill in the changes goes on this one
-            if engine.name in containers.OOM_KILLED and not row.get("server_oom_killed"):
-                out["server_oom_killed"] = True
         if row.get("scoped_server"):  # the test's one peak, the changes included
             out["cgroup_peak_mib"] = memory_peak.own_peak_mib()
             if (memory_peak.oom_kill_count() or 0) > 0 and not row.get("server_oom_killed"):

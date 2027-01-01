@@ -1,9 +1,9 @@
-"""A served arm of the vector lane whose server has moved into one container with its client (humemai/mmdbbench#1112): the cell's command runs again in the
-server's pinned image (`one_container`), the server is a child of that process (`engines.InContainerEngine`), and both share one CPU quota and one memory ceiling,
+"""A served arm of the vector lane: its server is in one container with its client (humemai/mmdbbench#1112). The cell's command runs again in the
+server's pinned image (`one_container`), the server is a child of that process (`engines.ServedEngine`), and both share one CPU quota and one memory ceiling,
 the one the server's own container had.
 
 The outer process only waits. The container carries the labels of `containers.owner_labels` with this process as its owner, so the sweep and the
-out-of-memory questions of the queue (`containers.oom_under`) work as they do for a server in its own container."""
+out-of-memory questions of the queue (`containers.oom_under`) find it."""
 
 import os
 import re
@@ -16,7 +16,8 @@ import uuid
 
 from . import containers
 
-import hostjob  # noqa: E402  (`containers` puts experiments/ on the path)
+import glibc_image  # noqa: E402  (`containers` puts experiments/ on the path)
+import hostjob  # noqa: E402
 import memory_peak  # noqa: E402
 import one_container  # noqa: E402
 from shared_queue import format_cpus  # noqa: E402
@@ -59,12 +60,17 @@ def run(argv, engine_cls, *, cpus, mem_gib, workdir, data_root, writable=(), rea
     cidfile = os.environ.get(CIDFILE_ENV) or os.path.join(os.path.abspath(workdir), f"cell-{name}.cid")
     me = os.getpid()
     server_dir = os.path.join(os.path.abspath(workdir), SERVERS, f"{me}-{containers.pid_start(me)}-{name}")
-    image = engine_cls.container_image
-    inspect = ["docker", "image", "inspect", "-f", "{{.Id}}", image]
+    server_image = engine_cls.container_image
+    inspect = ["docker", "image", "inspect", "-f", "{{.Id}}", server_image]
     image_id = run_cmd(inspect, capture_output=True, text=True)
     if not image_id.stdout.strip():  # a host that has not run it yet
-        run_cmd(["docker", "pull", image], capture_output=True, text=True)
+        run_cmd(["docker", "pull", server_image], capture_output=True, text=True)
         image_id = run_cmd(inspect, capture_output=True, text=True)
+    image = server_image
+    if engine_cls.NEEDS_GLIBC:  # `one_container.command` builds it where this host has none; the row still names the server's image
+        image = glibc_image.tag(server_image)
+    elif engine_cls.NEEDS_LIBZ:
+        image = glibc_image.tag(server_image, glibc_image.LIBZ_DOCKERFILE)
     env = {
         **os.environ,
         "VECLANE_MEM_LIMIT_MB": str(limit),

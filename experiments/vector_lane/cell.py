@@ -563,6 +563,8 @@ def run_cell(
                 raise store.StoreError(f"{arm} has no store copy, so its cell is one claim: {eng_cls.COPY_NOTE}")
             sdir = store.store_dir(store_root, arm, ds_id)
             meta = store.check_store(sdir, arm, ds_id, ds.base, spec.engine_metric, eng_cls)
+            if arm.startswith("arcadedb") and "arcadedb_index_settings" not in meta:
+                raise store.StoreError(f"{sdir}: built without a read-back of its index settings: build it again")
             copy_dir = os.path.join(workdir, f"measure-{run_id}")
             cfg.path = os.path.join(copy_dir, store.DB)
             row["store_copy_s"] = store.copy_store(os.path.join(sdir, store.DB), cfg.path)

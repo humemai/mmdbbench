@@ -124,6 +124,9 @@ WORDS = (
     "error",
 )
 
+# latency and sample count of a timed client cell, shown and never ranked
+P95_COLUMN, P99_COLUMN, OPS_COLUMN = "p95 ms", "p99 ms", "operations"
+
 # metric of a verdict -> (column label with its unit, direction of the better value)
 METRICS = {
     "median_ms": ("median ms", "down"),
@@ -343,6 +346,22 @@ def figure_stats(lane, cid, cell):
             stats[median] = {"median": value["median"], "min": value["min"], "max": value["max"], "n": cell.get("n")}
             stats[low] = {"median": value["min"]}
             stats[high] = {"median": value["max"]}
+    tail = cell.get("tail")  # a timed client cell: its latency is no metric of the verdict
+    if tail and stats:
+        latency = tail.get("median_ms")
+        if latency:
+            median, low, high = column_names("median_ms")
+            stats[median] = {**median_stat(latency), "n": cell.get("n")}
+            stats[low] = {"median": latency["min"]}
+            stats[high] = {"median": latency["max"]}
+        if tail.get("p95_ms"):
+            stats[P95_COLUMN] = median_stat(tail["p95_ms"])
+        if tail.get("ops"):
+            stats[OPS_COLUMN] = median_stat(tail["ops"])
+        if tail.get("p99_ms"):
+            stats[P99_COLUMN] = median_stat(tail["p99_ms"])
+        elif tail.get("ops") and tail["ops"]["min"] < client_runner.P99_MIN_OPS:
+            stats[P99_COLUMN] = {"text": f"under {client_runner.P99_MIN_OPS:,} operations"}
     cold = (cell.get("resources") or {}).get("cold_ms")
     if cold and stats:
         stats[COLD_COLUMN] = median_stat(cold)
@@ -684,8 +703,9 @@ def overview_rows(rows_of, order):
                     if d != deployment or not in_main_table(label) or name not in cells:
                         continue
                     cell, word = cells[name]
-                    if word is None and key is not None and isinstance(cell.get(key), dict):
-                        stats[label] = median_stat(cell[key])
+                    value = cell.get(key) or cell.get("tail", {}).get(key)
+                    if word is None and key is not None and isinstance(value, dict):
+                        stats[label] = median_stat(value)
                     elif (
                         word in (None, "not reached")
                         and key == "recall10"
@@ -889,7 +909,7 @@ def kit_tables(kit, verdict, source, *, one_client=False):
     versions = verdict.get("engine_versions", {})
     order = engines_of(lane)
     columns = [name for key in METRICS for name in column_names(key)]
-    columns += [COLD_COLUMN]
+    columns += [P95_COLUMN, P99_COLUMN, OPS_COLUMN, COLD_COLUMN]
     columns += [name for key in RELEVANCE_COLUMNS for name in relevance_columns(key)]
     # the flag is a property of the engine: one record per engine and lane, from all its writes, marks every write row
     writes_of = {}
@@ -944,7 +964,11 @@ def kit_tables(kit, verdict, source, *, one_client=False):
                             f"{deployment} {workload} {c['durability_class']}",
                         )
                     )
-        keys = [k for k in METRICS if any(isinstance(cell.get(k), dict) for cell, word in engines.values() if not word)]
+        keys = [
+            k
+            for k in METRICS
+            if any(isinstance(cell.get(k) or cell.get("tail", {}).get(k), dict) for cell, word in engines.values() if not word)
+        ]
         lane_data["rows_of"].append((workload_label(lane, workload), keys, engines))
         title = f"{_title(slug)}: {workload_label(lane, workload)}"
         table_id = f"{slug}-{workload}".replace(".", "-").lower()

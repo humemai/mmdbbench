@@ -41,6 +41,7 @@ import json
 import math
 import os
 import random
+import re
 import signal
 import subprocess
 import time
@@ -173,6 +174,21 @@ class QueueConfig:
             "budget_mb": self.budget_mb,
             "margin_mb": self.margin_mb,
         }
+
+
+_CLIENTS = re.compile(r"\.\d+clients(?=@|~|$)")  # the client count in a cell's key, in front of its class and of `~aa`
+
+
+def client_group(cell, cells):
+    """The cells of `cells` that are `cell`'s test (same database, same test) at any client count, its A/A copies and itself included; [] for a cell
+    whose key names no client count. One test has the same total CPU and memory at every client count (docs/decisions.md, #1065)."""
+
+    def test(c):
+        return _CLIENTS.sub("", c.removesuffix("~aa"))
+
+    if not _CLIENTS.search(cell):
+        return []
+    return [c for c in cells if _CLIENTS.search(c) and test(c) == test(cell)]
 
 
 def need_mb(cfg, peak_mb):
@@ -796,6 +812,8 @@ def run_queue(
                     full = full_mb.get(rec["cell"])
                     if str(reason).startswith(MEMORY_END_PREFIX):
                         if full is not None and peaks_mb[rec["cell"]] < full and need_mb(cfg, full) <= cfg.budget_mb:
+                            for other in client_group(rec["cell"], peaks_mb):  # every client count keeps one limit
+                                peaks_mb[other] = max(peaks_mb[other], min(full, full_mb.get(other, full)))
                             peaks_mb[rec["cell"]] = (
                                 full  # back in the queue at the full cap, not one of its own invalid runs
                             )

@@ -1005,7 +1005,7 @@ def read_peaks(ctx, schedule):
 
 def timed_needs(schedule, peaks, ctx=None, cbid=None):
     """{cell: need in MiB before the margin} of the timed queue: a cell with a learned peak needs ceil(1.2 x peak), never above its cap (the cap is its figure in the
-    schedule); a cell with a measured solo peak keeps it; the A/A copy takes the figure of its original. With `ctx` and `cbid` {cell id: cell}, a need is never below its engine's
+    schedule); a cell with a measured solo peak keeps it; the A/A copy takes the figure of its original; the client counts of one test take the largest among them. With `ctx` and `cbid` {cell id: cell}, a need is never below its engine's
     stated smallest limit (`memory_floor_mb`): the queue admits what the run will really take (#883, #878)."""
     out = dict(schedule["peaks_mb"])
     for c, src in schedule["peak_source"].items():
@@ -1016,7 +1016,9 @@ def timed_needs(schedule, peaks, ctx=None, cbid=None):
         for c in out:
             if c in cbid:
                 out[c] = max(out[c], math.ceil(memory_floor_mb(ctx, cbid[c])))
-    return out
+    # every client count of one test is booked with the largest need among them
+    shared = {c: max((out[o] for o in sq.client_group(c, out)), default=out[c]) for c in out}
+    return shared
 
 
 BREACH_FRACTION = 0.95  # a run whose cgroup peak reached this share of its memory limit hit the cap

@@ -428,7 +428,7 @@ def test_table_and_document_record_the_checked_duration(monkeypatch):
     clock = _Clock(monkeypatch)
     eng = _TableEng(_op(clock, 299.9))
     row = _point_read(eng, monkeypatch)
-    assert row["metrics"]["median_ms"] == pytest.approx(299900.0)
+    assert row["median_ms"] == pytest.approx(299900.0)
     monkeypatch.setattr(dc, "ops_of", lambda *a: ([1], [2]))
     monkeypatch.setattr(dc, "invoke", lambda eng, form, a: _op(clock, 300.1)())
 

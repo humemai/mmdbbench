@@ -841,7 +841,7 @@ def test_sqlite_runs_every_workload(study, tmp_path, lanes, clients):
         r["harness"] == "key_value_lane/1"
         and r["clients"] == clients
         and r["metrics"]
-        and set(r["metrics"]) == {"median_ms", "ops_per_s"}
+        and set(r["metrics"]) == {"ops_per_s"}
         for r in rows
     )
     assert all(r["ops"] == 400 and r["warm_ops"] == data.warm_of(400) and r["verified_records"] > 0 for r in rows)

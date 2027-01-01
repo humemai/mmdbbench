@@ -730,7 +730,7 @@ def run_cell(eng, cell, row, transactions=TRANSACTIONS, warm=WARM, *, pilot=Fals
         }
     lat = sorted(a[3] for a in answers if a[1] != "failed")
     # a transaction that never went through is not throughput
-    metrics = {"median_ms": _pct(lat, 0.5), "ops_per_s": len(lat) / got["wall_s"] if got["wall_s"] else None}
+    metrics = {"ops_per_s": len(lat) / got["wall_s"] if got["wall_s"] else None}  # the figure; latency is beside it
     row.update(
         {
             "ops": len(answers),
@@ -739,6 +739,8 @@ def run_cell(eng, cell, row, transactions=TRANSACTIONS, warm=WARM, *, pilot=Fals
             "clients": clients,
             "client_mode": mode,
             "total_s": got["wall_s"],
+            "ops_after_window": got["ops_after_window"],
+            "median_ms": _pct(lat, 0.5),
             **metrics,
             **client_runner.tail_fields([x * 1000 for x in lat]),
             "retries": sum(a[2] for a in everything),

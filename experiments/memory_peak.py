@@ -9,6 +9,7 @@ import json
 import os
 import resource
 import subprocess
+import tempfile
 import threading
 import time
 
@@ -160,6 +161,53 @@ def container_peak_by_name_mib(name, run=subprocess.run, cgroup_root=CGROUP_ROOT
     return None if p.returncode or not cid else container_peak_mib(cid, cgroup_root)
 
 
+# A Java server whose heap ran out is not killed by the kernel: it throws this into its log, and exits by itself (`-XX:+ExitOnOutOfMemoryError`: the JVM image of
+# ArcadeDB, Elasticsearch) or stays up and fails its requests (Neo4j, ArcadeDB native). For the harness both are a run out of memory (#1296).
+JAVA_OOM = b"java.lang.OutOfMemoryError"
+JAVA_LOGS_ENV = "JAVA_SERVER_LOG_LIST"  # the file that lists the logs of this test's child servers; a forked child or a step inherits the name
+os.environ.setdefault(JAVA_LOGS_ENV, f"/tmp/java-server-logs-{os.getpid()}")  # the container's own /tmp
+
+
+def watch_java_log(path):
+    """Count the Java out-of-memory errors of the child server that writes its log to `path` (`oom_kill_count`)."""
+    with open(os.environ[JAVA_LOGS_ENV], "a", encoding="utf-8") as f:
+        f.write(path + "\n")
+
+
+def note_java_oom(output):
+    """The same for a Java tool that has ended (`neo4j-admin`): keep its `output` as a log when it says that the heap ran out."""
+    if JAVA_OOM.decode() in output:
+        handle, path = tempfile.mkstemp(prefix="java-tool-", suffix=".log")
+        with os.fdopen(handle, "w", encoding="utf-8") as f:
+            f.write(output)
+        watch_java_log(path)
+
+
+def java_oom_count():
+    """How often the logs of this test's child servers say that the Java heap ran out."""
+    count = 0
+    for path in set((_read(os.environ[JAVA_LOGS_ENV]) or "").splitlines()):
+        try:
+            with open(path, "rb") as f:
+                count += sum(JAVA_OOM in line for line in f)
+        except OSError:
+            pass  # removed with its server's folder
+    return count
+
+
+def container_java_oom(name, run=None):
+    """True when the log of the container `name` says that its Java heap ran out; False when it is gone or unreadable. Only the end of the log is read, within a
+    limit of time: the watchdog asks this before it stops a run."""
+    try:
+        p = (run or subprocess.run)(
+            ["docker", "logs", "--tail", "20000", name], capture_output=True, text=True, errors="replace", timeout=10
+        )
+    except (OSError, subprocess.SubprocessError):
+        return False
+    marker = JAVA_OOM.decode()
+    return p.returncode == 0 and (marker in (p.stdout or "") or marker in (p.stderr or ""))
+
+
 def container_oom_killed(name, run=None):
     """True when the kernel's out-of-memory killer hit the container `name` at its `--memory` limit (`State.OOMKilled`); False when it is gone or unreadable."""
     try:
@@ -226,10 +274,12 @@ def killed_since(before, now):
 
 
 def oom_kill_count(proc_root="/proc", cgroup_root=CGROUP_ROOT):
-    """How many processes the kernel has killed for memory in the cgroup of this process and below it (`memory.events`); None when it cannot be read. A rise
-    while a child ran says a process of that child was killed for memory, not ended by anyone else."""
+    """How often something here ran out of memory: the processes the kernel has killed for memory in the cgroup of this process and below it (`memory.events`), plus
+    the Java heap errors in the logs of the child servers (`java_oom_count`); None when the cgroup cannot be read. A rise while a child ran says a process of that
+    child, or its server, ran out of memory, and was not ended by anyone else."""
     cg = _cgroup_of("self", proc_root)
-    return _oom_kills(cgroup_root + cg) if cg else None
+    kills = _oom_kills(cgroup_root + cg) if cg else None
+    return None if kills is None else kills + java_oom_count()
 
 
 BREACH_FRACTION = 0.95  # a run whose peak reached this share of its memory limit hit the limit (the peak counts the file cache, so it is a bound, not a proof)

@@ -117,12 +117,12 @@ def group_of(pid):
 
 
 def oom_under(pid, run=subprocess.run):
-    """True when a container owned by `pid`, or by a process below it, was OOM-killed: asked before that run is stopped, while the container exists (#952)."""
+    """True when a container owned by `pid`, or by a process below it, ran out of memory: asked before that run is stopped, while the container exists (#952)."""
     for cid, owner, _ in labelled(run):
         p = int(owner) if owner.isdigit() else None
         while p and p > 1 and p != pid:
             p = _parent_of(p)
-        if p == pid and _docker(run, "inspect", "-f", "{{.State.OOMKilled}}", cid)[1].strip() == "true":
+        if p == pid and oomed(cid, run):
             return True
     return False
 
@@ -172,18 +172,18 @@ def recorded_peak_mib():
     return max(vals) if vals else None
 
 
-OOM_KILLED = (
-    set()
-)  # names of this process's containers that the kernel's out-of-memory killer hit at their `--memory` limit
+OOM_KILLED = set()  # names of this process's containers that ran out of memory (`oomed`)
 
 
 def oomed(name, run=subprocess.run):
-    """`State.OOMKilled` of the container `name`."""
-    return _docker(run, "inspect", "-f", "{{.State.OOMKilled}}", name)[1].strip() == "true"
+    """True when the container `name` ran out of memory: killed for it (`State.OOMKilled`), or its log says its Java heap ran out (#1296)."""
+    if _docker(run, "inspect", "-f", "{{.State.OOMKilled}}", name)[1].strip() == "true":
+        return True
+    return memory_peak.container_java_oom(name, run)
 
 
 def note_oom(name, run=subprocess.run):
-    """Read `State.OOMKilled` of a container that is about to go."""
+    """Read whether a container that is about to go ran out of memory (`oomed`)."""
     if oomed(name, run):
         OOM_KILLED.add(name)
         from . import limits  # here: `limits` imports this module

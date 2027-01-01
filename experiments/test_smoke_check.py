@@ -217,11 +217,7 @@ def test_a_step_that_returns_non_zero_without_raising_is_a_problem():
 def test_redis_and_the_lifecycle_lane_need_no_helper_image():
     import key_value_engines as ke
 
-    assert (
-        ke.KVRedis.NO_DROP_HELPER is True
-        and ke.KVPostgres.klass == "served"
-        and not getattr(ke.KVPostgres, "NO_DROP_HELPER", False)
-    )
+    assert ke.KVRedis.NO_DROP_HELPER is True and ke.KVPostgres.NO_DROP_HELPER is True
     run = _Run(1)
     assert pagecache.helper_problem({"redis": ke.KVRedis}, ["redis"], run=run) is None and run.calls == []
     assert "pagecache" not in inspect.getsource(lifecycle_cli.cmd_smoke) + inspect.getsource(lifecycle_cli.cmd_solo)

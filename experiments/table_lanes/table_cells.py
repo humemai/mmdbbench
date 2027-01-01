@@ -916,6 +916,9 @@ def run_envelope(
             }
         )
         row.update(state_box)
+        # the run ends here, before `run_stats`: a server in this container that ran out of memory is said now (#1296)
+        if getattr(eng, "server_in_scope", False) and memory_peak.oom_kill_count():
+            row["server_oom_killed"] = True
         emit(row, hard=True)
 
     pagecache.DROPS.reset()

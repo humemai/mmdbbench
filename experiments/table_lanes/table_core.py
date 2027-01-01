@@ -646,7 +646,9 @@ def _step_container(a, limit, image, cidfile, argv):
         rw=[a.work, *(f for f in (fn(a) for fn in STEP_FILES) if f)],
         ro=ro,
         labels=(engines.LABEL, engines.RUN_LABEL, *lifecycle_label),
-        shm_bytes=engines.PG_TABLE_SHM_BYTES,
+        shm_bytes=one_container.shm_bytes(
+            sys.argv[0], getattr(a, "backend", None), getattr(a, "mem_gb", None), hostjob.cores_of(cpus)
+        ),
     )
     return cmd, env
 
@@ -1390,7 +1392,7 @@ def load_supervised(work, name, store, scale, body, size=None, server_oom=None):
             "outcome": outcome,
             "cap_s": cap,
             "scale": scale,
-            "error": "the load with its index build was killed for memory"
+            "error": "the load with its index build ran out of memory"
             if killed
             else f"the load with its index build passed the cap of {cap} s; the run was stopped",
             "ts_utc": now_utc(),

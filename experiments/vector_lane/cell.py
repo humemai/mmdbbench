@@ -370,6 +370,7 @@ def build_cell(
             for k, v in engine.row_fields().items()
             if k in ("engine_version", "engine_backend", "durability_class_engine", "durability_readback")
             or k.startswith("surrealdb_settle_")
+            or k.endswith(("_index_settings", "_index_definition"))  # what the engine reports of its index
         }
         memory_peak.stage("finish")  # the close: a checkpoint, a flush
     finally:
@@ -595,6 +596,7 @@ def run_cell(
                     "store_engine_version": meta.get("engine_version"),
                     **{k: v for k, v in meta.items() if k in ("load_mem_owned_mib", "load_stages")},
                     **{k: v for k, v in meta.items() if k.startswith("surrealdb_settle_")},
+                    **{k: v for k, v in meta.items() if k.endswith(("_index_settings", "_index_definition"))},
                 }
             )
         row["index_metric_readback"] = index_readback.check(

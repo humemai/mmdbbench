@@ -44,7 +44,18 @@ def ensure(image, run=subprocess.run):
         return
     with open(DOCKERFILE) as fh:
         text = fh.read()
-    build = ["docker", "build", "-q", "-t", image, "--label", f"{BASE_LABEL}={base}", "--build-arg", f"SERVER={server}", "--build-arg"]
+    build = [
+        "docker",
+        "build",
+        "-q",
+        "-t",
+        image,
+        "--label",
+        f"{BASE_LABEL}={base}",
+        "--build-arg",
+        f"SERVER={server}",
+        "--build-arg",
+    ]
     r = run([*build, f"GLIBC={glibc_image()}", "-"], input=text, capture_output=True, text=True)
     if r.returncode:
         raise RuntimeError(f"the image {image} did not build: {r.stderr.strip()[-400:]}")

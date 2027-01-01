@@ -278,6 +278,9 @@ def queue_hooks(
         mine = [
             r for r in rows() if r.get("exec_id") == child.exec_id
         ]  # this execution's row: a child that wrote none is not credited with an earlier run's
+        if mine and mine[-1].get("cgroup_peak_mib") is not None:
+            # a test in one container: its own last reading may be later than the last look from here
+            child.peak_mib = max(child.peak_mib or 0, mine[-1]["cgroup_peak_mib"])
         t_timed = mine[-1].get("timed_t0") if mine else None
         stat_from = (
             child.stat_at(t_timed) if t_timed else None

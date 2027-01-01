@@ -603,6 +603,7 @@ def run_cell(
         ):  # a search within a scope has its own passes (#899); the `finally` below ends its run like every other
             _measure_scoped(row, engine, spec, ds, cell, calibrate, calibrate_if_missing, oppoints_path)
             row.update(meter.cpu_fields())
+            require_cpu_reading(row)
             row.update(engine.row_fields())
             return row
         if engine.breadth_kind is None:
@@ -655,6 +656,7 @@ def run_cell(
             ("reached" if rec >= scoring.TARGET else "not reached") if point["outcome"] == "reached" else "not reached"
         )
         row["best_recall10"] = point["recall"] if point["outcome"] != "reached" else rec
+        require_cpu_reading(row)
         row.update(engine.row_fields())
     except limits.OverCap as e:
         row.update({"outcome": "over cap", "cap_s": e.cap_s, "error": str(e)})
@@ -669,6 +671,8 @@ def run_cell(
         )
     except NotInstalled as e:
         row.update({"outcome": "error", "error": f"not installed: {e}"})
+    except cell_budget.Rejected as e:  # the server's placement or limit, as the checks of the driver's own
+        row.update(outcome="error", invalid_reason=sq.DRIVER_BUDGET, error=str(e))
     except Exception as e:  # a failure is a result
         row.update({"outcome": "error", "error": f"{type(e).__name__}: {e}"})
     finally:
@@ -717,6 +721,12 @@ def _finish_row(row, sampler):
     if containers.OOM_KILLED or killed_inside():
         row["server_oom_killed"] = True
     row.update(sampler.stop())
+
+
+def require_cpu_reading(row):
+    """An answer whose CPU window could not be read (`cpu_meter_error`) is no valid run, as in the other lanes; a wrong answer stays one."""
+    if row.get("cpu_meter_error") and row.get("outcome") in ("reached", "not reached"):
+        row.update(outcome="error", error=row["cpu_meter_error"], invalid_reason=row["cpu_meter_error"])
 
 
 def killed_inside():

@@ -176,19 +176,35 @@ def cell_in_container(a):
         workdir=a.workdir,
         data_root=a.data_root,
         writable=paths,
+        # a part file named on the command may lie outside the data root; its folder is mounted
+        readable=[os.path.dirname(os.path.abspath(a.smoke_base))] if a.smoke_base else [],
     )
-    new = queue_run.read_log(out)[before:] if out else []
-    mine = os.environ.get("VECLANE_EXEC")
-    if oom and out and not any(r.get("exec_id") == mine for r in new):
-        row = cellmod.base_row(a.arm, a.dataset, a.rep, a.mode, {})
-        row.update(
-            outcome="error",
-            error=f"the test's container ran out of memory (exit {rc})",
-            server_oom_killed=True,
-            cgroup_peak_mib=peak,
-        )
-        cellmod.append_row(out, row)
+    if oom and out:
+        note_container_oom(a, out, before, rc, peak)
     return rc
+
+
+def note_container_oom(a, out, before, rc, peak):
+    """The rows of a cell whose container ran out of memory: one here when the run wrote none, and one for the changes when it ended in them."""
+    mine = os.environ.get("VECLANE_EXEC")
+    error = f"the test's container ran out of memory (exit {rc})"
+    rows = [r for r in queue_run.read_log(out)[before:] if r.get("exec_id") == mine]
+    if not rows:
+        row = cellmod.base_row(a.arm, a.dataset, a.rep, a.mode, {})
+        row.update(outcome="error", error=error, server_oom_killed=True, cgroup_peak_mib=peak)
+        cellmod.append_row(out, row)
+        return
+    row = rows[-1]
+    second = changes.path_for(out)
+    if (
+        rc
+        and changes.wanted(datasets.SPECS[a.dataset], row)
+        and not row.get("server_oom_killed")
+        and not any(r.get("exec_id") == mine for r in queue_run.read_log(second))
+    ):
+        lost = {k: row[k] for k in changes.COPIED if k in row}
+        lost.update(workload=changes.WORKLOAD, cap_phase="changes", outcome="error", error=error, server_oom_killed=True)
+        cellmod.append_row(second, lost)
 
 
 def _append_over_cap(a, row):

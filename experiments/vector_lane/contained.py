@@ -5,6 +5,7 @@ the one the server's own container had.
 The outer process only waits. The container carries the labels of `containers.owner_labels` with this process as its owner, so the sweep and the
 out-of-memory questions of the queue (`containers.oom_under`) work as they do for a server in its own container."""
 
+import glob
 import os
 import shutil
 import signal
@@ -24,22 +25,40 @@ HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CIDFILE_ENV = "VECLANE_CIDFILE"  # the queue names the file, to read the container's peak while the run lasts
 SERVER_DIR_ENV = "VECLANE_SERVER_DIR"  # the server's data, removed with the container
 IMAGE_ID_ENV = "VECLANE_IMAGE_ID"  # a row names the image it ran in; there is no docker inside
-BOOT = "import sys; sys.path.insert(0, sys.argv[1]); from vector_lane.__main__ import main; sys.exit(main(sys.argv[2:]))"
+BOOT = (
+    "import sys; sys.path.insert(0, sys.argv[1]); from vector_lane.__main__ import main; sys.exit(main(sys.argv[2:]))"
+)
 POLL_S = 0.5
 
 
-def run(argv, engine_cls, *, cpus, mem_gib, workdir, data_root, writable=(), run_cmd=subprocess.run):
+def sweep_server_dirs(workdir):
+    """Remove the server data of a launcher that is gone: one that was killed could not remove it."""
+    for path in glob.glob(os.path.join(glob.escape(os.path.abspath(workdir)), "server-*-*-*")):
+        _, pid, start, _ = os.path.basename(path).split("-")
+        if pid.isdigit() and not containers.owner_alive(int(pid), start):
+            shutil.rmtree(path, ignore_errors=True)
+
+
+def run(argv, engine_cls, *, cpus, mem_gib, workdir, data_root, writable=(), readable=(), run_cmd=subprocess.run):
     """`python -m vector_lane *argv` as the one container of a test of `engine_cls`. Returns (the exit code, whether it ran out of memory, its peak in MiB)."""
     cpus = cpus or os.environ.get("VECLANE_CPUS") or format_cpus(sorted(os.sched_getaffinity(0)))
     cap = int(mem_gib * 1024)
     limit = min(int(os.environ.get("VECLANE_MEM_LIMIT_MB") or cap), cap)
     cores = hostjob.cores_of(cpus)
     os.makedirs(workdir, exist_ok=True)
+    sweep_server_dirs(workdir)
+    if "--cpus" not in argv:
+        argv = [*argv, "--cpus", cpus]  # the engine sizes its pools from the placement, not from the host's processors
     name = uuid.uuid4().hex[:8]
     cidfile = os.environ.get(CIDFILE_ENV) or os.path.join(os.path.abspath(workdir), f"cell-{name}.cid")
-    server_dir = os.path.join(os.path.abspath(workdir), f"server-{name}")
+    me = os.getpid()
+    server_dir = os.path.join(os.path.abspath(workdir), f"server-{me}-{containers.pid_start(me)}-{name}")
     image = engine_cls.container_image
-    image_id = run_cmd(["docker", "image", "inspect", "-f", "{{.Id}}", image], capture_output=True, text=True)
+    inspect = ["docker", "image", "inspect", "-f", "{{.Id}}", image]
+    image_id = run_cmd(inspect, capture_output=True, text=True)
+    if not image_id.stdout.strip():  # a host that has not run it yet
+        run_cmd(["docker", "pull", image], capture_output=True, text=True)
+        image_id = run_cmd(inspect, capture_output=True, text=True)
     env = {
         **os.environ,
         "VECLANE_MEM_LIMIT_MB": str(limit),
@@ -57,7 +76,7 @@ def run(argv, engine_cls, *, cpus, mem_gib, workdir, data_root, writable=(), run
         python=sys.executable,
         env=env,
         rw=[workdir, os.path.dirname(cidfile), *writable],
-        ro=[data_root],
+        ro=[data_root, *readable],
         labels=containers.owner_labels()[1::2],
         shm_bytes=engine_cls.shm_size(mem_gib, cores),
     )

@@ -468,6 +468,8 @@ def run(engine, row, ds, spec, data_root, left_s=None):
             out.update({"outcome": "over cap", "cap_s": e.cap_s, "error": str(e)})
         except Exception as e:  # noqa: BLE001  a failure is a result
             out.update({"outcome": "error", "error": f"{type(e).__name__}: {e}"})
+        if out.get("cpu_meter_error") and out.get("outcome") in ("reached", "not reached"):
+            out.update(outcome="error", error=out["cpu_meter_error"])
         if container_of(engine):  # a served engine: its peak with the changes
             out["container_peak_mib"] = memory_peak.container_peak_by_name_mib(engine.name)
             containers.note_oom(

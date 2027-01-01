@@ -354,8 +354,7 @@ def pgvector_store(root, cell, errors, base):
     from pgvector.psycopg import register_vector
 
     cfg = served_config(root)
-    command = engines.PgVector(cfg).docker_args()
-    flags = tuple(command[command.index("postgres") + 1 :])
+    flags = tuple(engines.PgVector(cfg).server_flags())
     facts = {}
     with driver.postgres_server(root, errors, cell, memory_flags=flags) as open_pg:
 

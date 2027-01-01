@@ -757,6 +757,8 @@ class ServedEngine(Engine):
         self.restarting = True
         try:
             self.open()
+        except cell_budget.Rejected:
+            raise  # the host's budget, never the database's failure
         except Exception as e:  # noqa: BLE001
             raise RuntimeError(f"{self.arm} did not come back after the restart: {type(e).__name__}: {e}") from e
         finally:

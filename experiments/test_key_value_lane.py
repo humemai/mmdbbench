@@ -2145,3 +2145,17 @@ def test_integrity_under_the_limit_gives_the_normal_output(tmp_path, monkeypatch
     assert key_value_cli.cmd_integrity(a) == 0
     assert "0 records, 0 wrong, digest equal" in capfd.readouterr().out
     assert not [f for f in os.listdir(tmp_path) if f.startswith("check_over_cap")]
+
+
+def test_cells_that_run_in_their_own_interpreter_are_planned_without_the_wheel_here(tmp_path, monkeypatch):
+    """The small pass plans in the environment of one ArcadeDB wheel and runs the other engine in its own: its cells were dropped from the plan (#1335)."""
+    monkeypatch.setattr(
+        ke.KVArcadeEmbedded, "unavailable_reason", classmethod(lambda cls: "the arcadedb package is not installed")
+    )
+    a = types.SimpleNamespace(work=str(tmp_path), backends="arcadedb", only="")
+    monkeypatch.delenv("MMDB_CHILD_PYTHON", raising=False)
+    assert all(f["outcome"] == "not run" for _, f in key_value_cli.study_cells(a))
+    python = tmp_path / "python"
+    python.write_text("")
+    monkeypatch.setenv("MMDB_CHILD_PYTHON", json.dumps({"arcadedb": str(python)}))
+    assert not any(f.get("outcome") == "not run" for _, f in key_value_cli.study_cells(a))

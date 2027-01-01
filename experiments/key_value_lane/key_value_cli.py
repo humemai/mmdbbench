@@ -372,6 +372,10 @@ def _study_cells(a):
         fp = p(a.work, f"forms_{b}.json")
         forms = read_json(fp) if os.path.exists(fp) else {}
         reason = ENGINES[b].unavailable_reason()
+        # A kit that keeps one environment for each ArcadeDB wheel names the interpreter this engine's cells start in (`MMDB_CHILD_PYTHON`, #794). Its wheel is
+        # then not in the environment that plans the pass, which must not drop the cells; `check_loaded` asserts the build in the interpreter that opens it.
+        if driver.child_python({"backend": b}) != sys.executable:
+            reason = None
         for c in kc.cell_list([b], kc.SCALE, clients_of(a), workloads_of(a)):
             letter = kc.split_workload(c["workload"])[0]
             if only and letter not in only:

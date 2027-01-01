@@ -1018,6 +1018,29 @@ def test_excluding_an_original_cell_excludes_its_aa_copy_in_every_lane_kind(tmp_
     assert mp.key("vector", "sqlite_vec1/sift1m@aa") in other["needed"] and mp.key("table", copy) in other["needed"]
 
 
+def test_a_control_left_out_of_the_pass_is_replaced_by_an_admitted_cell(tmp_path):
+    a, _ = make_lane(tmp_path, "table", "sqlite", "b", 6, 300.0)
+    ctl = a.schedule["aa"]["cell"]
+    items, _ = a.items({}, cfg(), exclude={ctl})
+    copies = [c for c in items if c.endswith(core.AA_SUFFIX)]
+    assert len(copies) == 1 and copies[0] != ctl + core.AA_SUFFIX
+    assert items[copies[0]]["aa"] and copies[0].removesuffix(core.AA_SUFFIX) in items
+    assert a.cbid[copies[0]] == a.cbid[copies[0].removesuffix(core.AA_SUFFIX)]
+    again, _ = a.items({}, cfg(), exclude={ctl})  # a restart picks the same one
+    assert sorted(again) == sorted(items)
+
+
+def test_an_excluded_test_with_a_client_count_that_is_calibrated_again_is_checked_before_any_run(tmp_path, monkeypatch):
+    lane, cs = make_cap_lane(tmp_path, "graph", "neo4j", "a", 4)
+    lane.ctx["served_backends"] = ["neo4j"]
+    gone = core.cell_id(cs[-1])
+    monkeypatch.setattr(core, "is_client_cell", lambda cid: cid == gone)
+    monkeypatch.setattr(driver.subprocess, "Popen", lambda *a, **k: pytest.fail("a test was started"))
+    monkeypatch.setattr(sq, "run_queue", lambda *a, **k: pytest.fail("the queue was started"))
+    with pytest.raises(sq.QueueError, match="#1112"):
+        mp.calibrate_together([lane], cfg(), log=lambda *_: None, exclude={"graph": {gone}})
+
+
 def test_calibration_skips_an_excluded_vector_cell_that_does_not_fit_a_small_budget_and_retries_it_when_it_fits(
     tmp_path, monkeypatch
 ):
@@ -1211,3 +1234,71 @@ def test_excluded_table_cells_must_fit_the_startup_floor_in_both_calibration_pat
     assert lane.calibration_plan(small, exclude=excluded) == {}
     assert lane.calibrate(small, print, exclude=excluded) == {}
     assert lane.calibration_plan(cfg(), exclude=excluded)
+
+
+@pytest.mark.parametrize("step", ["calibrate", "plan", "time"])
+def test_a_client_count_is_refused_while_the_server_has_a_container_of_its_own(tmp_path, monkeypatch, step):
+    lane, cs = make_cap_lane(tmp_path, "graph", "neo4j", "a", 4)
+    lane.ctx["served_backends"] = ["neo4j"]
+    monkeypatch.setattr(core, "is_client_cell", lambda cid: True)
+    monkeypatch.setattr(driver.subprocess, "Popen", lambda *a, **k: pytest.fail("a test was started"))
+    with pytest.raises(sq.QueueError, match=r"container of its own.*#1112"):
+        if step == "calibrate":
+            mp.calibrate_all([lane], cfg(), log=lambda *_: None, part="clients")
+        elif step == "plan":
+            peaks = {c: 100.0 for c in lane.schedule["needed"]}
+            mp.merge([lane], cfg(), {"graph": peaks}, part="clients")
+        else:
+            driver.Run(cs[0], "0-1", "0-1", lane.ctx, "data", "solo")
+
+
+@pytest.mark.parametrize(
+    "cli,backend,served",
+    [
+        ("table_cli.py", "postgresql", ["postgresql"]),  # moved into one container
+        ("table_cli.py", "sqlite", []),  # embedded
+    ],
+)
+def test_a_client_count_is_accepted_when_the_server_and_the_clients_share_one_budget(monkeypatch, cli, backend, served):
+    monkeypatch.setattr(driver, "CLI", cli)
+    cell = {
+        "backend": backend,
+        "lane": "table",
+        "scale": "s",
+        "workload": "point_read.4clients",
+        "durability_class": "bounded",
+    }
+    assert core.is_client_cell(core.cell_id(cell))
+    driver.refuse_clients_beside_server({"served_backends": served}, [cell])
+
+
+def test_smoke_runs_a_client_count_beside_a_server_that_has_not_moved(monkeypatch):
+    monkeypatch.setattr(core, "is_client_cell", lambda cid: True)
+    monkeypatch.setattr(driver, "CLI", "graph_cli.py")
+    cell = {
+        "backend": "neo4j",
+        "lane": "graph",
+        "scale": "s",
+        "workload": "a.4clients",
+        "durability_class": "bounded",
+    }
+    driver.refuse_clients_beside_server({"served_backends": ["neo4j"], "smoke_check": True}, [cell])
+    for name in ("pass", "smoke"):  # a run name alone never skips the check
+        with pytest.raises(sq.QueueError, match="#1112"):
+            driver.refuse_clients_beside_server({"served_backends": ["neo4j"], "run_name": name}, [cell])
+
+
+@pytest.mark.parametrize("step", ["parallel", "solo"])
+def test_a_lane_pass_refuses_before_it_starts_any_run(tmp_path, monkeypatch, step):
+    lane, cs = make_cap_lane(tmp_path, "graph", "neo4j", "a", 4)
+    lane.ctx["served_backends"] = ["neo4j"]
+    lane.ctx["queue"] = {"budget_gb": 56, "margin_mb": 100}
+    last = core.cell_id(cs[-1])  # only the last cell is refused: no run of an earlier one may start
+    monkeypatch.setattr(core, "is_client_cell", lambda cid: cid == last)
+    monkeypatch.setattr(driver, "queue_config", lambda ctx: cfg())
+    monkeypatch.setattr(driver, "Run", lambda *a, **k: pytest.fail("a run was started"))
+    with pytest.raises(sq.QueueError, match="#1112"):
+        if step == "parallel":
+            driver.parallel_pass(lane.ctx, lane.schedule, cs)
+        else:
+            driver.solo_pass(lane.ctx, [(c, True) for c in cs])

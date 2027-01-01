@@ -837,6 +837,7 @@ def mkctx(a):
         "no_cgroup": getattr(a, "no_cgroup", False),
         "claim_cpus": a.solo_cpus,
         "run_name": a.run_name,
+        "smoke_check": getattr(a, "smoke_check", False),
         "served_backends": driver.served_of(
             ENGINES
         ),  # a served cell is charged for its client and its server in calibration (#678, #878)
@@ -908,9 +909,7 @@ def cmd_analyze(a):
     )  # an engine whose load passed its limit shows as over cap, not as missing
     json.dump(v, open(p(a.work, "verdicts.json"), "w"), indent=1, default=str)
     open(p(a.work, "verdicts.md"), "w").write(analyze.table(v) + over_cap_md)
-    aa = v["aa"] or {}
-    ratio = f", ratio {aa['ratio']:.3f}" if "ratio" in aa else ""
-    print("cells", len(v["cells"]), "A/A", aa.get("verdict", "none"), ratio.lstrip(", "))
+    print("cells", len(v["cells"]), "A/A", analyze.aa_summary(v))
     return 0
 
 
@@ -970,6 +969,7 @@ def cmd_smoke(a):
         no_cgroup=getattr(a, "no_cgroup", False),
         nice=19,
         run_name="smoke",
+        smoke_check=True,
         allow_foreign=True,
         gate_wait_s=1,
         backends=a.backends,

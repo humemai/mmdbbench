@@ -41,7 +41,7 @@ def test_snb_bi_is_off_unless_the_data_root_is_snb_bi(root, tmp_path):
     default = gc.cell_list(["sqlite", "ladybugdb"], gc.scale_name("small"))
     assert not [c for c in default if c["workload"] in bi.IDS]
     on = gc.cell_list(["sqlite"], bi.scale_name(root, "micro"))
-    assert [c["workload"] for c in on] == bi.IDS
+    assert [c["workload"] for c in on] == [w for q in bi.IDS for w in (q, *(f"{q}.{n}clients" for n in (1, 2, 4)))]
 
 
 def test_every_database_has_the_twenty_queries():

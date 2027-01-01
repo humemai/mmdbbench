@@ -133,9 +133,9 @@ def test_the_cells_are_in_the_graph_section_and_ids_are_sequential():
 
 def test_cell_list_is_unique_and_the_reads_have_no_class():
     cells = gc.cell_list(["sqlite", "duckdb"], "snb_small")
-    # nine reads per engine, each also at 1, 2, and 4 clients (#1065), and the write cells of SQLite (five, and its check cell); `duckdb` is not registered
-    # here, so it has the reads alone
-    assert len({core.cell_id(c) for c in cells}) == len(cells) == 78
+    # nine reads per engine and the five writes of SQLite, each also at 1, 2, and 4 clients (#1065), and its check cell; `duckdb` is not registered here, so it
+    # has the reads alone
+    assert len({core.cell_id(c) for c in cells}) == len(cells) == 93
     reads = [c for c in cells if not gc.is_write(c)]
     assert len(reads) == 72 and {c["durability_class"] for c in reads} == {bc.NO_CLASS}
     assert [c["workload"] for c in reads[:4]] == ["G01", "G01.1clients", "G01.2clients", "G01.4clients"]

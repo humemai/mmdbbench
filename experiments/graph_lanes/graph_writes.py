@@ -279,6 +279,48 @@ def run_write(eng, cell, params, golden, row, cap_s, clock=time.perf_counter):
     return row
 
 
+def paired(ops, clients):
+    """G11's operations (the same person twice in a row) in an order that deals both of a pair to one client, so that its second write comes after its first and
+    the final state is known. Every client gets the same number of pairs; what is left over is not sent."""
+    pairs = [ops[i : i + 2] for i in range(0, len(ops) - 1, 2)]
+    return [pairs[r * clients + t][h] for r in range(len(pairs) // clients) for h in (0, 1) for t in range(clients)]
+
+
+def run_write_clients(eng, cell, params, row, on_cap):
+    """One write cell with several clients on a fresh copy of the store. The operations are the one-client cell's, dealt to the clients, each sent once; the window
+    ends after the run time or when they are used up. The state is then compared with the tables changed by exactly the operations that were acknowledged (the
+    order between clients does not change it)."""
+    q, clients = client_runner.split(cell["workload"])
+    ops, n_warm = params[q], params["warm"][q]
+    if q == "G11":
+        n_warm -= n_warm % 2
+        warm, timed = paired(ops[:n_warm], clients), paired(ops[n_warm:], clients)
+    else:
+        warm, timed = ops[:n_warm], ops[n_warm:]
+    mode, opener = client_runner.form_opener(eng, "graph_engines", BY_ID[q]["method"], q, True)
+    client_runner.announce(row, clients, mode)
+    try:
+        many = client_runner.run(
+            opener, [(o,) for o in warm], [(o,) for o in timed], mode, cap=True, clients=clients, once=True
+        )
+    except tcells.OpOverCap:
+        if on_cap:
+            on_cap(time.perf_counter())
+        raise
+    acked = warm + [o for o, n in zip(timed, many["runs"]) if n]
+    state = State(data.read_tables(params["data_root"]))
+    ok, note = check(eng, [state.apply(q, o) for o in acked], params["counts_before"])
+    row.update(
+        {
+            "warm_ops": many["warm_ops"],
+            "bindings_available": len(timed),
+            "ops_used_up": many["ops"] == len(timed),
+            **client_runner.row_fields(many, mode, eng.klass == "in-process", ok, note),
+        }
+    )
+    return row
+
+
 def trial(eng, q, params, golden, classify):
     """The untimed trial of one write cell on an opened writable copy: the first operations and the check. Returns the entry of the forms file."""
     try:

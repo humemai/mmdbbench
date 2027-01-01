@@ -180,3 +180,41 @@ def test_the_timed_loop_of_a_write_cell_is_marked(loaded, tmp_path, monkeypatch)
     row = _run(loaded, tmp_path, "G10", _Counting)
     # start after the warm-up, end after the last timed operation and before the check; the operations of the end mark are the timed ones
     assert marks == [("start", 0, row["warm_ops"]), ("end", row["ops"], row["warm_ops"] + row["ops"])]
+
+
+def test_write_and_bi_cells_also_run_with_client_counts():
+    for scale, workload in (("small", "G10"), ("snbiv1_small", "INS6"), ("snbbi_small", "BI15")):
+        cells = [c["workload"] for c in gc.cell_list(["sqlite"], scale) if gc.base_workload(c) == workload]
+        assert cells == [workload, f"{workload}.1clients", f"{workload}.2clients", f"{workload}.4clients"]
+    checks = [c for c in gc.cell_list(["sqlite"], "small") if gc.is_check_cell(c)]
+    assert [c["workload"] for c in checks] == ["G12"]  # the check cell stays one client
+    assert gc.is_write({"workload": "G14.4clients"}) and not gc.is_write({"workload": "G01.4clients"})
+
+
+def test_both_writes_of_a_person_go_to_one_client_in_order():
+    ops = [{"id": i // 2, "n": i % 2} for i in range(14)]  # seven persons, each twice
+    for clients in writes.client_runner.CLIENT_COUNTS:
+        shares = writes.client_runner.deal(writes.paired(ops, clients), clients)
+        assert len({len(s) for s in shares}) == 1
+        for share in shares:
+            assert [(a["id"], a["n"], b["n"]) for a, b in zip(share[::2], share[1::2])] == [
+                (a["id"], 0, 1) for a in share[::2]
+            ]
+        assert sum(map(len, shares)) == 2 * clients * (7 // clients)
+
+
+def test_snb_updates_for_the_clients_and_what_is_applied_before_them():
+    import graph_snb as snb
+
+    ops = [
+        {"q": "INS1", "p": {"personId": 1}},
+        {"q": "INS4", "p": {"forumId": 2, "moderatorPersonId": 1}},
+        {"q": "INS1", "p": {"personId": 9}},  # nothing names it
+        {"q": "INS6", "p": {"postId": 3, "authorPersonId": 1, "forumId": 2}},
+        {"q": "INS7", "p": {"commentId": 4, "authorPersonId": 1, "replyToPostId": 3, "replyToCommentId": -1}},
+        {"q": "INS7", "p": {"commentId": 5, "authorPersonId": 1, "replyToPostId": -1, "replyToCommentId": 4}},
+    ]
+    first, mine = snb.client_updates(ops, "INS7")
+    assert first == [ops[0], ops[1], ops[3]]
+    assert mine == [ops[4]]  # the reply to a new comment is not sent
+    assert snb.client_updates(ops, "INS1") == ([], [ops[0], ops[2]])

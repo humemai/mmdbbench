@@ -115,6 +115,10 @@ class GraphArangoDB(arango_server.ArangoServer, graph_base.GraphBase, tl.Engine)
     def client_close(self):
         self.client.close()
 
+    def is_conflict(self, exc):
+        # 1200 is the write-write conflict; a lock wait that ends says "timeout waiting to lock key" and is one too (docs/decisions.md)
+        return getattr(exc, "error_code", None) == 1200 or "timeout waiting to lock key" in str(exc)
+
     # -- load and open
     def index_plan(self):
         return [

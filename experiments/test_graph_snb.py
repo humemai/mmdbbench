@@ -37,7 +37,7 @@ def test_snb_is_off_unless_the_data_root_is_snb(root, tmp_path):
     on = gc.cell_list(["sqlite"], snb.scale_name(root, "micro"))
     assert [c["workload"] for c in on if not client_runner.counted(c["workload"])] == sd.IDS
     counted = [c["workload"] for c in on if client_runner.counted(c["workload"])]
-    assert counted == [f"{q}.{n}clients" for q in sd.READS for n in (1, 2, 4)]  # the reads, no update (#1065)
+    assert counted == [f"{q}.{n}clients" for q in sd.IDS for n in (1, 2, 4)]  # the reads and the updates (#1065)
     assert snb.suite_of(root) == "snb" and snb.suite_of(str(tmp_path)) is None
 
 

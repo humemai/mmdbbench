@@ -141,6 +141,10 @@ class GraphBolt(graph_base.GraphBase, neo4j_server.Neo4jServer, tl.Engine):
     def client_close(self):
         self.close_driver()  # only the driver: the server is the cell's
 
+    def is_conflict(self, exc):
+        """A transaction the server ended for a deadlock or a lock another one holds: nothing of it is committed."""
+        return str(getattr(exc, "code", "")).startswith("Neo.TransientError.Transaction.")
+
     def check_counts(self, counts, tables):
         want = {
             "person": len(tables["person"]),

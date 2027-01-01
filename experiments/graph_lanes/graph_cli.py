@@ -864,6 +864,7 @@ def cmd_run_one(a):
     fpath = p(a.work, f"forms_{cell['backend']}.json")
     forms = read_json(fpath) if os.path.exists(fpath) else {}
     params = read_json(p(a.work, "params.json"))
+    params["data_root"] = a.data_root  # the write cells with a client count replay what was acknowledged on the tables
     golden = read_json(p(a.work, "golden.json.gz"), gz=True)
 
     def emit(row, hard):

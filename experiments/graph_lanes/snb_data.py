@@ -27,6 +27,7 @@ IS = [f"IS{i}" for i in range(1, 8)]
 INS = [f"INS{i}" for i in range(1, 9)]
 READS = IC + IS
 IDS = READS + INS
+BI_WRITING = ("BI15",)  # SNB BI texts that keep working state: each concurrent client needs its own names
 
 # ---------------------------------------------------------------- the schema (the node labels and relationship types of the official Cypher loader)
 

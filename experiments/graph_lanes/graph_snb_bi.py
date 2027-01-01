@@ -688,6 +688,11 @@ def _iso(name, ms):
 class BiNeo4j(Bi, snb.SnbNeo4j):
     GRAPH15 = "bi15"  # the name BI15's official text gives its GDS graph; concurrent clients need one each
 
+    def client_connect(self, writes):
+        super().client_connect(writes)
+        if writes:
+            self.GRAPH15 = f"bi15_{os.getpid()}"
+
     def rewrite_of(self, q):
         return None  # the official texts, unchanged
 

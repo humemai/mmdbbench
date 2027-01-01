@@ -183,6 +183,17 @@ class BiArango(bi.Bi, arangodb.GraphArangoDB):
     def rewrite_of(self, q):
         return aql_file(f"bi-{q[2:]}")[1]
 
+    def client_connect(self, writes):
+        super().client_connect(writes)
+        if writes:  # BI15: this client's own collection
+            self.WEIGHT15 = f"weight15_{os.getpid()}"
+            self.db.create_collection(self.WEIGHT15, edge=True, sync=False)
+
+    def client_close(self):
+        if self.WEIGHT15 != "weight15":
+            self.db.delete_collection(self.WEIGHT15)
+        super().client_close()
+
     def bi_rows(self, q, params):
         rows = []
         for text in aql_file(f"bi-{q[2:]}")[0]:  # the answer is the last statement's

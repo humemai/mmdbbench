@@ -178,7 +178,7 @@ def scale_name(profile, suite="lanes"):
 
 
 def with_client_cells(cell):
-    """A read cell, and the same read with each client count (`client_runner.CLIENT_COUNTS`, #1065) for throughput."""
+    """A cell, and the same cell with each client count (`client_runner.CLIENT_COUNTS`, #1065) for throughput."""
     return [cell] + [
         {**cell, "workload": client_runner.with_clients(cell["workload"], n)} for n in client_runner.CLIENT_COUNTS
     ]
@@ -197,7 +197,7 @@ def cell_list(backends, scale):
             for q in sd.IDS:
                 one = {"backend": b, "lane": LANE_OLTP, "scale": scale, "workload": q}
                 if q in sd.INS:
-                    out.append({**one, "durability_class": bc.BOUNDED})
+                    out += with_client_cells({**one, "durability_class": bc.BOUNDED})
                 else:
                     out += with_client_cells({**one, "durability_class": bc.NO_CLASS})
             continue
@@ -209,7 +209,7 @@ def cell_list(backends, scale):
                 "workload": q,
                 "durability_class": bc.NO_CLASS,
             }
-            out += [one] if bi else with_client_cells(one)  # SNB BI runs with no client count yet
+            out += with_client_cells(one)
         if lsqb or bi:  # read-only
             continue
         cls = ge.ENGINES.get(b)
@@ -219,9 +219,9 @@ def cell_list(backends, scale):
             classes = [bc.BOUNDED]
             if q == writes.CHECK_WORKLOAD and cls.has_check_cell() and not scale.endswith("_large"):
                 classes.append(bc.STRICT)
-            out += [
-                {"backend": b, "lane": LANE_OLTP, "scale": scale, "workload": q, "durability_class": c} for c in classes
-            ]
+            for c in classes:
+                one = {"backend": b, "lane": LANE_OLTP, "scale": scale, "workload": q, "durability_class": c}
+                out += with_client_cells(one) if c == bc.BOUNDED else [one]  # the check cell stays one client
     return out
 
 
@@ -236,11 +236,11 @@ def base_workload(cell):
 
 
 def is_write(cell):
-    return cell["workload"] in WRITES
+    return base_workload(cell) in WRITES
 
 
 # The module whose `ENGINES` holds the class of a cell's scale: a client process imports it to open its own engine.
-SUITE_MODULES = {"lsqb_": "graph_lsqb", "snbiv1_": "graph_snb"}
+SUITE_MODULES = {"lsqb_": "graph_lsqb", "snbiv1_": "graph_snb", "snbbi_": "graph_snb_bi"}
 
 
 def engine_module(scale):
@@ -325,10 +325,18 @@ def run_query_clients(eng, cell, form, params, golden, row, on_cap):
     the run time, and every distinct answer is checked after the clock. A point cell keeps its rule of distinct warm-up and timed bindings where both are enough
     for every client."""
     q, clients = client_runner.split(cell["workload"])
+    if q in sd.INS:
+        import graph_snb as snb_run
+
+        return snb_run.run_update_clients(eng, cell, params, row, on_cap)
+    if q in writes.IDS:
+        return writes.run_write_clients(eng, cell, params, row, on_cap)
     binds, exp = params[q], golden[q]
     equal = getattr(eng, "equal", data.equal)
     args = [(q, b) for b in binds]
-    mode, opener = client_runner.form_opener(eng, engine_module(cell["scale"]), form, q, False, call=call)
+    mode, opener = client_runner.form_opener(
+        eng, engine_module(cell["scale"]), form, q, q in sd.BI_WRITING, call=call
+    )
     client_runner.announce(row, clients, mode)
     n_warm = min(int((params.get("warm") or {}).get(q, 0)), max(len(binds) - 1, 0))
     try:

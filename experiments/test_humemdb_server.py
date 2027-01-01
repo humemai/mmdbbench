@@ -286,6 +286,7 @@ def test_the_vector_arm_answers_as_the_embedded_arm_does(in_container, tmp_path,
     from vector_lane import cell, changes, engines, index_readback, scoped
 
     assert engines.HumemDBServer.container_image == humemdb_server.IMAGE
+    monkeypatch.setattr(cell_budget, "scoped_pair", lambda pid: {"server": {"pid": pid}})
     rng = np.random.default_rng(1)
     base, queries = rng.random((600, 8), np.float32), rng.random((5, 8), np.float32)
 
@@ -302,7 +303,7 @@ def test_the_vector_arm_answers_as_the_embedded_arm_does(in_container, tmp_path,
             cell.note_server(row, eng)
             eng.set_breadth(40)
             if eng.in_test_container:  # the search list started another server, and the row names that one
-                assert row["scoped_server"] != eng.member == {"server": eng.server.server.pid}
+                assert row["scoped_server"] != eng.member == {"pid": eng.server.server.pid}
                 cell.note_server(row, eng)
                 assert row["scoped_server"] == eng.member
             if scope:

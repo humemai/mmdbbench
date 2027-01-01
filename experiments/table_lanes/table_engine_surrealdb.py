@@ -476,6 +476,7 @@ class SurrealEmbeddedEngine(SurrealEngine):
 
     name = "surrealdb_embedded"
     klass = "in-process"
+    IMAGE = None  # the SDK in this process ran the rows, not the served class's image
     server_in_scope = NO_DROP_HELPER = False  # no server: not the served class's answers
     OWN_JOB = True
     DESIGN_ROW = "surrealdb_embedded"

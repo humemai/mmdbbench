@@ -52,9 +52,10 @@ def test_one_quota_one_memory_ceiling_and_no_swap(tmp_path):
     after = {a: b for a, b in zip(cmd, cmd[1:])}
     assert after["--memory"] == after["--memory-swap"] == "2048m"
     assert after["--cpuset-cpus"] == "0-3" and after["--cpu-quota"] == str(2 * hostjob.CPU_PERIOD_US)
-    assert after["--entrypoint"] == "nice" and cmd[-5:] == [
+    assert after["--entrypoint"] == sys.executable and cmd[-6:] == [  # the niceness is set by Python, in any image
         "image@sha256:" + "0" * 64,
-        "-n",
+        "-c",
+        one_container.NICE,
         "5",
         sys.executable,
         "cli.py",

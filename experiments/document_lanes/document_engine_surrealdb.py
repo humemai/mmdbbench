@@ -573,6 +573,7 @@ class DocSurrealEmbedded(DocSurreal):
     run in the process, so the memory limit is the driver's cgroup and `--cpus` is not applied by this class."""
 
     name = "surrealdb_embedded"
+    IMAGE = None  # the SDK in this process ran the rows, not the served class's image
     klass = "in-process"
     server_in_scope = NO_DROP_HELPER = False  # no server: not the served class's answers
     OWN_JOB = True

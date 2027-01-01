@@ -30,7 +30,6 @@ ID_FILE_ENV = "MMDB_CONTAINER_ID_FILE"  # set in the container: the file `docker
 FORWARDED = re.compile(r"^(MMDB_|HUMEMOPS_JOB$|HUMEMDB|TABLELANES_|[A-Z]*LANE[A-Z]*_|KV_|PYTHON|OMP_|OPENBLAS_|MKL_)")
 # The lane CLIs whose PostgreSQL tests run in one container. They share `table_engines.PostgresEngine`.
 KILL_TIMEOUT_S = 30
-NO_TOOLS_IMAGES = ("surrealdb/surrealdb",)  # no shell and no tools, only libraries and the server
 NICE = "import os,sys;os.nice(int(sys.argv[1]));os.execvp(sys.argv[2],sys.argv[2:])"
 AFFINITY = (
     "import os,sys;cpus=[c for p in sys.argv[1].split(',') for a,_,b in [p.partition('-')] for c in range(int(a),int(b or a)+1)];"
@@ -161,7 +160,7 @@ def linked_folders(root, depth=2):
 
 
 def placed(argv, *, nice=None, taskset=None, which=shutil.which):
-    """`argv` behind `taskset -c` and `nice -n`, as a process starts one in the test's container. Where the image has no such programs (`NO_TOOLS_IMAGES`),
+    """`argv` behind `taskset -c` and `nice -n`, as a process starts one in the test's container. Where the image has no such programs (SurrealDB's: libraries and the server only),
     the Python of `argv` does the same and then runs it, in the same process."""
     for tool, value, code in (("taskset", taskset, AFFINITY), ("nice", nice, NICE)):
         if value is None or value == "":
@@ -181,7 +180,7 @@ def command(argv, *, image, cidfile, cpus, memory_mib, cores, python, env, rw, r
     import row_provenance
 
     mounts, cidfile = [], mounted_form(cidfile)
-    if argv[0] == "nice" and image.startswith(NO_TOOLS_IMAGES):  # no `nice` there: the Python of the run does it
+    if argv[0] == "nice":  # an image may have no `nice` (SurrealDB's, under any name): the Python of the run does it
         argv = [python, "-c", NICE, argv[2], *argv[3:]]
     readable = [HERE, *ro, *(t for f in ro for t in linked_folders(os.path.abspath(f))), *python_paths(python)]
     writable = [os.path.abspath(p) for p in rw]

@@ -10,7 +10,7 @@ import numpy as np
 import pytest
 
 from vector_lane import __main__ as cli
-from vector_lane import cell, changes, containers, datasets, engines, queue_run, scoring, verdict
+from vector_lane import cell, changes, containers, datasets, engines, scoring, verdict
 
 
 @pytest.fixture(autouse=True)

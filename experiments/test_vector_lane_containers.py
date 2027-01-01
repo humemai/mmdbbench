@@ -261,5 +261,3 @@ def test_a_real_container_of_a_dead_owner_is_swept_and_a_live_one_is_not():
         )
     finally:
         subprocess.run(["docker", "rm", "-f", *ids], capture_output=True)
-
-

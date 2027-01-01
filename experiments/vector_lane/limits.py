@@ -9,7 +9,6 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(
 import table_core as core  # noqa: E402
 
 
-
 def load_cap_s(spec):
     """The limit of the load with its index build of a cell, in seconds (3,600 at the small size), or None."""
     return core.load_cap_s(spec.id, spec.size)

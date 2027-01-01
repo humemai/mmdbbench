@@ -692,7 +692,9 @@ class ServedEngine(Engine):
     work folder (the launcher names it and removes it), dropped from the page cache between the build and the queries like any store."""
 
     in_test_container = True
-    NEEDS_GLIBC = False  # True: the image has no glibc, so the one container has a runtime beside the server (`glibc_image`)
+    NEEDS_GLIBC = (
+        False  # True: the image has no glibc, so the one container has a runtime beside the server (`glibc_image`)
+    )
     NEEDS_LIBZ = False  # True: the image has its own glibc and lacks only zlib, which `h5py` links against
     server = None  # a `table_engines.ChildServer`
     member = None  # what `cell_budget.scoped_pair` read of the running server

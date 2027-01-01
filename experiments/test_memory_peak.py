@@ -1,7 +1,5 @@
 """memory_peak: the one cell-peak measurement of the vector driver and of table_driver (humemai/mmdbbench#378), over fake cgroup files."""
 
-import subprocess
-
 import memory_peak as mp
 
 MIB = 1048576

@@ -67,7 +67,9 @@ def run(argv, engine_cls, *, cpus, mem_gib, workdir, data_root, writable=(), rea
         run_cmd(["docker", "pull", server_image], capture_output=True, text=True)
         image_id = run_cmd(inspect, capture_output=True, text=True)
     image = server_image
-    if engine_cls.NEEDS_GLIBC:  # `one_container.command` builds it where this host has none; the row still names the server's image
+    if (
+        engine_cls.NEEDS_GLIBC
+    ):  # `one_container.command` builds it where this host has none; the row still names the server's image
         image = glibc_image.tag(server_image)
     elif engine_cls.NEEDS_LIBZ:
         image = glibc_image.tag(server_image, glibc_image.LIBZ_DOCKERFILE)

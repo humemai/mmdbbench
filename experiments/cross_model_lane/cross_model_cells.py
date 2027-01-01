@@ -531,6 +531,8 @@ def execute(cell, eng, store, run_dir, forms, params, grader, claim_cpus, emit):
             f"the cell {core.cell_id(cell)} is in the class {cell['durability_class']!r} and its engine was opened in {eng.durability!r}"
         )
     eng.dim = params["dim"]
+    if hasattr(eng, "preset_effort"):  # an engine that takes its effort at the open gets it before the cell's own open
+        eng.preset_effort(forms.get(op, {}).get("effort"))
 
     def body(row, on_cap):
         row["generator_kind"] = params.get("generator", {}).get("kind")

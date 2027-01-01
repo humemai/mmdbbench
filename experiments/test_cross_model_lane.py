@@ -950,6 +950,7 @@ def test_the_cross_model_lane_has_the_native_builds_of_arcadedb():
 # ---------------------------------------------------------------- the search effort (mmdbbench#335)
 
 import cross_model_effort as eff  # noqa: E402
+from vector_lane import index_settings  # noqa: E402
 
 
 class _Ladder(eff.EffortMixin):
@@ -1027,7 +1028,7 @@ def test_cm07_chooses_its_effort_on_its_own_bindings_and_an_exact_engine_skips_t
     assert r["mode"] == "ladder" and r["chosen"] == r["readback"] == e.effort == 200 and r["reached"]
     assert [s["bindings"] for s in r["steps"]] == [len(params["CM07"])] * 2
     assert eff.qualify_effort(e, "CM06", f, params, golden) is None  # no vector step
-    for name, mode, word in (("sqlite", "exact", "exact"), ("humemdb", "no_knob", "approximate")):
+    for name, mode, word in (("sqlite", "exact", "exact"), ("neo4j", "no_knob", "approximate")):
         cls = ce.ENGINES[name]
         r = eff.qualify_effort(object.__new__(cls), "CM01", {}, params, golden)
         assert r["mode"] == mode and word in r["note"] and eff.apply(object.__new__(cls), r) is None
@@ -1138,6 +1139,7 @@ def test_a_timed_cell_applies_the_recorded_effort_and_the_row_carries_the_choice
     params, golden, _ = prepared
     e = _Ladder(golden, params, lambda ef, i: 0, [50])
     rec = {"mode": "ladder", "knob": "ef", "chosen": 400, "steps": [{"value": 400, "recall_min": 1.0}], "reached": True}
+    rec["index_settings"] = index_settings.TAG
     assert eff.apply(e, rec) == 400 and e.effort == 400
     src = open(os.path.join(CM, "cross_model_cells.py")).read()
     assert 'row["effort"]' in src and "ceff.apply(eng" in src

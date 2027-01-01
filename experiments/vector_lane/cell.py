@@ -41,6 +41,7 @@ import hostjob  # noqa: E402
 import humemdb_engine  # noqa: E402
 import pagecache  # noqa: E402
 import row_provenance  # noqa: E402
+from . import index_settings
 
 WORKLOAD = "unfiltered_top10"
 EXACT_QUERIES = (
@@ -69,7 +70,7 @@ def parse_cpus(spec):
 
 
 OPPOINT_TAG = (
-    "@32bit-d32-b100"  # a saved choice of search effort belongs to the index settings it was measured on (#1315)
+    "@" + index_settings.TAG  # a saved choice of search effort belongs to the index settings it was measured on (#1315)
 )
 
 

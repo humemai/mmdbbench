@@ -36,6 +36,17 @@ import pagecache  # noqa: E402  the drop of an engine's own files between the bu
 import time_limits  # noqa: E402
 from . import limits  # noqa: E402
 from .schedule import LARGE_RUN_CAP_S, RUN_CAP_S  # noqa: E402
+from .index_settings import (  # noqa: E402
+    ARCADE_METADATA,
+    BUILD_EFFORT,
+    DEGREE,
+    HUMEMDB_OPTIONS,
+    M,
+    PGVECTOR_WITH,
+    QDRANT_HNSW,
+    SURREAL_HNSW,
+    humemdb_index_settings,
+)
 
 PG_IMAGE = "pgvector/pgvector@sha256:c71e395d8274c161cbf7007138594676f3821bcab233632d51183cc996e63c40"  # 1.0.0-pg19
 ARANGO_IMAGE = "arangodb@sha256:93c1d1d36b7e6882f85b9b6fc4c48d2a724f25be4608d54497b481cfdaa56975"  # 3.12.15
@@ -49,12 +60,6 @@ class NotInstalled(Exception):
 
 class CannotExpress(Exception):
     pass
-
-
-# THE BUILD SETTINGS OF EVERY VECTOR INDEX OF THE LANE (humemai/mmdbbench#1315): 32-bit vectors and no codes, at most 32 links a vector on the bottom layer, build effort 100. Every
-# value is passed explicitly. pgvector, Qdrant, and SurrealDB hold 2 * m links on the bottom layer, so m = 16; ArcadeDB and HumemDB do not double.
-M, DEGREE, BUILD_EFFORT = 16, 32, 100
-ARCADE_METADATA = f'"maxConnections": {DEGREE}, "beamWidth": {BUILD_EFFORT}, "quantization": "NONE"'
 
 
 class Config:
@@ -573,14 +578,10 @@ class HumemDB(SqliteBase):
         t0 = time.perf_counter()
         self.cx.cypher(
             f"CREATE VECTOR INDEX {self.INDEX} IF NOT EXISTS FOR (d:vec) ON d.embedding "
-            f"OPTIONS {{indexConfig: {{`vector.dimensions`: {int(self.cfg.dim)}, `vector.similarity_function`: '{self.FUNCTION[self.cfg.metric]}', `vector.quantization.bits`: 32, `vector.max_degree`: {DEGREE}, `vector.build_list_size`: {BUILD_EFFORT}}}}}"
+            f"OPTIONS {{indexConfig: {{`vector.dimensions`: {int(self.cfg.dim)}, `vector.similarity_function`: '{self.FUNCTION[self.cfg.metric]}', {HUMEMDB_OPTIONS}}}}}"
         )
         self.index_s = time.perf_counter() - t0
-        self.extra["humemdb_index_settings"] = dict(
-            self.cx.execute(
-                f"SELECT k, v FROM humemdb_vector_{self.INDEX}_meta WHERE k IN ('bits', 'max_degree', 'build_list_size')"
-            ).fetchall()
-        )
+        self.extra["humemdb_index_settings"] = humemdb_index_settings(self.cx, self.INDEX)
 
     def set_breadth(self, value):
         if (
@@ -670,7 +671,7 @@ class SurrealDB(Engine):
         return int(rows[0]["count"]) if rows else 0
 
     def load(self, base):
-        ddl = f"DEFINE INDEX ix ON {self.TABLE} FIELDS embedding HNSW DIMENSION {int(self.cfg.dim)} DIST {self.DIST[self.cfg.metric]} TYPE F32 EFC {BUILD_EFFORT} M {M}"
+        ddl = f"DEFINE INDEX ix ON {self.TABLE} FIELDS embedding HNSW DIMENSION {int(self.cfg.dim)} DIST {self.DIST[self.cfg.metric]} {SURREAL_HNSW}"
         self.q(ddl)
         self.extra["surrealdb_index_ddl"] = ddl
         t0 = time.perf_counter()
@@ -972,9 +973,7 @@ class PgVector(ServedEngine):
         ops = self.OPS[self.cfg.metric][0]
         t0 = time.perf_counter()
         with self.cx.cursor() as c:
-            c.execute(
-                f"CREATE INDEX ON t USING hnsw (embedding {ops}) WITH (m = {M}, ef_construction = {BUILD_EFFORT})"
-            )
+            c.execute(f"CREATE INDEX ON t USING hnsw (embedding {ops}) {PGVECTOR_WITH}")
             c.execute("SELECT indexdef FROM pg_indexes WHERE tablename = 't' AND indexdef ILIKE '%USING hnsw%'")
             self.extra["pgvector_index_definition"] = c.fetchone()[0]
         self.index_s = time.perf_counter() - t0
@@ -1274,7 +1273,7 @@ class Qdrant(ServedEngine):
             vectors_config=qm.VectorParams(
                 size=self.cfg.dim, distance=getattr(qm.Distance, self.DISTANCE[self.cfg.metric].upper())
             ),
-            hnsw_config=qm.HnswConfigDiff(m=M, ef_construct=BUILD_EFFORT, indexing_effort="medium"),
+            hnsw_config=qm.HnswConfigDiff(**QDRANT_HNSW),
         )
         t0 = time.perf_counter()
         for s, block in chunks(base, self.UPSERT):

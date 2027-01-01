@@ -23,6 +23,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import multi_client as driver  # noqa: E402
 import pilot_limit  # noqa: E402
 import multi_client_cross_model as linked  # noqa: E402
+from vector_lane import index_settings  # noqa: E402
 
 cells, data, effort = linked.cells, linked.data, linked.effort
 ENGINES = driver.small_pass.registry("cross_model")
@@ -288,7 +289,7 @@ def surreal_load(owner, fixture):
 
     owner.load_conflict_retries = 0
     owner._retry_conflict(
-        f"DEFINE INDEX ix_emb ON records FIELDS embedding HNSW DIMENSION {fixture.dim} DIST COSINE TYPE F32"
+        f"DEFINE INDEX ix_emb ON records FIELDS embedding HNSW DIMENSION {fixture.dim} DIST COSINE {index_settings.SURREAL_HNSW}"
     )
     owner._retry_conflict("DEFINE TABLE cites TYPE RELATION IN records OUT records")
     owner._stream_load(fixture.source)

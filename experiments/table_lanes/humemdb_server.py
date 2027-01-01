@@ -93,6 +93,8 @@ class HumemDBServed(tl.ChildServer):
         argv = [sys.executable, "-m", "humemdb", "serve", os.path.abspath(path), "--listen", listen]
         argv += ["--durability", self.DURABILITY[self.durability]]
         argv += [str(x) for limit in limits(self.long_limits) for x in limit]
+        if getattr(self, "search_list_size", None):
+            argv += ["--search-list-size", str(self.search_list_size)]
         with open(self.server_log, "ab") as log:
             self.server = subprocess.Popen(
                 argv,
@@ -128,6 +130,11 @@ class HumemDBServed(tl.ChildServer):
         """Start the server of `path` unless this engine, or the one whose state a client process took over, has one."""
         if self.url is None:
             self.start_server(path)
+
+    def _before_new_search_list(self):
+        if self._owner != os.getpid():
+            raise RuntimeError("the search list of a server is set by the process that started it")
+        self.stop_server()
 
     def server_connect(self):
         return connect(

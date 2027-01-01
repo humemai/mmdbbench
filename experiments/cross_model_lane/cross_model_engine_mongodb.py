@@ -38,6 +38,7 @@ import cross_model_engines as ce  # noqa: E402
 import mongo_bulk as mb  # noqa: E402
 import mongo_search_common as msc  # noqa: E402
 import table_engines as tl  # noqa: E402
+from vector_lane import index_settings  # noqa: E402
 
 DBNAME = "crossmodel"
 INDEX = "vidx"
@@ -104,7 +105,7 @@ class CmMongo(ceff.EffortMixin, msc.MongoSearchServer, tl.Engine):
         return [
             "records: primary key on _id (the case id), an ordinary index on year",
             "edges: indexes on (src, dst) and on dst (the in-edges of CM09)",
-            f"records.embedding: `vectorSearch` search index (cosine, index defaults, no quantization), filter fields year (CM02) and _id (CM11), one index for every operation, built by mongot after the load; approximate form numCandidates {CANDIDATES}",
+            f"records.embedding: `vectorSearch` search index (cosine, no quantization, maxEdges 16, numEdgeCandidates 100), filter fields year (CM02) and _id (CM11), one index for every operation, built by mongot after the load; approximate form numCandidates {CANDIDATES}",
         ]
 
     # -- server
@@ -186,7 +187,13 @@ class CmMongo(ceff.EffortMixin, msc.MongoSearchServer, tl.Engine):
                 INDEX,
                 {
                     "fields": [
-                        {"type": "vector", "path": "embedding", "numDimensions": self.dim, "similarity": "cosine"},
+                        {
+                            "type": "vector",
+                            "path": "embedding",
+                            "numDimensions": self.dim,
+                            "similarity": "cosine",
+                            **index_settings.MONGODB_VECTOR_FIELD,
+                        },
                         {"type": "filter", "path": "year"},
                         {"type": "filter", "path": "_id"},  # CM11 searches among the reached cases only
                     ]
@@ -207,6 +214,7 @@ class CmMongo(ceff.EffortMixin, msc.MongoSearchServer, tl.Engine):
                 self.db.command("collStats", "edges").get("storageSize") or 0
             )
             size += msc.state_bytes(self)
+            vector_index = next(iter(self.db["records"].list_search_indexes(INDEX)))["latestDefinition"]
             self.cl.close()
             self.cl = None
             self.stop_server()
@@ -227,6 +235,7 @@ class CmMongo(ceff.EffortMixin, msc.MongoSearchServer, tl.Engine):
             "rows": counts,
             "store_apparent_bytes": size,
             "indexes": self.index_plan(),
+            "vector_index": vector_index,
             "bulk_path": self.BULK_PATH,
             "server_version": version,
         }

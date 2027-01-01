@@ -5,7 +5,8 @@ A write cell is one `with conn.transaction():` block (not `BEGIN` in SQL text), 
 The class is the `durability` argument of `humemdb.connect` (`relaxed` is WAL with `synchronous=NORMAL`, `strict` is `synchronous=FULL`), set explicitly and read back with `PRAGMA` (table_engine_humemdb.py).
 
 The vector step is the documented index form in SQL, `ORDER BY vector_distance(v, ?, 'cosine') LIMIT k` over a `CREATE VECTOR INDEX` (cosine) on `vectors`: approximate (DiskANN), so its recall is measured against the exact top-K.
-The index takes no search effort. The lane's vectors are unit vectors, so cosine and the inner product rank them alike; ArangoDB, SurrealDB, ArcadeDB, Neo4j and MongoDB use another metric than the inner product here on the same ground.
+The index is built with 32-bit vectors, `max_degree` 32 and `build_list_size` 100 (#1315), and its search effort `search_list_size` is chosen per operation by `qualify` (a new value opens the handle,
+or restarts the server). The lane's vectors are unit vectors, so cosine and the inner product rank them alike; ArangoDB, SurrealDB, ArcadeDB, Neo4j and MongoDB use another metric than the inner product here on the same ground.
 The filtered step (CM02) is the documented join form (docs/cypher.md, "Joins in a nearest-rows search"), which the index answers too: approximate, so its recall is measured against the
 exact top-10 of the rows that pass, and the exact form runs when it is under the floor. CM11 ranks by definition exactly, without the index. CM01 to CM04 and CM12 stay one statement each.
 """
@@ -18,9 +19,11 @@ import cross_model_engines as cm
 import table_engine_humemdb as th
 import humemdb_server
 import memory_peak  # noqa: E402
+from cross_model_effort import EffortMixin, ef_ladder  # noqa: E402
+from vector_lane import index_settings  # noqa: E402
 
 
-class CmHumemDB(cm.CmBase, th.HumemDBEngine):
+class CmHumemDB(EffortMixin, cm.CmBase, th.HumemDBEngine):
     name = "humemdb"
     FILE = "cross_model_lane.humemdb"
     VTYPE = "BLOB"
@@ -33,18 +36,33 @@ class CmHumemDB(cm.CmBase, th.HumemDBEngine):
         "record": "table row",
     }
     IP = "(1.0 - vector_distance(v.v, ?, 'cosine'))"  # the cosine similarity; unit vectors, so the order of the inner product
-    EFFORT_NA = "approximate (DiskANN), and neither `vector_distance` in SQL nor `CREATE VECTOR INDEX` takes a search effort; recall is checked against the floor only"
-    EFFORT_EXACT = False
+    EFFORT_KNOB = "search_list_size"
+    EFFORT_OPS = ("CM01", "CM02", "CM03", "CM04", "CM12")
+    EFFORT_MAX = 10000  # the documented maximum
     CM02_EXACT = "cm02_exact"
     _exact = False  # `cm02_exact`: the filtered step ranked by two sort keys, a form that no index answers (docs/cypher.md, "pgvector operators")
     INDEX = "ix_vectors_v"
+
+    def effort_ladder(self):
+        return ef_ladder(cap=self.EFFORT_MAX)
+
+    def preset_effort(self, rec):
+        """The effort a timed cell will apply, known before the open: a server then starts with it and is not restarted inside the cell."""
+        if rec and rec.get("mode") == "ladder" and rec.get("index_settings") == index_settings.TAG:
+            self.search_list_size = int(rec["chosen"])
+
+    def _apply_effort(self, v):
+        self.set_search_list(v)
+
+    def _read_effort(self):
+        return self.search_list_size
 
     def qv(self, q):
         return struct.pack(f"{len(q)}f", *q)
 
     def index_plan(self):
         return super().index_plan()[:2] + [
-            f"vectors: primary key on id and a vector index (`{self.INDEX}`, cosine, the engine's defaults), searched for every step but CM11, whose ranking is exact; a B-tree on the year for the filter"
+            f"vectors: primary key on id and a vector index (`{self.INDEX}`, cosine, 32-bit, max_degree 32, build_list_size 100), searched for every step but CM11, whose ranking is exact; a B-tree on the year for the filter"
         ]
 
     def top_sql(self, filt, k=cm.K):
@@ -94,7 +112,7 @@ class CmHumemDB(cm.CmBase, th.HumemDBEngine):
     def create_vector_index(self):
         self.cx.cypher(
             f"CREATE VECTOR INDEX {self.INDEX} IF NOT EXISTS FOR (d:vectors) ON d.v "
-            f"OPTIONS {{indexConfig: {{`vector.dimensions`: {int(self.dim)}, `vector.similarity_function`: 'cosine', `vector.quantization.bits`: 8}}}}"
+            f"OPTIONS {{indexConfig: {{`vector.dimensions`: {int(self.dim)}, `vector.similarity_function`: 'cosine', {index_settings.HUMEMDB_OPTIONS}}}}}"
         )
 
     def rollback(self):
@@ -124,6 +142,7 @@ class CmHumemDB(cm.CmBase, th.HumemDBEngine):
         memory_peak.stage("check")
         self.check_plan()
         info = self.load_info(build, path)
+        info["vector_index"] = index_settings.humemdb_index_settings(self.cx, self.INDEX)
         self.close()
         return info
 

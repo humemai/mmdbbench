@@ -48,6 +48,7 @@ if EXP not in sys.path:
 import bounded_class as bc  # noqa: E402
 import pagecache  # noqa: E402
 import smoke_check  # noqa: E402
+from vector_lane import index_settings  # noqa: E402
 
 
 def setup():
@@ -97,6 +98,13 @@ def read_forms(path, split):
     if forms and forms.get("_split_sha256") != expected:
         raise SystemExit(f"{path}: cached forms belong to a different tuning split")
     return forms
+
+
+def check_store(store):
+    """A store's vector index belongs to the settings it was built under (#1315): one built under others is never read."""
+    path = os.path.join(store, "load.json")
+    if os.path.exists(path) and read_json(path).get("index_settings") != index_settings.TAG:
+        raise SystemExit(f"{store}: built under other vector index settings than {index_settings.TAG}, load it again")
 
 
 def open_or_close(eng, *args):
@@ -225,6 +233,7 @@ def _load_body(a):
     core.track_resources(eng)
     store = p(a.work, "store", a.backend)
     info = eng.load(a.data_root, store)
+    info["index_settings"] = index_settings.TAG
     core.memory_peak.stage("check")  # what follows is the harness's own work
     man = read_json(p(a.data_root, "inputs.json"))
     want = {m: t["rows"] for m, t in man["tables"].items()}
@@ -379,6 +388,7 @@ def _qualify_body(a):
         core.write_json_atomic(fpath, forms)
     grader = cc.Grader(a.data_root, params, golden)
     store = p(a.work, "store", a.backend)
+    check_store(store)
     eng = make_engine(a.backend, a)
     runs = runs_of(a)
     shutil.rmtree(runs, ignore_errors=True)  # what an ended process of this check left
@@ -406,7 +416,7 @@ def _qualify_body(a):
     for op in cc.OPS:
         if op in forms and (
             op not in ceff.VECTOR_OPS
-            or "effort" in forms[op]
+            or ("effort" in forms[op] and forms[op].get("index_settings") == index_settings.TAG)
             or forms[op].get("outcome") in ("over cap", "out of memory")
         ):  # a form file from before the effort ladder is qualified again
             continue
@@ -447,6 +457,7 @@ def _qualify_body(a):
         )
         if cur_effort[0] is not None:
             forms[op]["effort"] = cur_effort[0]
+            forms[op]["index_settings"] = index_settings.TAG
             if (
                 cur_effort[0].get("mode") == "ladder"
                 and not cur_effort[0]["reached"]
@@ -521,6 +532,7 @@ def cmd_run_one(a):
         if hard:
             os._exit(0)
 
+    check_store(p(a.work, "store", cell["backend"]))
     cc.execute(
         cell,
         eng,

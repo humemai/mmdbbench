@@ -35,6 +35,7 @@ import text_search_data as data  # noqa: E402
 import mongo_bulk as mb  # noqa: E402
 import mongo_search_common as msc  # noqa: E402
 import text_search_engine_mongodb_text as mt  # noqa: E402
+from vector_lane import index_settings  # noqa: E402
 
 bc = te.bc
 DBNAME, COLL = mt.DBNAME, mt.COLL
@@ -285,9 +286,20 @@ class TextMongoSearch(msc.MongoSearchServer, mt.TextMongoText):
         msc.create_search_index(
             self.coll,
             VINDEX,
-            {"fields": [{"type": "vector", "path": "vec", "numDimensions": dim, "similarity": "cosine"}]},
+            {
+                "fields": [
+                    {
+                        "type": "vector",
+                        "path": "vec",
+                        "numDimensions": dim,
+                        "similarity": "cosine",
+                        **index_settings.MONGODB_VECTOR_FIELD,
+                    }
+                ]
+            },
             kind="vectorSearch",
         )
+        self.vector_index = next(iter(self.coll.list_search_indexes(VINDEX)))["latestDefinition"]
         self._vec_dim = dim
 
     def vector_top(self, qvec, k):

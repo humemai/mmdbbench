@@ -223,6 +223,11 @@ def test_the_lifecycle_server_is_killed_and_restarts_with_what_it_acknowledged(i
         ):  # the refusal the row reports: when a release lifts it, run it
             eng.cx.execute("VACUUM")
         assert eng.FORMS["maintain"].startswith("cannot express")
+        kill = _module("lifecycle_lane", "lifecycle_kill")
+        sched = type("S", (), {"ops": [{"n": n, "k": k} for n, k in enumerate(("maintain", "insert", "checkpoint"))]})()
+        points, short = kill.plan_kills(sched, 10, not_sent=cls.NOT_SENT)
+        assert 0 not in [p.op_no for p in points] and short["maintenance"] == 2
+        assert "humemdb serve --durability strict" in le.BY_KEY["humemdb_server"]["strict"]
         eng.apply({"k": "maintain"}, None)
         eng.apply({"k": "checkpoint"}, None)
         eng.close()

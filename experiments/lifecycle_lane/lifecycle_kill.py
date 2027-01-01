@@ -178,11 +178,12 @@ class KillPoint:
     frac: float  # the SIGKILL goes out `frac` times the expected duration of the operation after it was sent: inside it, or just after its acknowledgement
 
 
-def plan_kills(sched, n_kills, seed=data.SEED):
+def plan_kills(sched, n_kills, seed=data.SEED, not_sent=()):
     """`n_kills` seeded points spread evenly over the five windows (10 kills: two per window). A window with fewer operations than its share gets them all and the
-    shortfall is returned, so that the count of kills is never padded. Returns (points sorted by operation number, {window: shortfall})."""
+    shortfall is returned, so that the count of kills is never padded. The operations of the kinds `not_sent` reach no engine (`LifeEngine.NOT_SENT`), so no kill is planned in one. Returns (points sorted by operation number, {window: shortfall})."""
     rng = random.Random(f"{seed}/lifecycle_lane/kills")
-    kinds = {w: [o["n"] for o in sched.ops if data.WINDOW_OF.get(o["k"]) == w] for w in data.WINDOWS}
+    sent = [o for o in sched.ops if o["k"] not in not_sent]
+    kinds = {w: [o["n"] for o in sent if data.WINDOW_OF.get(o["k"]) == w] for w in data.WINDOWS}
     quota = {
         w: n_kills // len(data.WINDOWS) + (1 if i < n_kills % len(data.WINDOWS) else 0)
         for i, w in enumerate(data.WINDOWS)

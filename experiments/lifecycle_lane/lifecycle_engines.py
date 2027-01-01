@@ -479,7 +479,10 @@ for _k in ARCADEDB_VERSIONS:
     BOUNDED_BY_KEY[_k] = BOUNDED_BY_KEY["arcadedb"]
     WINDOWS[_k] = WINDOWS["arcadedb"]
 # HumemDB as a server (#1102): the row of HumemDB, with the setting as a server takes it
-BY_KEY["humemdb_server"] = BY_KEY["humemdb"]
+BY_KEY["humemdb_server"] = {
+    **BY_KEY["humemdb"],
+    "strict": "`humemdb serve --durability strict`: WAL with `synchronous=FULL`",
+}
 BOUNDED_BY_KEY["humemdb_server"] = {
     **BOUNDED_BY_KEY["humemdb"],
     "setting": "`humemdb serve --durability relaxed`: WAL with synchronous=NORMAL; read back over HTTP",
@@ -529,6 +532,7 @@ class LifeEngine:
     NO_TXN = False  # True: the engine has no multi-statement transaction; a write is two statements and a tear is a counted finding (INV4 is a `result`)
     has_vector = False
     vector_note = "does not apply"
+    NOT_SENT = ()  # kinds of operation that `apply` does not send to the engine, which refuses them (`FORMS` says so): no kill is planned in one
     FILE = "cases.db"
     FORMS = {}
 
@@ -887,6 +891,7 @@ class HumemDBServedLife(ServedLife, HumemDBLife):
         **HumemDBLife.FORMS,
         "maintain": "cannot express: `humemdb serve` refuses VACUUM (`a restricted database reaches no other file, so ATTACH, DETACH, and VACUUM are refused`)",
     }
+    NOT_SENT = ("maintain",)
 
     @classmethod
     def unavailable_reason(cls):
@@ -917,12 +922,10 @@ class HumemDBServedLife(ServedLife, HumemDBLife):
         self.humemdb = humemdb
         host, port = self.endpoint()
 
-        def connect():
-            cx = humemdb.connect(f"http://{host}:{port}", token=self.TOKEN, timeout=CLIENT_WAIT_S)
-            cx.execute("SELECT 1").fetchall()
-            return cx
-
-        return self.wait_connect(connect)
+        # `connect` sends one request itself, so a server that does not answer yet fails here
+        return self.wait_connect(
+            lambda: humemdb.connect(f"http://{host}:{port}", token=self.TOKEN, timeout=CLIENT_WAIT_S)
+        )
 
     def open(self, create=False):
         info = super().open(create)
@@ -930,7 +933,7 @@ class HumemDBServedLife(ServedLife, HumemDBLife):
         return info
 
     def apply(self, op, payload):
-        if op["k"] != "maintain":  # refused by the server (`FORMS`): not run, and its time stays out of the medians
+        if op["k"] not in self.NOT_SENT:  # refused by the server (`FORMS`): not run, and its time stays out of the medians
             super().apply(op, payload)
 
     def rows(self):

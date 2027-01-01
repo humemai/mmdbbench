@@ -836,12 +836,6 @@ class KVHumemDBServer(humemdb_server.HumemDBServed, KVHumemDB):
         self.server_path(path)
         return self.server_connect()
 
-    def load(self, data_dir, store):
-        try:
-            return super().load(data_dir, store)
-        finally:
-            self.close_server()
-
     def open(self, store, run_dir, writable):
         import humemdb
 

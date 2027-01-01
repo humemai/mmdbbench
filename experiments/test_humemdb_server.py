@@ -79,6 +79,13 @@ def test_the_document_load_leaves_no_server(in_container, tmp_path):
     assert eng.server is None and eng.url is None
 
 
-def test_the_server_gets_the_limits_of_the_lanes():
-    limits = dict(humemdb_server.LIMITS)
-    assert limits["--time-limit"] == limits["--write-wait"] == humemdb_server.time_limits.QUERY_LIMIT_S
+def test_a_load_waits_longer_than_a_run():
+    limits, run, load = humemdb_server.time_limits, humemdb_server.limits(False), humemdb_server.limits(True)
+    assert dict(run)["--time-limit"] == dict(run)["--write-wait"] == limits.QUERY_LIMIT_S < limits.CLIENT_WAIT_S
+    assert dict(load)["--time-limit"] == limits.INDEX_WAIT_S > limits.LOAD_CAP_S_BY_SIZE["large"]
+
+
+def test_a_document_row_names_the_server_setting():
+    eng = de.ENGINES["humemdb_server"]()
+    eng.settings = lambda: {"journal_mode": "WAL", "synchronous": "NORMAL"}
+    assert "humemdb serve --durability relaxed" in eng.durability_fields()["durability_setting"]

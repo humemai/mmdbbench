@@ -24,23 +24,25 @@ import time_limits
 # The Python base image of the shared pilots (`shared_pilot.BASE`).
 IMAGE = "python@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016"
 START_S = 600
-LIMITS = (
-    ("--time-limit", time_limits.QUERY_LIMIT_S),
-    ("--write-wait", time_limits.QUERY_LIMIT_S),
-    ("--transaction-idle-limit", time_limits.QUERY_LIMIT_S),
-    ("--transaction-time-limit", time_limits.QUERY_LIMIT_S),
-    ("--row-limit", 10_000_000),
-    ("--request-limit", 1 << 30),
-    ("--answer-limit", 1 << 30),
-)
+SIZE_LIMITS = (("--row-limit", 10_000_000), ("--request-limit", 1 << 30), ("--answer-limit", 1 << 30))
+TIME_OPTIONS = ("--time-limit", "--write-wait", "--transaction-idle-limit", "--transaction-time-limit")
+
+
+def limits(loading):
+    """The options of one server. A run's server has the lanes' one limit of a request (`QUERY_LIMIT_S`); the server of a load waits longer than any load may
+    take, so that the load's supervisor ends a slow one (`time_limits.INDEX_WAIT_S`, #1267)."""
+    seconds = time_limits.INDEX_WAIT_S if loading else time_limits.QUERY_LIMIT_S
+    return (*((option, seconds) for option in TIME_OPTIONS), *SIZE_LIMITS)
+
+
 FORM = "server: `humemdb serve` over loopback HTTP, one container with the client"
 
 
-def connect(url, token):
-    """One client, which its user keeps open."""
+def connect(url, token, timeout=time_limits.CLIENT_WAIT_S):
+    """One client, which its user keeps open. It waits longer than the server's limit, so that the server's answer to a request it ended arrives."""
     import humemdb
 
-    return humemdb.connect(url, token=token, timeout=time_limits.QUERY_LIMIT_S)
+    return humemdb.connect(url, token=token, timeout=timeout)
 
 
 class HumemDBServed(tl.ChildServer):
@@ -53,6 +55,7 @@ class HumemDBServed(tl.ChildServer):
     IMAGE = IMAGE
     DURABILITY = {tl.CLASS_BOUNDED: "relaxed", tl.CLASS_STRICT: "strict"}
     url = token = server_log = _owner = None
+    loading = False
 
     @classmethod
     def unavailable_reason(cls):
@@ -75,7 +78,7 @@ class HumemDBServed(tl.ChildServer):
         os.close(handle)
         argv = [sys.executable, "-m", "humemdb", "serve", os.path.abspath(path), "--listen", "127.0.0.1:0"]
         argv += ["--durability", self.DURABILITY[self.durability]]
-        argv += [str(x) for limit in LIMITS for x in limit]
+        argv += [str(x) for limit in limits(self.loading) for x in limit]
         with open(self.server_log, "ab") as log:
             self.server = subprocess.Popen(
                 argv,
@@ -108,7 +111,16 @@ class HumemDBServed(tl.ChildServer):
             self.start_server(path)
 
     def server_connect(self):
-        return connect(self.url, self.token)
+        return connect(self.url, self.token, time_limits.INDEX_WAIT_S if self.loading else time_limits.CLIENT_WAIT_S)
+
+    def load(self, data_dir, store):
+        """The embedded class's load, through a server that ends with it: a run serves its own copy."""
+        self.loading = True
+        try:
+            return super().load(data_dir, store)
+        finally:
+            self.close_server()
+            self.loading = False
 
     def close_server(self):
         """A clean stop by the process that started the server, and only by it: a forked client holds the same `Popen`."""
@@ -118,13 +130,6 @@ class HumemDBServed(tl.ChildServer):
 
 class HumemDBServedSQL(HumemDBServed):
     """For the classes on `table_engine_humemdb.HumemDBEngine`, whose connections all go through `_connect`."""
-
-    def load(self, data_dir, store):
-        """The server of the loaded file ends with the load: a run serves its own copy."""
-        try:
-            return super().load(data_dir, store)
-        finally:
-            self.close_server()
 
     def _connect(self, path):
         import humemdb
@@ -143,3 +148,8 @@ class HumemDBServedSQL(HumemDBServed):
 
     def version(self):
         return f"{super().version()}, {FORM}"
+
+    def durability_fields(self):
+        """As the embedded class's row of design 6.6, with the setting as a server takes it."""
+        setting = f"`humemdb serve --durability {self.DURABILITY[self.durability]}`; read back PRAGMA journal_mode and synchronous over HTTP"
+        return {**super().durability_fields(), "durability_setting": setting}

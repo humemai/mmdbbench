@@ -358,7 +358,9 @@ def test_the_table_lane_has_the_client_cells_and_no_other_path_for_their_figures
     import table_cells
 
     got = ids(table_cells.cell_list(["sqlite"], "tpch_small"))
-    assert [c for c in got if "clients" in c[0]] == [
+    queries = [(f"q{i:02d}.{n}clients", "-") for i in range(1, 23) for n in cr.CLIENT_COUNTS]
+    assert [c for c in got if "clients" in c[0] and c[0].startswith("q")] == queries
+    assert [c for c in got if "clients" in c[0] and not c[0].startswith("q")] == [
         ("point_read.1clients", "-"),
         ("point_read.2clients", "-"),
         ("point_read.4clients", "-"),

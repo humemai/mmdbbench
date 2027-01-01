@@ -80,12 +80,17 @@ class HumemDBServed(tl.ChildServer):
         """Start `humemdb serve` on the file `path`, on a free port, and wait until it says where it listens."""
         if not one_container.inside():
             raise RuntimeError("a HumemDB server of this lane starts inside the test's one container (`one_container`)")
+        self.token = secrets.token_hex(16)
+        self.launch_server(path)
+        self.wait_server()
+
+    def launch_server(self, path, listen="127.0.0.1:0"):
+        """Start the server process of the file `path` and return at once."""
         import mongo_server  # not at the top: it imports `table_engines`, which imports it back
 
-        self.token = secrets.token_hex(16)
         handle, self.server_log = tempfile.mkstemp(prefix="humemdb-serve-", suffix=".log")  # the container's own /tmp
         os.close(handle)
-        argv = [sys.executable, "-m", "humemdb", "serve", os.path.abspath(path), "--listen", "127.0.0.1:0"]
+        argv = [sys.executable, "-m", "humemdb", "serve", os.path.abspath(path), "--listen", listen]
         argv += ["--durability", self.DURABILITY[self.durability]]
         argv += [str(x) for limit in limits(self.long_limits) for x in limit]
         with open(self.server_log, "ab") as log:
@@ -99,6 +104,9 @@ class HumemDBServed(tl.ChildServer):
                 preexec_fn=mongo_server._tie_to_caller(),
             )
         self._owner = os.getpid()
+
+    def wait_server(self):
+        """Wait until the server says where it listens."""
         deadline = time.time() + START_S
         while True:
             with open(self.server_log, "rb") as fh:

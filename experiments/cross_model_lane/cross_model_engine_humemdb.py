@@ -16,6 +16,7 @@ import time
 
 import cross_model_engines as cm
 import table_engine_humemdb as th
+import humemdb_server
 import memory_peak  # noqa: E402
 
 
@@ -127,4 +128,9 @@ class CmHumemDB(cm.CmBase, th.HumemDBEngine):
         return info
 
 
+class CmHumemDBServer(humemdb_server.HumemDBServedSQL, CmHumemDB):
+    """The same class against `humemdb serve` (humemdb_server.py): the load, the statements and the transactions go over HTTP."""
+
+
 cm.ENGINES[CmHumemDB.name] = CmHumemDB
+cm.ENGINES[CmHumemDBServer.name] = CmHumemDBServer

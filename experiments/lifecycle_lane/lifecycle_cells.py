@@ -571,7 +571,7 @@ def execute(cell, eng, store, run_dir, sched_dir, cfg, claim_cpus, emit, seed=da
             model = data.Model(sched)
             eng.close()
             shutil.rmtree(eng.store, ignore_errors=True)
-            pts, short = kill.plan_kills(sched, cfg.kills, seed)
+            pts, short = kill.plan_kills(sched, cfg.kills, seed, engines.engine_class(key).NOT_SENT)
             life = kill.run_life(
                 sched,
                 key,

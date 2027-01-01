@@ -53,6 +53,7 @@ HUMEMDB_SERVER_CLIS = (
     "table_cli.py",
     "time_series_cli.py",
     "text_search_cli.py",
+    "cross_model_cli.py",
 )
 # The lane CLIs whose PostgreSQL tests run in one container. They share `table_engines.PostgresEngine`.
 POSTGRES_CLIS = (

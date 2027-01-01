@@ -478,6 +478,18 @@ for _k in ARCADEDB_VERSIONS:
     BY_KEY[_k] = BY_KEY["arcadedb"]
     BOUNDED_BY_KEY[_k] = BOUNDED_BY_KEY["arcadedb"]
     WINDOWS[_k] = WINDOWS["arcadedb"]
+# HumemDB as a server (#1102) is a deployment of HumemDB, not a database of 6.6: the row of HumemDB, with the settings as a server takes them
+BY_KEY["humemdb_server"] = {
+    **BY_KEY["humemdb"],
+    "engine": "HumemDB server",
+    "key": "humemdb_server",
+    "strict": "`humemdb serve --durability strict`: WAL with `synchronous=FULL`",
+}
+BOUNDED_BY_KEY["humemdb_server"] = {
+    **BOUNDED_BY_KEY["humemdb"],
+    "setting": "`humemdb serve --durability relaxed`: WAL with synchronous=NORMAL; read back over HTTP",
+}
+WINDOWS["humemdb_server"] = WINDOWS["humemdb"]
 
 
 def class_flag(key, klass):
@@ -522,6 +534,7 @@ class LifeEngine:
     NO_TXN = False  # True: the engine has no multi-statement transaction; a write is two statements and a tear is a counted finding (INV4 is a `result`)
     has_vector = False
     vector_note = "does not apply"
+    NOT_SENT = ()  # kinds of operation that `apply` does not send to the engine, which refuses them (`FORMS` says so): no kill is planned in one
     FILE = "cases.db"
     FORMS = {}
 
@@ -851,6 +864,90 @@ class ServedLife(LifeEngine):
         raise RuntimeError(
             f"{self.name} did not accept a connection in {self.CONNECT_WAIT_S} s: {type(err).__name__}: {str(err)[:200]}; container: {self.server_state()}"
         )
+
+
+class _ServerImage:
+    """`humemdb_server.IMAGE`, read when asked: that module imports the table lanes, which this one loads only for a server."""
+
+    def __get__(self, obj, cls):
+        if os.path.join(EXPERIMENTS, "table_lanes") not in sys.path:
+            sys.path.insert(0, os.path.join(EXPERIMENTS, "table_lanes"))
+        import humemdb_server
+
+        return humemdb_server.IMAGE
+
+
+class HumemDBServedLife(ServedLife, HumemDBLife):
+    """HumemDB served (#1102): `humemdb serve` is a child of the harness in the test's one container, and the fault is SIGKILL of that process; the worker holds
+    `humemdb.connect(url, token=...)`. The statements, the transactions and every check (the settings read back, `PRAGMA integrity_check`, the rows) are the embedded
+    class's, sent over HTTP."""
+
+    name = "humemdb_server"
+    key = "humemdb_server"
+    IMAGE = _ServerImage()
+    TOKEN = "lifecycle"  # loopback in a container with no network; the worker is another process than the one that starts the server
+    PAGE = (
+        100_000  # rows of one answer where the checks read the whole table: one answer has a limit (`--answer-limit`)
+    )
+    FORMS = {
+        **HumemDBLife.FORMS,
+        "maintain": "cannot express: `humemdb serve` refuses VACUUM (`a restricted database reaches no other file, so ATTACH, DETACH, and VACUUM are refused`)",
+    }
+    NOT_SENT = ("maintain",)
+
+    @classmethod
+    def unavailable_reason(cls):
+        return HumemDBLife.unavailable_reason() or super().unavailable_reason()
+
+    @classmethod
+    def child(cls, durability, mem_gb):
+        """The server of the lanes (`humemdb_server`), with the class's `--durability` at each start. Its limits are a load's: the harness's limits end a slow
+        operation, as for the other servers here."""
+        if os.path.join(EXPERIMENTS, "table_lanes") not in sys.path:
+            sys.path.insert(0, os.path.join(EXPERIMENTS, "table_lanes"))
+        import humemdb_server
+        import lifecycle_served
+
+        server = humemdb_server.HumemDBServed()
+        server.durability = require_class(durability)
+        server.loading, server.token = True, cls.TOKEN
+        port = lifecycle_served.free_port()
+        return server, lambda data: server.launch_server(os.path.join(data, cls.FILE), f"127.0.0.1:{port}"), port
+
+    @classmethod
+    def expected_settings(cls, durability=DEFAULT_CLASS):
+        return SQLiteLife.expected_settings(durability)
+
+    def _connect(self):
+        import humemdb
+
+        self.humemdb = humemdb
+        host, port = self.endpoint()
+
+        # `connect` sends one request itself, so a server that does not answer yet fails here
+        return self.wait_connect(
+            lambda: humemdb.connect(f"http://{host}:{port}", token=self.TOKEN, timeout=CLIENT_WAIT_S)
+        )
+
+    def open(self, create=False):
+        info = super().open(create)
+        info["version"] += ", server: `humemdb serve` over loopback HTTP, one container with the client"
+        return info
+
+    def apply(self, op, payload):
+        if (
+            op["k"] not in self.NOT_SENT
+        ):  # refused by the server (`FORMS`): not run, and its time stays out of the medians
+            super().apply(op, payload)
+
+    def rows(self):
+        """As the embedded class's, by pages of the key."""
+        sql = f"SELECT {self.COLS} FROM cases WHERE id > ? ORDER BY id LIMIT ?"
+        page = self.cx.execute(f"SELECT {self.COLS} FROM cases ORDER BY id LIMIT ?", (self.PAGE,)).fetchall()
+        while page:
+            for r in page:
+                yield (*r, None)
+            page = self.cx.execute(sql, (page[-1][0], self.PAGE)).fetchall()
 
 
 # the image of the table lanes (experiments/COMPARATORS.md pins it by digest; `LIFELANE_PG_IMAGE` overrides it for a test)
@@ -3399,6 +3496,7 @@ ENGINES = {
     for c in (
         SQLiteLife,
         HumemDBLife,
+        HumemDBServedLife,
         PostgresLife,
         RedisLife,
         MongoLife,

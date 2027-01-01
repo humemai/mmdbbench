@@ -385,7 +385,7 @@ def test_vector_run_that_hit_the_run_cap_counts_on_a_restart_and_is_not_repeated
         (51, 31, True, False, "out of memory"),
         (51, 31, False, False, "wrong"),
         (50, 31, False, True, "did not finish"),
-        (51, 31, False, True, "foreign"),
+        (51, 31, False, True, "did not finish"),  # a calibration run is never voided for foreign load
     ],
 )
 def test_watchdog_decision_survives_restart(tmp_path, monkeypatch, capsys, busy, ms, oom, calibration, expected):
@@ -436,6 +436,7 @@ def test_watchdog_decision_survives_restart(tmp_path, monkeypatch, capsys, busy,
     reason = finish(dict(job="j", cell=cell, rep=1, block=1), child, rec) or rec["throttle_reason"]
     terminal = expected in vv.CENSORED
     assert saved[0].get("invalid_reason") == reason
+    assert ("foreign_load" in saved[0]) == (calibration and busy == 51)
     if terminal:
         assert reason is None and rec["settled"] == expected
     else:

@@ -38,6 +38,7 @@ from . import limits  # noqa: E402
 from .schedule import LARGE_RUN_CAP_S, RUN_CAP_S  # noqa: E402
 from .index_settings import (  # noqa: E402
     ARCADE_METADATA,
+    arcadedb_index_settings,
     BUILD_EFFORT,
     DEGREE,
     HUMEMDB_OPTIONS,
@@ -331,6 +332,8 @@ class ArcadeDB(Engine):
             f'CREATE INDEX ON Article (embedding) LSM_VECTOR METADATA {{ "dimensions": {self.cfg.dim}, "similarity": "{self.SIMILARITY[self.cfg.metric]}", {ARCADE_METADATA} }}',
         )
         self.index_s = time.perf_counter() - t0
+        rows = self.db.query("sql", "SELECT FROM schema:indexes").to_list()
+        self.extra["arcadedb_index_settings"] = arcadedb_index_settings(rows, "Article[embedding]")
 
     def index_facts(self):
         return self.facts(
@@ -1164,6 +1167,8 @@ class ArcadeServer(ServedEngine):
             f'CREATE INDEX ON Article (embedding) LSM_VECTOR METADATA {{ "dimensions": {self.cfg.dim}, "similarity": "{self.SIMILARITY[self.cfg.metric]}", {ARCADE_METADATA} }}'
         )
         self.index_s = time.perf_counter() - t0
+        rows = self._sql("SELECT FROM schema:indexes", query=True)
+        self.extra["arcadedb_index_settings"] = arcadedb_index_settings(rows, "Article[embedding]")
 
     def set_breadth(self, value):
         self.ef = int(value)

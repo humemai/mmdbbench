@@ -256,6 +256,8 @@ class TextArcadeServer(te.ArcadeTextSql, te.TextMixin, tas.ArcadeServerEngine):
         self._cmd(
             f'CREATE INDEX ON docs (vec) LSM_VECTOR METADATA {{ "dimensions": {dim}, "similarity": "COSINE", {index_settings.ARCADE_METADATA} }}'
         )
+        rows = self._rows("SELECT FROM schema:indexes")
+        self.vector_index = index_settings.arcadedb_index_settings(rows, "docs[vec]")
         self._vec_dim = dim
 
     def vector_top(self, qvec, k):

@@ -80,6 +80,8 @@ def run(argv, engine_cls, *, cpus, mem_gib, workdir, data_root, writable=(), rea
         SERVER_DIR_ENV: server_dir,
         IMAGE_ID_ENV: image_id.stdout.strip(),
     }
+    log = os.environ.get("VECLANE_SERVER_LOG")  # the server writes it from inside, wherever it points
+    logs = [os.path.dirname(os.path.abspath(log))] if log else []
     command = one_container.command(
         [sys.executable, "-c", BOOT, HERE, *argv],
         image=image,
@@ -89,7 +91,7 @@ def run(argv, engine_cls, *, cpus, mem_gib, workdir, data_root, writable=(), rea
         memory_mib=limit,
         python=sys.executable,
         env=env,
-        rw=[workdir, os.path.dirname(cidfile), *writable],
+        rw=[workdir, os.path.dirname(cidfile), *writable, *logs],
         ro=[data_root, *readable],
         labels=containers.owner_labels()[1::2],
         shm_bytes=engine_cls.shm_size(mem_gib, cores),

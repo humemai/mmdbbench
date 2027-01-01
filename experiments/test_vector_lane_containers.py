@@ -32,7 +32,7 @@ class FakeDocker:
         self.rows = rows  # (id, labels dict)
         self.calls = []
 
-    def __call__(self, argv, capture_output=True, text=True):
+    def __call__(self, argv, capture_output=True, text=True, errors=None):
         self.calls.append(argv)
         assert argv[0] == "docker"
         if argv[1] == "ps":
@@ -107,7 +107,7 @@ def test_remove_stops_then_removes(monkeypatch):
     monkeypatch.delenv("VECLANE_SERVER_LOG", raising=False)  # a cell run in this process by an earlier test sets it
     fake = FakeDocker([])
     containers.remove("vector_lane-abc", run=fake)
-    assert [c[1] for c in fake.calls] == ["inspect", "stop", "inspect", "rm"] and fake.calls[3][-3:] == [
+    assert [c[1] for c in fake.calls] == ["inspect", "stop", "inspect", "logs", "rm"] and fake.calls[4][-3:] == [
         "-f",
         "-v",
         "vector_lane-abc",

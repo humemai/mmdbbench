@@ -1390,7 +1390,7 @@ def load_supervised(work, name, store, scale, body, size=None, server_oom=None):
             "outcome": outcome,
             "cap_s": cap,
             "scale": scale,
-            "error": "the load with its index build was killed for memory"
+            "error": "the load with its index build ran out of memory"
             if killed
             else f"the load with its index build passed the cap of {cap} s; the run was stopped",
             "ts_utc": now_utc(),

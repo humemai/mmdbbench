@@ -9,6 +9,7 @@ import tempfile
 import time
 
 import cell_budget
+import memory_peak
 import one_container
 import table_engines as tl
 import time_limits
@@ -54,6 +55,7 @@ class ElasticServer(tl.ChildServer):
         # The server writes its keystore into its configuration directory, which the image gives to its own user only.
         shutil.copytree(f"{HOME}/config", f"{own}/config", copy_function=shutil.copyfile)
         self.server_log = f"{own}/server.log"
+        memory_peak.watch_java_log(self.server_log)
         os.mkdir(
             f"{own}/tmp"
         )  # beside the configuration, never around it: the server refuses to start with its configuration below its temporary folder

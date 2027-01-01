@@ -911,7 +911,7 @@ class LsqbHumemDB(Lsqb):
         cx = self.cx
         t0 = time.time()
         memory_peak.stage("data")
-        cx.executescript(self.SCHEMA)
+        self.script(self.SCHEMA)
 
         def put(stmt, rows):
             with cx.transaction():  # one per table
@@ -1149,7 +1149,7 @@ _MIXINS = [
     (LsqbArango, arango.CLASSES),
     (LsqbSurreal, surreal.CLASSES),
 ]
-ENGINES = {c.name: type(f"Lsqb_{c.name}", (mixin, c), {}) for mixin, classes in _MIXINS for c in classes}
+ENGINES = {c.name: type(f"Lsqb_{c.name}", humemdb.suite_bases(mixin, c), {}) for mixin, classes in _MIXINS for c in classes}
 
 
 def query_texts():

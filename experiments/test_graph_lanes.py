@@ -102,6 +102,7 @@ def test_roster_of_the_design_is_the_roster_of_the_kit():
     assert set(ge.ENGINES) == {
         "sqlite",
         "humemdb",
+        "humemdb_server",
         "neo4j",
         "arangodb",
         "ladybugdb",
@@ -739,6 +740,7 @@ def test_the_adapter_smoke_has_a_graph_job_for_the_reference_engines():
         ("surrealdb_server", "surrealdb_server"),
         ("mongodb", "mongodb"),
         ("humemdb", "humemdb"),
+        ("humemdb_server", "humemdb_server"),
         ("reference", "sqlite"),
     ] and not skipped
     assert {j["name"]: j["pull_image"] for j in jobs}["neo4j"] == bolt.NEO4J_IMAGE

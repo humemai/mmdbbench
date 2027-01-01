@@ -40,6 +40,7 @@ DEPTH = data.MAX_DEPTH
 ENGINE_DESIGN_ROW = {
     "sqlite": "sqlite",
     "humemdb": "humemdb",
+    "humemdb_server": "humemdb",
     "arangodb": "arangodb",
     "arcadedb_embedded": "arcadedb",
     "arcadedb_server": "arcadedb",

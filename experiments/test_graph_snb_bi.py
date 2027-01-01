@@ -224,3 +224,17 @@ def test_the_parameters_are_the_first_five_published_sets_that_return_rows():
     assert positions(lambda n: [n] if n % 3 == 1 else [], range(100)) == [1, 4, 7, 10, 13]
     assert positions(lambda n: [], range(100)) == [0, 1, 2, 3, 4]
     assert positions(lambda n: [n] if n == 9 else [], range(100)) == [0, 1, 2, 3, 4]
+
+
+@pytest.mark.parametrize("build", ("", "_native"))
+@pytest.mark.parametrize("deployment", ("embedded", "server"))
+def test_the_views_off_arm_of_each_arcadedb_build_builds_no_view(deployment, build):
+    """#1346: the methods of the suite say `on`; the `_nogav` class must stay `off`, and its row is refused when the database has a view."""
+    on, off = (bi.ENGINES[f"arcadedb_{deployment}{build}{view}"] for view in ("", "_nogav"))
+    assert (on.ARM, off.ARM) == ("on", "off")
+    eng = object.__new__(off)
+    eng.views = lambda: []
+    assert eng.analytics_arm()["arm"] == "off"
+    eng.views = lambda: [{"name": "any", "status": "READY"}]
+    with pytest.raises(RuntimeError, match="`off` arm but the database has"):
+        eng.analytics_arm()

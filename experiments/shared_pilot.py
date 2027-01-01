@@ -60,6 +60,7 @@ SERVED = {
     "neo4j",
     "mongodb",
     *TIME_SERIES,
+    *GRAPH_ARCADE_SERVER_NOGAV,
     *multi_client.CONTAINER_KV,
     *VECTOR,
     "elasticsearch",

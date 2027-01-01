@@ -33,13 +33,10 @@ def test_the_one_exception_to_every_database_on_every_model_is_stated():
 def test_arcadedb_is_in_four_versions_on_every_other_lane():
     for lane, engines in sp.ROSTER.items():
         arcade = [w for _, w in engines if w.startswith("ArcadeDB")]
-        if (
-            lane == "graph"
-        ):  # four versions, and the embedded JVM one again without the Graph Analytical View (the pass stays small, #794)
-            assert len([w for w in arcade if not w.endswith(", no analytical view")]) == 4, lane
-            assert [w for w in arcade if w.endswith(", no analytical view")] == [
-                "ArcadeDB embedded JVM, no analytical view"
-            ], lane
+        if lane == "graph":  # four versions, with and without the Graph Analytical View (#1346)
+            on = [w for w in arcade if not w.endswith(", no analytical view")]
+            assert len(on) == 4, lane
+            assert [w for w in arcade if w not in on] == [f"{w}, no analytical view" for w in on], lane
         elif lane in sp.NOT_MEASURED:
             assert not arcade, lane
         else:

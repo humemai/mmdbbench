@@ -31,10 +31,10 @@ def surrealdb():
     pytest.importorskip("sqlean")
 
 
-def test_views_off_arm_has_only_lsqb():
-    assert "arcadedb_embedded_nogav" in queries.backends("lsqb")
-    for suite in ("snb", "snb-bi"):
-        assert set(queries.backends(suite)) == set(queries.BACKENDS) - {"arcadedb_embedded_nogav"}
+def test_views_off_arms_have_no_snb_interactive():
+    off = set(queries.driver.ARCADE_NOGAV)
+    assert len(off) == 4 and off <= set(queries.backends("lsqb")) and off <= set(queries.backends("snb-bi"))
+    assert set(queries.backends("snb")) == set(queries.BACKENDS) - off
     assert set(queries.BACKENDS) == set(queries.driver.GRAPH_QUERIES)
 
 
@@ -196,3 +196,12 @@ def test_a_conflict_that_outlasts_the_retries_stays_a_conflict(monkeypatch):
         client.writing_rows("q", {})
     assert queries.conflict_of("arcadedb_embedded")(failure.value)
     assert len(retries) == 200  # client_runner.MAX_RETRIES
+
+
+def test_the_pilot_treats_the_views_off_servers_as_servers():
+    import shared_pilot
+
+    for name in shared_pilot.GRAPH_ARCADE_SERVER_NOGAV:
+        assert name in shared_pilot.SERVED
+        assert name in shared_pilot.RESTART
+        assert name in shared_pilot.MUSL_IMAGES

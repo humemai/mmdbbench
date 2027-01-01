@@ -29,7 +29,9 @@ def test_matrix_matches_kit_deployments():
     for lane, roster in pilot.LANES.items():
         var = "SNB_BACKENDS" if lane.startswith("graph_snb") else kit.LANE_VAR[roster]
         # the sealed kit's engines and the ones that joined the roster after it
-        after = set(kit.AFTER_SEAL) if "humemdb" in config[var].split(",") else set()
+        after = {"humemdb_server"} if "humemdb" in config[var].split(",") else set()
+        if lane in ("graph", "graph_lsqb", "graph_snb_bi"):  # every build also without its view (#1346)
+            after |= set(pilot.ARCADE_NOGAV)
         assert {r["backend"] for r in rows if r["lane"] == lane} == set(config[var].split(",")) | after
     assert {r["deployment"] for r in rows} == {"embedded", "server", "stack"}
     # the HumemDB server has no pilot: its lane's own client cells are its path, and the lifecycle lane has none
@@ -40,6 +42,7 @@ def test_matrix_matches_kit_deployments():
     assert {(r["lane"], r["suite"]) for r in served if r["lane"] != "lifecycle"} == set(pilot.SERVER_CELLS)
     rows = [r for r in rows if r["backend"] != "humemdb_server"]
     assert {r["backend"] for r in rows if r["pilot"] != "unverified"} == {
+        *pilot.ARCADE_NOGAV,
         "surrealdb_served",
         "sqlite",
         "humemdb",
@@ -163,7 +166,7 @@ def test_matrix_matches_kit_deployments():
                 ("graph_snb_bi", "SNB BI", "BI1-BI20 (micro)"),
             )
             for backend in pilot.GRAPH_QUERIES
-            if lane == "graph_lsqb" or not backend.endswith("_nogav")
+            if lane != "graph_snb" or not backend.endswith("_nogav")
         },
         ("vector", "vector", "sqlite_vec1"): "indexed L2 search (synthetic), disjoint add, replace, delete",
         ("vector", "vector", "humemdb"): "indexed L2 search (synthetic), disjoint add, replace, delete",
@@ -320,7 +323,7 @@ def test_matrix_matches_kit_deployments():
                     "arangodb",
                     "arcadedb_embedded",
                     "arcadedb_embedded_native",
-                    "arcadedb_embedded_nogav",
+                    *pilot.ARCADE_NOGAV,
                     "arcadedb_server",
                     "arcadedb_server_native",
                 },
@@ -335,6 +338,7 @@ def test_matrix_matches_kit_deployments():
                     "arcadedb_embedded": "threads, shared handle",
                     "arcadedb_embedded_native": "threads, shared handle",
                     "arcadedb_embedded_nogav": "threads, shared handle",
+                    "arcadedb_embedded_native_nogav": "threads, shared handle",
                 }.get(r["backend"], "threads, independent sessions")
             else:
                 assert r["adapter"] == "missing"

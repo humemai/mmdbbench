@@ -54,11 +54,11 @@ def test_the_small_size_cells_leave_out_what_the_engine_cannot_express_and_the_l
     assert not any(x.endswith("/deep96") for x in c) and not any(x.startswith("tiervec") for x in c)
     assert "pgvector/sift1m" in c and "arcadedb_native/cohere1m" in c and "arcadedb_jvm/cohere1m" in c
     assert (
-        len(c) == 11 * 4
-    )  # eleven arms by two datasets and the two searches within a scope of #899 (sqlite_vec, duckdb_vss, redis, mongodb and ladybugdb left the next pass, #803; the five arms of #788 joined); every arm offers L2 and cosine
+        len(c) == 12 * 4
+    )  # twelve arms by two datasets and the two searches within a scope of #899 (sqlite_vec, duckdb_vss, redis, mongodb and ladybugdb left the next pass, #803; the five arms of #788 and the HumemDB server of #1102 joined); every arm offers L2 and cosine
     assert not any(x.split("/")[0] in {"sqlite_vec", "duckdb_vss", "redis", "mongodb", "ladybugdb"} for x in c)
     s = schedule.build_schedule(c)
-    assert schedule.check_schedule(s) and len(schedule.queue_cells(s)) == 45
+    assert schedule.check_schedule(s) and len(schedule.queue_cells(s)) == 49
 
 
 def test_the_schedule_defaults_to_three_without_adaptive_repetitions():

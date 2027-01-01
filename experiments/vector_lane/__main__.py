@@ -37,6 +37,7 @@ ARM_DEPS = {
         "apsw==3.55.0.0",
     ],  # the SQLite library of the release that vec1 is pinned to (vec1_ext.py)
     "humemdb": ["numpy==2.6.0", humemdb_pin.REQUIREMENT],
+    "humemdb_server": ["numpy==2.6.0", humemdb_pin.REQUIREMENT],
     "surrealdb": ["numpy==2.6.0", "surrealdb[embedded]==3.0.0"],
     "surrealdb_server": ["numpy==2.6.0", "surrealdb[embedded]==3.0.0"],
     "pgvector": ["numpy==2.6.0", "psycopg[binary]==3.3.11", "pgvector==0.5.1"],

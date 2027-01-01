@@ -1,6 +1,13 @@
 {
   "about": "Where pin_freshness.py (humemai/mmdbbench#175, item 1) reads the releases of every pin. An image entry names the version its digest stands for, so a new digest needs a new version here (test_pin_freshness.py). `stable` picks the stable releases (group v is the version). `compatible.tags` narrows them to the ones every lane can use and names the row of comparator_constraints.json that says why. `exception` is the `backend` of an exception line there. `own` marks ArcadeDB and its client layer, which are listed and not judged. A Python package with no entry is read from PyPI and has no hold.",
   "images": {
+    "python": {
+      "digest": "5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016",
+      "version": "3.12.16",
+      "source": "dockerhub",
+      "repository": "library/python",
+      "stable": "^(?P<v>3\\.12\\.\\d+)-slim$"
+    },
     "arangodb": {
       "digest": "93c1d1d36b7e6882f85b9b6fc4c48d2a724f25be4608d54497b481cfdaa56975",
       "version": "3.12.15",

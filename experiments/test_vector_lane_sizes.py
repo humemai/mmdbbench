@@ -19,7 +19,7 @@ def test_plan(size, m):
         f"sift{m}m",
     }
     plan = schedule.build_schedule(cells, control=f"sqlite_vec1/sift{m}m")
-    assert len(cells) == 44 and schedule.check_schedule(plan)
+    assert len(cells) == 48 and schedule.check_schedule(plan)
     for name in cells:
         spec = datasets.SPECS[schedule.split_cell(name)[1]]
         assert spec.n_base == m * 1_000_000

@@ -64,7 +64,9 @@ def prepared(root):
 
 def test_plan_picks_the_control_from_runnable_cells_and_keeps_static_outcomes(tmp_path, lanes):
     (tmp_path / "inputs.json").write_text(json.dumps({"profile": "small"}))
-    (tmp_path / "forms_sqlite.json").write_text(json.dumps({"CM01": {}, "CM02": {"method": "sql"}}))
+    (tmp_path / "forms_sqlite.json").write_text(
+        json.dumps({"CM01": {}, "CM02": {"method": "sql"}, "_index_settings": cross_model_cli.FORMS_SETTINGS})
+    )
     args = ["--data-root", str(tmp_path), "--work", str(tmp_path), "--backends", "sqlite", "--only", "CM01,CM02"]
     parser = cross_model_cli.parser()
     assert cross_model_cli.cmd_plan(parser.parse_args(["plan", *args, "--peak-fallback-gb", "2"])) == 0
@@ -1249,7 +1251,7 @@ def test_disjoint_tuning_uses_only_tuning_vectors_and_rejects_stale_forms(root, 
         for b, g in zip(tune[op], truth[op], strict=True):
             assert g["exact"] == corpus.topk(b["q"], data.op_k(op), b.get("year"))
     path = tmp_path / "forms_sqlite.json"
-    forms = {"CM01": {"method": "cm01"}}
+    forms = {"CM01": {"method": "cm01"}, "_index_settings": cli.FORMS_SETTINGS}
     path.write_text(json.dumps(forms))
     with pytest.raises(SystemExit, match="different tuning split"):
         cli.read_forms(path, score["split_sha256"])
@@ -1279,7 +1281,10 @@ def test_the_check_has_a_process_for_each_write_operation_and_removes_only_its_o
     )
     a.disjoint_tuning = disjoint
     assert cross_model_cli.cmd_prepare(a) == 0
-    ce.CmSQLite(cpus="0", mem_gb=1, durability=bc.BOUNDED).load(root, os.path.join(a.work, "store", "sqlite"))
+    store = os.path.join(a.work, "store", "sqlite")
+    ce.CmSQLite(cpus="0", mem_gb=1, durability=bc.BOUNDED).load(root, store)
+    with open(os.path.join(store, "load.json"), "w") as f:  # as the `load` step writes it
+        json.dump({"index_settings": index_settings.TAG}, f)
     beside = tmp_path / "work" / "run" / "another_engine"  # its check runs at the same time in the same work folder
     beside.mkdir(parents=True)
     opened = tmp_path / "opened"

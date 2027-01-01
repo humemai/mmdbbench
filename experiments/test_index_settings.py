@@ -55,11 +55,36 @@ def test_a_search_effort_and_a_store_of_other_settings_are_refused(tmp_path):
     with pytest.raises(RuntimeError, match="qualify again"):
         ceff.apply(Engine(), rec)
     assert ceff.apply(Engine(), dict(rec, index_settings=index_settings.TAG)) == 80
+    with pytest.raises(SystemExit, match="load it again"):  # no load record: nothing says what built the store
+        cross_model_cli.check_store(str(tmp_path))
     (tmp_path / "load.json").write_text(json.dumps({"build_s": 1}))
     with pytest.raises(SystemExit, match="load it again"):
         cross_model_cli.check_store(str(tmp_path))
     (tmp_path / "load.json").write_text(json.dumps({"index_settings": index_settings.TAG}))
     cross_model_cli.check_store(str(tmp_path))
+
+
+def test_vector_forms_found_on_other_settings_are_dropped_before_they_are_used(tmp_path):
+    import cross_model_cli as cli
+
+    path = str(tmp_path / "forms.json")
+    old = {
+        "CM01": {"outcome": "over cap"},
+        "CM02": {"effort": {"mode": "exact_fallback"}},
+        "CM06": {"outcome": "answered"},
+    }
+    with open(path, "w") as fh:
+        json.dump(old, fh)
+    assert set(cli.read_forms(path, None)) == {"CM06"}
+    cli.stamp_forms(path)
+    with open(path) as fh:
+        stamped = json.load(fh)
+    assert stamped == {"CM06": old["CM06"], "_index_settings": cli.FORMS_SETTINGS}
+    stamped["CM01"] = {"outcome": "over cap"}  # as the supervisor adds one
+    with open(path, "w") as fh:
+        json.dump(stamped, fh)
+    cli.stamp_forms(path)
+    assert cli.read_forms(path, None) == stamped
 
 
 def test_no_vector_index_is_created_without_the_settings():

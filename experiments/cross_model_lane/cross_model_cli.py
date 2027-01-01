@@ -95,15 +95,30 @@ def prepared(work, *, qualify=False):
 def read_forms(path, split):
     forms = read_json(path) if os.path.exists(path) else {}
     expected = {"sha256": split} if split else None
-    if forms and forms.get("_split_sha256") != expected:
+    if set(forms) - {"_index_settings"} and forms.get("_split_sha256") != expected:
         raise SystemExit(f"{path}: cached forms belong to a different tuning split")
+    if forms and forms.get("_index_settings") != FORMS_SETTINGS:
+        # a vector step qualified on an index of other settings: its form, effort, or outcome says nothing about this one (#1315)
+        forms = {k: v for k, v in forms.items() if k not in ceff.VECTOR_OPS}
     return forms
 
 
+def stamp_forms(path):
+    """Before the check starts: drop from the file what was found on other vector index settings, and mark the file with the present ones, so that what the
+    supervisor adds for a query it had to end belongs to them too."""
+    forms = read_json(path) if os.path.exists(path) else {}
+    if forms.get("_index_settings") != FORMS_SETTINGS:
+        forms = {k: v for k, v in forms.items() if k not in ceff.VECTOR_OPS}
+        core.write_json_atomic(path, {**forms, "_index_settings": FORMS_SETTINGS})
+
+
+FORMS_SETTINGS = {"tag": index_settings.TAG}  # the entry `_index_settings` of a forms file
+
+
 def check_store(store):
-    """A store's vector index belongs to the settings it was built under (#1315): one built under others is never read."""
+    """A store's vector index belongs to the settings it was built under (#1315): one built under others, or with no load record to say under which, is never read."""
     path = os.path.join(store, "load.json")
-    if os.path.exists(path) and read_json(path).get("index_settings") != index_settings.TAG:
+    if not os.path.exists(path) or read_json(path).get("index_settings") != index_settings.TAG:
         raise SystemExit(f"{store}: built under other vector index settings than {index_settings.TAG}, load it again")
 
 
@@ -366,6 +381,7 @@ def cmd_qualify(a):
     if core.load_over_cap_for_qualify(a.work, name):
         print(name, "load over cap: no queries to check")
         return 0
+    stamp_forms(p(a.work, f"forms_{a.backend}.json"))
     return core.qualify_supervised(
         a.work,
         name,
@@ -382,7 +398,8 @@ def _qualify_body(a):
     fpath = p(a.work, f"forms_{a.backend}.json")
     split = params.get("split_sha256")
     forms = read_forms(fpath, split)
-    if split and not forms:
+    forms["_index_settings"] = FORMS_SETTINGS
+    if split and "_split_sha256" not in forms:
         # The watchdog can save an outcome before the first form check returns.
         forms["_split_sha256"] = {"sha256": split}
         core.write_json_atomic(fpath, forms)
@@ -416,7 +433,7 @@ def _qualify_body(a):
     for op in cc.OPS:
         if op in forms and (
             op not in ceff.VECTOR_OPS
-            or ("effort" in forms[op] and forms[op].get("index_settings") == index_settings.TAG)
+            or "effort" in forms[op]
             or forms[op].get("outcome") in ("over cap", "out of memory")
         ):  # a form file from before the effort ladder is qualified again
             continue
@@ -457,7 +474,6 @@ def _qualify_body(a):
         )
         if cur_effort[0] is not None:
             forms[op]["effort"] = cur_effort[0]
-            forms[op]["index_settings"] = index_settings.TAG
             if (
                 cur_effort[0].get("mode") == "ladder"
                 and not cur_effort[0]["reached"]

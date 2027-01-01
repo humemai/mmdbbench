@@ -45,7 +45,7 @@ LATENCY_NOTE = (
     "the throughput is what that many clients got through, not a rate the engine was offered"
 )
 EMBEDDED_CORES_NOTE = "the clients and the engine are in one application and share the cell's cores and memory limit"
-SERVED_CORES_NOTE = "the clients run on the same cpus as the server; the client processes and each server container have a CPU quota of the cell's cores each"
+SERVED_CORES_NOTE = "the client processes and the server run in one container and share its CPU quota and memory limit"
 
 
 def with_clients(workload, clients):

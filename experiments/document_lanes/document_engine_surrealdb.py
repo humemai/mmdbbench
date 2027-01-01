@@ -62,6 +62,7 @@ for p_ in (HERE, os.path.join(os.path.dirname(HERE), "table_lanes")):
     if p_ not in sys.path:
         sys.path.insert(0, p_)
 
+import client_runner  # noqa: E402
 import document_data as data  # noqa: E402
 import document_engines as de  # noqa: E402
 import memory_peak  # noqa: E402
@@ -82,10 +83,12 @@ NONROOT = "65532:65532"  # the user the image runs as; a new volume is owned by 
 # The server's own words for a write that lost the optimistic check of the RocksDB storage layer: "Transaction conflict: Operation failed. Try again." and the "MemTable only contains changes newer than"
 # text (seen at the 5,049,342nd sequence number of a 1,000,000-work load, 2026-12-05). The transaction was rolled back, so the statement did not commit and the same statement may be sent again.
 CONFLICT_MARKS = ("transaction conflict", "try again")
-LOAD_CONFLICT_TRIES = 8  # attempts per load statement (the first one and seven retries); a statement that still conflicts after them fails the load
+LOAD_CONFLICT_TRIES = (
+    client_runner.MAX_RETRIES + 1
+)  # attempts per load statement (the first one and the retries); a statement that still conflicts after them fails the load
 INDEX_BUILD_WAIT_S = time_limits.INDEX_WAIT_S  # how long the class waits for one index to become `ready`
 INDEX_POLL_S = 5.0
-LOAD_CONFLICT_BACKOFF_S = 0.5  # sleep before retry k is k times this (0.5 s, 1 s, ..., 3.5 s)
+LOAD_CONFLICT_BACKOFF_S = 0.5  # sleep before retry k is k times this (0.5 s, 1 s, ...), at most 7 times this
 
 
 def is_transient_conflict(exc):
@@ -223,7 +226,7 @@ class DocSurreal(de.DocBase, tl.Engine):
                     f"surrealdb load: transient conflict on attempt {attempt} of {LOAD_CONFLICT_TRIES}, retrying the statement ({self.load_conflict_retries} so far): {str(e)[:160]}",
                     flush=True,
                 )
-                time.sleep(LOAD_CONFLICT_BACKOFF_S * attempt)
+                time.sleep(LOAD_CONFLICT_BACKOFF_S * min(attempt, 7))
 
     def _load_statement(self, batch):
         self._retry_conflict(f"INSERT INTO {self.TABLE} $docs RETURN NONE", {"docs": surreal_common.with_null(batch)})

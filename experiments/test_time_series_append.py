@@ -39,7 +39,7 @@ def test_the_cell_is_scheduled_for_the_engines_of_the_pass_only():
         ("duckdb", tc.LANE_WRITE, "bounded"),
     ]
     assert tc.is_write(got[0]) and tc.APPEND not in tc.INGEST
-    assert data.PROFILES["small"]["append_steps"] == 1000 and tc.APPEND_BUDGET_S == 120
+    assert data.PROFILES["small"]["append_steps"] == 1000 and tc.APPEND_BUDGET_S == 60
 
 
 def test_the_append_file_continues_the_loaded_data_and_is_hashed(root):

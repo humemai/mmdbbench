@@ -533,6 +533,12 @@ def test_a_conflict_that_does_not_go_away_fails_the_load_after_the_bound(monkeyp
     )
 
 
+def test_the_wait_between_conflict_retries_stops_growing(monkeypatch, tmp_path):
+    e, calls, state = _loadable(monkeypatch, tmp_path, fail_times=10)
+    e.load("data", str(tmp_path / "store"))
+    assert [c[1] for c in calls if c[0] == "sleep"] == [0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 3.5, 3.5, 3.5, 3.5]
+
+
 def test_another_error_is_not_retried(monkeypatch, tmp_path):
     e, calls, state = _loadable(
         monkeypatch, tmp_path, fail_times=1, exc=RuntimeError("Database record `works:W1` already exists")

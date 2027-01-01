@@ -40,7 +40,7 @@ TRANSACTIONS, WARM = 10000, 500
 # Clause 5.2.3, minimum mix: Payment 43 %, Order-Status, Delivery and Stock-Level 4 % each; New-Order is the rest
 MIX = {"new_order": 45, "payment": 43, "order_status": 4, "delivery": 4, "stock_level": 4}
 READ_ONLY = ("order_status", "stock_level")
-MAX_TRIES = 50
+MAX_TRIES = client_runner.MAX_RETRIES + 1  # attempts: the first and the retries
 RUN_STAMP = "2026-01-02 00:00:00"  # O_ENTRY_D, H_DATE, OL_DELIVERY_D: fixed in the stream, not the database's clock
 NOTE = (
     "derived from TPC-C 5.11.0, our own generator and driver, no keying or think times, no terminals; "

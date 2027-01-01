@@ -243,7 +243,7 @@ def test_the_arcadedb_server_keeps_one_http_session(monkeypatch):
     assert len(made) == 1 and made[0].auth == (ga.USER, ga.PASSWORD)
 
 
-# ---------------------------------------------------------------- the point cells: distinct bindings, a warm-up, a time budget, every answer checked
+# ---------------------------------------------------------------- the point cells: distinct bindings, a warm-up, every binding, every answer checked
 
 
 @pytest.fixture(scope="module")
@@ -320,7 +320,7 @@ def test_the_warm_up_is_not_timed_and_every_timed_binding_runs_once(tables, monk
     eng, row = _run(params, golden, step=0.001)
     warm, k = data.PROFILES["small"]["WARM"], data.PROFILES["small"]["K"]
     assert len(eng.calls) == warm + k and row["iters"] == row["bindings"] == k and row["warm_ops"] == warm
-    assert row["answer_ok"] is True and row["budget_reached"] is False
+    assert row["answer_ok"] is True
     assert row["median_ms"] == pytest.approx(1.0, rel=0.05)
     assert len(set(eng.calls)) == warm + k  # no binding twice
 
@@ -334,14 +334,14 @@ def test_a_wrong_answer_in_the_middle_of_the_run_is_not_forgotten(tables, monkey
     assert row["answer_ok"] is False
 
 
-def test_a_slow_engine_stops_at_the_budget_and_the_row_says_how_many_ran(tables, monkeypatch):
+def test_a_slow_engine_still_runs_every_binding(tables, monkeypatch):
+    # no budget of a phase: only the limit of the whole cell ends a slow cell, from outside (time_limits.py)
     params, golden = data.draw_params(tables, "small")
     monkeypatch.setattr(gc, "call", lambda eng, form, q, b: eng.form(q, b))
     eng, row = _run(params, golden, step=10.0)  # 10 s an execution
-    assert row["warm_ops"] == 60  # 600 s of warm-up
-    assert row["iters"] == 180 and row["budget_reached"] is True and row["bindings_available"] == 1000
+    warm, k = data.PROFILES["small"]["WARM"], data.PROFILES["small"]["K"]
+    assert row["warm_ops"] == warm and row["iters"] == row["bindings_available"] == k
     assert row["cold_ms"] == pytest.approx(10000.0)
-    assert gc.WARM_BUDGET_S + gc.TIMED_BUDGET_S < 3600
 
 
 def test_the_whole_graph_cells_keep_their_scheme_and_check_every_repetition(tables, monkeypatch):

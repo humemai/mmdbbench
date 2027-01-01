@@ -56,7 +56,7 @@ This common ceiling leaves room outside the heap, following [Elastic's sizing gu
 
 There are three limits, the same for every database: 300 s for one query or request, 1 hour for a small step, and 4 hours for a large step. A step is a load with its index build, a whole cell, or anything else that starts a database, the untimed preparation included. [How the limits are chosen](decisions.md#how-the-limits-are-chosen-and-the-larger-sizes-get-theirs-before-they-run-2026-12-20) gives the reasons and says how the answer check goes on after a limit. Vector and lifecycle loads also count toward the whole cell.
 
-No client sends a failed request again, with one exception: a timed multi-client trial sends a write again after a reported write conflict that committed nothing ([decisions](decisions.md#how-a-multi-client-trial-is-timed-2026-12-31)). A lock wait or server time limit inside a request is 300 s, a served client waits 330 s for one reply, and a wait inside a step is never shorter than the step limit.
+No client sends a failed request again, with one exception: a write is sent again after a reported write conflict that committed nothing, at most 200 times, in the timed multi-client trials, TPC-C (its two read-only transactions included), the key-value clients, and the SurrealDB loads ([decisions](decisions.md#numbers-for-the-comparison-with-1-2-and-4-clients-2027-01-01)). A lock wait or server time limit inside a request is 300 s, a served client waits 330 s for one reply, and a wait inside a step is never shorter than the step limit.
 
 The table gives the **small size**, with the shorter limits inside a step. At [large size](https://github.com/humemai/mmdbbench/issues/174), the 3,600 s limits rise to 14,400 s. A query keeps 300 s.
 
@@ -67,9 +67,8 @@ The table gives the **small size**, with the shorter limits inside a step. At [l
 | any other step that starts a database, such as one start of the answer check | 3,600 s |
 | one query or request, timed or in the untimed check | 300 s |
 | one lifecycle life, inside the whole-cell limit | 3,300 s |
-| one key-value timed run, and its warm-up | 120 s, 20 s |
-| one graph point or write cell: its warm-up, its timed part | 600 s, 1,800 s |
-| the timed part of the time series append | 120 s |
+| one key-value timed run, and its warm-up | 60 s, 10 s |
+| the timed part of the time series append | 60 s |
 | an inserted text document becoming searchable | 30 s |
 | waiting for a database server to start (not in the lifecycle lane's measured restarts) | 600 s |
 

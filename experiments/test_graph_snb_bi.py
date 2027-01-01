@@ -154,8 +154,8 @@ def test_the_reference_load_fails_on_a_skipped_file(root, tmp_path):
         eng.load(broken, str(tmp_path / "store"))
 
 
-def test_a_slow_olap_cell_stops_at_its_budgets(monkeypatch):
-    """Every binding once cold, then the timed executions until the budget; the row says how many ran."""
+def test_an_olap_cell_runs_every_binding_and_repetition(monkeypatch):
+    """Every binding once cold, then every timed repetition; no phase has a budget of its own."""
     ran = []
     # Charge each fake query exactly 10 ms without changing the watchdog's real clock.
     monkeypatch.setattr(gc, "time", SimpleNamespace(perf_counter=lambda: len(ran) / 100))
@@ -173,16 +173,8 @@ def test_a_slow_olap_cell_stops_at_its_budgets(monkeypatch):
         return gc.run_query(Fake(), {"workload": "BI1"}, "cypher", {"BI1": list(range(4))}, {"BI1": [[]] * 4}, {}, None)
 
     row = run()
-    assert (row["cold_bindings"], row["bindings"], row["repetitions"], row["budget_reached"]) == (4, 4, 3, False)
+    assert (row["cold_bindings"], row["bindings"], row["repetitions"], row["w_reduced"]) == (4, 4, 3, False)
     assert ran == [0, 1, 2, 3] * 4
-    monkeypatch.setattr(gc, "OLAP_TIMED_BUDGET_S", 0.055)
-    row = run()
-    assert row["cold_bindings"] == 4 and row["iters"] == 6 and row["budget_reached"] and row["w_reduced"]
-    assert ran == [0, 1, 2, 3] * 2 + [0, 1]
-    monkeypatch.setattr(gc, "OLAP_COLD_BUDGET_S", 0.015)
-    row = run()
-    assert row["cold_bindings"] == 2 == row["bindings"] and row["bindings_available"] == 4
-    assert ran == [0, 1] * 4
 
 
 def test_the_parameters_are_the_first_five_published_sets_that_return_rows():

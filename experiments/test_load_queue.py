@@ -33,6 +33,10 @@ if name == "none":
     sys.exit(0)
 if name == "broken":
     sys.exit(1)
+if name == "shot":  # killed below the full limit: no record of the lane, only the step's
+    with open(os.environ["MMDB_STEP_RECORD_COPY"], "w") as f:
+        json.dump({"outcome": "out of memory"}, f)
+    sys.exit(1)
 with open(os.path.join(store, "load.json"), "w") as f:
     json.dump({"build_s": 10 * n, "index_s": 1, "store_bytes": 1048576, "load_mem_peak_mib": 1000,
                "load_mem_owned_mib": 500 + n, "load_stages": [{"stage": "data", "mem_owned_mib": 400 + n, "s": 1}]}, f)
@@ -82,6 +86,18 @@ def test_the_first_limit_ends_the_loads_and_memory_only_at_the_full_limit(tmp_pa
     assert not core.load_over_cap(str(tmp_path), "tight")
     assert len(booked(tmp_path, "broken")) == sq.MAX_OWN_INVALID
     assert len(json.load(open(core.load_samples_path(str(tmp_path), "tight")))["loads"]) == 3
+
+
+def test_a_killed_step_ends_out_of_memory_at_the_full_limit(tmp_path, monkeypatch):
+    assert run(tmp_path, monkeypatch, ["shot"]) == {"table|shot": "out of memory"}
+    assert booked(tmp_path, "shot") == [24576]
+    assert core.load_over_cap(str(tmp_path), "shot")["scale"] is None
+
+
+def test_a_later_load_outside_the_queue_drops_the_samples(tmp_path, monkeypatch):
+    run(tmp_path, monkeypatch, ["a"])
+    (tmp_path / "store" / "a" / "load.json").write_text(json.dumps({"build_s": 99}))
+    assert core.load_records(str(tmp_path))["a"]["build_s"] == 99
 
 
 def test_a_booked_load_limits_its_scope_and_keeps_the_settings(monkeypatch):

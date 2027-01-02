@@ -839,23 +839,27 @@ def write_step_record(a, rc, outcome=None, limit=None, enforced=True):
     inside = limit is None
     limit = step_limit_mb() if inside else limit
     os.makedirs(a.work, exist_ok=True)
-    write_json_atomic(
-        step_record_path(a),
-        {
-            "step": a.cmd,
-            "backend": getattr(a, "backend", None),
-            "mem_limit_mb": limit,
-            "mem_limit_enforced": limit is not None and enforced,
-            "cpu_max": memory_peak.own_cpu_max() if inside and limit is not None else None,
-            "mem_peak_mib": memory_peak.own_peak_mib() if inside and limit is not None else None,
-            # whose out-of-memory kills name this step `out of memory` (`killed_for_memory` reads the cgroup of the process that asks): in a scope of its own, the
-            # step's processes only; with no scope, everything in the cgroup the harness was started in
-            "oom_kills_counted_in": "step" if limit is not None and enforced else "harness cgroup",
-            "exit_code": rc,
-            "outcome": outcome,  # of a step that was killed: `out of memory` with the scope's kill count as evidence, else `killed`
-            "ts_utc": now_utc(),
-        },
-    )
+    copy = os.environ.get(
+        "MMDB_STEP_RECORD_COPY"
+    )  # a queued load reads it: the path of the record depends on the lane's arguments
+    for path in filter(None, (step_record_path(a), copy)):
+        write_json_atomic(
+            path,
+            {
+                "step": a.cmd,
+                "backend": getattr(a, "backend", None),
+                "mem_limit_mb": limit,
+                "mem_limit_enforced": limit is not None and enforced,
+                "cpu_max": memory_peak.own_cpu_max() if inside and limit is not None else None,
+                "mem_peak_mib": memory_peak.own_peak_mib() if inside and limit is not None else None,
+                # whose out-of-memory kills name this step `out of memory` (`killed_for_memory` reads the cgroup of the process that asks): in a scope of its own, the
+                # step's processes only; with no scope, everything in the cgroup the harness was started in
+                "oom_kills_counted_in": "step" if limit is not None and enforced else "harness cgroup",
+                "exit_code": rc,
+                "outcome": outcome,  # of a step that was killed: `out of memory` with the scope's kill count as evidence, else `killed`
+                "ts_utc": now_utc(),
+            },
+        )
 
 
 _SERVER_PEAK = {
@@ -1383,7 +1387,9 @@ def load_records(work):
 
             with open(load_samples_path(work, rel), encoding="utf-8") as f:
                 loads = json.load(f)["loads"]
-            if loads:
+            if loads and loads[-1]["build_s"] == rec.get(
+                "build_s"
+            ):  # else a later load replaced the store the samples made
                 out[rel] = {k: over_runs(x.get(k) for x in loads) for k in LOAD_FIGURES}
                 out[rel]["load_memory"] = load_memory_figures(loads)
     return out

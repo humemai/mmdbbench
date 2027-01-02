@@ -7,7 +7,7 @@ order	lane	issue	study	out	cpu	core_type	memory_gb	expect_gb	est_hours	timed	aft
 6	document	humemai/mmdbbench#794	small-pass-20270102	document-prep	3	efficiency	26	8	0.4	no	envs	inputs and check
 7	text	humemai/mmdbbench#794	small-pass-20270102	text-prep	3	efficiency	26	8	0.4	no	envs	inputs and check
 8	cross_model	humemai/mmdbbench#794	small-pass-20270102	cross_model-prep	3	performance	26	12	0.5	no	envs	check; needs the data root of cross-model-small-data-20261222
-9	all	humemai/mmdbbench#794	small-pass-20270102	loads	all		56	52	16	yes	smoke,table-prep,document-prep,text-prep,cross_model-prep,graph-inputs	every load 3 times, the median is published; whole host (rough guess)
+9	all	humemai/mmdbbench#794	small-pass-20270102	loads	all		56	52	18	yes	smoke,table-prep,document-prep,text-prep,cross_model-prep,graph-inputs	every load 3 times, the median is published; whole host (rough guess)
 10	graph	humemai/mmdbbench#794	small-pass-20270102	graph-data	3	performance	26	12	3.0	no	graph-inputs,loads	check of the loaded stores (rough guess)
 11	graph_lsqb	humemai/mmdbbench#794	small-pass-20270102	graph_lsqb-data	3	performance	26	20	4.5	no	graph-inputs,loads	check of the loaded stores (rough guess)
 12	graph_snb	humemai/mmdbbench#794	small-pass-20270102	graph_snb-data	3	performance	26	24	7.0	no	graph-inputs,loads	check of the loaded stores (rough guess)

@@ -31,6 +31,7 @@ import shared_queue as sq  # noqa: E402
 import table_core as core  # noqa: E402
 import table_driver as driver  # noqa: E402
 import worker_sets  # noqa: E402
+from vector_lane import covariates  # noqa: E402
 
 LOADS = 3
 
@@ -43,20 +44,11 @@ def rel_of(lane, name):
     return os.path.join(dataset, ".".join([backend, config, *vec]))
 
 
-def step_record(work, lane, name):
-    """The step record of this load (`table_core.step_record_path`)."""
-    parts = name.split(".")
-    keys = {"backend": parts[0], "tpcc": lane == "table" and len(parts) > 1}
-    if lane == "text":
-        keys.update(config=parts[1], dataset=parts[2], vectors=len(parts) > 3)
-    return core.step_record_path(argparse.Namespace(cmd="load", work=work, **keys))
-
-
 def read_json(path, default=None):
     try:
         with open(path, encoding="utf-8") as f:
             return json.load(f)
-    except FileNotFoundError:
+    except (FileNotFoundError, ValueError):  # ValueError: a stop or a kill cut the write of a `load.json`
         return default
 
 
@@ -78,6 +70,19 @@ def drop_store(store):
     shutil.rmtree(store, ignore_errors=True)
 
 
+def scale_for(lane, name):
+    """The scale an over-limit record names, as `load_supervised` would; None where the store's name already says which cells it holds."""
+    parts = name.split(".")
+    if lane == "table" and len(parts) > 1:
+        return parts[1]
+    if lane == "text":
+        sys.path.insert(0, os.path.join(HERE, "text_search_lane"))
+        import text_search_data
+
+        return text_search_data.DATASETS[parts[2]]["scale"]
+    return None
+
+
 class Proc:
     """A load in its own process group: a stop reaches everything it started."""
 
@@ -95,7 +100,7 @@ class Proc:
             pass
 
 
-def run(units, command, cfg, full, out, seeds=None, log=print, **queue_kw):
+def run(units, command, cfg, full, out, seeds=None, log=print, cpu_stat=None, **queue_kw):
     """Load every unit {(lane, name): work folder} until it has `LOADS` counted loads or ended. Returns {"lane|name": how it ended}, None for one with all its loads."""
     seeds = seeds or {}
     os.makedirs(out, exist_ok=True)
@@ -114,8 +119,11 @@ def run(units, command, cfg, full, out, seeds=None, log=print, **queue_kw):
     peaks = {}
     for cell in of:
         own = max((p for p in map(peak_of, state[cell]["loads"]) if p), default=None)
-        peaks[cell] = booked(own or seeds.get(cell), full)
-    raised = set()  # a load that failed below the full limit keeps the full one
+        # a load that failed below the full limit keeps the full one, also after a restart
+        peaks[cell] = full if state[cell].get("raised") else booked(own or seeds.get(cell), full)
+    outside, before = [], {}
+    if cpu_stat:  # foreign load: busy cores outside the cpus of the pass, as for a timed run
+        outside = [c for c in covariates.parse_cpu_busy(cpu_stat()) if c not in sq.parse_cpus(cfg.placement)]
     order = sorted(of, key=lambda c: (-peaks[c], c))  # the largest first: they start while the budget is empty
     queue = {
         "needed": dict.fromkeys(of, LOADS),
@@ -133,14 +141,20 @@ def run(units, command, cfg, full, out, seeds=None, log=print, **queue_kw):
         lane, name, work = of[job["cell"]]
         store, _, over = paths(job["cell"])
         drop_store(store)
-        for stale in (over, step_record(work, lane, name)):
+        step = os.path.join(
+            of[job["cell"]][2], f"queued_step_{name}.json"
+        )  # in the work folder: a container writes only there
+        for stale in (over, step):
             if os.path.exists(stale):
                 os.remove(stale)
+        if cpu_stat:
+            before[job["cell"]] = covariates.parse_cpu_busy(cpu_stat())
         env = dict(
             os.environ,
             LOAD_LANE=lane,
             LOAD_NAME=name,
             HUMEM_HOST_CPUS=cpus,
+            MMDB_STEP_RECORD_COPY=step,
             **{core.STEP_SCOPE_ENV: str(sq.cell_limit_mb(need, full)), "MMDB_CELL_CORES": str(cfg.share)},
         )
         return Proc(["taskset", "-c", cpus, *command], env, os.path.join(out, f"{lane}.{name}.log"))
@@ -161,7 +175,7 @@ def run(units, command, cfg, full, out, seeds=None, log=print, **queue_kw):
                     "name": name,
                     "outcome": outcome,
                     "cap_s": core.load_cap_s("small"),
-                    "scale": "tpcc_small" if name.endswith(".tpcc_small") else "small",
+                    "scale": scale_for(of[cell][0], name),
                     "error": "the load with its index build ran out of memory",
                     "ts_utc": core.now_utc(),
                 },
@@ -176,20 +190,26 @@ def run(units, command, cfg, full, out, seeds=None, log=print, **queue_kw):
         code = proc.poll()
         record, info = read_json(over), read_json(os.path.join(store, "load.json"))
         outcome = record.get("outcome", "over cap") if record else None
-        lane, name, work = of[cell]
-        if code and (read_json(step_record(work, lane, name)) or {}).get("outcome") == "out of memory":
+        _, name, work = of[cell]
+        if code and (read_json(os.path.join(work, f"queued_step_{name}.json")) or {}).get("outcome") == "out of memory":
             outcome = outcome or "out of memory"
         if code in (-signal.SIGKILL, 128 + signal.SIGKILL):
             outcome = outcome or "out of memory"
-        if rec.get("throttle_reason"):
+        void = rec.get("throttle_reason")
+        if cpu_stat:
+            busy = covariates.busy_cores(before[cell], covariates.parse_cpu_busy(cpu_stat()), outside)
+            if busy > sq.FOREIGN_MAX_CORES:
+                void = f"{sq.FOREIGN_PREFIX} CPU {busy:.2f} cores"
+        if void:  # an outside cause: the load is repeated, whatever it left
             drop_store(store)
             if record:
                 os.remove(over)
-            return rec["throttle_reason"]
+            return void
         if (outcome or code) and outcome != "over cap" and rec["need_mb"] < full:
             if record:
                 os.remove(over)
-            raised.add(cell)
+            state[cell]["raised"] = True
+            save(cell)
             return f"{sq.MEMORY_END_PREFIX}: {outcome or f'exit {code}'} below the full limit"
         if outcome:
             end(cell, outcome, rec)
@@ -206,7 +226,7 @@ def run(units, command, cfg, full, out, seeds=None, log=print, **queue_kw):
             }
         )
         save(cell)
-        if cell not in raised and peak_of(info):
+        if not state[cell].get("raised") and peak_of(info):
             peaks[cell] = booked(peak_of(info), full)
         rec["figure"] = info.get("build_s")
         return None
@@ -228,6 +248,11 @@ def run(units, command, cfg, full, out, seeds=None, log=print, **queue_kw):
         if ends[c] == "failed":
             log(f"loads: {c} has {len(state[c]['loads'])} of {LOADS} loads: {res['broken'].get(c, 'not finished')}")
     return ends
+
+
+def read_stat():
+    with open("/proc/stat", encoding="ascii") as f:
+        return f.read()
 
 
 def peaks_of_root(root):
@@ -269,6 +294,7 @@ def main(argv=None):
         int(a.cap_gb * 1024),
         a.out,
         read_json(a.peaks, {}) if a.peaks else {},
+        cpu_stat=read_stat,
         throttle_read=sq.sysfs_throttle_ms,
     )
     failed = [c.replace("|", "\t") for c, e in ends.items() if e == "failed"]

@@ -365,6 +365,7 @@ untimed() {
             "${X[@]}" OUT=load bash "$(dirname "$CLI")/run_ab.sh"
         fi ;;
     followup)
+        [ "$l" != kv ] || lane_cli kv "$name" integrity --backend "$name" || return $?
         lane_env "$l" "$name" || return 1
         lane_def "$l" || return 1
         "${X[@]}" OUT=qualify bash "$(dirname "$CLI")/run_ab.sh" ;;
@@ -558,7 +559,7 @@ prep_label() {
     table) mkdir -p "$TL_WORK"
         lane_env table "$TL_BACKENDS" && "${X[@]}" OUT=check bash "$(EXP)/table_lanes/run_ab.sh" || return 1
         # DuckDB first: its answers at full precision are the reference of the ratio and average columns of the others (humemai/mmdbbench#880)
-        once table duckdb load_and_check table duckdb || return 1
+        once table duckdb.reference load_and_check table duckdb || return 1  # `loads` rebuilds this store, and `table-data-rest` checks that one
         tpcc_inputs || return 1 ;;
     document) mkdir -p "$DL_WORK" "$DL_DATA"
         lane_env document "$(non_native "$DL_BACKENDS" document)" || return 1
@@ -781,7 +782,8 @@ run() {
     load-one) # one load of `loads`, which booked its memory (MMDB_STEP_SCOPE_MB) and its cores (HUMEM_HOST_CPUS)
         pinned_harness || return $?
         use_envs || return $?
-        untimed load "$LOAD_LANE" "$LOAD_NAME" ;;
+        # the key-value wrapper's `load` phase also runs the integrity check, which the data label runs once
+        if [ "$LOAD_LANE" = kv ]; then lane_cli kv "$LOAD_NAME" load --backend "$LOAD_NAME"; else untimed load "$LOAD_LANE" "$LOAD_NAME"; fi ;;
     sample-check)
         data_start || return $?
         prepared text || return $?

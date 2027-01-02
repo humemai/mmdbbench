@@ -7,7 +7,10 @@ import re
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path[:0] = [HERE, *(os.path.join(HERE, d) for d in ("graph_lanes", "key_value_lane", "table_lanes", "time_series_lane"))]
+sys.path[:0] = [
+    HERE,
+    *(os.path.join(HERE, d) for d in ("graph_lanes", "key_value_lane", "table_lanes", "time_series_lane")),
+]
 
 import graph_snb as snb  # noqa: E402
 import graph_snb_bi as bi  # noqa: E402
@@ -18,8 +21,20 @@ import table_tpcc  # noqa: E402
 import time_series_engines as ts  # noqa: E402
 
 # the names a schema gives a label, beside the label itself
-SAME = {"place": "country", "organisation": "company", "person_knows_person": "knows", "post": "message", "comment": "message"}
-NAMES = {"pl_name": "name", "t_name": "name", "tc_name": "name", "p_firstname": "firstname", "m_creationdate": "creationdate"}
+SAME = {
+    "place": "country",
+    "organisation": "company",
+    "person_knows_person": "knows",
+    "post": "message",
+    "comment": "message",
+}
+NAMES = {
+    "pl_name": "name",
+    "t_name": "name",
+    "tc_name": "name",
+    "p_firstname": "firstname",
+    "m_creationdate": "creationdate",
+}
 
 
 def norm(pairs):
@@ -55,7 +70,8 @@ def test_bi_index_sets():
         "sqlite": ddl(bi.SQL_INDEXES),
         "neo4j": ddl(bi.NEO4J_INDEXES),
         "arcadedb": ddl(s for s in bi.BiArcade.SCHEMA if s.startswith("CREATE INDEX")),
-        "arangodb": [(t, f[0]) for t, f in bi_arango.INDEXES if len(f) == 1] + [("knows", f[0]) for t, f in bi_arango.INDEXES if t == "knows"],
+        "arangodb": [(t, f[0]) for t, f in bi_arango.INDEXES if len(f) == 1]
+        + [("knows", f[0]) for t, f in bi_arango.INDEXES if t == "knows"],
         "surrealdb": [(t, c) for _, t, c in bi_surreal.INDEXES],
         "mongodb": [(t, f[0]) for t, f in bi.BiMongo.INDEXES if len(f) == 1],
         "humemdb": [*bi.BiHumemDB.NAME_INDEXED, *((t, "creationDate") for t in bi.BiHumemDB.DATE_INDEXED)],

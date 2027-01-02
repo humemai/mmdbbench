@@ -1917,7 +1917,11 @@ def test_redis_sets_the_appendfsync_of_its_class(tmp_path, monkeypatch):
 
     (tmp_path / "s").mkdir()
     (tmp_path / "s" / "redis_spec.json").write_text('{"recordcount": 1}')
-    monkeypatch.setattr(ke.KVRedis, "_start", lambda self, data, given, connect: flags.update({k[2:]: v for k, v in zip(given[::2], given[1::2])}))
+    monkeypatch.setattr(
+        ke.KVRedis,
+        "_start",
+        lambda self, data, given, connect: flags.update({k[2:]: v for k, v in zip(given[::2], given[1::2])}),
+    )
     monkeypatch.setattr(ke.KVRedis, "_connect", lambda self: Client())
     monkeypatch.setattr(ke.KVRedis, "_fill", lambda self, r, n: None)
     for klass, fsync in (("bounded", "everysec"), ("strict", "always")):

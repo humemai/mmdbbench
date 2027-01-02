@@ -20,6 +20,7 @@ import time
 import uuid
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import client_runner  # noqa: E402
 import hostjob  # noqa: E402
 import small_pass  # noqa: E402
 import pilot_limit  # noqa: E402
@@ -1253,6 +1254,7 @@ def run_trial(
             with gate:
                 errors.append(f"client {index}: {type(exc).__name__}: {exc}")
 
+    client_runner.import_numpy()  # before the client threads (its docstring)
     with ThreadPoolExecutor(max_workers=clients) as workers:
         list(workers.map(worker, range(clients)))
     active = peak = 0

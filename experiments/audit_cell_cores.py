@@ -87,11 +87,12 @@ REQUIREMENTS = {
     "arcadedb-jvm": ["arcadedb-jvm==26.12.1.post1", "jpype1==1.8.1"],
     "arcadedb-native": ["arcadedb==26.12.1.post1"],
     "humemdb": [HUMEMDB_PIN],
+    "humemdb-server": [HUMEMDB_PIN],
     "surrealdb": ["surrealdb[embedded]==3.0.0"],
 }
 NEXT_PASS = (  # `--only next`: the databases of the next pass
     "arcadedb-server,arcadedb-server-native,arangodb,surrealdb,postgresql,pgvector,timescaledb,mongodb,neo4j,qdrant,elasticsearch,redis,"
-    "arcadedb-embedded-jvm,arcadedb-embedded-native,surrealdb-embedded,humemdb,sqlite,duckdb,ladybugdb"
+    "arcadedb-embedded-jvm,arcadedb-embedded-native,surrealdb-embedded,humemdb,humemdb-server,sqlite,duckdb,ladybugdb"
 )
 
 
@@ -903,17 +904,17 @@ def measure_embedded(name, image, probe, cpus, share=None, pull=True):
 SCOPE_COMMON = r"""
 import collections, json, os, re, sys, tempfile, threading, time
 CLIENTS, SECS = %d, %d
-def names(skip=()):
+def names(skip=(), pid='self'):
     c = collections.Counter()
-    for t in os.listdir('/proc/self/task'):
+    for t in os.listdir('/proc/%%s/task' %% pid):
         if int(t) in skip: continue
-        try: c[re.sub(r'\d+', '#', open('/proc/self/task/%%s/comm' %% t).read().strip())] += 1
+        try: c[re.sub(r'\d+', '#', open('/proc/%%s/task/%%s/comm' %% (pid, t)).read().strip())] += 1
         except OSError: pass
     return c
-def threads():
-    return sum(names().values())
-def load4(make):
-    ''"`make()` returns one client's query; the figure is the most threads seen, the client threads left out.''"
+def threads(pid='self'):
+    return sum(names(pid=pid).values())
+def load4(make, pid='self'):
+    ''"`make()` returns one client's query; the figure is the most threads seen in process `pid`, client threads left out.''"
     queries = [make() for _ in range(CLIENTS)]
     end, done, errors = time.time() + SECS, [], []
     def client(q):
@@ -925,14 +926,14 @@ def load4(make):
     clients = {t.native_id for t in ts}
     best = collections.Counter()
     while any(t.is_alive() for t in ts):
-        now = names(clients)
+        now = names(clients, pid)
         if sum(now.values()) > sum(best.values()): best = now
         time.sleep(0.05)
     out['threads_load'] = sum(best.values())
     out['thread_names'] = dict(best.most_common())
     where = collections.Counter()
-    for t in os.listdir('/proc/self/task'):
-        try: where[re.search(r'Cpus_allowed_list:\s*(\S+)', open('/proc/self/task/%%s/status' %% t).read()).group(1)] += 1
+    for t in os.listdir('/proc/%%s/task' %% pid):
+        try: where[re.search(r'Cpus_allowed_list:\s*(\S+)', open('/proc/%%s/task/%%s/status' %% (pid, t)).read()).group(1)] += 1
         except (OSError, AttributeError): pass
     out['thread_cpus'] = dict(where)
     out['queries'] = len(done)
@@ -1015,6 +1016,31 @@ cx.executemany('insert into t values (?, ?)', [(i, i % 7) for i in range(200000)
 load4(lambda: lambda: cx.execute('select g, count(*), sum(i) from t group by g').fetchall())
 out['pool'] = {}
 """,
+    # `humemdb serve` as a child, as the lanes start it (table_lanes/humemdb_server.py); the threads are the server's, not the clients'
+    "humemdb-server": """
+import secrets, subprocess
+import humemdb, importlib.metadata as m
+out['version'] = m.version('humemdb')
+token, log = secrets.token_hex(16), here + '/serve.log'
+server = subprocess.Popen([sys.executable, '-m', 'humemdb', 'serve', here + '/h.db', '--listen', '127.0.0.1:0', '--durability', 'relaxed'],
+    env=dict(os.environ, HUMEMDB_TOKEN=token), stdin=subprocess.DEVNULL, stdout=open(log, 'ab'), stderr=subprocess.STDOUT)
+end = time.time() + 60
+while not (listening := re.search(r' on (http://\\S+)\\n', open(log).read())):
+    assert server.poll() is None and time.time() < end, open(log).read()[-500:]
+    time.sleep(0.05)
+def connect():
+    return humemdb.connect(listening[1], token=token)
+cx = connect(); out['threads_idle'] = threads(server.pid)
+cx.execute('create table t(i integer, g integer)')
+for at in range(0, 200000, 20000):  # one request has a size limit
+    cx.executemany('insert into t values (?, ?)', [(i, i % 7) for i in range(at, at + 20000)])
+def make():
+    c = connect()
+    return lambda: c.execute('select g, count(*), sum(i) from t group by g').fetchall()
+load4(make, server.pid)
+server.terminate(); server.wait(60)
+out['pool'] = {}
+""",
     "surrealdb": """
 import importlib.metadata as m
 from surrealdb import Surreal
@@ -1034,6 +1060,7 @@ SCOPE_EMBEDDED = [  # (engine, variant, probe); `harness` sets the engine's thre
     ("arcadedb-embedded-native", "default", "arcadedb-native"),
     ("surrealdb-embedded", "default", "surrealdb"),
     ("humemdb", "default", "humemdb"),
+    ("humemdb-server", "default", "humemdb-server"),
     ("sqlite", "default", "sqlite"),
     ("duckdb", "default", "duckdb"),
     ("ladybugdb", "default", "ladybug"),
@@ -1094,7 +1121,7 @@ def measure_scope(name, variant, probe, cpus, share, work):
         "quota_cores": share,
         "share": share,
         "host_cpus": os.cpu_count(),
-        "kind": "embedded",
+        "kind": "served" if probe.endswith("-server") else "embedded",
         "mode": "scope",
     }
     env = {**os.environ, "AUDIT_DIR": work}
@@ -1354,6 +1381,10 @@ def main():
     mode = a.embedded or ("scope" if a.share else "container")
     if mode == "scope" and not a.share:
         ap.error("--embedded scope needs --share")
+    if mode == "container" and (not only or "humemdb-server" in only):  # its probe is a scope probe only
+        if a.only not in ("", "next"):
+            ap.error("humemdb-server is measured only with --share (--embedded scope)")
+        print("not measured without --share: humemdb-server", flush=True)
     with open(a.out, "a") as f:
         for sp in served_specs(a.cpus, a.share):
             if only and sp.name not in only:

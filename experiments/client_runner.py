@@ -552,6 +552,13 @@ def form_opener(eng, module, form, workload, writes, call=None):
     return mode, (process_form_client, {**kwargs, "writes": writes, "form": form, "workload": workload, "call": call})
 
 
+def import_numpy():
+    """Import NumPy, where installed, before client threads start. A package that imports it on first use (`arcadedb`, through `_lazy_numpy`) takes a
+    NumPy that another thread is still importing from `sys.modules`, and the client fails with "partially initialized module 'numpy'"."""
+    with contextlib.suppress(ImportError):
+        import numpy  # noqa: F401
+
+
 def run(
     opener,
     warm,
@@ -588,6 +595,7 @@ def run(
         raise ValueError(f"client mode {mode!r}: one of {', '.join(MODES)}")
     warm_parts, parts = deal(warm, clients), deal(timed, clients)
     if mode == "threads":
+        import_numpy()
         out = queue.Queue()
         start, go, release = (threading.Semaphore(0) for _ in range(3))
         failed = types.SimpleNamespace(value=0)

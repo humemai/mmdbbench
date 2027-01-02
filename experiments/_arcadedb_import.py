@@ -127,6 +127,23 @@ def jvm_module():
     return importlib.import_module(module_name() + ".jvm")
 
 
+def installed():
+    """(distribution name, version) of the installed package, read from package metadata without importing the engine; raises PackageNotFoundError
+    when none of the distributions is installed."""
+    last = None
+    for dist in DISTS:
+        try:
+            return dist, importlib.metadata.version(dist)
+        except importlib.metadata.PackageNotFoundError as e:
+            last = e
+    raise last
+
+
+def dist_label():
+    """`<distribution> <version>` of the installed package, the `engine_version` of an embedded row: `arcadedb` is the native build, `arcadedb-jvm` the other."""
+    return " ".join(installed())
+
+
 def dist_version():
     """The installed distribution's version, read from package metadata without importing the engine.
 
@@ -134,13 +151,7 @@ def dist_version():
     or raises PackageNotFoundError when none of the distributions is installed (callers format that into
     "unknown (PackageNotFoundError)" exactly as before).
     """
-    last = None
-    for dist in DISTS:
-        try:
-            return importlib.metadata.version(dist)
-        except importlib.metadata.PackageNotFoundError as e:
-            last = e
-    raise last
+    return installed()[1]
 
 
 def _arg_key(tok):

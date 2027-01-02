@@ -246,6 +246,14 @@ What makes this checkable rather than a good intention:
 
 F15 allows a missing stamp only through `override_registry.STAMP_EXCEPTIONS`, one entry per case with its reason beside it: the lane, arm and wheel, the failed read-back text the row itself carries, and the date before which the rows were measured. The check prints each allowed case as `ALLOWED n row(s)`; a row that stamps a wrong value, the other wheel, the other arm and any other reason are still failures. The native-wheel `addHierarchy` rows of the dense lane are the one entry today (humemai/mmdbbench#31); it covers only rows measured before 2026-11-15, and a later row without the stamp fails.
 
+**F16. A setting differs between two databases only where one lacks it, where it is part of its algorithm, or where the database documents its own default or advice (humemai/mmdbbench#1360).** In particular:
+
+- **SNB indexes.** Every database with a secondary index builds the same set (`graph_snb.INDEXED`, `graph_snb_bi.BI_INDEXED`). LadybugDB indexes primary keys only. HumemDB also indexes `Person.creationDate` in BI, because it refuses to compare a date column without an index. `test_fair_settings_1360.py` checks the sets.
+- **Write conflicts.** Every key-value client sends a write again when the database says another client changed the record, ArangoDB's too.
+- **Loads.** SQLite and HumemDB load the key-value records in one transaction. The PostgreSQL loads of the table, document, time-series, and key-value lanes, and TimescaleDB's, end with `VACUUM (ANALYZE)` and a checkpoint. LadybugDB's SNB `COPY` runs with its default, the parallel CSV reader, except on a file with a line break inside a field, which that reader refuses.
+- **Redis persistence.** The server starts with the class's `appendonly` and `appendfsync` in the key-value load and in a run, as in the time-series and lifecycle lanes.
+- **TPC-C.** Read-only transactions take no write lock in SQLite or HumemDB. PostgreSQL runs `REPEATABLE READ` (snapshot isolation), under which TPC-C is serializable.
+
 ## Parallelism policy: maximise it, but never inside a published absolute
 
 The standing direction is to use the machine. But "run more at once" and "report this latency" are not compatible everywhere, so the rule has to say where the line falls.

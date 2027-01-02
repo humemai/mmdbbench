@@ -438,12 +438,19 @@ SQL_UNREAD = (
     "Post_isLocatedIn_Country", "Comment_isLocatedIn_Country", "Forum_hasTag_Tag",
 )  # fmt: skip
 SQL_SCHEMA += [f"CREATE TABLE {name} (src int, dst int)" for name in SQL_UNREAD]
+# The secondary indexes of SNB BI on values, besides each database's own keys and traversal indexes: the official Neo4j ones and `Company.name`, which BI20 looks up.
+# Every database that has a secondary index builds this set, in its own schema. LadybugDB has no secondary index on a property.
+BI_INDEXED = [
+    ("Country", "name"), ("Company", "name"), ("Tag", "name"), ("TagClass", "name"), ("Person", "firstName"),
+    ("Message", "creationDate"), ("Forum", "creationDate"), ("KNOWS", "creationDate"),
+]  # fmt: skip
 SQL_INDEXES = [
     "City (PartOfCountryId)", "Country (name)", "Company (name)", "TagClass (name)", "Tag (name)", "Tag (TypeTagClassId)", "Person (LocationCityId)",
     "Forum (ModeratorPersonId)", "Message (CreatorPersonId)", "Message (ContainerForumId)", "Message (ParentMessageId)", "Message (creationDate)", "Message (RootPostId)",
     "Message_hasTag_Tag (TagId, MessageId)", "Message_hasTag_Tag (MessageId, TagId)", "Person_likes_Message (MessageId, PersonId)", "Person_likes_Message (PersonId, MessageId)",
     "Person_knows_Person (Person1Id, Person2Id)", "Person_hasInterest_Tag (TagId, PersonId)", "Person_studyAt_University (PersonId)",
     "Person_studyAt_University (UniversityId)", "Person_workAt_Company (CompanyId)", "Forum_hasMember_Person (ForumId, PersonId)",
+    "Person (firstName)", "Forum (creationDate)", "Person_knows_Person (creationDate)",
 ]  # fmt: skip
 
 
@@ -494,7 +501,7 @@ class BiSQLite(Bi):
             "rows": stored,
             "store_apparent_bytes": os.path.getsize(path),
             "bulk_path": self.BULK_PATH,
-            "indexes": ["the foreign keys, and the names the queries look up"],
+            "indexes": ["the foreign keys, and the names and creation dates the queries look up"],
         }
 
     def bi_rows(self, q, params):
@@ -673,6 +680,7 @@ NEO4J_PLUGINS = '["apoc","graph-data-science"]'
 NEO4J_TEMPORAL = {"creationDate": "DATETIME", "birthday": "DATE"}
 NEO4J_INDEXES = [  # the official `neo4j/ddl/indices.cypher`; the indexes on `id` are the lane's own
     "FOR (n:Country) ON (n.name)",
+    "FOR (n:Company) ON (n.name)",  # not in the official file: `BI_INDEXED`
     "FOR (n:Person) ON (n.firstName)",
     "FOR (n:Tag) ON (n.name)",
     "FOR (n:TagClass) ON (n.name)",
@@ -810,6 +818,8 @@ class BiArcade(Bi, snb.SnbArcade):
         "CREATE INDEX ON Message (creationDate) NOTUNIQUE",
         "CREATE INDEX ON Forum (creationDate) NOTUNIQUE",
         "CREATE INDEX ON KNOWS (creationDate) NOTUNIQUE",
+        "CREATE PROPERTY Company.name STRING",
+        "CREATE INDEX ON Company (name) NOTUNIQUE",
         "CREATE EDGE TYPE BI19_WEIGHT",
         "CREATE EDGE TYPE BI20_WEIGHT",
         # declared, so that the view can hold them: BI19 and BI20 then do not read each edge record
@@ -906,7 +916,9 @@ class BiHumemDB(Bi, humem.GraphHumemDB):
     FILE = "graph_snb_bi.humemdb"
     BULK_PATH = "`executemany` INSERT into one table per node label and relationship file, over `CREATE NODE TABLE` and `CREATE REL TABLE`, the weighted graphs of BI19 and BI20 in Cypher, then `ANALYZE`"
     WEIGHTS = ("BI15_WEIGHT", "BI19_WEIGHT", "BI20_WEIGHT")
+    # `Person` is not in `BI_INDEXED`: HumemDB refuses to compare a date column that has no index
     DATE_INDEXED = ("Person", "Forum", "Post", "Comment", "KNOWS")
+    NAME_INDEXED = tuple((label, prop) for label, prop in BI_INDEXED if prop != "creationDate")
 
     def _index_date(self, table):
         """HumemDB refuses to compare a date column until it has the index its refusal states: run that statement."""
@@ -965,6 +977,8 @@ class BiHumemDB(Bi, humem.GraphHumemDB):
         memory_peak.stage("index")
         for table in self.DATE_INDEXED:
             self._index_date(table)
+        for label, prop in self.NAME_INDEXED:
+            cx.execute(f"CREATE INDEX ix_{label}_{prop} ON {label} ({prop})")
         for q in ("19", "20"):
             self._rows(cypher_text(f"BI{q}-create-graph", self.PORT)[0])
         memory_peak.stage("finish")
@@ -985,6 +999,7 @@ class BiHumemDB(Bi, humem.GraphHumemDB):
                 "the primary key of each node table and HumemDB's traversal indexes on both ends of each relationship table",
                 "the index of values in another form on `creationDate` that HumemDB asks for before it compares it: "
                 + ", ".join(self.DATE_INDEXED),
+                "the names the queries look up: " + ", ".join(f"{label}.{prop}" for label, prop in self.NAME_INDEXED),
             ],
             "graph_form": "cypher",
         }
@@ -1074,6 +1089,7 @@ class BiMongo(Bi, snb.SnbMongo):
         ("organisation", ["name"]), ("forum", ["moderator"]), ("forum", ["creationDate"]), ("knows", ["src", "dst"]),
         ("has_tag", ["message"]), ("has_tag", ["tag"]), ("likes", ["message"]), ("likes", ["person"]), ("has_interest", ["tag"]),
         ("has_member", ["forum", "person"]), ("has_member", ["person"]), ("study_at", ["organisation"]), ("work_at", ["organisation"]),
+        ("person", ["firstName"]), ("knows", ["creationDate"]),
     ]  # fmt: skip
     BULK_PATH = snb.SnbMongo.BULK_PATH + ", then the weighted graphs of BI19 and BI20 by aggregation"
 

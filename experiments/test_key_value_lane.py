@@ -6,6 +6,7 @@ Offline and fast: no docker, no server, no JVM. DuckDB runs only where the packa
 adapter that is skipped when no server answers.
 """
 
+import contextlib
 import argparse
 import json
 import math
@@ -1679,8 +1680,17 @@ class FakeHumemConnection:
         return self.cx.execute(sql, params)
 
     def executemany(self, sql, rows):
-        self.cx.execute("BEGIN")
+        own = not self.cx.in_transaction
+        if own:
+            self.cx.execute("BEGIN")
         self.cx.executemany(sql, rows)
+        if own:
+            self.cx.execute("COMMIT")
+
+    @contextlib.contextmanager
+    def transaction(self):
+        self.cx.execute("BEGIN IMMEDIATE")
+        yield
         self.cx.execute("COMMIT")
 
     def close(self):
@@ -1896,28 +1906,29 @@ def test_arcadedb_server_session_retries_a_conflict_and_names_an_error(monkeypat
 
 
 def test_redis_sets_the_appendfsync_of_its_class(tmp_path, monkeypatch):
-    sets = []
+    flags = {}
 
     class Client:
-        def config_set(self, k, v):
-            sets.append((k, v))
-
         def config_get(self, k):
-            return {k: dict(sets)[k]}
+            return {k: flags[k]}
 
         def info(self, section):
             return {"aof_rewrite_in_progress": 0, "aof_rewrite_scheduled": 0, "rdb_bgsave_in_progress": 0}
 
     (tmp_path / "s").mkdir()
     (tmp_path / "s" / "redis_spec.json").write_text('{"recordcount": 1}')
-    monkeypatch.setattr(ke.KVRedis, "_serve", lambda self, data: None)
+    monkeypatch.setattr(
+        ke.KVRedis,
+        "_start",
+        lambda self, data, given, connect: flags.update({k[2:]: v for k, v in zip(given[::2], given[1::2])}),
+    )
     monkeypatch.setattr(ke.KVRedis, "_connect", lambda self: Client())
     monkeypatch.setattr(ke.KVRedis, "_fill", lambda self, r, n: None)
     for klass, fsync in (("bounded", "everysec"), ("strict", "always")):
-        sets.clear()
+        flags.clear()
         e = ke.KVRedis(durability=klass)
         e.open(str(tmp_path / "s"), str(tmp_path / "r"), True)
-        assert sets == [("appendonly", "yes"), ("appendfsync", fsync)] and e.settings_ok()[0]
+        assert flags == {"appendonly": "yes", "appendfsync": fsync} and e.settings_ok()[0]
 
 
 def test_prereg_no_longer_says_the_kit_runs_strict():

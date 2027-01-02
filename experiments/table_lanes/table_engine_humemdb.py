@@ -36,8 +36,8 @@ class HumemDBEngine(HumemDBSearchList, tl.SQLiteEngine):
     has_txn = True  # real transactions through `conn.transaction()` blocks (not `BEGIN` in SQL text)
     _tx = None
 
-    def begin(self):
-        self._tx = self.cx.transaction()
+    def begin(self, read_only=False):
+        self._tx = self.cx.transaction(read_only=read_only)
         self._tx.__enter__()
 
     def commit(self):

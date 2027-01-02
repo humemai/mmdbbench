@@ -226,7 +226,7 @@ def search_paths(q, a, b, friends, weight):
 # -- the reference: SQLite
 
 SQL_SCHEMA = {  # table -> (columns, primary key, indexed columns), the tables of the official PostgreSQL schema
-    "place": ("pl_placeid int, pl_name text, pl_type text, pl_containerplaceid int", "pl_placeid", []),
+    "place": ("pl_placeid int, pl_name text, pl_type text, pl_containerplaceid int", "pl_placeid", ["pl_name"]),
     "organisation": ("o_organisationid int, o_type text, o_name text, o_placeid int", "o_organisationid", []),
     "tagclass": (
         "tc_tagclassid int, tc_name text, tc_subclassoftagclassid int",
@@ -257,7 +257,7 @@ SQL_SCHEMA = {  # table -> (columns, primary key, indexed columns), the tables o
         "m_messageid int, m_ps_imagefile text, m_creationdate int, m_locationip text, m_browserused text, m_ps_language text, m_content text, m_length int, "
         "m_creatorid int, m_locationid int, m_ps_forumid int, m_c_replyof int",
         "m_messageid",
-        ["m_creatorid", "m_locationid", "m_ps_forumid", "m_c_replyof"],
+        ["m_creatorid", "m_locationid", "m_ps_forumid", "m_c_replyof", "m_creationdate"],
     ),
     "message_tag": ("mt_messageid int, mt_tagid int", "mt_messageid, mt_tagid", ["mt_tagid"]),
 }
@@ -355,7 +355,9 @@ class SnbSQLite(Snb):
             "rows": counts,
             "store_apparent_bytes": os.path.getsize(path),
             "bulk_path": self.BULK_PATH,
-            "indexes": ["the primary keys and foreign keys of the official schema, and the names the queries look up"],
+            "indexes": [
+                "the primary keys and foreign keys of the official schema, the names the queries look up, and `message.m_creationdate`"
+            ],
         }
 
     def snb_counts(self):
@@ -532,6 +534,8 @@ def _sql_fill(cx, root):
 # -- Neo4j: the official Cypher texts, loaded with the labels and relationship types of the official import script
 
 NEO4J_TYPES = {"int": ":LONG", "list": ":STRING[]", "str": ""}
+# The secondary indexes of SNB Interactive, the official Neo4j ones. Every database that has a secondary index builds this set, in its own schema (a database with a table per
+# node label indexes `Message` as `Post` and `Comment`; SQLite's `place` table holds `Country`). LadybugDB has no secondary index on a property.
 INDEXED = [
     ("Country", "name"),
     ("Tag", "name"),
@@ -660,7 +664,12 @@ class SnbArcade(_Cypher):
         return [tuple(r.get(c) for c in cols) for r in self.run("opencypher", text, params or None)]
 
 
-# -- LadybugDB: `Message` and `Organisation` are label unions, a relationship table holds several pairs of node tables
+# -- LadybugDB: `Message` and `Organisation` are label unions, a relationship table holds several pairs of node tables.
+# It indexes primary keys only (and text and vectors), so it builds none of `INDEXED` (https://docs.ladybugdb.com/cypher/data-definition/create-table/).
+
+
+def has_line_break(row):
+    return any(isinstance(v, str) and ("\n" in v or "\r" in v) for v in row)
 
 
 class SnbLadybug(_Cypher):
@@ -681,13 +690,17 @@ class SnbLadybug(_Cypher):
             if os.path.exists(path + suffix):
                 os.remove(path + suffix)
         pairs = {t: [e for e in sd.EDGES if e[1] == t] for t in sd.TYPES}
+        serial = set()  # files with a line break inside a field, which the parallel CSV reader refuses
         with tempfile.TemporaryDirectory(dir=store) as tmp:
 
             def put(name, records):
                 with open(os.path.join(tmp, name + ".csv"), "w", newline="", encoding="utf-8") as fh:
                     w = csv.writer(fh, lineterminator="\n")
                     for r in records:  # a list is `[a,b]`
-                        w.writerow(f"[{','.join(v)}]" if isinstance(v, list) else v for v in r)
+                        row = [f"[{','.join(v)}]" if isinstance(v, list) else v for v in r]
+                        if has_line_break(row):
+                            serial.add(name)
+                        w.writerow(row)
 
             for label in sd.NODES:
                 put(label, self.file_rows(label, sd.rows(data_dir, label)))
@@ -705,13 +718,17 @@ class SnbLadybug(_Cypher):
                     f", {p} {self.TEMPORAL.get(p, 'INT64')}" for p in dict.fromkeys(e[4] for e in es if e[4])
                 )
                 self.cx.execute(f"CREATE REL TABLE {t}({ends}{prop})")
-            options = "header=false, quote='\"', escape='\"', parallel=false, auto_detect=false"
+            options = "header=false, quote='\"', escape='\"', auto_detect=false"
+
+            def copy_options(name):
+                return options + (", parallel=false" if name in serial else "")
+
             for label in sd.NODES:
-                self.cx.execute(f"COPY {label} FROM '{tmp}/{label}.csv' ({options})")
+                self.cx.execute(f"COPY {label} FROM '{tmp}/{label}.csv' ({copy_options(label)})")
             for t, es in pairs.items():
                 for f, _, a, b, _ in es:
                     pair = f", from='{a}', to='{b}'" if len(es) > 1 else ""
-                    self.cx.execute(f"COPY {t} FROM '{tmp}/{f}.csv' ({options}{pair})")
+                    self.cx.execute(f"COPY {t} FROM '{tmp}/{f}.csv' ({copy_options(f)}{pair})")
             self.after_load()
             build_s = time.time() - t0
             memory_peak.stage("check")
@@ -917,7 +934,13 @@ class SnbArango(_Own):
     QUERY_FORM = "aql"
     PORT = "arangodb"
     DOCS = list(dict.fromkeys(x.lower() for x in BASES.values()))
-    AQL_INDEXES = [("person", "firstName"), ("tag", "name"), ("tagclass", "name"), ("place", "name")]
+    AQL_INDEXES = [
+        ("person", "firstName"),
+        ("tag", "name"),
+        ("tagclass", "name"),
+        ("place", "name"),
+        ("message", "creationDate"),
+    ]
     WRITTEN = tuple(
         DOCS + sd.TYPES
     )  # what an update writes: the collections whose durability a run sets and reads back
@@ -928,7 +951,10 @@ class SnbArango(_Own):
     BULK_PATH = "`POST /_api/import` through `import_bulk`, a collection per node super label and per relationship type, batches of 5,000, indexes after the load"
 
     def index_plan(self):
-        return ["the key of each document and the edge index on _from and _to", "names (persistent)"]
+        return [
+            "the key of each document and the edge index on _from and _to",
+            "names and `message.creationDate` (persistent)",
+        ]
 
     def read_input(self, data_dir):
         return data_dir
@@ -1041,7 +1067,13 @@ class SnbSurreal(_Own):
     QUERY_FORM = "surql"
     PORT = "surrealdb"
     TABLES = list(dict.fromkeys(x.lower() for x in BASES.values()))
-    SQL_INDEXES = [("person", "firstName"), ("tag", "name"), ("tagclass", "name"), ("place", "name")]
+    SQL_INDEXES = [
+        ("person", "firstName"),
+        ("tag", "name"),
+        ("tagclass", "name"),
+        ("place", "name"),
+        ("message", "creationDate"),
+    ]
 
     def rewrite_of(self, q):
         if q in ("IC13", "IC14"):
@@ -1049,7 +1081,11 @@ class SnbSurreal(_Own):
         return own_text(self.PORT, q, "surql")[1]
 
     def index_plan(self):
-        return ["the record id is the key", "the graph pointers of the relation tables", "names"]
+        return [
+            "the record id is the key",
+            "the graph pointers of the relation tables",
+            "names and `message.creationDate`",
+        ]
 
     def _load_data(self, root):
         for t in self.TABLES:
@@ -1172,7 +1208,13 @@ class SnbMongo(_Own):
         "Person_studyAt_University": ("study_at", "person", "organisation", "classYear"),
         "Person_workAt_Company": ("work_at", "person", "organisation", "workFrom"),
     }
-    NAMED = [("person", "firstName"), ("tag", "name"), ("tagclass", "name"), ("place", "name")]
+    NAMED = [
+        ("person", "firstName"),
+        ("tag", "name"),
+        ("tagclass", "name"),
+        ("place", "name"),
+        ("message", "creationDate"),
+    ]
     BULK_PATH = (
         "`mongoimport` of the pinned image, one process per collection fed with NDJSON written before the clock (each to-one relationship already a field of its document), "
         "one insertion worker per core (at most 8), write concern {w: 1, j: false}; the indexes after the load"
@@ -1182,7 +1224,7 @@ class SnbMongo(_Own):
         return [
             "id of each node collection, unique",
             "both ends of each relationship: the fields of the to-one ones and of the edge collections (knows as (src, dst) and dst)",
-            "names",
+            "names and `message.creationDate`",
             "created after the load, inside the clock of the load",
         ]
 

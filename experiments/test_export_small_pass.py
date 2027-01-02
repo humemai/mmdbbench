@@ -88,7 +88,7 @@ def loads(work, folder, units):
         ]
         os.makedirs(work / "store" / rel)
         (work / "store" / rel / "load.json").write_text(json.dumps(samples[-1]))
-        os.makedirs(os.path.dirname(table_core.load_samples_path(str(work), rel)), exist_ok=True)
+        os.makedirs(os.path.dirname(table_core.load_samples_path(str(work), rel)) or ".", exist_ok=True)
         table_core.write_json_atomic(table_core.load_samples_path(str(work), rel), {"loads": samples})
 
 
@@ -309,6 +309,12 @@ def test_load_time_and_memory_are_the_medians_of_the_loads(export):
         assert (memory["median"], memory["min"], memory["max"]) == (87.0, 85.0, 89.0), section
     assert row(payload, "document-oltp-load-memory", "MongoDB")["whole load MiB"]["text"] == "over cap"
     assert row(payload, "table-oltp-tpcc-size", "DuckDB")["load s"]["text"] == "out of memory"
+
+
+@pytest.mark.parametrize("build_s", [7.0, {"median": 7.0, "min": 5.0, "max": 7.0, "n": 2}])
+def test_a_load_figure_of_fewer_than_three_loads_stops_the_build(build_s):
+    with pytest.raises(rp.PayloadError, match="three loads"):
+        rp.check_counted_loads("document", planned("document"), {"sqlite": {"build_s": build_s}})
 
 
 def test_failures_are_words_on_the_page(export):

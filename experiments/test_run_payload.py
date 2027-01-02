@@ -57,6 +57,9 @@ def write_fields(lane, engine, klass):
     return {**bc.row_fields("sqlite", klass, back), "durability_flag": None}
 
 
+LOAD_S = {"median": 7.0, "min": 7.0, "max": 7.0, "n": 3}  # a load time is the median of three loads (#1352)
+
+
 def view_fields(cell):
     """What the row of an ArcadeDB `on` arm holds about its Graph Analytical View: the graph, LSQB, and SNB BI reads (not SNB Interactive, not writes)."""
     b, scale = cell["backend"], cell["scale"]
@@ -112,7 +115,7 @@ def kit_verdict(lane, special=None):
     if lane == "text_search":
         stores = {f"nq/{b}.aligned" for b in stores}
     memory = stages(data=60.0, index=90.0)
-    verdict["loads"] = {s: {"build_s": 7.0, "index_s": 1.0, "store_bytes": 3 * 1048576, **memory} for s in stores}
+    verdict["loads"] = {s: {"build_s": LOAD_S, "index_s": 1.0, "store_bytes": 3 * 1048576, **memory} for s in stores}
     return verdict
 
 
@@ -476,7 +479,7 @@ def test_overview_size_and_cost_then_collapsed_tables(built):
     assert rows["q02, median ms"]["SQLite"]["median"] == 5.0
     table, rows = cells_of(payload, "table-olap-size")
     assert table["columns"] == ["stored as", "load s", "peak memory MiB", "CPU s", "disk MiB"]
-    assert rows["HumemDB embedded"]["load s"] == {"median": 7.0, "best": True}
+    assert rows["HumemDB embedded"]["load s"] == {**LOAD_S, "best": True}
     assert rows["HumemDB embedded"]["disk MiB"] == {"median": 3.0, "best": True}
     assert rows["HumemDB embedded"]["peak memory MiB"]["median"] == 100.0
     assert rows["SQLite"]["peak memory MiB"] == {"text": "did not finish"}
@@ -514,7 +517,7 @@ def test_the_memory_of_the_load_is_shown_per_stage(built):
 
 def test_a_load_with_no_memory_record_says_why():
     verdict = kit_verdict("key_value")
-    verdict["loads"]["sqlite"] = {"build_s": 7.0, "index_s": 1.0, "store_bytes": 1}
+    verdict["loads"]["sqlite"] = {"build_s": LOAD_S, "index_s": 1.0, "store_bytes": 1}
     tables = rp.kit_tables("key_value", verdict, "x")[0]["key-value"][0]
     table = next(t for t in tables if t["id"] == "key-value-load-memory")
     row = next(e["metrics"] for e in table["entries"] if e["backend_key"] == "sqlite")
@@ -612,7 +615,7 @@ def test_the_disk_of_a_failed_load_is_printed_and_never_best(built):
     tables, _ = rp.kit_tables("time_series", verdict, "s")
     table = next(t for t in tables["time-series"][0] if t["id"] == "time-series-size")
     rows = {e["backend"]: e["metrics"] for e in table["entries"]}
-    assert rows["SQLite"]["load s"] == {"median": 7.0}  # the loads were fine: printed, and never best
+    assert rows["SQLite"]["load s"] == LOAD_S  # the loads were fine: printed, and never best
     assert "median" in rows["SQLite"]["disk MiB"] and "best" not in rows["SQLite"]["disk MiB"]
     assert rows["HumemDB embedded"]["disk MiB"]["best"]
     assert rows["SQLite"]["peak memory MiB"]["best"]  # a figure of its query cell, which was answered

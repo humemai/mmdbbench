@@ -898,6 +898,16 @@ def scored(table, registered, notes):
     return page_build.keep_under(table, *sentences)
 
 
+def check_counted_loads(lane, registered, loads):
+    """A published load figure is the median of three loads (#1352): a record of fewer, or of a store loaded again after them, stops the build."""
+    if lane == "lifecycle":  # it has no load of its own
+        return
+    for name in sorted({store_of(lane, c) for c in registered.values()} & set(loads)):
+        build = loads[name].get("build_s")
+        if not isinstance(build, dict) or build.get("n") != 3:
+            raise PayloadError(f"{lane}: {name} needs the median of three loads, its record has {build!r}")
+
+
 def kit_tables(kit, verdict, source):
     """({slug: (tables, blocks)} of one kit, missing cell ids)."""
     lane = lane_of(kit)
@@ -905,6 +915,7 @@ def kit_tables(kit, verdict, source):
     found = {cid: c for cid, c in verdict.get("cells", {}).items() if not cid.endswith(table_core.AA_SUFFIX)}
     check_cells(kit, found, registered)
     check_counted_runs(kit, found)
+    check_counted_loads(lane, registered, verdict.get("loads", {}))
     over = verdict.get("loads_over_cap", [])
     missing = []
     for cid, cell in registered.items():
@@ -1255,7 +1266,7 @@ def vector_tables(verdict, versions, source, *, scale="small"):
                 elif speed_word != word:
                     # Only the search metrics depend on recall. Preserve load time and its ranking.
                     speeds = [c for metric in ("p50_ms", "qps") for c in column_names(metric)]
-                    for column in [*speeds, P95_COLUMN, P99_COLUMN, COLD_COLUMN]:
+                    for column in [*speeds, P95_COLUMN, P99_COLUMN, OPS_COLUMN, COLD_COLUMN]:
                         if column in speeds or column in stats:
                             stats[column] = {"text": speed_word}
                 e = entry(label, name, deployment, cid, versions, group, stats, row_label=row_label)
@@ -1372,8 +1383,8 @@ def _change_row(cid, change, cell_word, label, name, deployment, versions, row_l
         check_outcome("vector changes", cid, change["outcome"])
         word = None if change["outcome"] in FIGURES else change["outcome"]
         # a run whose changing test left no row (it failed there) counts for the search and not here: under three runs, no figure
-        short = change["n"] < 3 and word in (None, "not reached")
-        word = "not recorded" if short else word
+        short = change["n"] < 3
+        word = "not recorded" if short and word in (None, "not reached") else word
         if change.get("recall10") is not None and not short:
             stats[RECALL_CHANGES] = {"median": change["recall10"], "n": change["n"]}
         if not word:

@@ -18,8 +18,8 @@ These are workloads derived from LDBC SNB, not an LDBC Benchmark, and no figure 
 
 import contextlib
 import csv
-import itertools
 import functools
+import itertools
 import json
 import os
 import random

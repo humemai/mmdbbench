@@ -738,3 +738,7 @@ The [active harness](../experiments/humemdb.env) uses HumemDB 0.13.0 in every la
 ## No client tests for a test that already failed (2027-01-02)
 
 For [#1351](https://github.com/humemai/mmdbbench/issues/1351). When the test without a client count of a database ends over its time limit, out of memory, or with a wrong answer, the same test with 1, 2, and 4 clients is not run. Those three tests are recorded as failed the same way, and the page says they were not run. An error, a void run, or a broken test is not such a result: the client tests still run then. The part with client counts runs after the part without, so the result is known by then. Tests that have no counterpart without a client count (the key-value tests, TPC-C) always run. Calibration is not data and is not skipped.
+
+## What failed at the small size is not run at the large size (2027-01-02)
+
+Set before any timed row. A database that fails at the small size on time or memory (a load with its index build, or a test) is not run on that at the large size. The rule is the same for every database, ArcadeDB and HumemDB included. The page shows it as failed at the small size and not run at the large size, and never leaves it out. It holds for the same database version on the same kind of host: a new version or another machine gets a new try. There is no large kit yet, so no code applies this rule so far.

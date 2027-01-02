@@ -584,6 +584,17 @@ def _stop_signals():
     return [n for n in STOP_SIGNALS if not (n == signal.SIGHUP and signal.getsignal(n) == signal.SIG_IGN)]
 
 
+STEP_SCOPE_ENV = "MMDB_STEP_SCOPE_MB"  # the memory a queued load booked (`load_queue`): the limit of its scope, never above `--mem-gb`
+
+
+def step_scope_mb(a):
+    """The memory limit in MiB of the scope this step starts: `--mem-gb`, or what the queue booked for it when that is less. The engine's own settings stay those of `--mem-gb`,
+    as in a timed run."""
+    full = int(a.mem_gb * 1024)
+    booked = os.environ.get(STEP_SCOPE_ENV)
+    return min(full, int(booked)) if booked else full
+
+
 def run_step(a, argv=None):
     """Run the command of a lane CLI (`a.f(a)`). Run as a script (`argv` None), an untimed step is started again inside its own scope with the limit `--mem-gb`,
     and `step_<command>_<engine>....json` in the work folder records the limit, whether it was enforced, the peak of the scope, and the outcome of a step that was
@@ -594,13 +605,13 @@ def run_step(a, argv=None):
     # `sync-check` does not open a server: it records that the tracer counts in-process engines only, which needs no container.
     image = one_container.image_for(sys.argv[0], getattr(a, "backend", None))
     if image and a.cmd != "sync-check" and not one_container.inside():
-        return _start_in_scope(a, int(a.mem_gb * 1024), image)
+        return _start_in_scope(a, step_scope_mb(a), image)
     if one_container.inside():
         one_container.adopt()
     if a.cmd not in UNTIMED_STEPS:
         return a.f(a)
     if STEP_LIMIT_ENV not in os.environ:
-        limit = int(a.mem_gb * 1024)
+        limit = step_scope_mb(a)
         if can_scope():
             return _start_in_scope(a, limit)
         print(f"{a.cmd}: the step has no memory limit of its own", flush=True)
@@ -818,6 +829,7 @@ def step_record_path(a):
     """One file per run: every argument that makes a run of its own is in the name."""
     keys = ("cmd", "backend", "dataset", "config", "only_class", "durability")
     parts = [getattr(a, k, None) for k in keys] + ["vectors" if getattr(a, "vectors", False) else None]
+    parts.append("tpcc" if getattr(a, "tpcc", 0) else None)  # the TPC-C load of an engine can run beside its other load
     return os.path.join(a.work, "step_" + "_".join(str(x) for x in parts if x) + ".json")
 
 
@@ -827,23 +839,27 @@ def write_step_record(a, rc, outcome=None, limit=None, enforced=True):
     inside = limit is None
     limit = step_limit_mb() if inside else limit
     os.makedirs(a.work, exist_ok=True)
-    write_json_atomic(
-        step_record_path(a),
-        {
-            "step": a.cmd,
-            "backend": getattr(a, "backend", None),
-            "mem_limit_mb": limit,
-            "mem_limit_enforced": limit is not None and enforced,
-            "cpu_max": memory_peak.own_cpu_max() if inside and limit is not None else None,
-            "mem_peak_mib": memory_peak.own_peak_mib() if inside and limit is not None else None,
-            # whose out-of-memory kills name this step `out of memory` (`killed_for_memory` reads the cgroup of the process that asks): in a scope of its own, the
-            # step's processes only; with no scope, everything in the cgroup the harness was started in
-            "oom_kills_counted_in": "step" if limit is not None and enforced else "harness cgroup",
-            "exit_code": rc,
-            "outcome": outcome,  # of a step that was killed: `out of memory` with the scope's kill count as evidence, else `killed`
-            "ts_utc": now_utc(),
-        },
-    )
+    copy = os.environ.get(
+        "MMDB_STEP_RECORD_COPY"
+    )  # a queued load reads it: the path of the record depends on the lane's arguments
+    for path in filter(None, (step_record_path(a), copy)):
+        write_json_atomic(
+            path,
+            {
+                "step": a.cmd,
+                "backend": getattr(a, "backend", None),
+                "mem_limit_mb": limit,
+                "mem_limit_enforced": limit is not None and enforced,
+                "cpu_max": memory_peak.own_cpu_max() if inside and limit is not None else None,
+                "mem_peak_mib": memory_peak.own_peak_mib() if inside and limit is not None else None,
+                # whose out-of-memory kills name this step `out of memory` (`killed_for_memory` reads the cgroup of the process that asks): in a scope of its own, the
+                # step's processes only; with no scope, everything in the cgroup the harness was started in
+                "oom_kills_counted_in": "step" if limit is not None and enforced else "harness cgroup",
+                "exit_code": rc,
+                "outcome": outcome,  # of a step that was killed: `out of memory` with the scope's kill count as evidence, else `killed`
+                "ts_utc": now_utc(),
+            },
+        )
 
 
 _SERVER_PEAK = {
@@ -1343,19 +1359,39 @@ def write_load(store, info, eng):
         json.dump(info, f, indent=1, default=str)
 
 
+LOAD_FIGURES = ("build_s", "index_s", "store_bytes", "prepare_s", "load_mem_owned_mib")
+
+
+def load_samples_path(work, rel):
+    """The counted loads of the store `work/store/<rel>` (`load_queue`): beside the stores, because each load replaces its store."""
+    return os.path.join(work, "load_samples", rel.replace(os.sep, "__") + ".json")
+
+
 def load_records(work):
     """{store folder under `work/store`: the figures of its `load.json`} for the verdict: the load with its index build (`build_s`), the index part (`index_s`) and the
     disk after it (`store_bytes`), as the lane's load recorded them, `prepare_s` where a load had to prepare its files before the clock, and the memory of the load: its peak
-    (`load_mem_owned_mib`) and that of each stage (`load_stages`). One load per store, not a repeated run; a load that passed its limit has no record."""
+    (`load_mem_owned_mib`) and that of each stage (`load_stages`). A store that `load_queue` loaded several times has each figure as {median, min, max, n} over those loads, and
+    `load_memory`, the same for the whole load and each stage. A load that passed its limit has no record."""
     import glob
 
     out, root = {}, os.path.join(work, "store")
     for path in sorted(glob.glob(os.path.join(root, "**", "load.json"), recursive=True)):
         with open(path, encoding="utf-8") as f:
             rec = json.load(f)
-        out[os.path.relpath(os.path.dirname(path), root)] = {
-            k: rec.get(k) for k in ("build_s", "index_s", "store_bytes")
-        } | {k: rec[k] for k in ("prepare_s", "load_mem_owned_mib", "load_stages") if k in rec}
+        rel = os.path.relpath(os.path.dirname(path), root)
+        out[rel] = {k: rec.get(k) for k in ("build_s", "index_s", "store_bytes")} | {
+            k: rec[k] for k in ("prepare_s", "load_mem_owned_mib", "load_stages") if k in rec
+        }
+        if os.path.exists(load_samples_path(work, rel)):
+            from vector_lane.verdict import load_memory_figures, over_runs
+
+            with open(load_samples_path(work, rel), encoding="utf-8") as f:
+                loads = json.load(f)["loads"]
+            if loads and loads[-1]["build_s"] == rec.get(
+                "build_s"
+            ):  # else a later load replaced the store the samples made
+                out[rel] = {k: over_runs(x.get(k) for x in loads) for k in LOAD_FIGURES}
+                out[rel]["load_memory"] = load_memory_figures(loads)
     return out
 
 

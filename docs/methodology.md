@@ -74,7 +74,7 @@ The table gives the **small size**, with the shorter limits inside a step. At [l
 
 ## When to stop
 
-- Repeat a load or untimed query check that exceeded its limit beside other jobs [once in isolation](decisions.md#a-limit-passed-beside-other-jobs-is-tried-once-more-2026-12-24). Use the second outcome.
+- [Load](decisions.md#loads-are-measured-like-tests-2027-01-02) every database and dataset 3 times with nothing else on the host and publish the median with its spread. The first load over the time limit, or out of memory at the full cap, ends its loads. No load or untimed query check is repeated after a time limit. Vector tests load in their own runs.
 - In the [timed queue](../experiments/shared_queue.py), stop that cell on a wrong answer, a limit breach, a recorded noncompletion, or exhaustion of the full memory cap. Keep the outcome without a speed figure. A wrong answer also stops the A/A counterpart. Score vector `changing_top10` separately.
 - Keep errors and crashes. Three invalid attempts attributable to the cell mark it `broken` with reasons. After three completed top-up blocks in a row without a new valid run, stop retrying incomplete cells that have no attempt in flight. Report incomplete cells.
 - Retry a memory failure below the full cap at the full cap. Replace documented interference, including foreign load above 0.5 busy core or host thermal throttling above 3% of wall time. A slow valid run counts. A calibration run, which only measures a memory peak, is not replaced for foreign load or heat; both are recorded.

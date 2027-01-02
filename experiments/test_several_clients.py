@@ -12,6 +12,7 @@ import struct
 import sys
 import threading
 import time
+import types
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 for d in ("", "table_lanes", "document_lanes", "text_search_lane"):
@@ -216,8 +217,19 @@ def test_every_hybrid_query_weighs_the_same_in_the_recall():
     assert eng.sample_recall == 0.5
 
 
-def test_every_distinct_answer_of_an_operation_is_kept():
-    r = cr.run((make, {"cls": Varies}), [], list(range(8)), "threads", run_s=1.0, clients=8)
+def test_every_distinct_answer_of_an_operation_is_kept(monkeypatch):
+    # a clock of each client's own that moves one step per operation: every client runs its operation three times, however the threads are scheduled
+    own = threading.local()
+
+    class Ticking(Varies):
+        def op(self, x):
+            own.steps = getattr(own, "steps", 0) + 1
+            return super().op(x)
+
+    clock = types.SimpleNamespace(**{n: getattr(time, n) for n in dir(time) if not n.startswith("_")})
+    clock.monotonic = lambda: float(getattr(own, "steps", 0))
+    monkeypatch.setattr(cr, "time", clock)
+    r = cr.run((make, {"cls": Ticking}), [], list(range(8)), "threads", run_s=3.0, clients=8)
     assert sorted(a for i, a in r["answers"] if i == 2) == [(2, 0), (2, 1), (2, 2)]
 
 

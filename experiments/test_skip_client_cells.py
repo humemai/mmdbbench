@@ -80,7 +80,7 @@ def test_the_client_tests_of_a_failed_test_are_recorded_without_running(tmp_path
     mp.mixed_pass([lane], cfg, mixed, part="clients", pass_id="p", log=logs.append)  # a restart writes no second row
     rows = core.read_rows(os.path.join(work, "rows.jsonl"))
     static = [r for r in rows if r["mode"] == "static"]
-    assert len(static) == 9
+    assert len(static) == 9 and all(r["host"] and r["harness_commit"] for r in static)
 
     monkeypatch.setattr(table_analyze, "PASS_ID", "p")
     verdicts = table_analyze.verdicts(rows, lane.schedule["classes"], lane.schedule)["cells"]
@@ -91,6 +91,15 @@ def test_the_client_tests_of_a_failed_test_are_recorded_without_running(tmp_path
             assert cell["not_run_after"] == f"duckdb/table_olap/tpch_small/{q}@-"
             assert run_payload.runs_stat(cell) == {"text": "0, " + run_payload.NOT_RUN_REMARK}
     assert verdicts["duckdb/table_olap/tpch_small/q03.4clients@-"]["outcome"] == "answered"
+
+
+def test_a_wrong_answer_of_the_copy_wins_over_the_tests_own_outcome():
+    class Lane:
+        def have_settled(self, cells, pass_id):
+            return {"a/q@-": "over cap", "a/q@-~aa": "wrong", "v/d": "out of memory", "v/d@aa": "wrong"}
+
+    got = mp.failed_without_clients(Lane(), ["a/q.4clients@-", "v/d.2clients"], "p")
+    assert [outcome for outcome, _ in got.values()] == ["wrong", "wrong"]
 
 
 def test_a_vector_cell_that_was_not_run_shows_the_failure(tmp_path, capsys, monkeypatch):

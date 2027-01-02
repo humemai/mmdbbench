@@ -282,8 +282,12 @@ def failed_without_clients(lane, cells, pass_id):
     again with 1, 2, or 4 clients. The A/A copy of such a cell is among them. A test that has no such counterpart, or whose counterpart has no finished run, runs."""
     plain = {c: sq.without_clients(c) for c in cells}
     tests = {p for p in plain.values() if p}
-    # the copy too: a wrong answer of either ends both
     settled = lane.have_settled(tests | {p + core.AA_SUFFIX for p in tests}, pass_id)
+    # as in the verdict: one wrong answer of the test or of its A/A copy ends it as `wrong`, whatever its other runs say
+    suffixes = ("", core.AA_SUFFIX, "@aa")  # the vector lane names its copy `@aa`
+    for p in tests:
+        if any(settled.get(p + s) == "wrong" for s in suffixes):
+            settled[p] = "wrong"
     return {c: (settled[p], p) for c, p in plain.items() if p in settled}
 
 

@@ -668,6 +668,7 @@ def static_rows(ctx, cells_with_forms, **extra):
             tried=f.get("tried"),
             **extra,
         )
+        row_provenance.stamp(row)
         core.append_row(os.path.join(ctx["work"], "rows.jsonl"), row)
 
 

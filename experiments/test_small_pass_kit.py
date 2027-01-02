@@ -594,3 +594,11 @@ def test_the_vector_cells_install_the_wheels_of_the_other_cells():
     assert "--arcadedb ${JVM_WHEEL##*==}" in shell_function("lane_specs")
     c = config()
     assert c["JVM_WHEEL"].split("==")[1] == c["NATIVE_WHEEL"].split("==")[1]
+
+
+def test_the_smoke_runs_a_tpcc_cell_that_exists():
+    """`--only` of table_cli matches a workload name exactly: a name without the client count selects no cell and the smoke scores nothing."""
+    sys.path.insert(0, os.path.join(HERE, "table_lanes"))
+    import table_tpcc
+
+    assert f"--only {table_tpcc.workload_of(1)} " in shell_function("smoke")

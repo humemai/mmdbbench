@@ -682,14 +682,14 @@ smoke() {
             specs+=("$l-native:$nat")
         fi
     done
-    # TPC-C has no `smoke` of its own: one warehouse, the one-client cell once, for every engine
+    # TPC-C has no `smoke` of its own: one warehouse, the cell with one client (tpcc.1clients, table_tpcc.workload_of) once, for every engine
     if want tpcc; then
         rm -rf "$S/tpcc"
         for b in ${TL_BACKENDS//,/ }; do
             py="$JVM_PY"; local w="$S/tpcc"
             echo "== smoke tpcc $b"
             timeout "$SMOKE_TIMEOUT_S" "$py" -I "$E/table_lanes/table_cli.py" load --data-root "$TL_DATA" --work "$w" --cpus "${SMOKE_CPUS:-0-1}" --mem-gb 8 --backend "$b" --tpcc 1 || { echo "SMOKE tpcc $b load FAILED"; return 1; }
-            timeout "$SMOKE_TIMEOUT_S" "$py" -I "$E/table_lanes/table_cli.py" solo --data-root "$TL_DATA" --work "$w" --cpus "${SMOKE_CPUS:-0-1}" --solo-cpus "${SMOKE_CPUS:-0-1}" --mem-gb 8 --backends "$b" --tpcc 1 --only tpcc --reps 1 --run-name smoke --nice 19 --allow-foreign --gate-wait-s 1 || { echo "SMOKE tpcc $b FAILED"; return 1; }
+            timeout "$SMOKE_TIMEOUT_S" "$py" -I "$E/table_lanes/table_cli.py" solo --data-root "$TL_DATA" --work "$w" --cpus "${SMOKE_CPUS:-0-1}" --solo-cpus "${SMOKE_CPUS:-0-1}" --mem-gb 8 --backends "$b" --tpcc 1 --only tpcc.1clients --reps 1 --run-name smoke --nice 19 --allow-foreign --gate-wait-s 1 || { echo "SMOKE tpcc $b FAILED"; return 1; }
         done
     fi
     specs+=("tpcc:$TL_BACKENDS")

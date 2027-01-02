@@ -19,6 +19,7 @@
 #   confirm-capped    after all loads, before the first timed step: every load and query check that passed its limit is run ONCE more with all fast cores to itself (confirm_capped.py); CONFIRM_LIST_ONLY=1 prints them and stops
 #   vector-prep       the vector lane's data root: check the SIFT and Cohere files, link them, and make the exact cosine answers of the three Cohere tests
 #   vector-plan       the vector lane's schedule-three.json
+#   vector-build      one built store per vector database and dataset (VEC_STORES), under a cell's memory limit and CPU quota, for the tests with 1, 2, and 4 clients; a store that is there is not built again
 #   dry-run           each lane's `plan`, then every cell with its estimated hours and memory (dry_run.py); nothing starts
 #   mixed-calibrate   each lane's `plan` (peak fallback, first calibration cap), then `mixed_pass.py calibrate`: the cells without a peak, once each, never as data
 #   mixed-plan        the merged queue of each part, written, nothing timed
@@ -171,7 +172,7 @@ lane_specs() { # LANE_ARGS: --lane <spec> for every lane of the pass
     local l
     for l in $LANES; do
         if [ "$l" = vector ]; then
-            LANE_ARGS+=(--lane "vector=$(EXP)/vector_lane/__main__.py run-plan --schedule $VEC_DIR/schedule-three.json --out-dir $VEC_DIR/run --data-root $VEC_DATA --workdir $VEC_DIR/work --phase queue --run-name $RUN --arcadedb ${JVM_WHEEL##*==}")
+            LANE_ARGS+=(--lane "vector=$(EXP)/vector_lane/__main__.py run-plan --schedule $VEC_DIR/schedule-three.json --out-dir $VEC_DIR/run --data-root $VEC_DATA --workdir $VEC_DIR/work --store-root $VEC_STORES --phase queue --run-name $RUN --arcadedb ${JVM_WHEEL##*==}")
         else
             lane_def "$l"; LANE_ARGS+=(--lane "$l=$CLI parallel $ARGS")
         fi
@@ -516,6 +517,15 @@ graph_inputs() {
         mkdir -p "$WORK_ROOT/$l/done" && printf '%s\n' "$MMDB_HARNESS_COMMIT" > "$WORK_ROOT/$l/done/prep"
     done
 }
+# vector_build: `vector_lane build` of the whole schedule. A served database's build runs in its own container with the cell's limits; an embedded one runs in the scope
+# made here, which holds the supervisor too, so that it sees an out-of-memory kill. --workdir is the cells' own: they read there that a build passed a limit
+vector_build() {
+    data_start || return $?
+    require_vector_plan || return $?
+    (cd "$(EXP)" && env UV_PYTHON="$VEC_PYTHON" MMDB_CELL_CORES=2 VECLANE_CPUS="$cpus" systemd-run --user --scope --quiet --collect -p "MemoryMax=${MEM_GB_UNTIMED}G" -p MemorySwapMax=0 -p OOMPolicy=continue \
+        -p CPUQuota=200% -p CPUQuotaPeriodSec=10ms uv run --no-project --with numpy==2.6.0 python -I -c 'import sys; sys.path.insert(0, "."); from vector_lane.__main__ import main; sys.exit(main(sys.argv[1:]))' \
+        build --schedule "$VEC_DIR/schedule-three.json" --store-root "$VEC_STORES" --data-root "$VEC_DATA" --workdir "$VEC_DIR/work" --mem-gib "$MEM_GB_UNTIMED" --cpus "$cpus" --arcadedb "${JVM_WHEEL##*==}")
+}
 # the vector lane's data root (VEC_DATA): links to the published files under MMDB_DATA, checked against the pins, and the exact cosine answers of the three Cohere
 # tests (cosine_answers.py scans every row; an answer file of the host under MMDB_DATA/own-answers is linked instead, and every run checks and records its SHA-256)
 vector_data() {
@@ -782,6 +792,7 @@ run() {
         [ ! -e "$VEC_DIR/schedule-three.json" ] || { echo "$VEC_DIR/schedule-three.json exists: never overwritten"; return 4; }
         (cd "$(EXP)" && uv run --no-project --with numpy==2.6.0 python -I -c 'import sys; sys.path.insert(0, "."); from vector_lane.__main__ import main; sys.exit(main(sys.argv[1:]))' plan --needed 3 --out "$VEC_DIR/schedule-three.json")
         ;;
+    vector-build) vector_build ;;
     mixed-calibrate | mixed-plan | mixed-balance | mixed-par | mixed-par-clients)
         pinned_harness || return $?
         need_shape; use_envs || return $?

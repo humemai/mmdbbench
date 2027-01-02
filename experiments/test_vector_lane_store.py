@@ -11,7 +11,7 @@ from argparse import Namespace
 import numpy as np
 import pytest
 
-from vector_lane import cell, containers, datasets, engines, scoring, store
+from vector_lane import cell, containers, datasets, engines, limits, scoring, store
 from vector_lane import __main__ as cli
 
 
@@ -164,7 +164,11 @@ def test_surreal_build_checks_follow_the_copy(toy, monkeypatch):
 def test_the_row_records_the_build_apart_from_the_measured_time(toy):
     meta = build(toy)
     row = measure(toy, store_root=str(toy[0] / "stores"))
-    assert (row["ingest_s"], row["index_s"], row["build_s"]) == (0.25, 0.5, meta["build_s"]) and meta["build_s"] > 0
+    assert (row["store_build"]["ingest_s"], row["store_build"]["index_s"]) == (0.25, 0.5)
+    assert row["store_build"]["build_s"] == meta["build_s"] > 0
+    assert not {"ingest_s", "index_s", "build_s", "load_mem_owned_mib", "load_stages"} & set(
+        row
+    )  # no figure it did not measure
     assert (
         row["store_sha256"] == meta["store_sha256"]
         and row["store_logical_sha256"] == meta["logical_sha256"]
@@ -295,15 +299,47 @@ def test_an_engine_with_no_copy_stays_one_claim_and_says_why(toy):
     assert row["outcome"] == "error" and "one claim: served: no copy" in row["error"]
 
 
-def test_the_command_line_passes_the_store_only_to_arms_that_have_a_copy():
+def test_only_a_test_with_a_client_count_gets_the_store():
     ns = type("A", (), {"store_root": "/s"})()
-    assert cli.store_args(ns, "sqlite_vec1") == ["--store-root", "/s"]
-    assert cli.store_args(ns, "arcadedb_native") == ["--store-root", "/s"] and cli.store_args(ns, "arcadedb_jvm") == [
-        "--store-root",
-        "/s",
-    ]
-    assert cli.store_args(ns, "pgvector") == []
-    assert cli.store_args(type("A", (), {"store_root": None})(), "sqlite_vec1") == []
+    for arm in engines.SCHEDULED:  # served arms too
+        assert cli.store_args(ns, arm, 1) == cli.store_args(ns, arm, 4) == ["--store-root", "/s"], arm
+        assert cli.store_args(ns, arm, None) == [], arm  # it builds in each run
+    assert cli.store_args(ns, "tiervec", 4) == []  # no copy
+    assert cli.store_args(type("A", (), {"store_root": None})(), "sqlite_vec1", 4) == []
+
+
+def test_the_state_a_copy_does_not_hold_goes_through_the_record():
+    cfg = engines.Config(8, "cosine", 2)
+    arango = engines.ArangoDB(cfg)
+    arango.restore_state({"n": 100, "nlists": 40})
+    assert (arango.fn, arango.order, arango.nlists) == ("APPROX_NEAR_COSINE", "DESC", 40)
+    built = engines.Qdrant(cfg)
+    built.settled_state = (100, 100, 2)
+    fresh = engines.Qdrant(cfg)
+    fresh.restore_state(json.loads(json.dumps(built.built_state())))
+    assert fresh.settled_state == (100, 100, 2)
+
+
+def test_a_served_arm_runs_its_server_on_the_store_directory(tmp_path):
+    engine = engines.PgVector(engines.Config(8, "cosine", 2, path=str(tmp_path / "db")))
+    assert engine.data_dir() == str(tmp_path / "db")
+
+
+def test_a_build_over_its_limit_is_not_built_again_by_any_client_count(toy, monkeypatch):
+    schedule = toy[0] / "schedule.json"
+    cells = ["fake_file/toy5", "fake_file/toy5.1clients", "fake_file/toy5.2clients", "fake_file/toy5.4clients"]
+    schedule.write_text(json.dumps({"cells": cells}))
+    work = str(toy[0] / "work")
+    record = limits.core.load_over_cap_path(work, "fake_file.toy5")
+    os.makedirs(work, exist_ok=True)
+    limits.core.write_json_atomic(record, {"name": "fake_file.toy5", "outcome": "over cap", "cap_s": 1, "error": "x"})
+    built = []
+    monkeypatch.setattr(limits, "build_supervised", lambda *a: built.append(a[1]) or 0)
+    command = Namespace(
+        one=False, schedule=str(schedule), arcadedb="", store_root=str(toy[0] / "stores"),
+        workdir=work, data_root=str(toy[0]), mem_gib=4, heap=None,
+    )  # fmt: skip
+    assert cli.cmd_build(command) == 0 and not built
 
 
 def test_every_scheduled_engine_declares_its_copy_or_why_it_has_none():
@@ -314,17 +350,17 @@ def test_every_scheduled_engine_declares_its_copy_or_why_it_has_none():
         "arcadedb_native": "directory",
         "arcadedb_jvm": "directory",
         "sqlite_vec1": "file",
-        "pgvector": None,
-        "qdrant": None,
-        "arangodb": None,
-        "arcadedb_server": None,
-        "arcadedb_server_native": None,
+        "pgvector": "directory",
+        "qdrant": "directory",
+        "arangodb": "directory",
+        "arcadedb_server": "directory",
+        "arcadedb_server_native": "directory",
         "surrealdb": "directory",
-        "surrealdb_server": None,
+        "surrealdb_server": "directory",
         "humemdb": "file",
-        "humemdb_server": None,
+        "humemdb_server": "directory",
     }
-    assert "data directory" in engines.PgVector.COPY_NOTE and "one claim" in engines.PgVector.COPY_NOTE
+    assert "data directory" in engines.SurrealDBServer.COPY_NOTE and "SurrealKV" in engines.SurrealDB.COPY_NOTE
 
 
 def test_build_argv_is_the_cell_command_of_the_arm_with_the_build_verb():
@@ -391,7 +427,7 @@ def test_real_sqlite_vec_builds_once_and_measures_on_a_copy(tmp_path, arm, modul
             and row["answers_sha256"] == mono["answers_sha256"]
             and row["recall10"] == mono["recall10"]
         )
-        assert row["store_sha256"] == meta["store_sha256"] and row["index_s"] == meta["index_s"]
+        assert row["store_sha256"] == meta["store_sha256"] and row["store_build"]["index_s"] == meta["index_s"]
         assert meta["index_s"] > 0.0  # vec1 rebuilds into the flat index
     finally:
         datasets.SPECS.pop("toy6", None)

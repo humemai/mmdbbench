@@ -734,3 +734,15 @@ Every database of every test with a vector index (the vector, hybrid text, cross
 ## HumemDB 0.13.0, SNB included (2027-01-02)
 
 The [active harness](../experiments/humemdb.env) uses HumemDB 0.13.0 in every lane, embedded and server ([#1301](https://github.com/humemai/mmdbbench/issues/1301)). This ends the exception that kept the LDBC SNB Interactive and BI graph suites on 0.11.0. Since 0.13.0 one relationship type can join several pairs of labels (`CREATE REL TABLE` with several `FROM ... TO`), and a pattern can name one of several labels. A node still has one label, so the SNB schema declares `Post` and `Comment`, and a query that says `Message` is written `(n:Post|Comment)`. `Organisation` is written as the label that its side of the relationship uses. A cell whose text changed only in this way is reported as a rewrite. A store built by an older release is loaded again.
+
+## Vector tests with a client count search a copy of one built store (2027-01-02)
+
+A vector run built its own index, including the runs with 1, 2, and 4 clients ([#1351](https://github.com/humemai/mmdbbench/issues/1351)). Load time, build time, and build memory are results, so the test without a client count still loads and builds inside each of its runs. The tests with a client count measure throughput on the same data, index, and search setting, so they now search a copy of one store per database and dataset (`vector_lane build`, then `--store-root`). Each run still starts cold on its own copy.
+
+A served database's store is its server's data directory, copied after a clean stop, as the other lanes copy theirs. Its build runs in the same one container as its cells, with the same memory limit and CPU quota. Qdrant is first brought to the state that survives a restart, and the copy must come back in that state.
+
+A row of a run on a copy keeps the build's times under `store_build` and has no `ingest_s`, `index_s`, `build_s`, or load memory of its own.
+
+## The search effort within a scope is chosen on 1,000 queries (2027-01-02)
+
+A database chooses its search effort at a recall of 0.955 on queries that are never timed, and gets no speed figure when the timed queries then measure under 0.95. The tenant and filtered searches chose on 200 queries, too few for a margin of 0.005. They now choose on 1,000. The unfiltered search already chose on 1,000 (Cohere) or 2,000 (SIFT) of its queries. A run with a cut query count (`--n-queries 1250`) chooses on 250, and is not a benchmark run. Target and ladder are unchanged.

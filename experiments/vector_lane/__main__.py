@@ -182,8 +182,11 @@ def cell_in_container(a):
         workdir=a.workdir,
         data_root=a.data_root,
         writable=paths,
-        # a part file named on the command may lie outside the data root; its folder is mounted
-        readable=[os.path.dirname(os.path.abspath(a.smoke_base))] if a.smoke_base else [],
+        # a part file named on the command may lie outside the data root; its folder is mounted, as is the built store's
+        readable=[
+            *([os.path.dirname(os.path.abspath(a.smoke_base))] if a.smoke_base else []),
+            *([a.store_root] if a.store_root else []),
+        ],
     )
     if oom and out:
         note_container_oom(a, out, (before, before_changes), rc, peak)
@@ -376,9 +379,11 @@ def common_cell_args(a, out_dir):
     ]
 
 
-def store_args(a, arm):
-    """`--store-root` for the cells of an arm that has a store copy; an arm with none (a served engine) runs as one claim, and says so in its row (`store_phase` single)."""
-    return ["--store-root", a.store_root] if getattr(a, "store_root", None) and engines.ENGINES[arm].COPY_KIND else []
+def store_args(a, arm, clients):
+    """`--store-root` for a test with a client count of an arm that has a store copy: it searches a copy of the built store. A test without a client count builds inside
+    each of its runs (load time, build time and build memory are its results), as does an arm with no copy; its row says `store_phase` single."""
+    stored = clients and getattr(a, "store_root", None) and engines.ENGINES[arm].COPY_KIND
+    return ["--store-root", a.store_root] if stored else []
 
 
 def build_argv(arm, ds, args_list, arcadedb_spec=""):
@@ -390,11 +395,16 @@ def build_argv(arm, ds, args_list, arcadedb_spec=""):
 
 def cmd_build(a):
     """Build the store of every copyable cell of the plan (or of --arm and --dataset) into --store-root: untimed, a `bulk` claim, never on the solo lane. A cell whose
-    engine has no store copy is listed with the reason and stays one claim."""
+    engine has no store copy is listed with the reason and stays one claim. A served arm's build runs in its one container, like its cells. The caller gives the
+    memory limit of an embedded build: a scope around this command."""
     import subprocess
 
     containers.install_term_handlers()
+    if a.one and engines.ENGINES[a.arm].in_test_container and not one_container.inside():
+        return build_in_container(a)
     if a.one:
+        if one_container.inside():
+            one_container.adopt()
         cpus = cellmod.parse_cpus(a.cpus or "") or None
         try:
             meta = cellmod.build_cell(
@@ -440,7 +450,7 @@ def cmd_build(a):
     # Stale releases and missing index evidence require a fresh root.
     for cid in s["cells"]:
         arm, ds = schedule.split_cell(cid)
-        if arm in ("humemdb", "surrealdb"):
+        if arm in ("humemdb", "humemdb_server", "surrealdb"):
             try:
                 cellmod.store.read_meta(cellmod.store.store_dir(a.store_root, arm, ds), arm=arm)
             except cellmod.store.StoreError as exc:
@@ -495,6 +505,26 @@ def cmd_build(a):
         if limits.over_cap_error(a.workdir, name):
             containers.sweep_dead_owners()  # the killed build's container: its owner is gone now
     return int(rc)
+
+
+def build_in_container(a):
+    """The build of a served arm as the one container of its test (`contained.py`), so its server has the memory and cores it has in a cell."""
+    for p in (a.store_root, a.workdir):
+        os.makedirs(p, exist_ok=True)
+    rc, oom, _ = contained.run(
+        a.argv,
+        engines.ENGINES[a.arm],
+        cpus=a.cpus,
+        mem_gib=a.mem_gib,
+        workdir=a.workdir,
+        data_root=a.data_root,
+        writable=[a.store_root],
+        readable=[os.path.dirname(os.path.abspath(a.smoke_base))] if a.smoke_base else [],
+    )
+    if oom:  # the supervisor of the build records `out of memory`; the container is gone, so it cannot ask it
+        limits.core.publish_cap_row({"server_oom_killed": True}, ".oom")
+        return rc or 1
+    return rc
 
 
 def cmd_run_plan(a):
@@ -568,7 +598,8 @@ def timed_argv_for(a, spec, base, calibration):
         )
         clients = schedule.clients_of(job["cell"])
         counted = ["--clients", str(clients)] if clients else []
-        return cell_argv(arm, ds, base + ["--rep", str(job["rep"])] + mode + smoke + counted + store_args(a, arm), spec)
+        stored = store_args(a, arm, clients)
+        return cell_argv(arm, ds, base + ["--rep", str(job["rep"])] + mode + smoke + counted + stored, spec)
 
     return argv_for
 
@@ -985,8 +1016,9 @@ def cmd_verdict(a):
         # A run on a prebuilt store has no load time and so no run index, but it has its search figures.
         if fig.get("n") or any(isinstance(fig.get(m), dict) for m in verdict.SPEED_METRICS):
             fig["resources"] = verdict.resource_figures(runs, speedless=verdict.speed_rejected)
-        if runs:  # also of a cell that ran on a prebuilt store, whose load gives no figure of time
-            fig["load_memory"] = verdict.load_memory_figures(runs)
+        memory = verdict.load_memory_figures(runs)
+        if memory:  # none of a cell that searched a copy of a built store: it loaded nothing
+            fig["load_memory"] = memory
         fig["n_valid"] = len(rs)
         fig["runs_used"] = [
             r.get("exec_id") or r.get("job") for r in runs

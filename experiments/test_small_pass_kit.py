@@ -29,6 +29,14 @@ LANE_VAR = {
 }
 
 
+# The sealed kit keeps its registered engines; the ones that joined the roster later (`small_pass.AFTER_SEAL`) are for the kit of the next study.
+AFTER_SEAL = sp.AFTER_SEAL
+
+
+def sealed_backends(lane):
+    return ",".join(b for b in sp.backends(lane).split(",") if b not in AFTER_SEAL)
+
+
 def config():
     out = {}
     for line in open(os.path.join(KIT, "config.env"), encoding="utf-8"):
@@ -41,7 +49,7 @@ def config():
 def test_every_lane_passes_the_engines_of_the_roster_explicitly():
     c = config()
     for lane, var in LANE_VAR.items():
-        assert c[var] == sp.backends(lane), (lane, var)
+        assert c[var] == sealed_backends(lane), (lane, var)
 
 
 # the roster's lane names as the kit names them in LANES
@@ -214,7 +222,7 @@ def test_every_lane_of_the_roster_is_in_the_kit_or_left_out_with_an_open_issue()
 def test_the_cross_model_lane_is_in_the_pass_with_its_roster_engines_and_the_data_label():
     c = config()
     assert "cross_model" in c["LANES"].split() and "cross_model" not in c["FIRST_CAP_LANES"].split()
-    assert c["CM_BACKENDS"] == sp.backends("cross_model")
+    assert c["CM_BACKENDS"] == sealed_backends("cross_model")
     assert "cross_model) CLI=$E/cross_model_lane/cross_model_cli.py" in run_ab_text()
     assert any(r["out"].startswith("cross_model-data") for r in claims())
     assert "is not built" not in open(os.path.join(KIT, "README.txt"), encoding="utf-8").read()

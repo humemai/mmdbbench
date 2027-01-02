@@ -201,8 +201,8 @@ def _apply_ws_options():
     _orig = bws.ws_sync.connect
 
     def connect(*a, **kw):
-        for k, v in WS_OPTIONS.items():
-            kw.setdefault(k, v)
+        # override, not setdefault: the 3.0.0 SDK passes its own ping_interval (30 s) and ping_timeout (10 s) on every connect
+        kw.update(WS_OPTIONS)
         return _orig(*a, **kw)
 
     connect._bench_patched = True

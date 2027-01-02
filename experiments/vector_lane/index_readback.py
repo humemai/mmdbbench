@@ -120,6 +120,7 @@ READERS = {
     "arcadedb_server_native": arcade_server,
     "sqlite_vec1": sqlite_vec1,
     "humemdb": humemdb,
+    "humemdb_server": humemdb,
     "surrealdb": surrealdb,
     "surrealdb_server": surrealdb,
     "pgvector": pgvector,

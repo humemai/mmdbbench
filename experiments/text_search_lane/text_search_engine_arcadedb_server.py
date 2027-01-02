@@ -30,6 +30,7 @@ import text_search_data as data  # noqa: E402
 import table_engines  # noqa: E402,F401
 import arcadedb_server as tas  # noqa: E402
 import arcadedb_process  # noqa: E402
+from vector_lane import index_settings  # noqa: E402
 
 bc = te.bc
 TEXT_DB = "text"
@@ -252,7 +253,11 @@ class TextArcadeServer(te.ArcadeTextSql, te.TextMixin, tas.ArcadeServerEngine):
             stmts.append("COMMIT;")
             self.run("\n".join(stmts), params, language="sqlscript")
         memory_peak.stage("index")
-        self._cmd(f'CREATE INDEX ON docs (vec) LSM_VECTOR METADATA {{ "dimensions": {dim}, "similarity": "COSINE" }}')
+        self._cmd(
+            f'CREATE INDEX ON docs (vec) LSM_VECTOR METADATA {{ "dimensions": {dim}, "similarity": "COSINE", {index_settings.ARCADE_METADATA} }}'
+        )
+        rows = self._rows("SELECT FROM schema:indexes")
+        self.vector_index = index_settings.arcadedb_index_settings(rows, "docs[vec]")
         self._vec_dim = dim
 
     def vector_top(self, qvec, k):

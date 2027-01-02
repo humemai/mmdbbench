@@ -163,6 +163,7 @@ class TextMixin:
         if getattr(self, "vector_build_s", None) is not None or self.breadth is not None:
             out.update(
                 {
+                    "vector_index_settings": self.vector_index,
                     "vector_breadth": self.breadth,
                     "vector_recall_calibration": self.vector_recall,
                     "vector_recall_check": getattr(self, "sample_recall", None),  # of `cells.check_vectors`
@@ -193,7 +194,9 @@ class TextMixin:
     vector_recall = vector_outcome = None
     vector_tried = ()
     _vec_dim = None
+    vector_index = None  # what the engine reports of the index it built
     VECTOR_STATE = (
+        "vector_index",
         "breadth",
         "nlists",
         "nprobe",
@@ -270,6 +273,7 @@ class TextMixin:
         self.vector_build_s = build_s
         state = {k: getattr(self, k, None) for k in self.VECTOR_STATE}
         state["vector_target"] = self.VECTOR_TARGET
+        state["index_settings"] = index_settings.TAG
         state["passage_set"] = self.passage_set
         state["vector_tried"] = [list(t) for t in (self.vector_tried or ())]
         tmp = os.path.join(store, data.VECTORS_VERSION_FILE + ".tmp")
@@ -291,6 +295,10 @@ class TextMixin:
         if self.VECTOR_TARGET is not None and depth != self.VECTOR_K:
             raise RuntimeError(
                 f"the search effort of this store was chosen at depth {depth}, T08 asks for {self.VECTOR_K}: load the hybrid store again"
+            )
+        if self.VECTOR_TARGET is not None and state.get("index_settings") != index_settings.TAG:
+            raise RuntimeError(
+                f"this hybrid store was built under other vector index settings than {index_settings.TAG}: load it again"
             )
         for k, v in state.items():
             if k in self.VECTOR_STATE:
@@ -401,6 +409,7 @@ class TextMixin:
                 vec_info = {
                     "vector_build_s": build_s,
                     "vector_rows": len(ids),
+                    "vector_index_settings": self.vector_index,
                     "vector_breadth": self.breadth,
                     "vector_recall": self.vector_recall,
                     "vector_recall_depth": self.vector_recall_depth,
@@ -1360,7 +1369,7 @@ class TextElasticsearch(elastic_server.ElasticServer, TextMixin, tl.Engine):
                     "dims": dim,
                     "index": True,
                     "similarity": "cosine",
-                    "index_options": {"type": "hnsw"},
+                    "index_options": index_settings.ELASTIC_INDEX_OPTIONS,
                 }
             },
         )
@@ -1373,6 +1382,8 @@ class TextElasticsearch(elastic_server.ElasticServer, TextMixin, tl.Engine):
             refresh=False,
         )
         self.es.indices.refresh(index=ES_INDEX)
+        mapping = self.es.indices.get_mapping(index=ES_INDEX)[ES_INDEX]["mappings"]["properties"]["vec"]
+        self.vector_index = dict(mapping)
         self._vec_dim = dim
 
     def vector_top(self, qvec, k):
@@ -1716,8 +1727,11 @@ class TextSurreal(TextMixin, ts.SurrealEngine):
                 "FOR $r IN $rows { UPDATE type::record('docs', $r.id) SET vec = $r.v RETURN NONE; }", {"rows": rows}
             )
         memory_peak.stage("index")
-        self._q(f"DEFINE INDEX hv ON docs FIELDS vec HNSW DIMENSION {dim} DIST COSINE CONCURRENTLY")
+        self._q(
+            f"DEFINE INDEX hv ON docs FIELDS vec HNSW DIMENSION {dim} DIST COSINE {index_settings.SURREAL_HNSW} CONCURRENTLY"
+        )
         self._await_index("hv")
+        self.vector_index = self._q("INFO FOR TABLE docs")["indexes"]["hv"]
         self._vec_dim = dim
 
     def vector_top(self, qvec, k):
@@ -2146,8 +2160,11 @@ class TextArcadeDB(ArcadeTextSql, TextMixin, arc.ArcadeEngine):
                     self.db.command("sql", "UPDATE docs SET vec = ? WHERE id = ?", conv(row) if conv else row, ids[j])
         memory_peak.stage("index")
         self.db.command(
-            "sql", f'CREATE INDEX ON docs (vec) LSM_VECTOR METADATA {{ "dimensions": {dim}, "similarity": "COSINE" }}'
+            "sql",
+            f'CREATE INDEX ON docs (vec) LSM_VECTOR METADATA {{ "dimensions": {dim}, "similarity": "COSINE", {index_settings.ARCADE_METADATA} }}',
         )
+        rows = self.db.query("sql", "SELECT FROM schema:indexes").to_list()
+        self.vector_index = index_settings.arcadedb_index_settings(rows, "docs[vec]")
         self._vec_dim = dim
 
     def vector_top(self, qvec, k):
@@ -2427,7 +2444,7 @@ class TextNeo4j(TextMixin, neo4j_server.Neo4jServer, tl.Engine):
         memory_peak.stage("index")
         self._run(
             f"CREATE VECTOR INDEX hv IF NOT EXISTS FOR (d:Doc) ON (d.vec) OPTIONS {{indexConfig: {{`vector.dimensions`: {dim}, `vector.similarity_function`: 'cosine', "
-            "`vector.quantization.type`: 'NONE', `vector.default_search_expansion_factor`: 1.0}}"
+            f"{index_settings.NEO4J_OPTIONS}, `vector.default_search_expansion_factor`: 1.0}}}}"
         )
         self._run(f"CALL db.awaitIndexes({self.INDEX_WAIT_S})")
         cfg = self._run("SHOW VECTOR INDEXES YIELD name, options WHERE name = 'hv' RETURN options.indexConfig AS c")[0][
@@ -2438,6 +2455,12 @@ class TextNeo4j(TextMixin, neo4j_server.Neo4jServer, tl.Engine):
             or float(cfg.get("vector.default_search_expansion_factor") or 0) != 1.0
         ):
             raise RuntimeError(f"the vector index was read back as {cfg}, not quantization NONE and expansion 1.0")
+        if (int(cfg.get("vector.hnsw.m") or 0), int(cfg.get("vector.hnsw.ef_construction") or 0)) != (
+            index_settings.M,
+            index_settings.BUILD_EFFORT,
+        ):
+            raise RuntimeError(f"the vector index was read back as {cfg}, not the benchmark's m and ef_construction")
+        self.vector_index = dict(cfg)
         self._vec_dim = dim
 
     def vector_top(self, qvec, k):
@@ -2963,3 +2986,4 @@ import text_search_engine_mongodb_text  # noqa: E402,F401
 import text_search_engine_mongodb_search  # noqa: E402,F401
 import text_search_engine_arcadedb_server  # noqa: E402,F401
 import text_search_engine_humemdb  # noqa: E402,F401
+from vector_lane import index_settings  # noqa: E402

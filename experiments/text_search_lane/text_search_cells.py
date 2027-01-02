@@ -803,6 +803,8 @@ def execute(cell, eng, store, run_dir, forms, ds, claim_cpus, emit, runs_dir=Non
             f"the cell {core.cell_id(cell)} is in the class {cell['durability_class']!r} and its engine was opened in {eng.durability!r}"
         )
     eng.fresh = is_load(cell)
+    if cls == "T08" and hasattr(eng, "preset_vector_effort"):
+        eng.preset_vector_effort(store)  # before the open: a server then starts with it
 
     def body(row, on_cap):
         row["scored"] = bool(data.DATASETS[data.BY_SCALE[cell["scale"]]]["scored"])

@@ -41,6 +41,7 @@ import hostjob  # noqa: E402
 import humemdb_engine  # noqa: E402
 import pagecache  # noqa: E402
 import row_provenance  # noqa: E402
+from . import index_settings
 
 WORKLOAD = "unfiltered_top10"
 EXACT_QUERIES = (
@@ -69,7 +70,7 @@ def parse_cpus(spec):
 
 
 OPPOINT_TAG = (
-    "@32bit-d32-b100"  # a saved choice of search effort belongs to the index settings it was measured on (#1315)
+    "@" + index_settings.TAG  # a saved choice of search effort belongs to the index settings it was measured on (#1315)
 )
 
 
@@ -201,6 +202,21 @@ def answers_sha256(ids):
     return hashlib.sha256(json.dumps([[int(x) for x in r] for r in ids], separators=(",", ":")).encode()).hexdigest()
 
 
+def note_server(row, engine):
+    """The server of a served arm on the row: its process is in the driver's container, so its peak and CPU are theirs."""
+    if member := getattr(engine, "member", None):
+        row["scoped_server"] = dict(member)
+
+
+def set_breadth(row, engine, value):
+    """Apply a search effort. For HumemDB as a server this starts another server, so the row names that one, and the published row too: the driver completes it
+    when it has to end the run."""
+    engine.set_breadth(value)
+    if getattr(engine, "member", None):
+        note_server(row, engine)
+        limits.core.publish_cap_row(row)
+
+
 def _measure_scoped(row, engine, spec, ds, cell, calibrate, calibrate_if_missing, oppoints_path, clients=None):
     """The passes of a search within a scope (scoped.py, #899): the effort on tuning queries, else the exact search within the scope; then warm and timed passes on other queries."""
     n, queries = ds.n_base, ds.queries
@@ -230,7 +246,7 @@ def _measure_scoped(row, engine, spec, ds, cell, calibrate, calibrate_if_missing
 
             def measure(b):
                 if b is not None:
-                    engine.set_breadth(b)
+                    set_breadth(row, engine, b)
                 return answers.recall(ds.base, qs, run(qs, cs), spec.tol)[0]
 
             point = scoped.choose(measure, engine.set_exact, (None,) if one_point else scoring.LADDER)
@@ -246,7 +262,7 @@ def _measure_scoped(row, engine, spec, ds, cell, calibrate, calibrate_if_missing
         if point["outcome"] == "exact":
             engine.set_exact()
         elif not one_point:
-            engine.set_breadth(point["breadth"])
+            set_breadth(row, engine, point["breadth"])
     exact_scan = point["outcome"] == "exact"
     if exact_scan:
         time_idx = time_idx[: scoped.EXACT_MEASURED]
@@ -369,6 +385,7 @@ def build_cell(
             for k, v in engine.row_fields().items()
             if k in ("engine_version", "engine_backend", "durability_class_engine", "durability_readback")
             or k.startswith("surrealdb_settle_")
+            or k.endswith(("_index_settings", "_index_definition"))  # what the engine reports of its index
         }
         memory_peak.stage("finish")  # the close: a checkpoint, a flush
     finally:
@@ -561,6 +578,8 @@ def run_cell(
                 raise store.StoreError(f"{arm} has no store copy, so its cell is one claim: {eng_cls.COPY_NOTE}")
             sdir = store.store_dir(store_root, arm, ds_id)
             meta = store.check_store(sdir, arm, ds_id, ds.base, spec.engine_metric, eng_cls)
+            if arm.startswith("arcadedb") and "arcadedb_index_settings" not in meta:
+                raise store.StoreError(f"{sdir}: built without a read-back of its index settings: build it again")
             copy_dir = os.path.join(workdir, f"measure-{run_id}")
             cfg.path = os.path.join(copy_dir, store.DB)
             row["store_copy_s"] = store.copy_store(os.path.join(sdir, store.DB), cfg.path)
@@ -594,6 +613,7 @@ def run_cell(
                     "store_engine_version": meta.get("engine_version"),
                     **{k: v for k, v in meta.items() if k in ("load_mem_owned_mib", "load_stages")},
                     **{k: v for k, v in meta.items() if k.startswith("surrealdb_settle_")},
+                    **{k: v for k, v in meta.items() if k.endswith(("_index_settings", "_index_definition"))},
                 }
             )
         row["index_metric_readback"] = index_readback.check(
@@ -611,8 +631,7 @@ def run_cell(
                 limits.core.publish_cap_row(row)  # preserve the rejection if the supervisor ends cleanup
                 return row
             row["driver_budget_rechecked"] = True
-        if member := getattr(engine, "member", None):
-            row["scoped_server"] = dict(member)  # the server is in the driver's container: its peak and CPU are theirs
+        note_server(row, engine)
         row.update(cell_budget.shared_fields(row, separate=False))
         row["cap_phase"] = "query"
         limits.core.publish_cap_row(
@@ -635,7 +654,7 @@ def run_cell(
             cal = cal_ds or ds  # a dataset with too few queries to hold some back chooses on the timed ones
 
             def measure(b):
-                engine.set_breadth(b)
+                set_breadth(row, engine, b)
                 ids, _ = run_search_pass(engine, cal.queries)
                 return scoring.recall_by_score(spec.score_metric, ds.base, cal.queries, ids, cal.gt_scores, spec.tol)[0]
 
@@ -655,7 +674,7 @@ def run_cell(
         row["calibration_recall10"] = point["recall"]
         row["calibration_tried"] = point["tried"] or None
         if engine.breadth_kind is not None:
-            engine.set_breadth(point["breadth"])
+            set_breadth(row, engine, point["breadth"])
         if clients:
             scored = functools.partial(scoring.recall_by_score, spec.score_metric, ds.base)
             client_cells.measure(
@@ -718,7 +737,7 @@ def run_cell(
     finally:
         row.update(meter.stop())  # the last sample, before the engine closes
         humemdb_engine.stop(engine, row)  # what was counted before an error
-        if arm == "humemdb":
+        if arm in ("humemdb", "humemdb_server"):
             row.setdefault(humemdb_engine.FIELD, None)  # null: no timed search ran
         written = False
         try:

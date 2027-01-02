@@ -182,7 +182,9 @@ def test_sqlite_vec1_expresses_l2_and_tiervec_is_an_extension_point():
     with pytest.raises(engines.NotInstalled):
         engines.Tiervec(engines.Config(8, "l2", 1)).open()
     assert "tiervec" not in engines.SCHEDULED and set(engines.SCHEDULED) <= set(engines.ENGINES)
-    assert set(engines.SCHEDULED) <= set(cli.ARM_DEPS) and len(engines.SCHEDULED) == 11  # the 11 arms of #788
+    assert (
+        set(engines.SCHEDULED) <= set(cli.ARM_DEPS) and len(engines.SCHEDULED) == 12
+    )  # the 11 arms of #788 and the HumemDB server (#1102)
     assert not {"sqlite_vec", "duckdb_vss", "redis", "mongodb", "ladybugdb"} & (
         set(engines.ENGINES) | set(cli.ARM_DEPS)
     )  # left the next pass (#803)
@@ -485,6 +487,7 @@ def test_every_scheduled_arm_names_its_row_in_design_6_6():
         "surrealdb": "surrealdb_embedded",
         "surrealdb_server": "surrealdb_served",
         "humemdb": "humemdb",
+        "humemdb_server": "humemdb",
     }
     assert (
         all(engines.ENGINES[a].DESIGN_ROW in bc.ROWS for a in engines.SCHEDULED) and engines.Tiervec.DESIGN_ROW is None

@@ -36,10 +36,23 @@ import pagecache  # noqa: E402  the drop of an engine's own files between the bu
 import time_limits  # noqa: E402
 from . import limits  # noqa: E402
 from .schedule import LARGE_RUN_CAP_S, RUN_CAP_S  # noqa: E402
+from .index_settings import (  # noqa: E402
+    ARCADE_METADATA,
+    arcadedb_index_settings,
+    BUILD_EFFORT,
+    DEGREE,
+    HUMEMDB_OPTIONS,
+    M,
+    PGVECTOR_WITH,
+    QDRANT_HNSW,
+    SURREAL_HNSW,
+    humemdb_index_settings,
+)
 
 PG_IMAGE = "pgvector/pgvector@sha256:c71e395d8274c161cbf7007138594676f3821bcab233632d51183cc996e63c40"  # 1.0.0-pg19
 ARANGO_IMAGE = "arangodb@sha256:93c1d1d36b7e6882f85b9b6fc4c48d2a724f25be4608d54497b481cfdaa56975"  # 3.12.15
 QDRANT_IMAGE = "qdrant/qdrant@sha256:2cbc4543e574deb7df55e41eea0acfe577765ed5c3eebd850e9b6000466aeb23"  # v1.21.0
+HUMEMDB_SERVER_IMAGE = "python@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016"  # `humemdb_server.IMAGE`: the Python base image
 CHUNK = 10_000
 
 
@@ -49,12 +62,6 @@ class NotInstalled(Exception):
 
 class CannotExpress(Exception):
     pass
-
-
-# THE BUILD SETTINGS OF EVERY VECTOR INDEX OF THE LANE (humemai/mmdbbench#1315): 32-bit vectors and no codes, at most 32 links a vector on the bottom layer, build effort 100. Every
-# value is passed explicitly. pgvector, Qdrant, and SurrealDB hold 2 * m links on the bottom layer, so m = 16; ArcadeDB and HumemDB do not double.
-M, DEGREE, BUILD_EFFORT = 16, 32, 100
-ARCADE_METADATA = f'"maxConnections": {DEGREE}, "beamWidth": {BUILD_EFFORT}, "quantization": "NONE"'
 
 
 class Config:
@@ -326,6 +333,8 @@ class ArcadeDB(Engine):
             f'CREATE INDEX ON Article (embedding) LSM_VECTOR METADATA {{ "dimensions": {self.cfg.dim}, "similarity": "{self.SIMILARITY[self.cfg.metric]}", {ARCADE_METADATA} }}',
         )
         self.index_s = time.perf_counter() - t0
+        rows = self.db.query("sql", "SELECT FROM schema:indexes").to_list()
+        self.extra["arcadedb_index_settings"] = arcadedb_index_settings(rows, "Article[embedding]")
 
     def index_facts(self):
         return self.facts(
@@ -573,14 +582,10 @@ class HumemDB(SqliteBase):
         t0 = time.perf_counter()
         self.cx.cypher(
             f"CREATE VECTOR INDEX {self.INDEX} IF NOT EXISTS FOR (d:vec) ON d.embedding "
-            f"OPTIONS {{indexConfig: {{`vector.dimensions`: {int(self.cfg.dim)}, `vector.similarity_function`: '{self.FUNCTION[self.cfg.metric]}', `vector.quantization.bits`: 32, `vector.max_degree`: {DEGREE}, `vector.build_list_size`: {BUILD_EFFORT}}}}}"
+            f"OPTIONS {{indexConfig: {{`vector.dimensions`: {int(self.cfg.dim)}, `vector.similarity_function`: '{self.FUNCTION[self.cfg.metric]}', {HUMEMDB_OPTIONS}}}}}"
         )
         self.index_s = time.perf_counter() - t0
-        self.extra["humemdb_index_settings"] = dict(
-            self.cx.execute(
-                f"SELECT k, v FROM humemdb_vector_{self.INDEX}_meta WHERE k IN ('bits', 'max_degree', 'build_list_size')"
-            ).fetchall()
-        )
+        self.extra["humemdb_index_settings"] = humemdb_index_settings(self.cx, self.INDEX)
 
     def set_breadth(self, value):
         if (
@@ -670,7 +675,7 @@ class SurrealDB(Engine):
         return int(rows[0]["count"]) if rows else 0
 
     def load(self, base):
-        ddl = f"DEFINE INDEX ix ON {self.TABLE} FIELDS embedding HNSW DIMENSION {int(self.cfg.dim)} DIST {self.DIST[self.cfg.metric]} TYPE F32 EFC {BUILD_EFFORT} M {M}"
+        ddl = f"DEFINE INDEX ix ON {self.TABLE} FIELDS embedding HNSW DIMENSION {int(self.cfg.dim)} DIST {self.DIST[self.cfg.metric]} {SURREAL_HNSW}"
         self.q(ddl)
         self.extra["surrealdb_index_ddl"] = ddl
         t0 = time.perf_counter()
@@ -972,9 +977,7 @@ class PgVector(ServedEngine):
         ops = self.OPS[self.cfg.metric][0]
         t0 = time.perf_counter()
         with self.cx.cursor() as c:
-            c.execute(
-                f"CREATE INDEX ON t USING hnsw (embedding {ops}) WITH (m = {M}, ef_construction = {BUILD_EFFORT})"
-            )
+            c.execute(f"CREATE INDEX ON t USING hnsw (embedding {ops}) {PGVECTOR_WITH}")
             c.execute("SELECT indexdef FROM pg_indexes WHERE tablename = 't' AND indexdef ILIKE '%USING hnsw%'")
             self.extra["pgvector_index_definition"] = c.fetchone()[0]
         self.index_s = time.perf_counter() - t0
@@ -1165,6 +1168,8 @@ class ArcadeServer(ServedEngine):
             f'CREATE INDEX ON Article (embedding) LSM_VECTOR METADATA {{ "dimensions": {self.cfg.dim}, "similarity": "{self.SIMILARITY[self.cfg.metric]}", {ARCADE_METADATA} }}'
         )
         self.index_s = time.perf_counter() - t0
+        rows = self._sql("SELECT FROM schema:indexes", query=True)
+        self.extra["arcadedb_index_settings"] = arcadedb_index_settings(rows, "Article[embedding]")
 
     def set_breadth(self, value):
         self.ef = int(value)
@@ -1274,7 +1279,7 @@ class Qdrant(ServedEngine):
             vectors_config=qm.VectorParams(
                 size=self.cfg.dim, distance=getattr(qm.Distance, self.DISTANCE[self.cfg.metric].upper())
             ),
-            hnsw_config=qm.HnswConfigDiff(m=M, ef_construct=BUILD_EFFORT, indexing_effort="medium"),
+            hnsw_config=qm.HnswConfigDiff(**QDRANT_HNSW),
         )
         t0 = time.perf_counter()
         for s, block in chunks(base, self.UPSERT):
@@ -1534,6 +1539,66 @@ class SurrealDBServer(SurrealDB, ServedEngine):
     close = ServedEngine.close
 
 
+class HumemDBServer(HumemDB, ServedEngine):
+    """HumemDB as a server (humemai/mmdbbench#1102): `humemdb serve` of the same release over loopback HTTP, in the test's one container (`table_lanes/humemdb_server.py`, the server of the
+    other lanes). The table, the load, the index statement, the search and the read-backs are those of the embedded arm, which this class inherits; only the client differs (`humemdb.connect(url)`),
+    and the search effort is the server's start option `--search-list-size`, so each step of the sweep starts the server again. The first server of a store has the long limits of a load.
+    A served store is not copied: its cells build and measure in one claim."""
+
+    arm = "humemdb_server"
+    container_image = HUMEMDB_SERVER_IMAGE
+    COPY_KIND = None
+    COPY_NOTE = "served: the store is not copied; its cells build and measure in one claim"
+
+    def open(self, existing=False):
+        import humemdb
+        import table_engines  # noqa: F401  (before `humemdb_server`: its classes import that module)
+        import humemdb_server
+
+        self.humemdb = humemdb
+        self.version = f"humemdb {humemdb.__version__} (bundled SQLite, its own vector index), {humemdb_server.FORM}"
+        self.path = os.path.join(self.data_dir(), "humemdb.db")
+        server = humemdb_server.HumemDBServed()
+        server.durability, server.search_list_size = self.durability, self.ef
+        server.loading = not (existing or self.restarting)
+        self.server = server  # before the start, so that `close` stops one that did not come up
+        server.start_server(self.path)
+        self.url, self.token = server.url, server.token
+        self.client_timeout_s = time_limits.INDEX_WAIT_S if server.loading else time_limits.CLIENT_WAIT_S
+        self.client_connect()
+        self.check_member()
+        self.extra["image_id"] = self.image_id()
+        self.verify_durability()
+
+    def client_connect(self):
+        import table_engines  # noqa: F401
+        import humemdb_server
+
+        self.cx = humemdb_server.connect(self.url, self.token, self.client_timeout_s)
+
+    def close_client(self):
+        cx = getattr(self, "cx", None)
+        if cx is not None:
+            try:
+                cx.close()
+            finally:
+                self.cx = None
+
+    client_close = ServedEngine.client_close
+    close = ServedEngine.close
+
+    def set_breadth(self, value):
+        if value != self.ef:
+            self.ef = int(value)
+            self._stop_server()  # checked: a server that had to be killed ends the cell, never a run after its recovery
+            self.open(existing=True)
+
+    def durability_fields(self):
+        """As the embedded arm's row of design 6.6, with the setting as a server takes it."""
+        setting = f"`humemdb serve --durability {self.ARG[self.durability]}`; read back PRAGMA journal_mode and synchronous over HTTP"
+        return {**super().durability_fields(), "durability_setting": setting}
+
+
 class ArangoDB(ServedEngine):
     """ArangoDB 3.12.15 served (the image has the one self-managed build, started with `--vector-index true`, the opt-in of the feature in 3.12): one collection, a
     `vector` index (FAISS IVF, trained on the documents that are there, so it is created after the load), queried with `APPROX_NEAR_L2` or `APPROX_NEAR_COSINE`.
@@ -1721,6 +1786,7 @@ ENGINES = {
         ArcadeServerNative,
         SqliteVec1,
         HumemDB,
+        HumemDBServer,
         SurrealDB,
         SurrealDBServer,
         PgVector,
@@ -1742,6 +1808,7 @@ SCHEDULED = (
     "surrealdb",
     "surrealdb_server",
     "humemdb",
+    "humemdb_server",
 )
 
 

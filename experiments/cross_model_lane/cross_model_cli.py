@@ -48,6 +48,7 @@ if EXP not in sys.path:
 import bounded_class as bc  # noqa: E402
 import pagecache  # noqa: E402
 import smoke_check  # noqa: E402
+from vector_lane import index_settings  # noqa: E402
 
 
 def setup():
@@ -91,12 +92,47 @@ def prepared(work, *, qualify=False):
     return params, golden
 
 
+def without_operations(forms):
+    """The forms file of a study whose indexes were built with other settings (#1315), without what it found of any operation: vector steps, the writes whose state is
+    checked by a vector search, and the rest, all on a store that is built again."""
+    return {k: v for k, v in forms.items() if k.startswith("_")}
+
+
 def read_forms(path, split):
     forms = read_json(path) if os.path.exists(path) else {}
     expected = {"sha256": split} if split else None
-    if forms and forms.get("_split_sha256") != expected:
+    if set(forms) - {"_index_settings"} and forms.get("_split_sha256") != expected:
         raise SystemExit(f"{path}: cached forms belong to a different tuning split")
+    if forms and forms.get("_index_settings") != FORMS_SETTINGS:
+        forms = without_operations(forms)
     return forms
+
+
+def stamp_forms(path):
+    """Before the check starts: drop from the file what was found on other vector index settings, and mark the file with the present ones, so that what the
+    supervisor adds for a query it had to end belongs to them too."""
+    forms = read_json(path) if os.path.exists(path) else {}
+    if forms.get("_index_settings") != FORMS_SETTINGS:
+        forms = without_operations(forms)
+        core.write_json_atomic(path, {**forms, "_index_settings": FORMS_SETTINGS})
+
+
+FORMS_SETTINGS = {"tag": index_settings.TAG}  # the entry `_index_settings` of a forms file
+
+
+def check_store(store):
+    """A store's vector index belongs to the settings it was built under (#1315): one built under others, or with no load record to say under which, is never read."""
+    path = os.path.join(store, "load.json")
+    if not os.path.exists(path) or read_json(path).get("index_settings") != index_settings.TAG:
+        raise SystemExit(f"{store}: built under other vector index settings than {index_settings.TAG}, load it again")
+
+
+def drop_old_forms(a):
+    """Before a check: `stamp_forms`, after the store and the tuning split were looked at, so that a check that is refused leaves the file as it is."""
+    check_store(p(a.work, "store", a.backend))
+    fpath, ppath = p(a.work, f"forms_{a.backend}.json"), p(a.work, "params.json")
+    read_forms(fpath, read_json(ppath).get("split_sha256") if os.path.exists(ppath) else None)
+    stamp_forms(fpath)
 
 
 def open_or_close(eng, *args):
@@ -225,6 +261,7 @@ def _load_body(a):
     core.track_resources(eng)
     store = p(a.work, "store", a.backend)
     info = eng.load(a.data_root, store)
+    info["index_settings"] = index_settings.TAG
     core.memory_peak.stage("check")  # what follows is the harness's own work
     man = read_json(p(a.data_root, "inputs.json"))
     want = {m: t["rows"] for m, t in man["tables"].items()}
@@ -357,6 +394,7 @@ def cmd_qualify(a):
     if core.load_over_cap_for_qualify(a.work, name):
         print(name, "load over cap: no queries to check")
         return 0
+    drop_old_forms(a)
     return core.qualify_supervised(
         a.work,
         name,
@@ -373,12 +411,14 @@ def _qualify_body(a):
     fpath = p(a.work, f"forms_{a.backend}.json")
     split = params.get("split_sha256")
     forms = read_forms(fpath, split)
-    if split and not forms:
+    forms["_index_settings"] = FORMS_SETTINGS
+    if split and "_split_sha256" not in forms:
         # The watchdog can save an outcome before the first form check returns.
         forms["_split_sha256"] = {"sha256": split}
         core.write_json_atomic(fpath, forms)
     grader = cc.Grader(a.data_root, params, golden)
     store = p(a.work, "store", a.backend)
+    check_store(store)
     eng = make_engine(a.backend, a)
     runs = runs_of(a)
     shutil.rmtree(runs, ignore_errors=True)  # what an ended process of this check left
@@ -521,6 +561,7 @@ def cmd_run_one(a):
         if hard:
             os._exit(0)
 
+    check_store(p(a.work, "store", cell["backend"]))
     cc.execute(
         cell,
         eng,

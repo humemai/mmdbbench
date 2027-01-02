@@ -279,3 +279,54 @@ def test_the_checks_of_a_whole_table_go_by_pages(in_container, tmp_path):
         assert paged == eng.state_digests() and paged["n"]["rows"] == 6
     finally:
         eng.close()
+
+
+def test_the_vector_arm_answers_as_the_embedded_arm_does(in_container, tmp_path, monkeypatch):
+    np = pytest.importorskip("numpy")
+    from vector_lane import cell, changes, engines, index_readback, scoped
+
+    assert engines.HumemDBServer.container_image == humemdb_server.IMAGE
+    monkeypatch.setattr(cell_budget, "scoped_pair", lambda pid: {"server": {"pid": pid}})
+    rng = np.random.default_rng(1)
+    base, queries = rng.random((600, 8), np.float32), rng.random((5, 8), np.float32)
+
+    def run(arm, scope):
+        monkeypatch.setenv("VECLANE_SERVER_DIR", str(tmp_path / f"server-{scope}"))
+        metric = (
+            "cosine" if scope else "l2"
+        )  # the search within a scope ranks by cosine, and only such an index answers it
+        eng = scoped.engine_class(arm, scope)(engines.Config(8, metric, 2, workdir=str(tmp_path / f"{arm}-{scope}")))
+        eng.open()
+        try:
+            eng.load(base)
+            eng.build_index()
+            if eng.in_test_container:
+                eng.restart_cold()
+            row = {}
+            cell.note_server(row, eng)
+            first = dict(row)
+            cell.set_breadth(row, eng, 40)
+            if eng.in_test_container:  # the search list started another server, and the row names that one
+                assert row["scoped_server"] == {"pid": eng.server.server.pid} != first["scoped_server"]
+            if scope:
+                eng.cond = int(eng.values(len(base))[0])
+            found = [eng.search(q, 10) for q in queries]
+            if scope:
+                plan = eng.cx.execute(
+                    "EXPLAIN QUERY PLAN SELECT id FROM vec WHERE tenant = ? ORDER BY vector_distance(embedding, ?, 'cosine') LIMIT 10",
+                    (eng.cond, queries[0].tobytes()),
+                ).fetchall()
+                assert any("humemdb_vector_search" in step[3] for step in plan), plan  # the vector index answers
+            after = None
+            if not scope:  # the writes between searches are of the unfiltered cell
+                writer = changes.FORMS[arm](eng)
+                writer.prepare()
+                writer.add(len(base), queries[0])
+                after = eng.search(queries[0], 10)
+                assert len(base) in after and eng.row_count() == len(base) + 1
+            return found, after, index_readback.read(eng), eng.extra["humemdb_index_settings"]
+        finally:
+            eng.close()
+
+    for scope in (None, "tenant"):
+        assert run("humemdb_server", scope) == run("humemdb", scope)

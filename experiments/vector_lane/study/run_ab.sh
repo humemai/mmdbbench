@@ -50,7 +50,7 @@ case "$OUT" in
     vl build --schedule "$HERE/schedule.json" --store-root "$VECLANE_STORES" --data-root "$DATA" --workdir "$WORK" --arcadedb "$AVER" ;;
   smoke)
     . "$HERE/../../humemdb.env"
-    for arm in arcadedb_native arcadedb_jvm arcadedb_server arcadedb_server_native sqlite_vec1 humemdb surrealdb surrealdb_server pgvector qdrant arangodb; do
+    for arm in arcadedb_native arcadedb_jvm arcadedb_server arcadedb_server_native sqlite_vec1 humemdb humemdb_server surrealdb surrealdb_server pgvector qdrant arangodb; do
       case "$arm" in
         arcadedb_native) deps=(--with numpy==2.6.0 --with "arcadedb==$AVER") ;;
         arcadedb_jvm) deps=(--with numpy==2.6.0 --with "arcadedb-jvm==$AVER") ;;
@@ -58,6 +58,7 @@ case "$OUT" in
         arcadedb_server) deps=(--managed-python --with numpy==2.6.0) ;;
         arcadedb_server_native) deps=(--managed-python --with numpy==2.6.0) ;;
         humemdb) deps=(--with numpy==2.6.0 --with "humemdb==$HUMEMDB_VERSION") ;;
+        humemdb_server) deps=(--managed-python --with numpy==2.6.0 --with "humemdb==$HUMEMDB_VERSION") ;;
         surrealdb) deps=(--with numpy==2.6.0 --with 'surrealdb[embedded]==3.0.0') ;;
         surrealdb_server) deps=(--managed-python --with numpy==2.6.0 --with 'surrealdb[embedded]==3.0.0') ;;
         pgvector) deps=(--managed-python --with numpy==2.6.0 --with 'psycopg[binary]==3.3.11' --with pgvector==0.5.1) ;;

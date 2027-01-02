@@ -58,11 +58,23 @@ def write_fields(lane, engine, klass):
     return {**bc.row_fields("sqlite", klass, back), "durability_flag": None}
 
 
-def kit_verdict(lane, special=None):
+def view_fields(cell):
+    """What the row of an ArcadeDB `on` arm holds about its Graph Analytical View: the graph, LSQB, and SNB BI reads (not SNB Interactive, not writes)."""
+    b, scale = cell["backend"], cell["scale"]
+    has = (
+        cell["lane"].startswith("graph")
+        and b.startswith("arcadedb")
+        and not b.endswith("_nogav")
+        and not scale.startswith("snbiv1_")
+    )
+    return {"gav_build_s": 4.0, "gav_memory_bytes": 2 * 1048576} if has else {}
+
+
+def kit_verdict(lane, special=None, *, sealed=False):
     """The real verdict of every registered cell of a kit, three runs each. `special`: {cell id: outcome, or None for no row at all}."""
     special = special or {}
     rows, t = [], 0.0
-    for cid, c in rp.registered_cells(lane).items():
+    for cid, c in rp.registered_cells(lane, sealed=sealed).items():  # `sealed`: the cells of run 26.12.1
         outcome = special.get(cid, "answered")
         if outcome is None:
             continue
@@ -92,6 +104,7 @@ def kit_verdict(lane, special=None):
                     engine_version="1.2.3",
                     mem_owned_mib=100.0,
                     cpu_window_s=2.0,
+                    **view_fields(c),
                     **scores,
                 )
             )
@@ -149,7 +162,9 @@ def work_root(tmp_path, special=None, vector=None, *, legacy=False):
     root = tmp_path / "work"
     for lane, (folder, _, _) in rp.KITS.items():
         (root / folder / "work").mkdir(parents=True)
-        (root / folder / "work" / "verdicts.json").write_text(json.dumps(kit_verdict(lane, (special or {}).get(lane))))
+        (root / folder / "work" / "verdicts.json").write_text(
+            json.dumps(kit_verdict(lane, (special or {}).get(lane), sealed=legacy))
+        )
     check = text_search_cli.sample_check(
         {"ndcg_cut_10": 0.25, "recall_100": 0.5}, {"ndcg_cut_10": 0.21, "recall_100": 0.41}, SAMPLE_IDS, ["q1"] * 3452
     )
@@ -710,8 +725,19 @@ def test_the_cells_are_the_ones_the_kit_runs():
     }
     assert set(of_kit) == set(rp.KITS)
     for kit, prefix in of_kit.items():
-        ran = {c["backend"] for c in rp.registered_cells(kit).values()}
+        ran = {c["backend"] for c in rp.registered_cells(kit, sealed=True).values()}
         assert ran == set(listed[f"{prefix}_BACKENDS"].split(",")), kit
+        # the next run also expects the engines that joined the roster after the sealed kit
+        later = {c["backend"] for c in rp.registered_cells(kit).values()} - ran
+        expected = {"humemdb_server"} if "humemdb" in ran else set()
+        if kit in ("graph", "graph_lsqb", "graph_snb_bi"):  # every ArcadeDB build also without its view (#1346)
+            expected |= {
+                f"arcadedb_{v}_nogav" for v in ("embedded", "embedded_native", "server", "server_native")
+            } - ran
+        assert later == expected, kit
+    for legacy in (True, False):
+        arms = {c.split("/")[0] for c in rp.registered_vector_cells(legacy=legacy)}
+        assert ("humemdb_server" in arms) is not legacy
     assert f"TPCC_WAREHOUSES={rp.TPCC_WAREHOUSES}\n" in text
 
 
@@ -892,13 +918,14 @@ def test_a_failed_tpcc_load_is_not_a_failed_tpch_load():
 def test_order_ranking_groups_and_the_arcadedb_table(built):
     _, payload = built
     table, rows = cells_of(payload, "table-olap-q02")
-    assert list(rows)[:8] == [
+    assert list(rows)[:9] == [
         "ArcadeDB embedded native",
         "ArcadeDB server JVM",
         "ArangoDB server",
         "SurrealDB embedded",
         "SurrealDB server",
         "HumemDB embedded",
+        "HumemDB server",
         "PostgreSQL",
         "SQLite",
     ]
@@ -1239,3 +1266,34 @@ def test_a_censored_row_and_the_all_versions_table_keep_the_client_model(outcome
         if t["id"].endswith(("-point_read-2clients", "-arcadedb"))
     }
     assert seen and all(seen.values()), {k: len(v) for k, v in seen.items()}
+
+
+def test_the_size_tables_of_the_graph_reads_show_what_the_view_costs(built):
+    """#1346: the build time and memory of ArcadeDB's view beside load and memory, `no view` for the arm without it and for the other databases."""
+    _, payload = built
+    columns = set(rp.VIEW_COLUMNS)
+    sizes = {t["id"]: t for t in payload["tables"] if t["id"].endswith("-size")}
+    with_view = {i for i, t in sizes.items() if columns <= {c for e in t["entries"] for c in e["metrics"]}}
+    assert with_view and all(i.startswith("graph-") and "interactive" not in i for i in with_view)
+    assert {i for i in sizes if "lsqb" in i or "snb-bi" in i} <= with_view
+    for table_id in with_view:
+        for e in sizes[table_id]["entries"]:
+            build, memory = (e["metrics"][c] for c in rp.VIEW_COLUMNS)
+            if e["backend_key"].startswith("arcadedb") and not e["backend_key"].endswith("_nogav"):
+                assert (build["median"], memory["median"]) == (4.0, 2.0), (table_id, e["backend"])
+            else:
+                assert build == memory == {"text": "no view"}, (table_id, e["backend"])
+    four = next(t for i, t in sizes.items() if i in with_view and "arcadedb" in i)
+    assert len(four["entries"]) == 8  # four builds, with and without the view
+
+
+def test_the_view_arms_are_in_the_graph_lsqb_and_bi_reads_only():
+    off = {f"arcadedb_{v}_nogav" for v in ("embedded", "embedded_native", "server", "server_native")}
+    for kit in ("graph", "graph_lsqb", "graph_snb_bi"):
+        cells = rp.registered_cells(kit).values()
+        assert off <= {c["backend"] for c in cells}, kit
+        assert not any(
+            c["backend"] in off and c["workload"].split(".")[0] in rp.graph_cells.writes.IDS for c in cells
+        ), kit
+    assert not off & {c["backend"] for c in rp.registered_cells("graph_snb").values()}
+    assert not any(c["backend"].endswith("_nogav") for c in rp.registered_cells("graph_snb_bi", sealed=True).values())

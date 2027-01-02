@@ -23,12 +23,13 @@ Configurations (design 3.7)
   vendor   `fulltext.analyzer` `standard` on `title` and `text` (one two-column FTS5 table, equal column weights): `porter unicode61`, so Porter stemming, no stop words.
   The CJK trigram analyzer (`cjk`) is not used: the lane's data is English.
 
-Vector side of T08: a column `embedding` (a BLOB of packed 32-bit floats), `CREATE VECTOR INDEX` (cosine), searched with `db.index.vector.queryNodes`.
+Vector side of T08: a column `embedding` (a BLOB of packed 32-bit floats), `CREATE VECTOR INDEX` (cosine; 32-bit vectors, `max_degree` 32, `build_list_size` 100, #1315), searched with `db.index.vector.queryNodes` at the `search_list_size` the load chose.
 Durability (design 3.0): `durability="relaxed"` is `bounded` and `"strict"` is `strict` (the library default); `PRAGMA journal_mode` and `PRAGMA synchronous` are read back (WAL, NORMAL or FULL). HumemDB has
   no row in design 6.6 yet, so the row says `not verified` for its loss window and nothing is borrowed from SQLite; the check cell runs.
 """
 
 import importlib.util
+import json
 import os
 import struct
 import time
@@ -40,6 +41,7 @@ import table_engines as tl  # noqa: E402
 import humemdb_server  # noqa: E402
 import humemdb_pin  # noqa: E402  (table_engines puts experiments/ on sys.path)
 import time_limits  # noqa: E402
+from vector_lane.index_settings import HUMEMDB_OPTIONS, HumemDBSearchList, humemdb_index_settings  # noqa: E402
 
 bc = te.bc
 BULK_BATCH = te.BULK_BATCH
@@ -51,7 +53,7 @@ IDS = "fts_ids"  # the aligned configuration's id index (document id to FTS5 row
 PINNED = humemdb_pin.VERSION  # one version for every lane, humemdb_pin.py
 
 
-class TextHumemDB(te.TextMixin, tl.Engine):
+class TextHumemDB(HumemDBSearchList, te.TextMixin, tl.Engine):
     name = "humemdb"
     klass = "in-process"
     OWN_JOB = True
@@ -74,7 +76,6 @@ class TextHumemDB(te.TextMixin, tl.Engine):
     }
 
     VECTOR_TARGET = 0.95  # its vector index is approximate (DiskANN)
-    VECTOR_SEARCH = "approximate, no search effort to set"
 
     def __init__(self, cpus="0-5", mem_gb=6, durability=bc.DEFAULT_CLASS, config="aligned", dataset="nq"):
         super().__init__(cpus, mem_gb, durability)
@@ -103,7 +104,9 @@ class TextHumemDB(te.TextMixin, tl.Engine):
         import humemdb
 
         self.humemdb = humemdb
-        self.cx = time_limits.humemdb_lock_wait(humemdb.connect(path, durability=DURABILITY[self.durability]))
+        self.cx = time_limits.humemdb_lock_wait(
+            humemdb.connect(path, durability=DURABILITY[self.durability], search_list_size=self.search_list_size)
+        )
 
     def open(self, store, run_dir, writable):
         os.makedirs(run_dir, exist_ok=True)
@@ -352,19 +355,27 @@ class TextHumemDB(te.TextMixin, tl.Engine):
             )
         memory_peak.stage("index")
         self.cx.cypher(
-            f"CREATE VECTOR INDEX {VEC} IF NOT EXISTS FOR (d:docs) ON d.embedding OPTIONS {{indexConfig: {{`vector.dimensions`: {dim}, `vector.similarity_function`: 'cosine', `vector.quantization.bits`: 8}}}}"
+            f"CREATE VECTOR INDEX {VEC} IF NOT EXISTS FOR (d:docs) ON d.embedding OPTIONS {{indexConfig: {{`vector.dimensions`: {dim}, `vector.similarity_function`: 'cosine', {HUMEMDB_OPTIONS}}}}}"
         )
+        self.vector_index = humemdb_index_settings(self.cx, VEC)
         self._vec_dim = dim
 
-    def calibrate_vectors(self):
-        """The index takes no search effort, so there is one point: its recall on the calibration queries is measured and written to the store as it is, and nothing is chosen."""
-        qs = self.calibration_queries()
-        k = min(self.VECTOR_K, len(self.vec_ids))
-        hit = sum(len(set(self.vector_top(q, k)) & set(w)) for q, w in zip(qs, self.exact_top(qs, k)))
-        self.vector_recall_depth, self.vector_recall = self.VECTOR_K, hit / (k * len(qs))
-        self.vector_outcome = "reached" if self.vector_recall >= self.VECTOR_TARGET else "not reached"
+    def preset_vector_effort(self, store):
+        """The search list that `adopt_vectors` would set, read from the store before the open, so that a server is not restarted inside the cell."""
+        path = os.path.join(store, data.VECTORS_VERSION_FILE)
+        if os.path.exists(path):
+            with open(path) as fh:
+                breadth = json.load(fh).get("breadth")
+            if breadth:
+                self.search_list_size = max(self.VECTOR_K, 10 * int(breadth))
+
+    def reopen_vectors(self):
+        """The search effort the load chose is a setting of the handle: set before the first query, so that no timed one opens the handle."""
+        if self.breadth:
+            self.set_search_list(self.ef_of(self.VECTOR_K, None))
 
     def vector_top(self, qvec, k):
+        self.reopen_vectors()
         rows = self._run(
             f"CALL db.index.vector.queryNodes('{VEC}', $k, $v) YIELD node, score RETURN node.id AS id ORDER BY score DESC, id",
             {"k": int(k), "v": [float(x) for x in qvec]},

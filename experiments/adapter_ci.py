@@ -201,6 +201,7 @@ VECTOR_JOBS = {
     "arcadedb_server_native": ["arcadedb_server_native"],
     "reference": ["sqlite_vec1"],  # the job keeps its name; SQLite with vec1 is the only reference arm left in it
     "humemdb": ["humemdb"],
+    "humemdb_server": ["humemdb_server"],
     "surrealdb": ["surrealdb"],
     "surrealdb_server": ["surrealdb_server"],
     "pgvector": ["pgvector"],
@@ -225,7 +226,11 @@ VECTOR_ARMS = {
     "humemdb": {
         "deps": ["numpy==2.6.0", humemdb_pin.REQUIREMENT],
         "image": "",
-    },  # in-process: HumemDB's own `vec1` index through its Cypher procedure
+    },  # in-process: HumemDB's own vector index through its Cypher procedure
+    "humemdb_server": {
+        "deps": ["numpy==2.6.0", humemdb_pin.REQUIREMENT],
+        "image": "python@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016",
+    },  # `humemdb serve` of the same wheel in the Python base image
     "surrealdb": {
         "deps": ["numpy==2.6.0", "surrealdb[embedded]==3.0.0"],
         "image": "",
@@ -589,7 +594,8 @@ def judge_readback(records):
 
 
 def read_forms(study, backend):
-    return read_json_files(study, f"forms_{backend}")
+    forms = read_json_files(study, f"forms_{backend}")
+    return {k: v for k, v in forms.items() if not k.startswith("_")}  # the marks of the file are not operations
 
 
 def read_caps(study, backend):

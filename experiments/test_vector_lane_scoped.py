@@ -22,7 +22,7 @@ def test_the_two_workloads_are_cells_of_their_own_on_the_same_files():
         assert s.scope == scope and (s.base, s.queries, s.engine_metric) == (base.base, base.queries, "cosine")
     assert base.scope == "" and datasets.SPECS["sift1m"].scope == ""
     cells = schedule.small_cells(engines.support_table())
-    assert len(cells) == 11 * 4 and "qdrant/cohere1m-tenant" in cells and "pgvector/cohere1m-filtered" in cells
+    assert len(cells) == 12 * 4 and "qdrant/cohere1m-tenant" in cells and "pgvector/cohere1m-filtered" in cells
 
 
 def test_tenants_are_seeded_unequal_and_cover_every_row():

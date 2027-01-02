@@ -313,8 +313,9 @@ def test_a_command_that_starts_a_database_hands_it_to_a_supervisor(tmp_path, mon
     (tmp_path / "params.json").write_text("{}")
     if module == "graph_cli":
         monkeypatch.setattr(lane, "scale_of", lambda a: "ldbc_small")
-    if module == "text_search_cli":
+    if module in ("text_search_cli", "cross_model_cli"):
         monkeypatch.setattr(lane, "drop_old_forms", lambda a: None)
+    if module == "text_search_cli":
         monkeypatch.setattr(lane, "ds_ctx", lambda *a: {"bindings": {"T02": [{"qid": "1", "k": 10}]}})
     cell = {"backend": "sqlite", "scale": "small", "workload": "growth", "durability_class": "bounded"}
     a = argparse.Namespace(

@@ -5,7 +5,7 @@ Model: a node table `Doc(cid INT64 PRIMARY KEY, title, year, court, cites, views
 one write) and the rel table `CITES(FROM Doc TO Doc)`. (`Case` is a reserved word of the engine's grammar, so the node table is `Doc`.)
 
 Bulk load: `COPY Doc FROM <Arrow table>` and `COPY CITES FROM <Arrow table>` (the engine's documented bulk path, the vector column a fixed-size list), then the index inside the clock:
-`CALL CREATE_VECTOR_INDEX('Doc', 'ix', 'embedding', metric := 'cosine')` (an HNSW, the extension's defaults for `mu`, `ml` and `efc`; `cosine` and the inner product rank unit vectors
+`CALL CREATE_VECTOR_INDEX('Doc', 'ix', 'embedding', metric := 'cosine')` (an HNSW with `mu` 16, `ml` 32 and `efc` 100, #1315; `cosine` and the inner product rank unit vectors
 alike; the extension's `dotproduct` is not an inner-product ranking, see `vector_lane/engines.py`). Searched with `CALL QUERY_VECTOR_INDEX('Doc', 'ix', $q, 10, efs := 40)`, so the vector
 step is approximate and its recall is measured against the exact top-10. The filtered cell (CM02) is the exact form: a `WHERE` on year, then a sort by `array_cosine_similarity`. The hop
 is a rel pattern (`(s)-[:CITES]->(t)`, `[:CITES*1..2]` for CM04); `DISTINCT` removes the duplicates of the variable-length pattern.
@@ -37,6 +37,7 @@ import table_engines as tl  # noqa: E402
 from cross_model_effort import EffortMixin, ef_ladder  # noqa: E402
 from cross_model_engines import READ_KIND, TXN_KIND, CmBase, InjectedFailure  # noqa: E402
 import hostjob  # noqa: E402
+from vector_lane import index_settings  # noqa: E402
 
 EF = 40
 BATCH = 5000
@@ -99,7 +100,7 @@ class CmLadybug(EffortMixin, tl.Engine):
         return [
             "Doc: primary key on cid",
             "CITES: the engine's own adjacency lists (out and in)",
-            "Doc.embedding: CREATE_VECTOR_INDEX 'ix', HNSW, cosine, fp32, the extension's defaults for mu, ml and efc, built after the load; searched with efs 40 until `qualify` chooses the effort (cross_model_effort)",
+            "Doc.embedding: CREATE_VECTOR_INDEX 'ix', HNSW, cosine, fp32, mu 16, ml 32, efc 100, built after the load; searched with efs 40 until `qualify` chooses the effort (cross_model_effort)",
             "no index on year is created: the CM02 filter and the CM04 filter scan",
         ]
 
@@ -181,9 +182,12 @@ class CmLadybug(EffortMixin, tl.Engine):
         t_load = time.time() - t0
         t1 = time.time()
         memory_peak.stage("index")
-        self.cx.execute("CALL CREATE_VECTOR_INDEX('Doc', 'ix', 'embedding', metric := 'cosine')")
+        self.cx.execute(
+            f"CALL CREATE_VECTOR_INDEX('Doc', 'ix', 'embedding', metric := 'cosine', {index_settings.LADYBUG_OPTIONS})"
+        )
         index_s = time.time() - t1
         memory_peak.stage("check")
+        vector_index = index_settings.ladybug_index_settings(self.cx, "Doc", "ix")
         rows = self.counts()
         self.close()
         return {
@@ -193,6 +197,7 @@ class CmLadybug(EffortMixin, tl.Engine):
             "rows": rows,
             "store_apparent_bytes": os.path.getsize(path),
             "indexes": self.index_plan(),
+            "vector_index": vector_index,
             "bulk_path": self.BULK_PATH,
         }
 

@@ -17,7 +17,7 @@ LL_RUN=${LL_RUN:?LL_RUN is the run name, YY.MM}
 CPUS=${HUMEM_HOST_CPUS:-0-11}
 PROFILE=${LL_PROFILE:-small}
 # `arcadedb_embedded_native` is not in the default: its wheel (`arcadedb`) cannot share an environment with `arcadedb-jvm` (the same import name, #794); name it in LL_BACKENDS (and LL_REAL) in a claim without `arcadedb_embedded`: the script then installs the `arcadedb` wheel instead of `arcadedb-jvm`.
-BACKENDS=${LL_BACKENDS:-arcadedb_embedded,arcadedb,arcadedb_server_native,arangodb,surrealdb_embedded,surrealdb_served,humemdb,postgresql,sqlite}
+BACKENDS=${LL_BACKENDS:-arcadedb_embedded,arcadedb,arcadedb_server_native,arangodb,surrealdb_embedded,surrealdb_served,humemdb,humemdb_server,postgresql,sqlite}
 REAL=${LL_REAL:-sqlite}
 # The embedded ArcadeDB wheel of the selection: the two wheels share the import name, so a run installs one. A selection that names both embedded builds is refused (run them as two claims).
 case ",$BACKENDS,$REAL," in

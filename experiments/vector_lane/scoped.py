@@ -24,6 +24,7 @@ import numpy as np
 
 from . import engines as E
 from . import scoring
+from .index_settings import SURREAL_HNSW
 
 SEED = "mmdb-899"
 WORKLOADS = {"tenant": "tenant_top10", "filtered": "filtered_top10"}
@@ -379,7 +380,7 @@ class _Surreal(Scoped):
 
     def load(self, base):
         field, values = self.field, self.values(len(base))
-        ddl = f"DEFINE INDEX ix ON {self.TABLE} FIELDS embedding HNSW DIMENSION {int(self.cfg.dim)} DIST {self.DIST[self.cfg.metric]} TYPE F32 EFC 100 M 16"
+        ddl = f"DEFINE INDEX ix ON {self.TABLE} FIELDS embedding HNSW DIMENSION {int(self.cfg.dim)} DIST {self.DIST[self.cfg.metric]} {SURREAL_HNSW}"
         self.q(ddl)
         self.q(f"DEFINE INDEX ix_scope ON {self.TABLE} FIELDS {field}")
         self.extra["surrealdb_index_ddl"] = ddl
@@ -631,6 +632,7 @@ FORMS = {
     "arcadedb_server_native": _ArcadeServed,
     "sqlite_vec1": _SqliteVec1,
     "humemdb": _HumemDB,
+    "humemdb_server": _HumemDB,
     "surrealdb": _Surreal,
     "surrealdb_server": _Surreal,
     "pgvector": _PgVector,

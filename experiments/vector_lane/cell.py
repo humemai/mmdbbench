@@ -240,7 +240,9 @@ def _measure_scoped(row, engine, spec, ds, cell, calibrate, calibrate_if_missing
     one_point = getattr(engine, "one_point", False)
     choice = engine.breadth_kind is not None or one_point
     if choice:
-        key = f"{cell}{OPPOINT_TAG}@n{scoped.TUNING_QUERIES}"  # a choice belongs to the number of queries it was made on
+        key = (
+            f"{cell}{OPPOINT_TAG}@n{scoped.TUNING_QUERIES}"  # a choice belongs to the number of queries it was made on
+        )
         stored = load_oppoints(oppoints_path).get(key)
         if calibrate or (calibrate_if_missing and not stored):
             qs, cs, answers = subset(cal_idx)

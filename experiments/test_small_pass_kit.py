@@ -1,4 +1,6 @@
-"""The kit of the next small pass (research/studies/small-pass-20261227, humemai/mmdbbench#794, #993) against the roster of small_pass.py."""
+"""The kit of the next small pass (research/studies/small-pass-20270102, humemai/mmdbbench#794, #993, #1065) against the roster of small_pass.py.
+
+The kit of the run before it, small-pass-20261227, is sealed: only its seal is checked here."""
 
 import fnmatch
 import json
@@ -10,7 +12,8 @@ import sys
 import pytest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-KIT = os.path.join(HERE, "..", "research", "studies", "small-pass-20261227")
+KIT = os.path.join(HERE, "..", "research", "studies", "small-pass-20270102")
+SEALED_KIT = os.path.join(HERE, "..", "research", "studies", "small-pass-20261227")
 for p in (HERE, os.path.join(HERE, "text_search_lane"), os.path.join(HERE, "table_lanes")):
     if p not in sys.path:
         sys.path.insert(0, p)
@@ -29,14 +32,6 @@ LANE_VAR = {
 }
 
 
-# The sealed kit keeps its registered engines; the ones that joined the roster later (`small_pass.AFTER_SEAL`) are for the kit of the next study.
-AFTER_SEAL = sp.AFTER_SEAL
-
-
-def sealed_backends(lane):
-    return ",".join(b for b in sp.backends(lane).split(",") if b not in AFTER_SEAL)
-
-
 def config():
     out = {}
     for line in open(os.path.join(KIT, "config.env"), encoding="utf-8"):
@@ -49,7 +44,7 @@ def config():
 def test_every_lane_passes_the_engines_of_the_roster_explicitly():
     c = config()
     for lane, var in LANE_VAR.items():
-        assert c[var] == sealed_backends(lane), (lane, var)
+        assert c[var] == sp.backends(lane), (lane, var)
 
 
 # the roster's lane names as the kit names them in LANES
@@ -150,7 +145,7 @@ def test_the_work_folder_is_a_setting_or_the_first_disk_with_room(tmp_path):
         )
         return out.stdout.strip()
 
-    name = "build-scratch/small-pass-20261227"
+    name = "build-scratch/small-pass-20270102"
     assert pick(999) == f"{a}/{name}"
     assert pick(10) == f"{b}/{name}"
     assert pick(549) == f"{b}/{name}"  # room for the work folder but not for docker's volumes beside it
@@ -161,9 +156,16 @@ def test_the_work_folder_is_a_setting_or_the_first_disk_with_room(tmp_path):
     assert pick(10) == f"{a}/{name}"  # a folder in use stays when its disk fills
 
 
-def test_the_two_snb_suites_run_the_roster_without_the_arm_that_has_no_view():
+def test_snb_interactive_has_no_arm_without_the_view_and_snb_bi_has_all_of_them():
     c = config()
     assert c["SNB_BACKENDS"].split(",") == [b for b in c["GL_BACKENDS"].split(",") if not b.endswith("_nogav")]
+    got = {}
+    for lane in ("graph", "graph_lsqb", "graph_snb", "graph_snb_bi"):
+        script = shell_function("graph_def") + f'\ngraph_def {lane}; echo "$GBACKS"'
+        env = {"PATH": os.environ["PATH"], "GL_BACKENDS": c["GL_BACKENDS"], "SNB_BACKENDS": c["SNB_BACKENDS"]}
+        got[lane] = subprocess.run(["bash", "-c", script], env=env, capture_output=True, text=True, check=True).stdout
+    assert got["graph_snb"].strip() == c["SNB_BACKENDS"]
+    assert {got[x].strip() for x in ("graph", "graph_lsqb", "graph_snb_bi")} == {c["GL_BACKENDS"]}
 
 
 def test_every_claim_is_a_label_of_the_kit_and_comes_after_the_claims_it_needs():
@@ -222,7 +224,7 @@ def test_every_lane_of_the_roster_is_in_the_kit_or_left_out_with_an_open_issue()
 def test_the_cross_model_lane_is_in_the_pass_with_its_roster_engines_and_the_data_label():
     c = config()
     assert "cross_model" in c["LANES"].split() and "cross_model" not in c["FIRST_CAP_LANES"].split()
-    assert c["CM_BACKENDS"] == sealed_backends("cross_model")
+    assert c["CM_BACKENDS"] == sp.backends("cross_model")
     assert "cross_model) CLI=$E/cross_model_lane/cross_model_cli.py" in run_ab_text()
     assert any(r["out"].startswith("cross_model-data") for r in claims())
     assert "is not built" not in open(os.path.join(KIT, "README.txt"), encoding="utf-8").read()
@@ -230,7 +232,7 @@ def test_the_cross_model_lane_is_in_the_pass_with_its_roster_engines_and_the_dat
 
 def test_the_scripts_parse():
     assert subprocess.run(["bash", "-n", os.path.join(KIT, "run_ab.sh")]).returncode == 0
-    for f in ("dry_run.py", "smoke_check.py"):
+    for f in ("dry_run.py", "smoke_check.py", "confirm_capped.py"):
         compile(open(os.path.join(KIT, f), encoding="utf-8").read(), f, "exec")
 
 
@@ -283,11 +285,9 @@ def test_the_nq_folder_gets_the_published_files_and_the_checked_vectors(tmp_path
     assert subprocess.run(["bash", "-c", fn + "\nlink_nq"], env=env, capture_output=True).returncode == 4
 
 
-def test_the_seal_matches_when_there_is_one():
-    p = os.path.join(KIT, "SHA256SUMS")
-    if not os.path.exists(p) or not open(p).read().strip():
-        return
-    assert subprocess.run(["sha256sum", "--quiet", "-c", "SHA256SUMS"], cwd=KIT).returncode == 0
+@pytest.mark.parametrize("kit", [KIT, SEALED_KIT])
+def test_the_seal_matches(kit):
+    assert subprocess.run(["sha256sum", "--quiet", "-c", "SHA256SUMS"], cwd=kit).returncode == 0
 
 
 def test_the_native_arms_are_named_per_lane_and_lifecycle_has_all_four_arcadedb_versions():
@@ -301,53 +301,29 @@ def test_the_native_arms_are_named_per_lane_and_lifecycle_has_all_four_arcadedb_
     assert int(c["SMOKE_TIMEOUT_S"]) > 0
 
 
-def test_dry_run_caps_old_key_value_rows_at_the_timed_limit(tmp_path, capsys, monkeypatch):
+def test_the_dry_run_counts_both_parts_of_the_queue(tmp_path, capsys):
     import importlib.util
-    import json
-    import re
 
     sys.path.insert(0, os.path.join(HERE, "table_lanes"))
-    import table_core
-
-    # the kit runs at its own pinned harness, where a `.1clients` cell belongs to the part `one`
-    monkeypatch.setattr(table_core, "CLIENT_CELL_SUFFIX", re.compile(r"\.(?!1clients)\d+clients$"))
-    sys.path.insert(0, os.path.join(HERE, "key_value_lane"))
-    import key_value_cells
-
-    monkeypatch.setattr(key_value_cells, "TIMED_LIMIT_S", 120.0)  # and its timed runs end after 2 minutes there
     spec = importlib.util.spec_from_file_location("kit_dry_run", os.path.join(KIT, "dry_run.py"))
     dr = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(dr)
-    cell = "sqlite/key_value/ycsb_small/A.1clients@bounded"
-    row = {
-        "backend": "sqlite",
-        "lane": "key_value",
-        "scale": "ycsb_small",
-        "workload": "A.1clients",
-        "durability_class": "bounded",
-        "valid": True,
-    }
-    old = tmp_path / "kv-rows.jsonl"
-    old.write_text(
-        json.dumps(dict(row, wall_s=1000.0, total_s=800.0))
-        + "\n"
-        + json.dumps(dict(row, wall_s=300.0, total_s=60.0))
-        + "\n"
-    )
-    work = tmp_path / "kv"
+    one = "sqlite/document_oltp/openalex_small/D01@-"
+    many = [f"sqlite/document_oltp/openalex_small/D01.{n}clients@-" for n in (1, 2, 4)]
+    work = tmp_path / "document"
     work.mkdir()
-    excluded = [cell.replace("1clients", count) for count in ("4clients", "8clients", "16clients")]
-    needed = dict.fromkeys([cell, *excluded], 3)
+    needed = dict.fromkeys([one, *many], 3)
     (work / "schedule.json").write_text(json.dumps({"peaks_mb": dict.fromkeys(needed, 2048), "needed": needed}))
     out = tmp_path / "cells.tsv"
-    assert dr.main([HERE, str(out), f"kv={work}", "--old", f"kv={old}"]) == 0
-    report = capsys.readouterr().out
-    assert "0.3 at the scheduled counts" in report and "if every cell needed 5" not in report
-    assert len(out.read_text().splitlines()) == 2
-    assert out.read_text().splitlines()[1].split("\t")[1] == cell
-    line = out.read_text().splitlines()[1].split("\t")
-    # the first row: 1000 - (800 - 120) = 320 s; the second is under the limit and stays 300 s; the median is 310 s
-    assert float(line[5]) == 310.0 and line[6] == "cell"
+    assert (
+        dr.main([HERE, str(out), f"document={work}"]) == 0
+    )  # no old rows: the tests without a client count have no hours
+    lines = [x.split("\t") for x in out.read_text().splitlines()[1:]]
+    assert {x[1]: (x[8], x[5], x[6]) for x in lines} == {
+        one: ("one", "", "all"),
+        **{c: ("clients", "70.0", "floor") for c in many},
+    }
+    assert "part `clients`: 3 cells, 0.2 run-hours" in capsys.readouterr().out
 
 
 def test_the_kit_pins_equal_the_pins_of_the_lanes():
@@ -489,8 +465,8 @@ def test_dry_run_needs_the_new_vector_schedule(tmp_path):
 def test_fixed_sample_guard_rejects_stale_queues_before_balance_and_timing(tmp_path):
     run = run_ab_text()
     fn = re.search(r"^fixed_three\(\) \{.*?^\}\n", run, re.S | re.M).group(0)
-    for label, action in (("mixed-balance", "balance"), ("mixed-par", "parallel")):
-        arm = run.split("\n        " + label + ")", 1)[1].split(";;", 1)[0]
+    for label, action in (("mixed-balance", "balance"), ("mixed-par | mixed-par-clients", "parallel")):
+        arm = run.split("\n        " + label + ")", 1)[1].split("\n        esac", 1)[0]
         assert arm.index("fixed_three ") < arm.index('"${MX[@]}" ' + action)
     assert "$VEC_DIR/schedule.json" not in run and 'plan --needed 3 --out "$VEC_DIR/schedule-three.json"' in run
     assert "extra=(--needed 3 " in run
@@ -510,16 +486,15 @@ def test_fixed_sample_guard_rejects_stale_queues_before_balance_and_timing(tmp_p
 
 
 def test_the_timed_pass_runs_only_queues_that_mixed_balance_passed():
-    with open(os.path.join(KIT, "run_ab.sh"), encoding="utf-8") as fh:
-        run = fh.read()
-    assert "mixed-par-clients" not in run
-    assert [r["out"] for r in claims() if r["timed"] == "yes"] == ["mixed-par"]
-    assert run.split("\n        mixed-par)\n", 1)[1].lstrip().startswith("balance_passed || return 4")
-    case = run.split("\n        mixed-balance) ", 1)[1].split("\n        mixed-par)", 1)[0]
-    assert case.index('rm -f "$Q/balance.passed"') < case.index(" balance ") < case.index('> "$Q/balance.passed"')
+    run = run_ab_text()
+    assert [r["out"] for r in claims() if r["timed"] == "yes"] == ["mixed-par", "mixed-par-clients"]
+    par = run.split("\n        mixed-par | mixed-par-clients)\n", 1)[1].split("\n        esac", 1)[0]
+    assert par.index("balance_passed || return 4") < par.index('"${MX[@]}" parallel')
+    case = run.split("\n        mixed-balance)\n", 1)[1].split("\n        mixed-par | ", 1)[0]
+    assert case.index('rm -f "$Q/balance.passed"') < case.index(" balance ") < case.index('mv "$Q/balance.passed.new"')
     for action in ("calibrate", "plan", "balance", "parallel"):
-        calls = [s for s in run.splitlines() if f'"${{MX[@]}}" {action} ' in s]
-        assert calls and all("--part one" in s for s in calls), action
+        calls = [x for x in run.splitlines() if f'"${{MX[@]}}" {action} ' in x]
+        assert calls and all('--part "$p"' in x for x in calls), action
 
 
 def test_every_untimed_step_has_the_memory_of_a_timed_cell():
@@ -572,3 +547,78 @@ def test_a_done_marker_counts_only_for_the_harness_and_its_load_commits(tmp_path
         assert subprocess.run(["bash", "-c", fn + f"kept {marker}"], env=env).returncode == (
             code or int(text in ("earlier\n", "recheck\n"))
         )
+
+
+def test_the_native_arms_of_the_graph_lanes_start_in_the_native_environment():
+    """#1346: the native embedded build has an arm without the view too, and both are on the `arcadedb` wheel."""
+    c = config()
+    want = [b for b in c["GL_BACKENDS"].split(",") if b.startswith("arcadedb_embedded_native")]
+    assert len(want) == 2 and set(want) <= set(c["NATIVE_EMBEDDED_BACKENDS"].split(","))
+    fns = "\n".join(line for line in run_ab_text().splitlines() if line.startswith(("native_names()", "non_native()")))
+    for lane in ("graph", "graph_lsqb", "graph_snb_bi"):
+        script = fns + f"\nnon_native {c['GL_BACKENDS']} {lane}"
+        left = subprocess.run(["bash", "-c", script], capture_output=True, text=True, check=True).stdout.strip()
+        assert sorted(left.split(",") + want) == sorted(c["GL_BACKENDS"].split(",")), lane
+    assert '[[ "$b" == arcadedb_embedded_native* ]]' in shell_function("untimed")
+
+
+def test_the_pass_runs_the_tests_with_and_without_a_client_count():
+    """#1065: two queues, `one` first (a vector test with a client count takes the search setting of its test without one)."""
+    text = run_ab_text()
+    assert '\nPARTS="one clients"\n' in text
+    assert "--part one" not in shell_function("run")  # every part comes from PARTS or from the label
+    labels = [r["out"] for r in claims()]
+    assert labels.index("mixed-par") < labels.index("mixed-par-clients")
+    assert claims()[labels.index("mixed-par-clients")]["after"] == "mixed-par"
+
+
+def test_one_engine_that_fails_does_not_keep_the_others_from_loading(tmp_path):
+    script = (
+        'once() { shift 2; "$@"; }\nload_and_check() { echo "load $2"; [ "$2" != b ]; }\n'
+        + shell_function("data_engines")
+        + "\ndata_engines document a b c"
+    )
+    p = subprocess.run(
+        ["bash", "-c", script], env={"PATH": os.environ["PATH"], "R": str(tmp_path)}, capture_output=True, text=True
+    )
+    assert p.returncode == 1 and [x for x in p.stdout.splitlines() if x.startswith("load ")] == [
+        "load a",
+        "load b",
+        "load c",
+    ]
+    assert (tmp_path / "failed.tsv").read_text().split("\t")[:2] == ["document", "b"]
+
+
+def test_the_vector_cells_install_the_wheels_of_the_other_cells():
+    """`--arcadedb` of the vector lane is the version of the Python wheels, not of the engine."""
+    assert "--arcadedb ${JVM_WHEEL##*==}" in shell_function("lane_specs")
+    c = config()
+    assert c["JVM_WHEEL"].split("==")[1] == c["NATIVE_WHEEL"].split("==")[1]
+
+
+def test_the_smoke_runs_a_tpcc_cell_that_exists():
+    """`--only` of table_cli matches a workload name exactly: a name without the client count selects no cell and the smoke scores nothing."""
+    sys.path.insert(0, os.path.join(HERE, "table_lanes"))
+    import table_tpcc
+
+    assert f"--only {table_tpcc.workload_of(1)} " in shell_function("smoke")
+
+
+def test_the_smoke_gives_the_client_cells_a_short_window():
+    """With the registered 60 s window, the smoke of a lane with hundreds of client cells runs past its time limit (document: 504 cells)."""
+    assert 'local -x MMDB_CLIENTS_RUN_S="${MMDB_CLIENTS_RUN_S:-1}"' in shell_function("smoke")
+
+
+def test_the_persistent_environments_are_python_3_12_where_the_host_has_a_newer_one(tmp_path):
+    """`uv init --bare` writes no .python-version, so `uv add` took the newest interpreter (3.15 on the laptop). A real `make_env`, with one small package."""
+    script = shell_function("make_env") + '\nWORK_ROOT="$1"; make_env probe iniconfig==2.1.0'
+    env = {**os.environ, "UV_PYTHON_PREFERENCE": "only-managed"}
+    env.pop("UV_PYTHON", None)
+    python = subprocess.run(
+        ["bash", "-c", script, "sh", str(tmp_path)], env=env, capture_output=True, text=True, check=True
+    ).stdout.strip()
+    got = subprocess.run(
+        [python, "-I", "-c", "import sys; print(sys.version_info[:2])"], capture_output=True, text=True, check=True
+    ).stdout.strip()
+    assert got == "(3, 12)"
+    assert (tmp_path / "env-probe" / ".python-version").read_text().strip() == "3.12"

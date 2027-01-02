@@ -612,7 +612,7 @@ Every query and base vector file was read completely. A row is non-finite when i
 
 ## The next small pass
 
-The [fresh plan](multi-client.md) covers one, two, and four clients. The instructions below describe the registered one-client kit. Running it alone cannot reproduce a concurrent test.
+The [fresh plan](multi-client.md) covers one, two, and four clients. The [kit of the next small run](../research/studies/small-pass-20270102/README.txt) runs the tests without a client count and then those with 1, 2, and 4 clients, and its README has its rules, steps, and inputs. The instructions below describe the registered one-client kit. Running it alone cannot reproduce a concurrent test.
 
 For the [26.12.1 answer checksums](../research/studies/small-pass-20261227/ANSWERS.sha256), hash the uncompressed contents of `golden.json.gz`. The time series `params.json` includes a manifest hash that can change with a local path even when answers match.
 

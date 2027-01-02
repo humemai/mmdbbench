@@ -667,6 +667,9 @@ smoke() {
     local S="$WORK_ROOT/smoke" l b nn nat py bl specs=() E; E="$(EXP)"
     [ -n "${SMOKE_ONLY:-}" ] || rm -rf "$S"; mkdir -p "$S" # SMOKE_ONLY="text graph table": rerun only those lanes and keep the others' rows (a resume after a failed lane)
     want() { [ -z "${SMOKE_ONLY:-}" ] || case " $SMOKE_ONLY " in *" $1 "*) return 0 ;; *) return 1 ;; esac; }
+    # a smoke checks that every cell works, so a cell with a client count gets a short window, as in the adapter CI job: with the registered 60 s, the lanes whose
+    # `smoke` sets none of its own (document, text) would run past SMOKE_TIMEOUT_S
+    local -x MMDB_CLIENTS_RUN_S="${MMDB_CLIENTS_RUN_S:-1}"
     local c0=(--cpus "${SMOKE_CPUS:-0-1}" --mem-gb 2) c
     for l in document kv ts text graph graph_lsqb graph_snb graph_snb_bi cross_model; do
         c=("${c0[@]}"); [ "$l" = text ] || c+=(--profile micro) # the text lane's `smoke` has no --profile

@@ -602,3 +602,8 @@ def test_the_smoke_runs_a_tpcc_cell_that_exists():
     import table_tpcc
 
     assert f"--only {table_tpcc.workload_of(1)} " in shell_function("smoke")
+
+
+def test_the_smoke_gives_the_client_cells_a_short_window():
+    """With the registered 60 s window, the smoke of a lane with hundreds of client cells runs past its time limit (document: 504 cells)."""
+    assert 'local -x MMDB_CLIENTS_RUN_S="${MMDB_CLIENTS_RUN_S:-1}"' in shell_function("smoke")

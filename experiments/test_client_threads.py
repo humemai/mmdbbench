@@ -60,7 +60,12 @@ def test_the_label_names_the_installed_package(monkeypatch, installed):
 
 
 def test_no_engine_writes_a_package_name_into_its_version_by_hand():
-    for name in ("graph_lanes/graph_engine_arcadedb.py", "time_series_lane/time_series_engines.py", "arcadedb_embedded.py", "table_lanes/openalex/oa_engines.py"):
+    for name in (
+        "graph_lanes/graph_engine_arcadedb.py",
+        "time_series_lane/time_series_engines.py",
+        "arcadedb_embedded.py",
+        "table_lanes/openalex/oa_engines.py",
+    ):
         with open(os.path.join(HERE, name)) as fh:
             source = fh.read()
         assert "self.ai.dist_label()" in source and "self.ai.dist_version()}" not in source, name

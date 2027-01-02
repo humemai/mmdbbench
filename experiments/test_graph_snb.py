@@ -87,6 +87,20 @@ def test_the_reference_replays_the_stand_in_and_every_query_answers_rows(root, t
     assert {f["outcome"] for f in forms.values()} <= {"answered", "rewrite"}, forms
 
 
+def test_a_load_drops_the_qualification_of_the_store_it_replaces(root, tmp_path):
+    work = str(tmp_path / "study")
+    args = argparse.Namespace(
+        data_root=root, work=work, cpus="0-1", mem_gb=1, profile="micro", backend="sqlite", cap_s=60
+    )
+    assert graph_cli.cmd_prepare(args) == 0
+    old = [os.path.join(work, f"{name}_sqlite.json") for name in ("forms", "qualify_partial")]
+    for path in old:
+        with open(path, "w") as fh:
+            fh.write("{}")
+    assert graph_cli._load_body(args) == 0
+    assert not any(os.path.exists(path) for path in old)
+
+
 def test_the_engines_with_their_own_language_have_every_query():
     for q in sd.IDS:
         assert snb.own_text("arangodb", q, "aql")[0].startswith("// Written for mmdbbench"), q

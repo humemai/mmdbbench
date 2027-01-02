@@ -19,7 +19,7 @@ import humemdb_pin  # noqa: E402
 import graph_snb_bi as bi  # noqa: E402
 import table_engines  # noqa: E402
 
-VERSIONS = {"humemdb": humemdb_pin.SNB_VERSION, "ladybugdb": "0.24.1"}  # Ladybug pin in build_images.sh
+VERSIONS = {"humemdb": humemdb_pin.VERSION, "ladybugdb": "0.24.1"}  # Ladybug pin in build_images.sh
 PROFILE = "micro"
 
 
@@ -62,7 +62,7 @@ class Session:
         return True
 
     def all_rows(self):
-        # HumemDB maps each file to a table. Ladybug groups relationships by type.
+        # HumemDB has a table for each type and pair of labels. Ladybug groups relationships by type.
         for name in snb.sd.NODES:
             if self.engine.name == "humemdb":
                 rows = self.engine.query(f"SELECT id FROM {name}")
@@ -71,7 +71,7 @@ class Session:
             yield name, sorted(r[0] for r in rows)
         for name, rel, src, dst, _ in snb.sd.EDGES:
             if self.engine.name == "humemdb":
-                rows = self.engine.query(f"SELECT src, dst FROM {name}")
+                rows = self.engine.query(f"SELECT src, dst FROM {snb.HUMEM_TABLE[name]}")
             else:
                 rows = self.engine._rows(f"MATCH (a:{src})-[:{rel}]->(b:{dst}) RETURN a.id,b.id")
             yield name, sorted(tuple(r) for r in rows)

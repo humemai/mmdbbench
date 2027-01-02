@@ -934,8 +934,6 @@ def graph_suite_check(suite, deps, script, backend, work, cpus, mem_gb):
     data, study = os.path.join(work, "data"), os.path.join(work, "study")
     common = ["--data-root", data, "--work", study, "--cpus", cpus, "--mem-gb", str(mem_gb), "--profile", "smoke"]
     name = suite.upper()
-    if suite.startswith("snb"):  # the SNB schema needs a release that has CREATE PROPERTY GRAPH (#1301)
-        deps = [humemdb_pin.SNB_REQUIREMENT if d == humemdb_pin.REQUIREMENT else d for d in deps]
     for st in (
         ["make-synth", "--data-root", data, "--suite", suite],
         ["prepare", *common],

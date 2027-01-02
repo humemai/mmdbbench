@@ -11,12 +11,13 @@
 #   graph-inputs      check the LDBC and LSQB archives against datasets/manifest.json, unpack them, and make and check the four graph data roots
 #   <lane>-prep       table, document, text, cross_model: the lane's inputs, check and prepare, once, before its data labels (table: also DuckDB, the reference of the other
 #                     engines' ratio and average columns, and the TPC-C data)
-#   <lane>-data[-<group>]  load and check the engines of one lane or group; the groups are arcadedb, arcadedb-embedded, arcadedb-server, surrealdb, rest. An engine that has ended is
-#                     not loaded again when the label is queued again; one that fails is listed in results/<label>/failed.tsv, the others are still loaded, and the label fails
+#   loads             every load of every database and dataset, 3 times each, on the booked host through the shared queue (experiments/load_queue.py); whole host, nothing beside it.
+#                     A stopped one goes on where it was. The published load time and load memory are the medians; the store of the last load is what the tests copy
+#   <lane>-data[-<group>]  check the loaded stores of the engines of one lane or group, once each, after `loads`; the groups are arcadedb, arcadedb-embedded, arcadedb-server,
+#                     surrealdb, rest. An engine that has ended is not checked again when the label is queued again (lifecycle has no load: its inputs and check); one that fails is listed in results/<label>/failed.tsv, the others are still loaded, and the label fails
 #   sample-check      after text-data-rest, once, untimed: SQLite scores the T02 sample and every judged question side by side; the results page needs the file (#857)
 #   answers           after every data label: the SHA-256 of every file of expected answers, to commit beside this kit before the first timed run
 #   audit             each database with the mixed pass quota on two and on all performance cores (#975)
-#   confirm-capped    after all loads, before the first timed step: every load and query check that passed its limit is run ONCE more with all fast cores to itself (confirm_capped.py); CONFIRM_LIST_ONLY=1 prints them and stops
 #   vector-prep       the vector lane's data root: check the SIFT and Cohere files, link them, and make the exact cosine answers of the three Cohere tests
 #   vector-plan       the vector lane's schedule-three.json
 #   dry-run           each lane's `plan`, then every cell with its estimated hours and memory (dry_run.py); nothing starts
@@ -41,7 +42,7 @@ case "$WORK_ROOT" in /tmp/* | /dev/shm/*) echo "refused: WORK_ROOT $WORK_ROOT is
 # every row carries the harness commit (#878): the harness folder on a host may be a copy without .git, so the commit is given by env in every phase
 if [ "${PAR_LOCAL:-0}" = 1 ]; then MMDB_HARNESS_COMMIT="$(git -C "$HARNESS" rev-parse HEAD 2> /dev/null || echo local)"; else MMDB_HARNESS_COMMIT="$HARNESS_SHA"; fi
 export MMDB_HARNESS_COMMIT
-R="$HERE/results/$OUT"
+R="${LOAD_RESULTS:-$HERE/results/$OUT}"
 mkdir -p "$R" "$WORK_ROOT"
 free_gb() { df -P --block-size=1G "${1:-$WORK_ROOT}" | awk 'NR==2 {print $4}'; }
 # check_disk <GB the work folder needs> <GB docker's data root needs>: on one filesystem it needs the first figure plus the third argument (default: the second figure)
@@ -267,7 +268,7 @@ native_text_check() {
         lane_cli_native text "$v" "$@" --backend "$b" --dataset "$d" --config "$g" || return 1
     done; done; done
 }
-# --- the untimed steps of one engine, shared by the data labels and confirm-capped ---
+# --- the untimed steps of one engine, shared by the loads and the data labels ---
 # lane_env <lane> <engine>: X is the environment of the lane's run_ab.sh, with this engine as the one that runs
 lane_env() {
     local l="$1" b="$2" d c
@@ -364,6 +365,7 @@ untimed() {
             "${X[@]}" OUT=load bash "$(dirname "$CLI")/run_ab.sh"
         fi ;;
     followup)
+        [ "$l" != kv ] || lane_cli kv "$name" integrity --backend "$name" || return $?
         lane_env "$l" "$name" || return 1
         lane_def "$l" || return 1
         "${X[@]}" OUT=qualify bash "$(dirname "$CLI")/run_ab.sh" ;;
@@ -389,20 +391,15 @@ once() {
     mkdir -p "$d" && printf '%s\n' "$MMDB_HARNESS_COMMIT" > "$d/$n"
 }
 load_and_check() { untimed load "$1" "$2" && untimed followup "$1" "$2"; }
-# data_engines <lane> <engine...>: load and check each; a load over its limit is a record, not a failure. One that fails is listed in failed.tsv and the
-# others still load: the label then fails, and its next start loads only what has not ended
+# data_engines <lane> <engine...>: check the loaded store of each (`loads` made it; a load over its limit left a record, which the check reads). One that fails
+# is listed in failed.tsv and the others are still checked: the label then fails, and its next start checks only what has not ended
 data_engines() {
     local l="$1" b rc bad=0; shift
     rm -f "$R/failed.tsv"
     for b in "$@"; do
-        rc=0; once "$l" "$b" load_and_check "$l" "$b" || rc=$?
-        [ "$rc" = 0 ] || { printf '%s\t%s\tload-or-check\trc=%s\n' "$l" "$b" "$rc" | tee -a "$R/failed.tsv"; bad=1; }
+        rc=0; once "$l" "$b" untimed followup "$l" "$b" || rc=$?
+        [ "$rc" = 0 ] || { printf '%s\t%s\tcheck\trc=%s\n' "$l" "$b" "$rc" | tee -a "$R/failed.tsv"; bad=1; }
         case "$rc" in 129 | 130 | 143) return "$rc" ;; esac # the label itself was stopped
-        if [ "$l" = table ]; then
-            rc=0; once table "$b.tpcc_small" untimed load table "$b.tpcc_small" || rc=$?
-            [ "$rc" = 0 ] || { printf '%s\t%s\ttpcc-load\trc=%s\n' "$l" "$b" "$rc" | tee -a "$R/failed.tsv"; bad=1; }
-            case "$rc" in 129 | 130 | 143) return "$rc" ;; esac
-        fi
     done
     return "$bad"
 }
@@ -413,37 +410,11 @@ host_note() { # $1: start or end
         ps -eo pid,user,pcpu,rss,etimes,comm --sort=-pcpu | head -n 15
     } >> "$R/host.txt"
 }
-confirm_capped() {
-    pinned_harness || return $?
-    need_shape
-    local CF=(uv run --no-project python -I "$HERE/confirm_capped.py") fast act rc words
-    "${CF[@]}" list "$WORK_ROOT" || return 1
-    [ "${CONFIRM_LIST_ONLY:-0}" != 1 ] || return 0
-    fast="$("${CF[@]}" fast-cores)" || return 4
-    export HUMEM_HOST_CPUS="$fast"
-    cpus="$fast"
-    need_scope || return $?
-    [ "$(free_gb)" -ge 30 ] || { echo "disk: $(free_gb) GB free"; return 4; }
-    use_envs || return $?
-    "${CF[@]}" plan "$WORK_ROOT" "$R" || return 1
-    host_note start
-    while true; do
-        act="$("${CF[@]}" next "$R")" || return 1
-        [ -n "$act" ] || break
-        read -ra words <<< "$act"
-        rc=0; untimed "${words[@]}" || rc=$?
-        # only a stop of the label itself (HUP, INT, TERM); a crash of the database (SEGV, ABRT, KILL) is the outcome of the repeat
-        case "$rc" in 129 | 130 | 143) echo "stopped (exit $rc): the next start goes on"; host_note end; return 1 ;; esac
-        "${CF[@]}" "done" "$R" "$rc" || return 1
-    done
-    host_note end
-    "${CF[@]}" report "$R"
-}
 # Compare thread pools on a subset and the full set of fast cores at the measured one-client quota.
 audit_threads() {
     pinned_harness || return $?
     local fast A=(nice uv run --no-project python "$(EXP)/audit_cell_cores.py") O="$R/audit.jsonl"
-    fast="$(uv run --no-project python -I "$HERE/confirm_capped.py" fast-cores)" || return 4
+    fast="$(uv run --no-project python -I "$HERE/fast_cores.py")" || return 4
     local one subset shape
     shape="$(uv run --no-project python -I -c 'import sys
 sys.path.insert(0, sys.argv[1])
@@ -588,9 +559,8 @@ prep_label() {
     table) mkdir -p "$TL_WORK"
         lane_env table "$TL_BACKENDS" && "${X[@]}" OUT=check bash "$(EXP)/table_lanes/run_ab.sh" || return 1
         # DuckDB first: its answers at full precision are the reference of the ratio and average columns of the others (humemai/mmdbbench#880)
-        once table duckdb load_and_check table duckdb || return 1
-        tpcc_inputs || return 1
-        once table duckdb.tpcc_small untimed load table duckdb.tpcc_small || return 1 ;;
+        once table duckdb.reference load_and_check table duckdb || return 1  # `loads` rebuilds this store, and `table-data-rest` checks that one
+        tpcc_inputs || return 1 ;;
     document) mkdir -p "$DL_WORK" "$DL_DATA"
         lane_env document "$(non_native "$DL_BACKENDS" document)" || return 1
         grep -qE "\"works\": $DL_K(,|\$)" "$DL_DATA/inputs.json" 2> /dev/null || "${X[@]}" OUT=inputs bash "$(EXP)/document_lanes/run_ab.sh" || return 1
@@ -608,24 +578,69 @@ prep_label() {
     esac
     mark_prep "$1"
 }
-data_label() { # $1: lane, $2: group (empty: every engine)
-    local l="$1" g="$2" list ph
-    data_start || return $?
-    case "$l" in
-    table) list="$TL_BACKENDS"; prepared table || return $? ;;
-    document) list="$DL_BACKENDS"; prepared document || return $? ;;
-    text) list="$TX_BACKENDS"; prepared text || return $? ;;
-    cross_model) list="$CM_BACKENDS"; prepared cross_model || return $? ;;
-    graph | graph_lsqb | graph_snb | graph_snb_bi) prepared "$l" || return $?; graph_def "$l"; list="$GBACKS" ;;
-    kv) list="$KV_BACKENDS"; mkdir -p "$KV_WORK" "$KV_DATA"
+# lane_inputs kv|ts: the lane's data and their check, which its loads read
+lane_inputs() {
+    local ph X
+    if [ "$1" = kv ]; then
+        mkdir -p "$KV_WORK" "$KV_DATA"
         lane_env kv "$(non_native "$KV_BACKENDS" kv)" || return 1
-        for ph in inputs check; do "${X[@]}" OUT="$ph" bash "$(EXP)/key_value_lane/run_ab.sh" || return 1; done ;;
-    ts) mkdir -p "$TS_WORK" "$TS_DATA"
+        for ph in inputs check; do "${X[@]}" OUT="$ph" bash "$(EXP)/key_value_lane/run_ab.sh" || return 1; done
+    else
+        mkdir -p "$TS_WORK" "$TS_DATA"
         build_tsbs || return 1
         lane_env ts sqlite || return 1
         # from the data folder: the TSBS generator reads any `config.*` of its working folder as its own settings, and this kit's folder has a config.env
         for ph in inputs check; do (cd "$TS_DATA" && "${X[@]}" TSBS_GEN="$TSBS_GEN_BIN" TS_ADOPT="$TS_ADOPT" TS_ADOPT_RECORD="$TS_ADOPT_RECORD" TS_TSBS_COMMIT="$TS_TSBS_COMMIT" OUT="$ph" bash "$(EXP)/time_series_lane/run_ab.sh") || return 1; done
         ls "$TS_DATA"/append/*.lp.gz > /dev/null || return 1 # the `append` cell's readings (#908)
+    fi
+}
+# load_units: `lane<TAB>name<TAB>work folder` of every store the tests copy, one load each. The vector tests load in their own runs, and lifecycle has no load
+load_units() {
+    local l b d c v CLI WORKF ARGS BACKS GDATA GWORK GBACKS
+    for l in $LANES; do
+        case "$l" in vector | lifecycle) continue ;; esac
+        lane_def "$l" || return 1
+        for b in ${BACKS//,/ }; do
+            case "$l" in
+            text) for d in ${TX_DATASETS//,/ }; do for c in ${TX_CONFIGS//,/ }; do
+                    for v in "" $([ "$d" != nq ] || echo .vec); do printf '%s\t%s\t%s\n' "$l" "$b.$c.$d$v" "$WORKF"; done # `.vec`: the hybrid store (T08)
+                done; done ;;
+            table) printf '%s\t%s\t%s\n' "$l" "$b" "$WORKF" "$l" "$b.tpcc_small" "$WORKF" ;;
+            *) printf '%s\t%s\t%s\n' "$l" "$b" "$WORKF" ;;
+            esac
+        done
+    done
+}
+loads() {
+    data_start || return $?
+    need_shape
+    local l
+    for l in table document text cross_model graph graph_lsqb graph_snb graph_snb_bi; do prepared "$l" || return $?; done
+    lane_inputs kv && lane_inputs ts || return 1
+    load_units > "$R/units.tsv" || return 1
+    local peaks=()
+    [ ! -f "$HERE/load_peaks.json" ] || peaks=(--peaks "$HERE/load_peaks.json") # it sizes the first booking of a load, nothing else (README rule 11)
+    mkdir -p "$R/jobs"
+    host_note start
+    local rc=0
+    OUT=load-one LOAD_RESULTS="$R/jobs" "$JVM_PY" -I "$(EXP)/load_queue.py" --units "$R/units.tsv" --budget-gb "$QUEUE_BUDGET_GB" --margin-mb "$QUEUE_MARGIN_MB" \
+        --cap-gb "$MEM_GB_UNTIMED" --out "$R/jobs" ${peaks[@]+"${peaks[@]}"} -- bash "$HERE/run_ab.sh" || rc=$?
+    host_note end
+    return "$rc"
+}
+data_label() { # $1: lane, $2: group (empty: every engine)
+    local l="$1" g="$2" list ph
+    data_start || return $?
+    case "$l" in
+    table) list="$TL_BACKENDS"; prepared table || return $?
+        # `table-prep` checked DuckDB on a store that `loads` has replaced: its answers there are forgotten, so the kept store is checked (the reference files stay)
+        case "$g" in "" | rest) kept "$WORK_ROOT/table/done/duckdb" || rm -f "$TL_WORK/forms_duckdb.json" "$TL_WORK/qualify_partial_duckdb.json" ;; esac ;;
+    document) list="$DL_BACKENDS"; prepared document || return $? ;;
+    text) list="$TX_BACKENDS"; prepared text || return $? ;;
+    cross_model) list="$CM_BACKENDS"; prepared cross_model || return $? ;;
+    graph | graph_lsqb | graph_snb | graph_snb_bi) prepared "$l" || return $?; graph_def "$l"; list="$GBACKS" ;;
+    kv) list="$KV_BACKENDS"; lane_inputs kv || return 1 ;;
+    ts) lane_inputs ts || return 1
         # the two independent engines that must agree come first (#815); SQLite is in the roster too and is named once
         list="$TS_REAL_CHECK"; local b; for b in ${TS_BACKENDS//,/ }; do case ",$list," in *",$b,"*) ;; *) list="$list,$b" ;; esac; done ;;
     lifecycle) mkdir -p "$LL_WORK" "$LL_DATA" # no load: inputs and check only, each wheel in its own claim of the lane's run_ab.sh
@@ -765,7 +780,12 @@ run() {
     table-prep | document-prep | text-prep | cross_model-prep) prep_label "${OUT%-prep}" ;;
     *-data | *-data-*) local g="${OUT#*-data}"; data_label "${OUT%%-data*}" "${g#-}" ;;
     answers) answers ;;
-    confirm-capped) confirm_capped ;;
+    loads) loads ;;
+    load-one) # one load of `loads`, which booked its memory (MMDB_STEP_SCOPE_MB) and its cores (HUMEM_HOST_CPUS)
+        pinned_harness || return $?
+        use_envs || return $?
+        # the key-value wrapper's `load` phase also runs the integrity check, which the data label runs once
+        if [ "$LOAD_LANE" = kv ]; then lane_cli kv "$LOAD_NAME" load --backend "$LOAD_NAME"; else untimed load "$LOAD_LANE" "$LOAD_NAME"; fi ;;
     sample-check)
         data_start || return $?
         prepared text || return $?

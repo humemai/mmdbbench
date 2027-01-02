@@ -561,7 +561,12 @@ class KVRedis(redis_server.RedisServer, tl.Engine):
         )  # named before the server starts: a failed load removes it
         try:
             self._serve(golden)
-            self._fill(self._connect(), spec["recordcount"])
+            loader = self._connect()
+            want = kd.expectation(self.name, self.durability)
+            got = {k: loader.config_get(k)[k] for k in want}  # the load's server, which no later check sees
+            if got != want:
+                raise RuntimeError(f"the Redis load server reads back {got}, asked for {want}")
+            self._fill(loader, spec["recordcount"])
             memory_peak.stage("check")
             dig = self.digest()
         finally:
@@ -573,7 +578,7 @@ class KVRedis(redis_server.RedisServer, tl.Engine):
             "ingest_path": self.INGEST_PATH,
             "load_durability": {
                 "requested": self.durability,
-                "appendonly": "yes with the appendfsync of the class from the start of the server, as at `open`",
+                **got,
             },
             "digest": dig["digest"],
             "digest_rows": dig["rows"],

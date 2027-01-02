@@ -41,6 +41,11 @@ def norm(pairs):
     return {(SAME.get(t.lower(), t.lower()), NAMES.get(c.lower(), c.lower())) for t, c in pairs}
 
 
+def values(pairs):
+    """The indexes on a name or a creation date; keys and traversal indexes are each database's own."""
+    return {(t, c) for t, c in norm(pairs) if c in ("name", "firstname", "creationdate")}
+
+
 def ddl(statements):
     """(table, column) of `... (n:Label) ON (n.prop)`, `ON Label (prop)`, and `Table (column)`."""
     out = []
@@ -61,11 +66,12 @@ def test_interactive_index_sets():
         "mongodb": snb.SnbMongo.NAMED,
     }
     for name, pairs in got.items():
-        assert want <= norm(pairs), (name, want - norm(pairs))
+        assert values(pairs) == want, (name, values(pairs) ^ want)
 
 
 def test_bi_index_sets():
     want = norm(bi.BI_INDEXED)
+    extra = {"humemdb": [("Person", "creationDate")]}  # FAIRNESS.md F16
     got = {
         "sqlite": ddl(bi.SQL_INDEXES),
         "neo4j": ddl(bi.NEO4J_INDEXES),
@@ -77,7 +83,10 @@ def test_bi_index_sets():
         "humemdb": [*bi.BiHumemDB.NAME_INDEXED, *((t, "creationDate") for t in bi.BiHumemDB.DATE_INDEXED)],
     }
     for name, pairs in got.items():
-        assert want <= norm(pairs), (name, want - norm(pairs))
+        assert values(pairs) == want | values(extra.get(name, [])), (name, values(pairs) ^ want)
+        if name in ("surrealdb", "humemdb"):  # a table per node label: a message is in two
+            both = {("post", "creationdate"), ("comment", "creationdate")}
+            assert both <= {(t.lower(), c.lower()) for t, c in pairs}, name
 
 
 def test_kv_sqlite_and_humemdb_load_in_one_transaction():

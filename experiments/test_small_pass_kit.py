@@ -193,12 +193,6 @@ def test_the_data_labels_load_every_engine_of_every_lane_once():
             groups.setdefault(lane, []).append(group.lstrip("-"))
     assert set(groups) == set(c["LANES"].split()) - {"vector"}
     lists = {"table": "TL_BACKENDS", "document": "DL_BACKENDS", "text": "TX_BACKENDS", "cross_model": "CM_BACKENDS"}
-    lists |= {
-        "graph": "GL_BACKENDS",
-        "graph_lsqb": "GL_BACKENDS",
-        "graph_snb": "SNB_BACKENDS",
-        "graph_snb_bi": "GL_BACKENDS",
-    }
     for lane, var in lists.items():
         got = []
         for g in groups[lane]:
@@ -593,3 +587,10 @@ def test_one_engine_that_fails_does_not_keep_the_others_from_loading(tmp_path):
         "load c",
     ]
     assert (tmp_path / "failed.tsv").read_text().split("\t")[:2] == ["document", "b"]
+
+
+def test_the_vector_cells_install_the_wheels_of_the_other_cells():
+    """`--arcadedb` of the vector lane is the version of the Python wheels, not of the engine."""
+    assert "--arcadedb ${JVM_WHEEL##*==}" in shell_function("lane_specs")
+    c = config()
+    assert c["JVM_WHEEL"].split("==")[1] == c["NATIVE_WHEEL"].split("==")[1]

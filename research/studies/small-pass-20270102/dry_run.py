@@ -23,6 +23,8 @@ import sys
 
 CLIENT_FLOOR_S = 70.0  # docs/decisions.md 2026-12-31: at least 10 s of warm-up and 60 s of measurement
 
+VECTOR_CAP_MIB = 24 * 1024  # the vector lane's `--mem-gib`, which the kit leaves at its default
+
 
 def main(argv):
     exp, out = argv[0], argv[1]
@@ -83,9 +85,15 @@ def main(argv):
             rows.append((lane, c, c.split("/", 1)[0], n, mem, w, basis))
     if vector:
         vs = json.load(open(vector))
+        pk = os.path.join(os.path.dirname(vector), "run", "peaks.json")
+        peaks = json.load(open(pk)) if os.path.exists(pk) else {}
         for c in sorted(vs["cells"] + [vs["control"]["copy"]]):
+            orig = c.removesuffix("@aa")
+            mem = min(VECTOR_CAP_MIB, math.ceil(1.2 * peaks[orig])) if orig in peaks else VECTOR_CAP_MIB
+            if orig not in peaks:
+                nopeak.add(("vector", c))
             w, basis = wall_of("vector", c)
-            rows.append(("vector", c, c.split("/", 1)[0], vs["needed"], None, w, basis if basis != "cell" else "lane"))
+            rows.append(("vector", c, c.split("/", 1)[0], vs["needed"], mem, w, basis if basis != "cell" else "lane"))
     with open(out, "w") as fh:
         fh.write("lane\tcell\tengine\truns\tmemory_mib\twall_s\tbasis\thours_at_runs\tpart\n")
         for lane, c, b, n, mem, w, basis in rows:

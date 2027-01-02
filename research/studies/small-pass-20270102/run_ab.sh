@@ -171,7 +171,7 @@ lane_specs() { # LANE_ARGS: --lane <spec> for every lane of the pass
     local l
     for l in $LANES; do
         if [ "$l" = vector ]; then
-            LANE_ARGS+=(--lane "vector=$(EXP)/vector_lane/__main__.py run-plan --schedule $VEC_DIR/schedule-three.json --out-dir $VEC_DIR/run --data-root $VEC_DATA --workdir $VEC_DIR/work --phase queue --run-name $RUN --arcadedb $ARCADEDB_VERSION")
+            LANE_ARGS+=(--lane "vector=$(EXP)/vector_lane/__main__.py run-plan --schedule $VEC_DIR/schedule-three.json --out-dir $VEC_DIR/run --data-root $VEC_DATA --workdir $VEC_DIR/work --phase queue --run-name $RUN --arcadedb ${JVM_WHEEL##*==}")
         else
             lane_def "$l"; LANE_ARGS+=(--lane "$l=$CLI parallel $ARGS")
         fi
@@ -517,11 +517,14 @@ graph_inputs() {
 # the vector lane's data root (VEC_DATA): links to the published files under MMDB_DATA, checked against the pins, and the exact cosine answers of the three Cohere
 # tests (cosine_answers.py scans every row; an answer file of the host under MMDB_DATA/own-answers is linked instead, and every run checks and records its SHA-256)
 vector_data() {
-    local w="$MMDB_DATA/wiki-cohere-768" d
     [ -e "$MMDB_DATA/manifest.json" ] || { echo "no vector data $MMDB_DATA"; return 4; }
+    MMDB_DATA="$(cd "$MMDB_DATA" && pwd)" || return 4 # the links below resolve from their own folders
+    local w="$MMDB_DATA/wiki-cohere-768" d
     printf '%s  %s\n' "$SIFT1M_SHA256" "$MMDB_DATA/sift1m/sift-128-euclidean.hdf5" "$COHERE_BASE_SHA256" "$w/wikipedia_base_prefix1M.bin" \
         "$COHERE_QUERY_SHA256" "$w/wikipedia_query.bin" | sha256sum --quiet -c - || { echo "the SIFT1M or Cohere files are missing or differ from datasets/manifest.json"; return 4; }
-    mkdir -p "$VEC_DATA/own-answers" && cp "$MMDB_DATA/manifest.json" "$VEC_DATA/manifest.json" || return 1
+    mkdir -p "$VEC_DATA/own-answers" || return 1
+    # written once: it holds the pins of the answer files from the first `vector-prep` on
+    [ -e "$VEC_DATA/manifest.json" ] || cp "$MMDB_DATA/manifest.json" "$VEC_DATA/manifest.json" || return 1
     for d in sift1m wiki-cohere-768; do ln -sfn "$MMDB_DATA/$d" "$VEC_DATA/$d" || return 1; done
     for d in cohere1m cohere1m-tenant cohere1m-filtered; do
         [ ! -e "$VEC_DATA/own-answers/$d.npz" ] || continue
@@ -529,7 +532,23 @@ vector_data() {
         echo "exact cosine answers of $d $(date -Is)"
         (cd "$(EXP)" && nice uv run --no-project --with numpy==2.6.0 --with h5py==3.16.0 python -I -c 'import sys; sys.path.insert(0, "."); from vector_lane.cosine_answers import main; main()' --data-root "$VEC_DATA" --dataset "$d") || return 1
     done
-    (cd "$VEC_DATA/own-answers" && sha256sum -- *.npz) | tee "$R/vector-answers.sha256"
+    uv run --no-project python -I -c 'import hashlib, json, os, sys
+root = sys.argv[1]
+path = os.path.join(root, "manifest.json")
+man = json.load(open(path))
+pinned = {e["file"]: e for e in man["entries"]}
+for name in sys.argv[2:]:
+    rel = f"own-answers/{name}.npz"
+    data = open(os.path.join(root, rel), "rb").read()
+    got = {"file": rel, "bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()}
+    if rel in pinned and (pinned[rel]["bytes"], pinned[rel]["sha256"]) != (got["bytes"], got["sha256"]):
+        sys.exit(f"{rel} differs from its pin in {path}")
+    pinned[rel] = got
+    print(got["sha256"], rel)
+man["entries"] = list(pinned.values())
+with open(path + ".new", "w") as fh:
+    json.dump(man, fh, indent=1)
+os.replace(path + ".new", path)' "$VEC_DATA" cohere1m cohere1m-tenant cohere1m-filtered
 }
 # the TPC-C data, made by the pinned generator in the table work folder and compared with the checksums of datasets/manifest.json
 tpcc_inputs() {
@@ -623,10 +642,11 @@ answers() {
 root, out = sys.argv[1], sys.argv[2]
 lines = []
 for lane in sys.argv[3].split():
-    if lane == "vector":
-        continue
     work = os.path.join(root, lane, "work")
     files = [os.path.join(work, n) for n in ("golden.json.gz", "params.json", "workset.json")] + glob.glob(os.path.join(work, "ref", "*.json"))
+    if lane == "vector":  # the exact answers of the Cohere tests (`vector-prep`)
+        work = os.path.join(root, lane, "data", "own-answers")
+        files = glob.glob(os.path.join(work, "*.npz"))
     found = sorted(f for f in files if os.path.exists(f))
     if not found:
         sys.exit(f"no expected answers in {work}: run the data labels of lane {lane} first")

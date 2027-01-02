@@ -179,7 +179,7 @@ def test_every_claim_is_a_label_of_the_kit_and_comes_after_the_claims_it_needs()
         step = r["out"]
         assert any(fnmatch.fnmatchcase(step, p) for p in patterns), r["out"]
         assert set(filter(None, r["after"].split(","))) <= set(labels[:n]), (r["out"], r["after"])
-        assert r["timed"] == ("yes" if step.startswith("mixed-par") else "no"), r["out"]
+        assert r["timed"] == ("yes" if step in ("loads", "vector-build") or step.startswith("mixed-par") else "no"), r["out"]
         assert float(r["est_hours"]) > 0
 
 
@@ -232,7 +232,7 @@ def test_the_cross_model_lane_is_in_the_pass_with_its_roster_engines_and_the_dat
 
 def test_the_scripts_parse():
     assert subprocess.run(["bash", "-n", os.path.join(KIT, "run_ab.sh")]).returncode == 0
-    for f in ("dry_run.py", "smoke_check.py", "confirm_capped.py"):
+    for f in ("dry_run.py", "smoke_check.py", "fast_cores.py"):
         compile(open(os.path.join(KIT, f), encoding="utf-8").read(), f, "exec")
 
 
@@ -373,7 +373,7 @@ def test_the_t08_passage_set_of_the_data_set_is_the_one_the_kit_checks(tmp_path)
 
 
 def test_the_memory_budget_follows_from_the_host():
-    """#794: no host sets the budget, so without this the run would stop at `confirm-capped`, after every load."""
+    """#794: no host sets the budget, so without this the run would stop at `loads`, after the preparation."""
     show = '. ./config.env; echo "$QUEUE_BUDGET_GB $QUEUE_MARGIN_MB"'
     env = {"PATH": os.environ["PATH"], "HOME": os.environ["HOME"]}
     out = subprocess.run(["bash", "-euc", show], cwd=KIT, env=env, capture_output=True, text=True, check=True).stdout
@@ -487,7 +487,7 @@ def test_fixed_sample_guard_rejects_stale_queues_before_balance_and_timing(tmp_p
 
 def test_the_timed_pass_runs_only_queues_that_mixed_balance_passed():
     run = run_ab_text()
-    assert [r["out"] for r in claims() if r["timed"] == "yes"] == ["mixed-par", "mixed-par-clients"]
+    assert [r["out"] for r in claims() if r["timed"] == "yes"] == ["loads", "vector-build", "mixed-par", "mixed-par-clients"]
     par = run.split("\n        mixed-par | mixed-par-clients)\n", 1)[1].split("\n        esac", 1)[0]
     assert par.index("balance_passed || return 4") < par.index('"${MX[@]}" parallel')
     case = run.split("\n        mixed-balance)\n", 1)[1].split("\n        mixed-par | ", 1)[0]
@@ -517,10 +517,10 @@ def test_a_data_label_refuses_to_run_where_no_memory_scope_can_be_made(tmp_path)
     script = f'EXP() {{ echo "{HERE}"; }}\n{fn}\nneed_scope'
     p = subprocess.run(["bash", "-c", script], env=env, capture_output=True, text=True, timeout=120)
     assert p.returncode == 4 and "refused" in p.stdout and "Failed to connect" in p.stdout, p.stdout + p.stderr
-    for name in ("data_start", "smoke", "confirm_capped", "audit_threads"):
+    for name in ("data_start", "smoke", "audit_threads"):
         body = text[text.index(f"\n{name}() {{") :]
         assert "need_scope || return $?" in body[: body.index("\n}\n")], name
-    for name in ("prep_label", "data_label"):
+    for name in ("prep_label", "data_label", "loads"):
         body = text[text.index(f"\n{name}() {{") :]
         assert "data_start || return $?" in body[: body.index("\n}\n")], name
     for label in ("graph-inputs)", "sample-check)"):
@@ -574,7 +574,7 @@ def test_the_pass_runs_the_tests_with_and_without_a_client_count():
 
 def test_one_engine_that_fails_does_not_keep_the_others_from_loading(tmp_path):
     script = (
-        'once() { shift 2; "$@"; }\nload_and_check() { echo "load $2"; [ "$2" != b ]; }\n'
+        'once() { shift 2; "$@"; }\nuntimed() { echo "load $3"; [ "$3" != b ]; }\n'
         + shell_function("data_engines")
         + "\ndata_engines document a b c"
     )

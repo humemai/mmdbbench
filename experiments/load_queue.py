@@ -161,7 +161,7 @@ def run(units, command, cfg, full, out, seeds=None, log=print, cpu_stat=None, **
 
     def save(cell):
         path = paths(cell)[1]
-        os.makedirs(os.path.dirname(path), exist_ok=True)
+        os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
         core.write_json_atomic(path, state[cell])
 
     def end(cell, outcome, rec):

@@ -240,7 +240,8 @@ def _measure_scoped(row, engine, spec, ds, cell, calibrate, calibrate_if_missing
     one_point = getattr(engine, "one_point", False)
     choice = engine.breadth_kind is not None or one_point
     if choice:
-        stored = load_oppoints(oppoints_path).get(cell + OPPOINT_TAG)
+        key = f"{cell}{OPPOINT_TAG}@n{scoped.TUNING_QUERIES}"  # a choice belongs to the number of queries it was made on
+        stored = load_oppoints(oppoints_path).get(key)
         if calibrate or (calibrate_if_missing and not stored):
             qs, cs, answers = subset(cal_idx)
 
@@ -251,7 +252,7 @@ def _measure_scoped(row, engine, spec, ds, cell, calibrate, calibrate_if_missing
 
             point = scoped.choose(measure, engine.set_exact, (None,) if one_point else scoring.LADDER)
             if oppoints_path and cal_idx is not time_idx:  # a choice made on the timed queries is for this run only
-                save_oppoint(oppoints_path, cell + OPPOINT_TAG, point)
+                save_oppoint(oppoints_path, key, point)
             row["calibrated"] = True
         elif not stored:
             raise RuntimeError(
@@ -394,6 +395,8 @@ def build_cell(
             )  # what the engine reports of its index
         }
         memory_peak.stage("finish")  # the close: a checkpoint, a flush
+        if eng_cls.in_test_container:
+            engine._stop_server()  # checked: a store whose server had to be killed is never published
     finally:
         try:
             engine.close()
@@ -600,7 +603,7 @@ def run_cell(
                 row["outcome"] = "cache drop failed"
                 raise store.StoreError(f"cache drop failed: {row['cache_drop_error']}")
             engine = eng_cls(cfg)
-            engine.restore_state(meta["state"])
+            engine.restore_state(meta.get("state") or {})  # a store built before `state` was recorded is embedded
             engine.open(existing=True)
             if eng_cls.in_test_container:
                 engine.check_after_restart()

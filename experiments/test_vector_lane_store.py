@@ -337,7 +337,7 @@ def test_a_build_over_its_limit_is_not_built_again_by_any_client_count(toy, monk
     monkeypatch.setattr(limits, "build_supervised", lambda *a: built.append(a[1]) or 0)
     command = Namespace(
         one=False, schedule=str(schedule), arcadedb="", store_root=str(toy[0] / "stores"),
-        workdir=work, data_root=str(toy[0]), mem_gib=4, heap=None,
+        workdir=work, data_root=str(toy[0]), mem_gib=4, heap=None, cpus=None,
     )  # fmt: skip
     assert cli.cmd_build(command) == 0 and not built
 

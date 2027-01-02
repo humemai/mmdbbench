@@ -48,15 +48,17 @@ ARM_DEPS = {
 
 def cell_argv(arm, ds, args_list, arcadedb_spec=""):
     """The command of one cell: `uv run` with the dependencies of its arm, then `python -m vector_lane cell ...`."""
-    withs = []
+    withs, uv_env = [], []
     for d in ARM_DEPS[arm] + ["h5py"]:
         withs += ["--with", d.format(spec=arcadedb_spec)]
     if engines.ENGINES[arm].in_test_container:
         # the interpreter runs inside the database's image too: the system's cannot (`one_container.python_paths`)
-        withs = ["--managed-python", *withs]
+        # the variable, not `--managed-python`: uv refuses the flag when a kit sets UV_PYTHON_PREFERENCE
+        uv_env = ["UV_PYTHON_PREFERENCE=only-managed"]
     return [
         "env",
         f"PYTHONPATH={EXPERIMENTS}",
+        *uv_env,
         "uv",
         "run",
         "--no-project",
@@ -482,6 +484,7 @@ def cmd_build(a):
             "--mem-gib",
             str(a.mem_gib),
             *(["--heap", a.heap] if a.heap else []),
+            *(["--cpus", a.cpus] if a.cpus else []),
         ]
         name = limits.load_name(arm, ds)
         rec = limits.over_cap_record(a.workdir, name)

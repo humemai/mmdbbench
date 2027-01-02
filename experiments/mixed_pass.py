@@ -385,11 +385,8 @@ class VectorLane:
         return sq.borrow_calibration(saved, self.sched["cells"])
 
     def calibrate(self, cfg, log, exclude=()):
+        missing = list(self.calibration_plan(cfg, exclude))
         peaks = self.read_peaks()
-        missing = [c for c in self.sched["cells"] if c not in peaks]
-        if exclude:  # an excluded cell is retried when its cap fits the budget, skipped (not refused) when it does not
-            _, too_big = self.vm.queue_run.split_by_need(missing, self.a.mem_gib * 1024, {}, cfg)
-            missing = [c for c in missing if c not in too_big or c not in set(exclude)]
         if missing:  # a cell with no learned peak is calibrated once, never as data (PREREG-vector-lane.md section 12)
             self.vm.calibrate_cells(self.a, self.sched, cfg, self.spec, missing, peaks, self.peaks_path)
         return self.read_peaks()

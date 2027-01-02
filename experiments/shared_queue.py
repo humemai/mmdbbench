@@ -218,13 +218,18 @@ def calibration_cell(cell, cells, exclude=()):
 def borrow_calibration(values, cells):
     """`values` {cell: calibration figure}, and for each client cell of `cells` without one the figure of the same test with the most clients above its own count
     that has one: only that one is calibrated (`calibration_cell`). A cell never takes the figure of a smaller count."""
+    have = {}  # test -> {count: figure}, read in one pass: this runs after every calibration run
+    for c, v in values.items():
+        if without_clients(c) is not None and not is_copy(c):
+            have.setdefault(without_clients(c), {})[_count(c)] = v
     out = dict(values)
     for c in cells:
-        if c in out:
+        test = without_clients(c)
+        if c in out or test is None:
             continue
-        more = [o for o in client_group(c, cells) if not is_copy(o) and o in values and _count(o) > _count(c)]
+        more = {n: v for n, v in have.get(test, {}).items() if n > _count(c)}
         if more:
-            out[c] = values[max(more, key=_count)]
+            out[c] = more[max(more)]
     return out
 
 

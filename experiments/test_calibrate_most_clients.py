@@ -24,6 +24,14 @@ def test_a_count_takes_the_figure_of_a_larger_count_only():
     assert sq.calibration_cell(cells[3], cells) == cells[3]
     assert sq.borrow_calibration({cells[2]: 7}, cells) == {c: 7 for c in cells[:3]}
     assert sq.borrow_calibration({cells[0]: 7}, cells) == {cells[0]: 7}
+    # a 4-client test with a solo peak is not calibrated, so the largest one that needs a run stands for the rest
+    schedule = {
+        "peak_source": {cells[0]: "cap", cells[1]: "cap", cells[2]: "solo"},
+        "needed": dict.fromkeys(cells[:3], 3),
+    }
+    schedule["peaks_mb"] = dict.fromkeys(cells[:3], 100)
+    ctx = {"work": "/nonexistent", "run_name": "t"}
+    assert driver.calibration_todo(ctx, None, schedule, dict.fromkeys(cells)) == [cells[1]]
     assert sq.borrow_calibration({cells[1]: 5, cells[2]: 7}, cells)[cells[0]] == 7
 
 

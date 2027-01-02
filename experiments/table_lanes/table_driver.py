@@ -1157,12 +1157,13 @@ def calibration_block(ctx, cfg, schedule, cbid, cells, caps, name, log):
 def calibration_todo(ctx, cfg, schedule, cbid, exclude=()):
     """The cells `calibrate` would run: queued, peak only the lane's cap, no learned peak yet (an excluded cell whose cap does not fit the budget is skipped)."""
     peaks = read_peaks(ctx, schedule)
+    capped = [c for c, src in schedule["peak_source"].items() if src == "cap" and c in schedule["needed"]]
     return sorted(
         c
         for c, src in schedule["peak_source"].items()
         if src == "cap"
         # of the client counts of one test only the largest runs; a cell left out of the pass is still retried
-        and (c in set(exclude) or sq.calibration_cell(c, schedule["needed"], exclude) == c)
+        and (c in set(exclude) or sq.calibration_cell(c, capped, exclude) == c)
         and c in schedule["needed"]
         and c in cbid
         and not c.endswith(core.AA_SUFFIX)

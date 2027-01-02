@@ -6,7 +6,6 @@ import sys
 import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import humemdb_pin  # noqa: E402
 
 # A several-client cell goes round its operations for `client_runner.RUN_S`; a test needs one pass, not the registered window.
 os.environ.setdefault("MMDB_CLIENTS_RUN_S", "0.2")

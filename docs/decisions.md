@@ -734,4 +734,3 @@ Every database of every test with a vector index (the vector, hybrid text, cross
 ## HumemDB 0.13.0, SNB included (2027-01-02)
 
 The [active harness](../experiments/humemdb.env) uses HumemDB 0.13.0 in every lane, embedded and server ([#1301](https://github.com/humemai/mmdbbench/issues/1301)). This ends the exception that kept the LDBC SNB Interactive and BI graph suites on 0.11.0. Since 0.13.0 one relationship type can join several pairs of labels (`CREATE REL TABLE` with several `FROM ... TO`), and a pattern can name one of several labels. A node still has one label, so the SNB schema declares `Post` and `Comment`, and a query that says `Message` is written `(n:Post|Comment)`. `Organisation` is written as the label that its side of the relationship uses. A cell whose text changed only in this way is reported as a rewrite. A store built by an older release is loaded again.
-

@@ -356,12 +356,14 @@ class VectorLane:
         """Nothing to refuse: every served arm of this lane has its server inside the test's one container (#1112)."""
 
     def missing_stores(self):
-        """{path: the lane step that makes it} of the built stores (`--store-root`) of the cells that have a store copy; a cell with none runs as one claim."""
+        """{path: the lane step that makes it} of the built stores (`--store-root`) that the tests with a client count search; every other cell builds its own."""
         root = getattr(self.a, "store_root", None)
         if not root:
             return {}
         out = {}
         for cid in self.sched["cells"]:
+            if not self.vm.schedule.clients_of(cid):
+                continue
             arm, ds = self.vm.schedule.split_cell(cid)
             path = self.vm.cellmod.store.store_dir(root, arm, ds)
             if self.vm.engines.ENGINES[arm].COPY_KIND is None:

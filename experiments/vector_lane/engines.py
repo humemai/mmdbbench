@@ -158,6 +158,13 @@ class Engine:
         """Start the engine on a new store (`existing` False: the data is loaded next) or on a built store that is already at `cfg.path` (`existing` True: nothing is loaded)."""
         raise NotImplementedError
 
+    def built_state(self):
+        """What the load and the build left on this object that a search needs and a copy of the store does not hold (JSON, into `store.json`)."""
+        return {}
+
+    def restore_state(self, state):
+        """`built_state()` of the build, on the engine of a measure run, before it opens the copy."""
+
     def row_count(self):
         """The number of vectors the open store holds, read back from the engine (a measure run checks it against the build's record)."""
         raise NotImplementedError
@@ -748,6 +755,8 @@ class ServedEngine(Engine):
     server = None  # a `table_engines.ChildServer`
     member = None  # what `cell_budget.scoped_pair` read of the running server
     restarting = False
+    COPY_KIND = "directory"
+    COPY_NOTE = "the server's data directory, copied after a clean stop"
 
     @classmethod
     def shm_size(cls, mem_gib, cores):
@@ -755,7 +764,8 @@ class ServedEngine(Engine):
         return None
 
     def data_dir(self):
-        path = os.path.join(os.environ["VECLANE_SERVER_DIR"], "data")
+        """The built store or a run's copy of it (`cfg.path`, store.py); else a directory that goes with the container."""
+        path = self.cfg.path or os.path.join(os.environ["VECLANE_SERVER_DIR"], "data")
         os.makedirs(path, mode=0o700, exist_ok=True)
         return path
 
@@ -863,10 +873,6 @@ class PgVector(ServedEngine):
         bc.BOUNDED: "off",
         bc.STRICT: "on",
     }  # design 6.6: `synchronous_commit=off` with `fsync=on` is bounded, `on` is strict
-    COPY_NOTE = (
-        "served: the copy would be a snapshot of the server's data directory (a `pg_dump` restore rebuilds the HNSW index, so it would be a second build); "
-        "not built yet, so its cells build and measure in one claim"
-    )
 
     def durability_readback(self):
         with (
@@ -910,8 +916,6 @@ class PgVector(ServedEngine):
         return a
 
     def open(self, existing=False):
-        if existing:
-            raise NotInstalled("pgvector has no store copy yet (see COPY_NOTE)")
         import table_engines
 
         if self.server is None:
@@ -1030,8 +1034,7 @@ def wait_until(fn, what, seconds=600):
 class ArcadeServer(ServedEngine):
     """ArcadeDB as a server (humemai/mmdbbench#788): the server of the build (`arcadedb_build.image`: the JVM image, or the `-native` one) in the test's one container, the index and the SQL of the embedded arms
     (`CREATE INDEX ... LSM_VECTOR`, index defaults; `vectorNeighbors`), over HTTP (`/api/v1/command` and `/api/v1/query`, named parameters). The load is the documented bulk path, `POST /api/v1/batch/<db>`
-    (JSONL vertices, `wal=true`), 2,000 vectors per request. `txWalFlush` is `-Darcadedb.txWalFlush` in `JAVA_OPTS` (JVM image) or an argument of the executable (native image) and is read back from `schema:database`.
-    The store is not copied (`COPY_KIND` None): the cell builds and measures in one claim, like the other served arms."""
+    (JSONL vertices, `wal=true`), 2,000 vectors per request. `txWalFlush` is `-Darcadedb.txWalFlush` in `JAVA_OPTS` (JVM image) or an argument of the executable (native image) and is read back from `schema:database`."""
 
     arm = "arcadedb_server"
     ARCADEDB_BUILD = "jvm"
@@ -1107,8 +1110,6 @@ class ArcadeServer(ServedEngine):
         return out.get("result", [])
 
     def open(self, existing=False):
-        if existing:
-            raise NotInstalled(f"{self.arm} keeps no copy of a built store: the cell builds and measures in one claim")
         import table_engines  # noqa: F401  (before `arcadedb_process`: its classes import that module)
         import arcadedb_process
 
@@ -1120,7 +1121,7 @@ class ArcadeServer(ServedEngine):
             self.server.ARCADEDB_BUILD, self.server.java_opts = self.ARCADEDB_BUILD, self.java_opts
         self.url = self.server.start_server(self.data_dir())
         self.check_member()
-        if not self.restarting:
+        if not (existing or self.restarting):
             self._http("/api/v1/server", {"command": f"create database {self.DB}"})
         self.version = f"arcadedb server {self._http('/api/v1/server?mode=basic', None, 'GET').get('version', '')}"[:60]
         self.extra["image_id"] = self.image_id()
@@ -1227,7 +1228,7 @@ class Qdrant(ServedEngine):
     def ready_limit(self):
         return LARGE_RUN_CAP_S if self.cfg.large else RUN_CAP_S
 
-    def open(self):
+    def open(self, existing=False):
         import table_engines  # noqa: F401  (before `qdrant_server`: its classes import that module)
         import qdrant_server
 
@@ -1408,6 +1409,12 @@ class Qdrant(ServedEngine):
             f"qdrant: no restart came back green with the segments it had before the stop in {self.SETTLE_ROUNDS} rounds; (round, first status, (points, indexed, segments)): {seen}"
         )
 
+    def built_state(self):
+        return {"settled_state": list(self.settled_state)}
+
+    def restore_state(self, state):
+        self.settled_state = tuple(state["settled_state"])
+
     def check_after_restart(self):
         """The measured restart must come back as the settled one: green at once (no optimizer is started, it would read the store warm) and the same segments."""
         c = self._wait_green("after the measured restart")
@@ -1459,7 +1466,7 @@ class SurrealDBServer(SurrealDB, ServedEngine):
     """SurrealDB as a server (humemai/mmdbbench#788): `surreal start` of the pinned v4.1.5 image on a RocksDB path (`rocksdb:` is a deprecated alias of SurrealKV in 4.x) in the test's one container, the vendor's Python SDK over the WebSocket RPC. The same table, record ids,
     `HNSW` definition and defaults, KNN operator and `cannot express` for inner product as the embedded arm, which this class inherits; only the store and the client differ.
     The class is the `sync` option of that path (`1s` at `bounded`, `every` at `strict`, design 6.6), read back from the startup log of the server
-    (`Sync mode:`). A served store is not copied: its cells build and measure in one claim."""
+    (`Sync mode:`)."""
 
     arm = "surrealdb_server"
     NEEDS_LIBZ = True
@@ -1467,8 +1474,7 @@ class SurrealDBServer(SurrealDB, ServedEngine):
     CORE_VERSION = "4.1.5"  # the image's version: not the embedded core's 4.0.0, so embedded against server is also a version comparison (#881)
     container_image = SURREAL_IMAGE
     DESIGN_ROW = "surrealdb_served"
-    COPY_KIND = None
-    COPY_NOTE = "served: the store is not copied; its cells build and measure in one claim"
+    COPY_NOTE = ServedEngine.COPY_NOTE  # not the embedded class's
     client_mode = (
         "processes"  # over the network, one connection each (the embedded class it inherits shares one between threads)
     )
@@ -1506,8 +1512,6 @@ class SurrealDBServer(SurrealDB, ServedEngine):
         import table_engines  # noqa: F401  (before `surreal_server`: its classes import that module)
         import surreal_server
 
-        if existing:
-            raise NotInstalled("surrealdb_server has no copied store: its cells build and measure in one claim")
         if self.server is None:
             self.server = surreal_server.SurrealServer()
             self.server.IMAGE, self.server.mem_gb = SURREAL_IMAGE, self.cfg.mem_gib
@@ -1542,13 +1546,11 @@ class SurrealDBServer(SurrealDB, ServedEngine):
 class HumemDBServer(HumemDB, ServedEngine):
     """HumemDB as a server (humemai/mmdbbench#1102): `humemdb serve` of the same release over loopback HTTP, in the test's one container (`table_lanes/humemdb_server.py`, the server of the
     other lanes). The table, the load, the index statement, the search and the read-backs are those of the embedded arm, which this class inherits; only the client differs (`humemdb.connect(url)`),
-    and the search effort is the server's start option `--search-list-size`, so each step of the sweep starts the server again. The first server of a store has the long limits of a load.
-    A served store is not copied: its cells build and measure in one claim."""
+    and the search effort is the server's start option `--search-list-size`, so each step of the sweep starts the server again. The first server of a store has the long limits of a load."""
 
     arm = "humemdb_server"
     container_image = HUMEMDB_SERVER_IMAGE
-    COPY_KIND = None
-    COPY_NOTE = "served: the store is not copied; its cells build and measure in one claim"
+    COPY_KIND, COPY_NOTE = ServedEngine.COPY_KIND, ServedEngine.COPY_NOTE  # the directory, not the embedded arm's file
 
     def open(self, existing=False):
         import humemdb
@@ -1649,7 +1651,15 @@ class ArangoDB(ServedEngine):
         got["rocksdb.sync-interval"] = find_key(opts, "sync-interval")
         return got
 
-    def open(self):
+    def built_state(self):
+        return {"n": self.n, "nlists": self.nlists}
+
+    def restore_state(self, state):
+        self.n, self.nlists = state["n"], state["nlists"]
+        _, self.fn, self.order = self.FORMS[self.cfg.metric]
+        self.extra["arangodb_nlists"] = self.nlists
+
+    def open(self, existing=False):
         import table_engines  # noqa: F401  (before `arango_server`: its classes import that module)
         import arango_server
 
@@ -1662,7 +1672,7 @@ class ArangoDB(ServedEngine):
         sysdb = self.server._start(self.data_dir())
         self.port, self.cl = self.server.port, self.server.client
         self.check_member()
-        if not self.restarting:
+        if not (existing or self.restarting):
             sysdb.create_database(self.DB)
         self.db = self.cl.db(self.DB, username="root", password=self.PASSWORD)
         self.version = f"arangodb {sysdb.version()}"

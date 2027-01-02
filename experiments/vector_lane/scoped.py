@@ -31,7 +31,7 @@ WORKLOADS = {"tenant": "tenant_top10", "filtered": "filtered_top10"}
 FIELDS = {"tenant": "tenant", "filtered": "share_key"}
 ROWS_PER_TENANT, MIN_TENANTS, SIGMA = 1000, 40, 1.0
 SHARE = 0.01
-TUNING_QUERIES, MEASURED_QUERIES, EXACT_MEASURED = 200, 1000, 200
+TUNING_QUERIES, MEASURED_QUERIES, EXACT_MEASURED = 1000, 1000, 200
 
 
 def _hash(*parts):

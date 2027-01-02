@@ -179,7 +179,9 @@ def test_every_claim_is_a_label_of_the_kit_and_comes_after_the_claims_it_needs()
         step = r["out"]
         assert any(fnmatch.fnmatchcase(step, p) for p in patterns), r["out"]
         assert set(filter(None, r["after"].split(","))) <= set(labels[:n]), (r["out"], r["after"])
-        assert r["timed"] == ("yes" if step == "loads" or step.startswith("mixed-par") else "no"), r["out"]
+        assert r["timed"] == ("yes" if step in ("loads", "vector-build") or step.startswith("mixed-par") else "no"), r[
+            "out"
+        ]
         assert float(r["est_hours"]) > 0
 
 
@@ -487,7 +489,12 @@ def test_fixed_sample_guard_rejects_stale_queues_before_balance_and_timing(tmp_p
 
 def test_the_timed_pass_runs_only_queues_that_mixed_balance_passed():
     run = run_ab_text()
-    assert [r["out"] for r in claims() if r["timed"] == "yes"] == ["loads", "mixed-par", "mixed-par-clients"]
+    assert [r["out"] for r in claims() if r["timed"] == "yes"] == [
+        "loads",
+        "vector-build",
+        "mixed-par",
+        "mixed-par-clients",
+    ]
     par = run.split("\n        mixed-par | mixed-par-clients)\n", 1)[1].split("\n        esac", 1)[0]
     assert par.index("balance_passed || return 4") < par.index('"${MX[@]}" parallel')
     case = run.split("\n        mixed-balance)\n", 1)[1].split("\n        mixed-par | ", 1)[0]

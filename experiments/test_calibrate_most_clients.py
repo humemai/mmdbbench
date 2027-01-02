@@ -84,7 +84,9 @@ def test_the_vector_lane_calibrates_the_most_clients_and_lends_its_figures(tmp_p
     v.sched["cells"] = cells
     os.makedirs(tmp_path / "vout", exist_ok=True)
     assert list(v.calibration_plan(cfg())) == [cells[2]]
-    (tmp_path / "vout" / "rows_CALIBRATION.jsonl").write_text(json.dumps({"exec_id": "e", "outcome": "answered"}) + "\n")
+    (tmp_path / "vout" / "rows_CALIBRATION.jsonl").write_text(
+        json.dumps({"exec_id": "e", "outcome": "answered"}) + "\n"
+    )
     rec = {"cell": cells[2], "exec_id": "e", "job": "c0", "start": 10.0, "end": 90.0}
     (tmp_path / "vout" / "queue_CALIBRATION.jsonl").write_text(json.dumps(rec) + "\n")
     with open(v.peaks_path, "w") as fh:
@@ -92,5 +94,7 @@ def test_the_vector_lane_calibrates_the_most_clients_and_lends_its_figures(tmp_p
     assert v.read_peaks() == {c: 500.0 for c in cells}
     assert v.calibration_walls() == {cells[2]: 80.0}
     v.sched.update(cells=cells, control={"cell": cells[2], "copy": cells[2] + "@aa"}, needed=3)
-    assert {c: x["wall"] for c, x in v.items(v.read_peaks(), cfg())[0].items()} == {c: 80.0 for c in [*cells, cells[2] + "@aa"]}
+    assert {c: x["wall"] for c, x in v.items(v.read_peaks(), cfg())[0].items()} == {
+        c: 80.0 for c in [*cells, cells[2] + "@aa"]
+    }
     assert v.calibration_plan(cfg()) == {} and v.missing_peaks(v.read_peaks()) == []

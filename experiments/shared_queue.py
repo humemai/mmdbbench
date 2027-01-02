@@ -205,7 +205,7 @@ def is_copy(cell):
 
 
 def _count(cell):
-    return int(_CLIENTS.search(cell)[0][1:-len("clients")])
+    return int(_CLIENTS.search(cell)[0][1 : -len("clients")])
 
 
 def calibration_cell(cell, cells, exclude=()):

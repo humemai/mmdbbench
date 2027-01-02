@@ -405,9 +405,7 @@ class VectorLane:
             _, too_big = vm.queue_run.split_by_need(missing, a.mem_gib * 1024, {}, cfg)
             missing = [c for c in missing if c not in too_big or c not in set(exclude)]
         # of the client counts of one test only the largest runs; a cell left out of the pass is still retried
-        missing = [
-            c for c in missing if c in set(exclude) or sq.calibration_cell(c, self.sched["cells"], exclude) == c
-        ]
+        missing = [c for c in missing if c in set(exclude) or sq.calibration_cell(c, self.sched["cells"], exclude) == c]
         cap = float(a.mem_gib * 1024)
         first = float(getattr(a, "calibration_first_gb", vm.FIRST_LIMIT_GIB) or 0) * 1024
         two = bool(first) and first < cap and not a.no_cgroup

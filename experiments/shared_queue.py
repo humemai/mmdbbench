@@ -204,13 +204,33 @@ def is_copy(cell):
     return bool(_CONTROL.search(cell))
 
 
+def _count(cell):
+    return int(_CLIENTS.search(cell)[0][1:-len("clients")])
+
+
+def calibration_cell(cell, cells, exclude=()):
+    """The cell whose calibration run stands for `cell`: the one of its test in `cells` with the most clients, one left out of the pass (`exclude`) and the A/A
+    copies not among them; `cell` itself when it names no client count."""
+    group = [c for c in client_group(cell, cells) if not is_copy(c) and c not in exclude]
+    return max(group, key=_count) if group else cell
+
+
+def borrow_calibration(values, cells):
+    """`values` {cell: calibration figure}, and for each client cell of `cells` without one the figure of the same test with the most clients above its own count
+    that has one: only that one is calibrated (`calibration_cell`). A cell never takes the figure of a smaller count."""
+    out = dict(values)
+    for c in cells:
+        if c in out:
+            continue
+        more = [o for o in client_group(c, cells) if not is_copy(o) and o in values and _count(o) > _count(c)]
+        if more:
+            out[c] = values[max(more, key=_count)]
+    return out
+
+
 def fewer_clients(cell, cells):
     """The cells of `cells` that are `cell`'s test with fewer clients, their A/A copies included, the fewest first; [] when `cell` names no client count."""
-
-    def count(c):
-        return int(_CLIENTS.search(c)[0][1 : -len("clients")])
-
-    return sorted((c for c in client_group(cell, cells) if count(c) < count(cell)), key=lambda c: (count(c), c))
+    return sorted((c for c in client_group(cell, cells) if _count(c) < _count(cell)), key=lambda c: (_count(c), c))
 
 
 def share_max(values, exclude=()):

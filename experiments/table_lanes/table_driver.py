@@ -1010,6 +1010,11 @@ def run_peak_mib(row):
 
 
 def read_peaks(ctx, schedule):
+    """The peaks of `saved_peaks`, and for a client count without one that of the same test with more clients (`sq.borrow_calibration`)."""
+    return sq.borrow_calibration(saved_peaks(ctx, schedule), schedule.get("needed", {}))
+
+
+def saved_peaks(ctx, schedule):
     """The learned peaks of the lane's peaks.json, without a cell whose only figure is a run that filled a limit below its cap (`filled_smaller_cap`; an earlier
     version of the calibration saved it, #858): the cell has no peak and is calibrated again."""
     path = os.path.join(ctx["work"], "peaks.json")
@@ -1109,8 +1114,8 @@ def calibration_rows(ctx):
 
 def save_peaks(ctx, schedule):
     """Write the learned peaks of the lane to peaks.json now (atomically): called as each calibration run ends, so an interrupted calibration keeps every peak it has measured and a restart
-    calibrates only the cells still without one (#878). Returns the peaks."""
-    peaks = read_peaks(ctx, schedule)
+    calibrates only the cells still without one (#878). Returns the peaks, as `read_peaks` does."""
+    peaks = saved_peaks(ctx, schedule)  # only what was measured goes to the file
     learned = learned_peaks(calibration_rows(ctx), schedule["peaks_mb"], ctx)
     peaks = dict(peaks, **{c: round(v, 1) for c, v in learned.items()})
     tmp = os.path.join(ctx["work"], "peaks.json.new")
@@ -1121,7 +1126,7 @@ def save_peaks(ctx, schedule):
         ctx["work"],
         {core.row_key(r): r.get("calibration_censored") for r in calibration_rows(ctx) if core.row_key(r) in learned},
     )
-    return peaks
+    return sq.borrow_calibration(peaks, schedule.get("needed", {}))
 
 
 def calibration_block(ctx, cfg, schedule, cbid, cells, caps, name, log):
@@ -1156,6 +1161,8 @@ def calibration_todo(ctx, cfg, schedule, cbid, exclude=()):
         c
         for c, src in schedule["peak_source"].items()
         if src == "cap"
+        # of the client counts of one test only the largest runs; a cell left out of the pass is still retried
+        and (c in set(exclude) or sq.calibration_cell(c, schedule["needed"], exclude) == c)
         and c in schedule["needed"]
         and c in cbid
         and not c.endswith(core.AA_SUFFIX)
@@ -1208,19 +1215,7 @@ def calibrate(ctx, cfg, schedule, cbid, log=print, exclude=()):
     budget at once; a run that hit it, failed (`breached_cap`) or valid (`filled_smaller_cap`, #858), runs again at the lane's cap. A restart sends a cell with such a
     first run straight to the lane's cap. A cell whose run reaches the lane's cap keeps the cap in the timed pass (`timed_needs`: 1.2 times its peak is above it)."""
     peaks = read_peaks(ctx, schedule)
-    todo = sorted(
-        c
-        for c, src in schedule["peak_source"].items()
-        if src == "cap"
-        and c in schedule["needed"]
-        and c in cbid
-        and not c.endswith(core.AA_SUFFIX)
-        and c not in peaks
-        and schedule["peaks_mb"][c] > 0
-        and not (
-            c in set(exclude) and sq.need_mb(cfg, max(schedule["peaks_mb"][c], memory_floor_mb(ctx, c))) > cfg.budget_mb
-        )
-    )
+    todo = calibration_todo(ctx, cfg, schedule, cbid, exclude)
     if not todo:
         log("calibration: every cell has a peak, nothing to calibrate")
         return peaks

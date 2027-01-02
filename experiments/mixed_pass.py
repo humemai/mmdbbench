@@ -381,7 +381,8 @@ class VectorLane:
         return out
 
     def read_peaks(self):
-        return json.load(open(self.peaks_path, encoding="utf-8")) if os.path.exists(self.peaks_path) else {}
+        saved = json.load(open(self.peaks_path, encoding="utf-8")) if os.path.exists(self.peaks_path) else {}
+        return sq.borrow_calibration(saved, self.sched["cells"])
 
     def calibrate(self, cfg, log, exclude=()):
         peaks = self.read_peaks()
@@ -403,6 +404,10 @@ class VectorLane:
         if exclude:
             _, too_big = vm.queue_run.split_by_need(missing, a.mem_gib * 1024, {}, cfg)
             missing = [c for c in missing if c not in too_big or c not in set(exclude)]
+        # of the client counts of one test only the largest runs; a cell left out of the pass is still retried
+        missing = [
+            c for c in missing if c in set(exclude) or sq.calibration_cell(c, self.sched["cells"], exclude) == c
+        ]
         cap = float(a.mem_gib * 1024)
         first = float(getattr(a, "calibration_first_gb", vm.FIRST_LIMIT_GIB) or 0) * 1024
         two = bool(first) and first < cap and not a.no_cgroup
@@ -463,8 +468,8 @@ class VectorLane:
             needs = self.vm.block_needs(self.a, cells, learned, cfg, False)
         except SystemExit as e:  # the lane's own refusal: a cell above the whole budget stops the start
             raise sq.QueueError(str(e))
-        walls = (
-            self.calibration_walls()
+        walls = sq.borrow_calibration(
+            self.calibration_walls(), self.sched["cells"]
         )  # no run of a cell yet: the placeholder, which `balance` refuses, as in the other lanes
         return {
             c: dict(

@@ -744,3 +744,7 @@ The same holds up the client counts: when the 1-client test fails in one of thes
 ## What failed at the small size is not run at the large size (2027-01-02)
 
 Set before any timed row. A database that fails at the small size on time or memory (a load with its index build, or a test) is not run on that at the large size. The rule is the same for every database, ArcadeDB and HumemDB included. The page shows it as failed at the small size and not run at the large size, and never leaves it out. It holds for the same database version on the same kind of host: a new version or another machine gets a new try. There is no exception, and no extra load attempt at the large size. The failure is reported to the database's authors; the reports are drafted after the small results. There is no large kit yet, so no code applies this rule so far.
+
+## Calibration runs only the largest client count (2027-01-02)
+
+For [#1351](https://github.com/humemai/mmdbbench/issues/1351). Of the tests with 1, 2, and 4 clients of one test, the calibration (never data) runs only the one with 4. The other two take its peak memory and wall time. The timed queue already booked all three with the largest of their peaks, and a run that ends for memory below the full limit is still run again at the full limit, so a smaller count is not ended by a limit that the larger one taught. No time limit comes from a calibration. A test whose 4-client run is left out of the pass (`--allow-missing`) calibrates the 2-client one instead.

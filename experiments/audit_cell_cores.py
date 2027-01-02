@@ -1381,6 +1381,10 @@ def main():
     mode = a.embedded or ("scope" if a.share else "container")
     if mode == "scope" and not a.share:
         ap.error("--embedded scope needs --share")
+    if mode == "container" and (not only or "humemdb-server" in only):  # its probe is a scope probe only
+        if a.only not in ("", "next"):
+            ap.error("humemdb-server is measured only with --share (--embedded scope)")
+        print("not measured without --share: humemdb-server", flush=True)
     with open(a.out, "a") as f:
         for sp in served_specs(a.cpus, a.share):
             if only and sp.name not in only:

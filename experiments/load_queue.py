@@ -193,8 +193,6 @@ def run(units, command, cfg, full, out, seeds=None, log=print, cpu_stat=None, **
         _, name, work = of[cell]
         if code and (read_json(os.path.join(work, f"queued_step_{name}.json")) or {}).get("outcome") == "out of memory":
             outcome = outcome or "out of memory"
-        if code in (-signal.SIGKILL, 128 + signal.SIGKILL):
-            outcome = outcome or "out of memory"
         void = rec.get("throttle_reason")
         if cpu_stat:
             busy = covariates.busy_cores(before[cell], covariates.parse_cpu_busy(cpu_stat()), outside)

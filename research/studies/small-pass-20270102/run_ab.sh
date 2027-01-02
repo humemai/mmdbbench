@@ -632,7 +632,9 @@ data_label() { # $1: lane, $2: group (empty: every engine)
     local l="$1" g="$2" list ph
     data_start || return $?
     case "$l" in
-    table) list="$TL_BACKENDS"; prepared table || return $? ;;
+    table) list="$TL_BACKENDS"; prepared table || return $?
+        # `table-prep` checked DuckDB on a store that `loads` has replaced: its answers there are forgotten, so the kept store is checked (the reference files stay)
+        case "$g" in "" | rest) kept "$WORK_ROOT/table/done/duckdb" || rm -f "$TL_WORK/forms_duckdb.json" "$TL_WORK/qualify_partial_duckdb.json" ;; esac ;;
     document) list="$DL_BACKENDS"; prepared document || return $? ;;
     text) list="$TX_BACKENDS"; prepared text || return $? ;;
     cross_model) list="$CM_BACKENDS"; prepared cross_model || return $? ;;

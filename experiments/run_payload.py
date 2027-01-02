@@ -1124,6 +1124,8 @@ def size_table(lane, slug, workloads, registered, found, loads, versions, source
     how = (
         "load time (index build included) is the bulk-load cell of the timed pass"
         if load_cell
+        else "load time (index build included) is the median of the loads made outside the timed pass"
+        if any(isinstance(r.get("build_s"), dict) for r in loads.values())
         else "load time (index build included) is one load of the data step, outside the timed pass"
     )
     note = (

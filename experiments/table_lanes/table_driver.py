@@ -1157,7 +1157,7 @@ def calibration_block(ctx, cfg, schedule, cbid, cells, caps, name, log):
 def calibration_todo(ctx, cfg, schedule, cbid, exclude=()):
     """The cells `calibrate` would run: queued, peak only the lane's cap, no learned peak yet (an excluded cell whose cap does not fit the budget is skipped)."""
     peaks = read_peaks(ctx, schedule)
-    capped = [c for c, src in schedule["peak_source"].items() if src == "cap" and c in schedule["needed"]]
+    capped = [c for c, src in schedule["peak_source"].items() if src == "cap" and c in schedule["needed"] and c in cbid]
     return sorted(
         c
         for c, src in schedule["peak_source"].items()

@@ -607,3 +607,14 @@ def test_the_smoke_runs_a_tpcc_cell_that_exists():
 def test_the_smoke_gives_the_client_cells_a_short_window():
     """With the registered 60 s window, the smoke of a lane with hundreds of client cells runs past its time limit (document: 504 cells)."""
     assert 'local -x MMDB_CLIENTS_RUN_S="${MMDB_CLIENTS_RUN_S:-1}"' in shell_function("smoke")
+
+
+def test_the_persistent_environments_are_python_3_12_where_the_host_has_a_newer_one(tmp_path):
+    """`uv init --bare` writes no .python-version, so `uv add` took the newest interpreter (3.15 on the laptop). A real `make_env`, with one small package."""
+    script = shell_function("make_env") + '\nWORK_ROOT="$1"; make_env probe iniconfig==2.1.0'
+    env = {**os.environ, "UV_PYTHON_PREFERENCE": "only-managed"}
+    env.pop("UV_PYTHON", None)
+    python = subprocess.run(["bash", "-c", script, "sh", str(tmp_path)], env=env, capture_output=True, text=True, check=True).stdout.strip()
+    got = subprocess.run([python, "-I", "-c", "import sys; print(sys.version_info[:2])"], capture_output=True, text=True, check=True).stdout.strip()
+    assert got == "(3, 12)"
+    assert (tmp_path / "env-probe" / ".python-version").read_text().strip() == "3.12"

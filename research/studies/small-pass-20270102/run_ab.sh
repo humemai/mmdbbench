@@ -177,13 +177,15 @@ lane_specs() { # LANE_ARGS: --lane <spec> for every lane of the pass
         fi
     done
 }
-# make_env <name> <deps...>: a persistent environment under WORK_ROOT made with the project workflow (`uv init`, `uv add`): the ephemeral `uv run --with` one is removed when it ends, and a cell child needs a path that stays
+# make_env <name> <deps...>: a persistent environment under WORK_ROOT made with the project workflow (`uv init`, `uv add`): the ephemeral `uv run --with` one is removed when it ends, and a cell child needs a path that stays.
+# `uv init --bare` writes no .python-version, so `uv python pin` writes it: without one `uv add` takes the newest interpreter of the host
 make_env() {
     local name="$1" d="$WORK_ROOT/env-$1" pk=() x; shift
     for x in "$@"; do [ "$x" = --with ] || pk+=("$x"); done  # `mixed_pass.py deps` prints `--with <spec>` pairs
     mkdir -p "$d"
-    (cd "$d" && { [ -e pyproject.toml ] || uv init --bare --name "mmdb-env-$name" --python 3.12 > /dev/null; } && uv add --quiet "${pk[@]}" > /dev/null) || return 1
+    (cd "$d" && { [ -e pyproject.toml ] || uv init --bare --name "mmdb-env-$name" --python 3.12 > /dev/null; } && uv python pin --quiet 3.12 > /dev/null && uv add --quiet "${pk[@]}" > /dev/null) || return 1
     [ -x "$d/.venv/bin/python" ] || return 1
+    "$d/.venv/bin/python" -I -c 'import sys; sys.exit(sys.version_info[:2] != (3, 12))' || { echo "$d/.venv is not Python 3.12" >&2; return 1; }
     echo "$d/.venv/bin/python"
 }
 # the two environments: DEPS is the union of the lanes' --with packages with the JVM wheel (the driver and every JVM or non-ArcadeDB cell); NDEPS is the same with the native wheel

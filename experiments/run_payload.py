@@ -1464,9 +1464,7 @@ def build_payload(results, run):
     rel = "vector/run/verdict.json"
     verdict = read_json(results / rel, absent)
     all_versions["vector"] = vector_versions(results / "vector/run/rows.jsonl", absent)
-    by_slug["vector"], lost = vector_tables(
-        verdict, all_versions["vector"], rel, scale=run.get("vector_size", "small")
-    )
+    by_slug["vector"], lost = vector_tables(verdict, all_versions["vector"], rel, scale=run.get("vector_size", "small"))
     stored_as("vector", [t for t in by_slug["vector"][0] if t["id"] != "vector-durability"])
     missing += [f"no file {p}" for p in absent] + lost
     if missing:

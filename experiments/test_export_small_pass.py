@@ -55,7 +55,7 @@ def planned(name):
 def load_units():
     """[(lane folder, store name)] as the kit's `loads` label writes them."""
     functions = "\n".join(kit.shell_function(n) for n in ("graph_def", "lane_def", "load_units"))
-    script = f'set -a; . ./config.env; set +a; EXP() {{ echo x; }}; STUDYQ() {{ :; }}; {functions}\nload_units'
+    script = f"set -a; . ./config.env; set +a; EXP() {{ echo x; }}; STUDYQ() {{ :; }}; {functions}\nload_units"
     env = {"PATH": os.environ["PATH"], "HOME": "/nonexistent", "WORK_ROOT": "/work"}
     out = subprocess.run(["bash", "-euc", script], cwd=kit.KIT, env=env, capture_output=True, text=True, check=True)
     return [tuple(line.split("\t")[:2]) for line in out.stdout.splitlines()]
@@ -124,9 +124,7 @@ def lane_rows(name, cells):
         if source or (name, table_core.store_name(c)) in FAILED_LOADS:
             error = mixed_pass.not_run_text(source, outcome) if source else "the load failed"
             extra = {"not_run_after": source} if source else {}
-            rows.append(
-                tl._row(c["workload"], "static", None, "static", **keys, outcome=outcome, error=error, **extra)
-            )
+            rows.append(tl._row(c["workload"], "static", None, "static", **keys, outcome=outcome, error=error, **extra))
             continue
         clients = client_runner.counted(c["workload"])
         timed = {}
@@ -279,7 +277,9 @@ def test_every_planned_cell_is_on_the_page(export):
     shown = {w for _, w, _ in entries(payload)}
     for name, planned_cells in cells.items():
         missing = [
-            c for c, cell in planned_cells.items() if c not in shown and (cell or {}).get("durability_class") != "strict"
+            c
+            for c, cell in planned_cells.items()
+            if c not in shown and (cell or {}).get("durability_class") != "strict"
         ]
         assert not missing, (name, len(missing), missing[:3])
     assert page_model_check.problems(model, run) == []
@@ -288,8 +288,12 @@ def test_every_planned_cell_is_on_the_page(export):
 
 def test_load_time_and_memory_are_the_medians_of_the_loads(export):
     payload = export[1]
-    sizes = [t for t in payload["tables"] if t["id"].endswith("-size") and not t["id"].startswith(("vector", "lifecycle"))]
-    assert {"text-search-size", "time-series-size", "table-oltp-tpcc-size", "graph-oltp-size"} <= {t["id"] for t in sizes}
+    sizes = [
+        t for t in payload["tables"] if t["id"].endswith("-size") and not t["id"].startswith(("vector", "lifecycle"))
+    ]
+    assert {"text-search-size", "time-series-size", "table-oltp-tpcc-size", "graph-oltp-size"} <= {
+        t["id"] for t in sizes
+    }
     for table in sizes:
         loads_s = [e["metrics"]["load s"] for e in table["entries"] if "median" in e["metrics"].get("load s", {})]
         assert loads_s, table["id"]

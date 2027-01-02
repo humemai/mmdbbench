@@ -162,9 +162,7 @@ def work_root(tmp_path, special=None, vector=None):
     root = tmp_path / "work"
     for lane, (folder, _, _) in rp.KITS.items():
         (root / folder / "work").mkdir(parents=True)
-        (root / folder / "work" / "verdicts.json").write_text(
-            json.dumps(kit_verdict(lane, (special or {}).get(lane)))
-        )
+        (root / folder / "work" / "verdicts.json").write_text(json.dumps(kit_verdict(lane, (special or {}).get(lane))))
     check = text_search_cli.sample_check(
         {"ndcg_cut_10": 0.25, "recall_100": 0.5}, {"ndcg_cut_10": 0.21, "recall_100": 0.41}, SAMPLE_IDS, ["q1"] * 3452
     )

@@ -88,8 +88,6 @@ KITS = {
     "cross_model": ("cross_model", cross_model_cells.cell_list, [cross_model_cells.scale_name("small")]),
 }
 
-# these run without the arm that has no Graph Analytical View, which an SNB schema does not have (`SNB_BACKENDS` of the kit)
-SNB_KITS = ("graph_snb", "graph_snb_bi")
 LANE_OF = {"graph_lsqb": "graph", "graph_snb": "graph", "graph_snb_bi": "graph"}
 
 NOT_LDBC = "Run by us with the LDBC queries and data, not audited: these are not LDBC Benchmark Results."
@@ -155,8 +153,9 @@ LOAD_COLUMN, MEMORY_COLUMN, CPU_COLUMN, DISK_COLUMN = "load s", "peak memory MiB
 # ArcadeDB's Graph Analytical View, built each time the `on` arm opens its store, apart from the clock of a query (row field -> column, divisor)
 VIEW_FIGURES = {"gav_build_s": ("view build s", 1), "gav_memory_bytes": ("view memory MiB", 1048576)}
 VIEW_COLUMNS = [column for column, _ in VIEW_FIGURES.values()]
-# the lanes whose load time is a cell of the timed pass: (workload of that cell, its metric)
-LOAD_CELL = {"text_search": ("bulk-load.aligned", "build_s"), "time_series": (time_series_cells.BULK, "ingest_s")}
+# the lanes that also time a bulk load as a test of the pass: its workload. The load time of the page is the median of the loads (#1352); when the test
+# failed, that figure is printed and not ranked
+BULK_TEST = {"text_search": "bulk-load.aligned", "time_series": time_series_cells.BULK}
 # the workload whose cells give a lane's memory and CPU figures; a lane not named here takes its first workload
 SOURCE_WORKLOAD = {"key-value": "C.1clients"}
 
@@ -213,23 +212,13 @@ def is_arcadedb(label):
     return label.startswith("ArcadeDB")
 
 
-def registered_vector_cells(scale="small", legacy=False):
+def registered_vector_cells(scale="small"):
     from vector_lane import engines, schedule
 
-    roster = {name for name, _ in small_pass.ROSTER["vector"]}
-    if legacy:
-        roster -= set(small_pass.AFTER_SEAL)
-    support = {a: m for a, m in engines.support_table().items() if a in roster}
-    if legacy:
-        if scale != "small":
-            raise PayloadError("26.12.1 has only small vector cells")
-        return [
-            schedule.cell_id(a, ds)
-            for a in sorted(support)
-            for ds in ("caselaw1536", "caselaw1536-filtered", "caselaw1536-tenant", "sift1m")
-        ]
     if scale not in ("small", "large"):
         raise PayloadError(f"unknown vector size: {scale}")
+    roster = {name for name, _ in small_pass.ROSTER["vector"]}
+    support = {a: m for a, m in engines.support_table().items() if a in roster}
     return schedule.with_client_cells(schedule.cells_for_size(support, scale))
 
 
@@ -237,14 +226,10 @@ def lane_of(kit):
     return LANE_OF.get(kit, kit)
 
 
-def registered_cells(kit, *, sealed=False):
-    """{cell id: cell} of a kit, for the engines of the roster; `sealed` for run 26.12.1, without the engines added after its kit."""
+def registered_cells(kit):
+    """{cell id: cell} of a kit, for the engines of the roster."""
     _, cell_list, scales = KITS[kit]
     names = [name for name, _ in small_pass.ROSTER[lane_of(kit)]]
-    if sealed and kit in SNB_KITS:  # the sealed BI had no off arm (SNB Interactive has none in any run: graph_cells)
-        names = [name for name in names if not name.endswith("_nogav")]
-    if sealed:
-        names = [name for name in names if name not in small_pass.AFTER_SEAL]
     return {table_core.cell_id(c): c for scale in scales for c in cell_list(names, scale)}
 
 
@@ -286,7 +271,7 @@ def check_outcome(lane, cid, outcome):
 
 
 def check_counted_runs(lane, cells):
-    """The 26.12.1 pass counts exactly three valid runs for each cell with a figure."""
+    """A pass counts exactly three valid runs for each cell with a figure (rule 1 of its kit)."""
     for cid, cell in cells.items():
         outcome = cell.get("outcome", "answered")
         recall = cell.get("recall10") or {}
@@ -913,25 +898,24 @@ def scored(table, registered, notes):
     return page_build.keep_under(table, *sentences)
 
 
-def kit_tables(kit, verdict, source, *, one_client=False):
+def check_counted_loads(lane, registered, loads):
+    """A published load figure is the median of three loads (#1352): a record of fewer, or of a store loaded again after them, stops the build."""
+    if lane == "lifecycle":  # it has no load of its own
+        return
+    for name in sorted({store_of(lane, c) for c in registered.values()} & set(loads)):
+        build = loads[name].get("build_s")
+        if not isinstance(build, dict) or build.get("n") != 3:
+            raise PayloadError(f"{lane}: {name} needs the median of three loads, its record has {build!r}")
+
+
+def kit_tables(kit, verdict, source):
     """({slug: (tables, blocks)} of one kit, missing cell ids)."""
     lane = lane_of(kit)
-    registered = registered_cells(kit, sealed=one_client)  # `one_client` is run 26.12.1
+    registered = registered_cells(kit)
     found = {cid: c for cid, c in verdict.get("cells", {}).items() if not cid.endswith(table_core.AA_SUFFIX)}
     check_cells(kit, found, registered)
-    if one_client:
-        # The lane schedules also list other client counts. Their unrun verdicts
-        # are outside this pass, so they must not suppress the one-client rankings.
-        for cid in list(registered):
-            workload = registered[cid]["workload"]
-            # a one-client pass has no graph, time-series, cross-model, or TPC-H cell with a client count, not even `.1clients`: those cells are the ones without
-            without = lane in ("graph", "time_series", "cross_model") or (lane == "table" and workload.startswith("q"))
-            if client_runner.split(workload)[1] > 1 or (without and client_runner.counted(workload)):
-                cell = found.pop(cid, {})
-                if cell.get("n_valid") or cell.get("n_own_invalid") or cell.get("runs_used") or cell.get("wrong_run"):
-                    raise PayloadError(f"{kit}: unexpected multi-client result in a one-client pass: {cid}")
-                del registered[cid]
-        check_counted_runs(kit, found)
+    check_counted_runs(kit, found)
+    check_counted_loads(lane, registered, verdict.get("loads", {}))
     over = verdict.get("loads_over_cap", [])
     missing = []
     for cid, cell in registered.items():
@@ -1096,7 +1080,6 @@ def size_table(lane, slug, workloads, registered, found, loads, versions, source
     """ "Size and cost" of a lane: memory and CPU from each database's cell of one named workload, load time and disk from its load."""
     wanted = SOURCE_WORKLOAD.get(slug, workloads[0])
     wanted = wanted if wanted in workloads else workloads[0]
-    load_cell = LOAD_CELL.get(lane)
     rows, views = [], []
     for name, label, deployment in engines_of(lane):
         if not keep(label):
@@ -1116,23 +1099,8 @@ def size_table(lane, slug, workloads, registered, found, loads, versions, source
         gone = outcome if outcome in ("over cap", "out of memory", "not run") else "not recorded"
         disk = recorded(record.get("store_bytes"), 1048576) or {"text": gone}
         load = recorded(record.get("build_s")) or {"text": gone}
-        failed_load = {}
-        if load_cell:
-            workload, metric = load_cell
-            bulk = [
-                found[i]
-                for i, x in registered.items()
-                if x["backend"] == name and x["workload"] == workload and x["durability_class"] != "strict"
-            ]
-            state = bulk[0].get("outcome", "answered") if bulk else "not tested"
-            value = bulk[0].get(metric) if bulk else None
-            load = (
-                median_stat(value)
-                if state in FIGURES and value
-                else {"text": "not recorded" if state in FIGURES else state}
-            )
-            if bulk and state not in FIGURES:
-                failed_load = {DISK_COLUMN: state}
+        failed = failed_bulk_load(lane, name, registered, found)
+        failed_load = {LOAD_COLUMN: failed, DISK_COLUMN: failed} if failed else {}
         # load and disk are figures of the load, not of the query cell: they are ranked whatever the query cell ended as, unless the load itself failed
         e = size_entry(label, name, deployment, versions, label, cell, word, load, disk)
         rows.append(({**e, "not_ranked": failed_load}, None))
@@ -1154,9 +1122,7 @@ def size_table(lane, slug, workloads, registered, found, loads, versions, source
             "is not part of the load time."
         )
     how = (
-        "load time (index build included) is the bulk-load cell of the timed pass"
-        if load_cell
-        else "load time (index build included) is the median of the loads made outside the timed pass"
+        "load time (index build included) is the median of the loads made outside the timed pass"
         if any(isinstance(r.get("build_s"), dict) for r in loads.values())
         else "load time (index build included) is one load of the data step, outside the timed pass"
     )
@@ -1170,12 +1136,12 @@ def size_table(lane, slug, workloads, registered, found, loads, versions, source
 
 def failed_bulk_load(lane, name, registered, found):
     """The outcome of the timed bulk load of an engine, in the lanes that have one, when it gave no figure; else None."""
-    if lane not in LOAD_CELL:
+    if lane not in BULK_TEST:
         return None
     of = [
         i
         for i, c in registered.items()
-        if (c["backend"], c["workload"]) == (name, LOAD_CELL[lane][0]) and c["durability_class"] != "strict"
+        if (c["backend"], c["workload"]) == (name, BULK_TEST[lane]) and c["durability_class"] != "strict"
     ]
     outcome = found[of[0]].get("outcome", "answered") if of else "answered"
     return None if outcome in FIGURES else outcome
@@ -1229,18 +1195,16 @@ def _title(slug):
     return f"{title}, {suite}" if suite else title
 
 
-def vector_tables(verdict, versions, source, *, scale="small", legacy=False):
+def vector_tables(verdict, versions, source, *, scale="small"):
     """((tables, blocks) of the vector lane, missing cell ids)."""
     from vector_lane import schedule
     from vector_lane.verdict import RECALL_FLOOR
 
-    registered = registered_vector_cells(scale, legacy)
+    registered = registered_vector_cells(scale)
     found = {c: v for c, v in verdict.get("cells", {}).items() if not c.endswith(schedule.CONTROL_SUFFIX)}
     changes = {c: v for c, v in verdict.get("changes", {}).items() if not c.endswith(schedule.CONTROL_SUFFIX)}
     check_cells("vector", [*found, *changes], registered)
-    if legacy:
-        check_counted_runs("vector", found)
-        changes = {}  # #1068: this secondary stream reused tuning queries. Retain the raw verdict only.
+    check_counted_runs("vector", found)
     missing = [f"vector: {cid}" for cid in registered if cid not in found]
     if missing:
         return ([], []), missing
@@ -1273,8 +1237,7 @@ def vector_tables(verdict, versions, source, *, scale="small", legacy=False):
     details, arcade, size, rows_of = [], [], [], []
     arcade_size, arcade_changes = [], []
     loading, arcade_loading = [], []
-    counts = () if legacy else client_runner.CLIENT_COUNTS
-    for dataset, clients in [(d, n) for d in datasets for n in (None, *counts)]:
+    for dataset, clients in [(d, n) for d in datasets for n in (None, *client_runner.CLIENT_COUNTS)]:
         variant = client_runner.with_clients(dataset, clients) if clients else dataset
         main, changed, engines, recalls = [], [], {}, {}
         for name, label, deployment in order:
@@ -1285,9 +1248,9 @@ def vector_tables(verdict, versions, source, *, scale="small", legacy=False):
             outcome = cell["outcome"]
             word = None if outcome in FIGURES else outcome
             speed_word = word
-            if legacy and not word:
-                # The run index also requires a timed load. A prebuilt store can have three
-                # valid speeds and no index, so use the same recall test as metric_value.
+            if not word:
+                # A database gets no speed figure when a counted run measured a recall under the floor (docs/decisions.md). The
+                # verdict's outcome does not say so for a cell with one such run, nor for one on a built store.
                 lowest = (cell.get("recall10") or {}).get("min")
                 if "not reached" in cell.get("outcomes_of_runs_used", []) or (
                     lowest is not None and lowest < RECALL_FLOOR
@@ -1302,8 +1265,9 @@ def vector_tables(verdict, versions, source, *, scale="small", legacy=False):
                     stats = {k: v for k, v in figure_stats("vector", cid, cell).items() if k.startswith("recall")}
                 elif speed_word != word:
                     # Only the search metrics depend on recall. Preserve load time and its ranking.
-                    for column in [c for metric in ("p50_ms", "qps") for c in column_names(metric)] + [COLD_COLUMN]:
-                        if column != COLD_COLUMN or column in stats:
+                    speeds = [c for metric in ("p50_ms", "qps") for c in column_names(metric)]
+                    for column in [*speeds, P95_COLUMN, P99_COLUMN, OPS_COLUMN, COLD_COLUMN]:
+                        if column in speeds or column in stats:
                             stats[column] = {"text": speed_word}
                 e = entry(label, name, deployment, cid, versions, group, stats, row_label=row_label)
                 if cell.get("tail"):  # a timed client cell: no database is best by its latency
@@ -1311,11 +1275,16 @@ def vector_tables(verdict, versions, source, *, scale="small", legacy=False):
                 e["runs"] = runs_stat(cell)
                 return e, word
 
-            if (
-                clients
-            ):  # the size, the load and the changes are the one-client cell's, and so is the table of all versions
+            if clients:  # the size, the load and the changes are the one-client cell's
                 if in_main_table(label):
                     main.append(row(label, deployment))
+                if is_arcadedb(label):
+                    arcade.append(
+                        row(
+                            f"{label}, {dataset}, {clients} client{'' if clients == 1 else 's'}",
+                            f"{deployment} {variant}",
+                        )
+                    )
                 continue
             if in_main_table(label) or is_arcadedb(label):
                 load = (
@@ -1413,7 +1382,10 @@ def _change_row(cid, change, cell_word, label, name, deployment, versions, row_l
     if change is not None:
         check_outcome("vector changes", cid, change["outcome"])
         word = None if change["outcome"] in FIGURES else change["outcome"]
-        if change.get("recall10") is not None:
+        # a run whose changing test left no row (it failed there) counts for the search and not here: under three runs, no figure
+        short = change["n"] < 3
+        word = "not recorded" if short and word in (None, "not reached") else word
+        if change.get("recall10") is not None and not short:
             stats[RECALL_CHANGES] = {"median": change["recall10"], "n": change["n"]}
         if not word:
             for key in CHANGE_SPEEDS:
@@ -1490,11 +1462,11 @@ def build_payload(results, run):
         rel = f"{folder}/work/verdicts.json"
         absent = []
         verdict = read_json(results / rel, absent)
-        tables, lost = kit_tables(kit, verdict, rel, one_client=name == "26.12.1")
+        tables, lost = kit_tables(kit, verdict, rel)
         if lane == "text_search":
             notes = sample_check_notes(results, verdict, absent)
             for table in tables.get("text-search", ([], []))[0]:
-                scored(table, registered_cells(lane, sealed=name == "26.12.1"), notes)
+                scored(table, registered_cells(lane), notes)
         missing += [f"no file {p}" for p in absent] + lost
         for slug, (of_slug, blocks) in tables.items():  # the suites of a section come after its own tables
             section = by_slug.setdefault(section_of(slug)[0], ([], []))
@@ -1507,9 +1479,7 @@ def build_payload(results, run):
     rel = "vector/run/verdict.json"
     verdict = read_json(results / rel, absent)
     all_versions["vector"] = vector_versions(results / "vector/run/rows.jsonl", absent)
-    by_slug["vector"], lost = vector_tables(
-        verdict, all_versions["vector"], rel, scale=run.get("vector_size", "small"), legacy=name == "26.12.1"
-    )
+    by_slug["vector"], lost = vector_tables(verdict, all_versions["vector"], rel, scale=run.get("vector_size", "small"))
     stored_as("vector", [t for t in by_slug["vector"][0] if t["id"] != "vector-durability"])
     missing += [f"no file {p}" for p in absent] + lost
     if missing:
@@ -1532,12 +1502,6 @@ def build_payload(results, run):
         "(where no range is recorded, the medians alone). Recall and relevance scores are never bold, a figure of a load or a query that failed is printed and never bold, and the only database "
         "of its group has none to be compared with, so it is not bold either. A column with a `not run` has no bold value."
     )
-    if name == "26.12.1":
-        method.append(
-            "**One client per test.** Independent tests ran in parallel. Each database instance served one client."
-            " The client and each database server had separate CPU and memory limits. Embedded databases shared the client limit."
-            " The separate Caselaw update test reused tuning queries. Its raw rows are excluded from the held-out comparison."
-        )
     method.append(LATENCY)
     tables = [t for slug in wanted for t in by_slug.get(slug, ([], []))[0]]
     return {

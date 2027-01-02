@@ -257,6 +257,9 @@ def _load_body(a):
     eng = make_engine(a.backend, a)
     core.track_resources(eng)
     store = p(a.work, "store", a.backend)
+    for name in (f"forms_{a.backend}.json", f"qualify_partial_{a.backend}.json"):
+        if os.path.exists(p(a.work, name)):  # checked on the store that this load replaces
+            os.remove(p(a.work, name))
     info = eng.load(a.data_root, store)
     core.memory_peak.stage("check")  # what follows is the harness's own work
     man = read_json(p(a.data_root, "inputs.json"))

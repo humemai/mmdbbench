@@ -2158,7 +2158,8 @@ def with_cap_peaks(stats, cell_ids, peak_mb, calibration=None):
         out.append(
             dict(s, peak_source="solo") if (s.get("rss") or 0) > 0 else dict(s, rss=float(peak_mb), peak_source="cap")
         )
-    calibration = calibration or {}
+    # only the largest client count of a test is calibrated: the other counts take its wall time and load figures
+    calibration = sq.borrow_calibration(calibration or {}, list(cell_ids))
     for cid in sorted(set(cell_ids) - seen):
         cal = calibration.get(
             cid

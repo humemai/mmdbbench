@@ -445,7 +445,7 @@ class GraphArcadeEmbedded(ArcadeGraphBase):
             self.db = self.cx = None
 
     def version(self):
-        return f"arcadedb-jvm {self.ai.dist_version()}"
+        return self.ai.dist_label()
 
 
 class GraphArcadeServer(arcadedb_process.ArcadeChild, ArcadeGraphBase):

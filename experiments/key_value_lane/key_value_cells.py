@@ -27,6 +27,7 @@ for p_ in (HERE, TL):
 import bisect  # noqa: E402
 
 from client_runner import (  # noqa: E402
+    import_numpy,
     LATENCY_NOTE,
     MODES as CLIENT_MODES,
     P99_MIN_OPS,
@@ -557,6 +558,7 @@ def run_clients(eng, plans, n, kinds, seed, keep_answers, mode, limits_s=(None, 
             f"{tcells.core.CAP_CLIENTS} or fewer, or raise _SLOTS in table_lanes/table_core.py"
         )
     if mode == "threads":
+        import_numpy()
         acked, out, stop = bytearray(n), queue.Queue(), threading.Event()
         done, clock = bytearray(n), [0.0, 0.0]
         start, go, release = (threading.Semaphore(0) for _ in range(3))

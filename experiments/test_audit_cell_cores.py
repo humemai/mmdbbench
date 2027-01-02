@@ -3,6 +3,8 @@
 import os
 import sys
 
+import pytest
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
@@ -133,3 +135,10 @@ def test_more_client_connections_alone_are_not_a_pool_that_follows_the_cpus():
     assert audit.pools_verdict(small, large) == "ok"
     large = {"threads_idle": 30, "threads_load": 46, "thread_names": {"conn#": 5, "worker": 41}, "share": 2}
     assert audit.pools_verdict(small, large) == "follows the visible CPUs (`worker` 35->41)"
+
+
+def test_the_humemdb_server_probe_is_refused_where_no_scope_probe_runs(monkeypatch, tmp_path, capsys):
+    monkeypatch.setattr(sys, "argv", ["audit", "run", "--only", "humemdb-server", "--out", str(tmp_path / "a.jsonl")])
+    with pytest.raises(SystemExit) as stopped:
+        audit.main()
+    assert stopped.value.code == 2 and "--share" in capsys.readouterr().err

@@ -456,7 +456,7 @@ class ArcadeOA(OAEngine):
         db.commit()
 
     def version(self):
-        return "arcadedb " + self.ai.dist_version()
+        return self.ai.dist_label()
 
     def close(self):
         if self.cx:

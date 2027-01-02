@@ -732,7 +732,9 @@ def overview_rows(rows_of, order):
 
 
 def recorded(value, divisor=1):
-    """A size-and-cost figure as a stat, or None."""
+    """A size-and-cost figure as a stat, or None. A figure over several loads comes as {median, min, max, n}."""
+    if isinstance(value, dict):
+        return {k: v if k == "n" else v / divisor for k, v in median_stat(value).items()}
     if not isinstance(value, (int, float)):  # None, or `not recorded`
         return None
     return {"median": value / divisor}
@@ -1158,7 +1160,7 @@ def load_memory_stats(figures, gone):
 
 def load_memory_of(record):
     """{name of LOAD_MEMORY: stat or None} of one load record of a verdict (`table_core.load_records`)."""
-    figures = {"load": record.get("load_mem_owned_mib"), **memory_peak.stage_peaks(record)}
+    figures = record.get("load_memory") or {"load": record.get("load_mem_owned_mib"), **memory_peak.stage_peaks(record)}
     return {name: recorded(value) for name, value in figures.items()}
 
 
@@ -1181,7 +1183,9 @@ def load_memory_table(lane, slug, registered, found, verdict, versions, source, 
         )  # the figures of the prepared store stay, and are not ranked
         rows.append(({**e, "not_ranked": {LOAD_MEMORY["load"]: failed} if failed else {}}, None))
     table_id, title = table or (f"{slug}-load-memory", f"{_title(slug)}: memory of the load")
-    out = table_of(table_id, title, "one load", source, rows, list(LOAD_MEMORY.values()), runs=False)
+    repeated = any("load_memory" in r for r in verdict.get("loads", {}).values())
+    what = "the median of the loads" if repeated else "one load"
+    out = table_of(table_id, title, what, source, rows, list(LOAD_MEMORY.values()), runs=False)
     return page_build.keep_under(out, LOAD_MEMORY_NOTE)
 
 

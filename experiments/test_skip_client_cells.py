@@ -81,7 +81,9 @@ def test_the_client_tests_of_a_failed_test_are_recorded_without_running(tmp_path
     rows = core.read_rows(os.path.join(work, "rows.jsonl"))
     static = [r for r in rows if r["mode"] == "static"]
     copies = [r for r in static if r.get("aa_copy")]  # the A/A controls of the client counts are q00's
-    assert len(copies) == 3 and len(static) - len(copies) == 9 and all(r["host"] and r["harness_commit"] for r in static)
+    assert (
+        len(copies) == 3 and len(static) - len(copies) == 9 and all(r["host"] and r["harness_commit"] for r in static)
+    )
 
     monkeypatch.setattr(table_analyze, "PASS_ID", "p")
     verdicts = table_analyze.verdicts(rows, lane.schedule["classes"], lane.schedule)["cells"]
@@ -188,7 +190,12 @@ def test_a_failure_with_fewer_clients_travels_up_in_a_permuted_queue():
 
 
 def test_the_overview_names_what_a_database_did_not_run():
-    cells = {f"b/{n}": {"backend": "b", "workload": f"q01.{n}clients", "lane": "table_olap", "scale": "tpch_small"} for n in (2, 4)}
+    cells = {
+        f"b/{n}": {"backend": "b", "workload": f"q01.{n}clients", "lane": "table_olap", "scale": "tpch_small"}
+        for n in (2, 4)
+    }
     found = {c: {"not_run_after": "x"} for c in cells}
-    got = run_payload.not_run_sentences("table", "table-olap", [("b", "B", "server"), ("c", "C", "server")], cells, found)
+    got = run_payload.not_run_sentences(
+        "table", "table-olap", [("b", "B", "server"), ("c", "C", "server")], cells, found
+    )
     assert len(got) == 1 and got[0].startswith("B, not run: ") and "2 clients" in got[0] and "4 clients" in got[0]

@@ -451,7 +451,10 @@ def make_vector_lane(tmp_path, name="vector", extra=()):
     import vector_lane.__main__ as vm
     from vector_lane import schedule as vs
 
-    (tmp_path / "vs.json").write_text(json.dumps(vs.build_schedule(["sqlite_vec1/sift1m", "humemdb/sift1m"])))
+    cells = ["sqlite_vec1/sift1m", "humemdb/sift1m"]
+    if "--store-root" in extra:  # only a test with a client count searches a built store
+        cells = vs.with_client_cells(cells)
+    (tmp_path / "vs.json").write_text(json.dumps(vs.build_schedule(cells)))
     argv = ["run-plan", "--data-root", str(tmp_path), "--schedule", str(tmp_path / "vs.json")]
     argv += ["--out-dir", str(tmp_path / "vout"), "--phase", "queue", "--run-name", "t", *extra]
     return mp.VectorLane(name, vm.parser().parse_args(argv), vm)
@@ -901,6 +904,8 @@ def test_the_vector_lane_names_a_missing_built_store(tmp_path):
     with pytest.raises(sq.QueueError, match="lane vector"):
         mp.check_stores([v])
     assert make_vector_lane(tmp_path).missing_stores() == {}  # no --store-root: every cell runs as one claim
+    v.sched["cells"] = [c for c in v.sched["cells"] if not v.vm.schedule.clients_of(c)]
+    assert v.missing_stores() == {}  # a test without a client count builds in its own run
 
 
 def test_a_cell_the_schedule_does_not_run_needs_no_store(tmp_path):

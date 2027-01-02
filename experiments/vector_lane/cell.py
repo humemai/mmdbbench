@@ -240,7 +240,8 @@ def _measure_scoped(row, engine, spec, ds, cell, calibrate, calibrate_if_missing
     one_point = getattr(engine, "one_point", False)
     choice = engine.breadth_kind is not None or one_point
     if choice:
-        stored = load_oppoints(oppoints_path).get(cell + OPPOINT_TAG)
+        key = f"{cell}{OPPOINT_TAG}@n{len(cal_idx)}"  # a choice belongs to the number of queries it was made on
+        stored = load_oppoints(oppoints_path).get(key)
         if calibrate or (calibrate_if_missing and not stored):
             qs, cs, answers = subset(cal_idx)
 
@@ -251,7 +252,7 @@ def _measure_scoped(row, engine, spec, ds, cell, calibrate, calibrate_if_missing
 
             point = scoped.choose(measure, engine.set_exact, (None,) if one_point else scoring.LADDER)
             if oppoints_path and cal_idx is not time_idx:  # a choice made on the timed queries is for this run only
-                save_oppoint(oppoints_path, cell + OPPOINT_TAG, point)
+                save_oppoint(oppoints_path, key, point)
             row["calibrated"] = True
         elif not stored:
             raise RuntimeError(
@@ -368,6 +369,7 @@ def build_cell(
         durability=durability,
         path=path,
         large=spec.size == "large" and not (smoke_base or n_base),
+        mem_limit_mb=int(os.environ["VECLANE_MEM_LIMIT_MB"]) if os.environ.get("VECLANE_MEM_LIMIT_MB") else None,
     )
     engine = eng_cls(cfg)
     memory_peak.start_stages()
@@ -380,14 +382,21 @@ def build_cell(
         engine.build_index()
         memory_peak.stage("check")
         n_stored = engine.row_count()
+        if eng_cls.in_test_container:
+            engine.settle_before_restart()  # what a served engine needs before a stop that a restart can trust
+        state = engine.built_state()
         fields = {
             k: v
             for k, v in engine.row_fields().items()
             if k in ("engine_version", "engine_backend", "durability_class_engine", "durability_readback")
             or k.startswith("surrealdb_settle_")
-            or k.endswith(("_index_settings", "_index_definition"))  # what the engine reports of its index
+            or k.endswith(
+                ("_index_settings", "_index_definition", "_index_ddl")
+            )  # what the engine reports of its index
         }
         memory_peak.stage("finish")  # the close: a checkpoint, a flush
+        if eng_cls.in_test_container:
+            engine._stop_server()  # checked: a store whose server had to be killed is never published
     finally:
         try:
             engine.close()
@@ -408,6 +417,7 @@ def build_cell(
         "disk_bytes": memory_peak.store_disk_bytes(sdir),
         "copy_kind": eng_cls.COPY_KIND,
         "copy_note": eng_cls.COPY_NOTE,
+        "state": state,
         "ingest_s": engine.ingest_s,
         "index_s": engine.index_s,
         "build_s": build_s,
@@ -593,7 +603,10 @@ def run_cell(
                 row["outcome"] = "cache drop failed"
                 raise store.StoreError(f"cache drop failed: {row['cache_drop_error']}")
             engine = eng_cls(cfg)
+            engine.restore_state(meta.get("state") or {})  # a store built before `state` was recorded is embedded
             engine.open(existing=True)
+            if eng_cls.in_test_container:
+                engine.check_after_restart()
             meter.reset()  # the engine is open: what the harness did before it is out of the figures  # the copy, the hashes and the drop above are the harness's: the peaks count from here
             row["cache_drop_restart_done"] = True  # the engine started on the dropped copy
             if engine.row_count() != meta["n"]:
@@ -603,17 +616,24 @@ def run_cell(
             engine.ingest_s, engine.index_s = meta["ingest_s"], meta["index_s"]
             row.update(
                 {
-                    "ingest_s": meta["ingest_s"],
-                    "index_s": meta["index_s"],
-                    "build_s": meta["build_s"],
+                    # what the one build of this store took: not a figure of this run
+                    "store_build": {
+                        k: meta[k]
+                        for k in ("ingest_s", "index_s", "build_s", "load_mem_owned_mib", "load_stages")
+                        if k in meta
+                    },
+                    "disk_bytes": meta["disk_bytes"],  # of the built store: a copy fills the holes of sparse files
                     "store_sha256": meta["store_sha256"],
                     "store_logical_sha256": meta["logical_sha256"],
                     "store_copy_kind": meta["copy_kind"],
                     "store_built_at": meta["built_at"],
                     "store_engine_version": meta.get("engine_version"),
-                    **{k: v for k, v in meta.items() if k in ("load_mem_owned_mib", "load_stages")},
                     **{k: v for k, v in meta.items() if k.startswith("surrealdb_settle_")},
-                    **{k: v for k, v in meta.items() if k.endswith(("_index_settings", "_index_definition"))},
+                    **{
+                        k: v
+                        for k, v in meta.items()
+                        if k.endswith(("_index_settings", "_index_definition", "_index_ddl"))
+                    },
                 }
             )
         row["index_metric_readback"] = index_readback.check(

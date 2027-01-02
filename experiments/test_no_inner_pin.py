@@ -393,7 +393,7 @@ def test_every_arangodb_start_of_the_pass_has_omp_num_threads_equal_to_the_share
         monkeypatch.setitem(sys.modules, "arango", types.SimpleNamespace(ArangoClient=None))  # not installed here
         monkeypatch.setenv("VECLANE_SERVER_DIR", str(tmp_path))
         eng = object.__new__(engines.ArangoDB)
-        eng.cfg = types.SimpleNamespace(cpuset="0-11", n_cpus=12, mem_gib=4)
+        eng.cfg = types.SimpleNamespace(cpuset="0-11", n_cpus=12, mem_gib=4, path=None)
         with pytest.raises(_Started):
             eng.open()
     elif lane == "lifecycle":

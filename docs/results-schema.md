@@ -33,7 +33,7 @@ The table lanes of the next run (`table_olap`, `table_oltp`; `experiments/table_
 | `stored_types` | how the database stores money, rates, dates, and time stamps in this run ([methodology](methodology.md#money-and-dates)) |
 | `outcome` | `answered`, `rewrite`, `cannot express`, `error`, `wrong`, `over cap` or `not run`; for a cell that did not run, `error` holds the engine's error and `tried` the forms that were tried |
 | `form` | `suite` (the text of the suite), or the rewrite rules applied, joined by `+` |
-| `mode` | `solo`, `parallel`, `anchor`, `drift`, `calibration` (a calibration run, never data) or `static` (a cell with no timed run) |
+| `mode` | `solo`, `parallel`, `anchor`, `drift`, `calibration` (a calibration run, never data) or `static` (a cell with no timed run; `not_run_after` names the failed test without a client count that a client test was not run after) |
 | `role`, `cell_class` | parallel runs: `data` (`calibration` in the calibration block); the class of the run's own cell |
 | `overlaps` | parallel runs: the runs that overlapped this one, each with its `cell` (`<lane>\|<cell id>` in a mixed pass) and how long they overlapped; they are counted over the timed section (`exec_t0` to `exec_t1`) when the row has one, and over the whole process otherwise |
 | `neighbour`, `neighbour_class`, `filler` role | historical: the cell beside a run, its class, and the filler runs of the two-slot design; old result files carry them, new rows do not |

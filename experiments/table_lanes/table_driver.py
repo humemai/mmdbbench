@@ -628,27 +628,30 @@ def solo_pass(ctx, cells, reps=core.N_RUNS, seed=core.SEED, log=print, check_rep
     return written
 
 
-def write_static_rows(ctx):
-    """The static row of every cell the pass does not run (`ctx["static"]`, the lane's cells with no form: `cannot express`, `not run`, a stub), once per run name. The
-    kit has no solo step, so the pass writes them itself, and every scheduled cell is in the result with its outcome (#878). Returns the number written."""
-    pairs = ctx.get("static") or []
+def write_static_rows(ctx, pairs=None, **extra):
+    """The static row of every cell the pass does not run (`ctx["static"]`, the lane's cells with no form: `cannot express`, `not run`, a stub; or `pairs`, each row
+    with `extra`), once per run name and `extra`. The kit has no solo step, so the pass writes them itself, and every scheduled cell is in the result with its
+    outcome (#878). Returns the number written."""
+    pairs = ctx.get("static") or [] if pairs is None else pairs
     path = os.path.join(ctx["work"], "rows.jsonl")
     have = {
         core.row_key(r)
         for r in core.read_rows(path)
-        if r.get("mode") == "static" and r.get("run") == ctx.get("run_name")
+        if r.get("mode") == "static"
+        and r.get("run") == ctx.get("run_name")
+        and all(r.get(k) == v for k, v in extra.items())
     }
-    todo = [(c, f) for c, f in pairs if core.cell_id(c) not in have]
+    todo = [(c, f) for c, f in pairs if core.row_key({**c, "aa_copy": f.get("aa_copy")}) not in have]
     make = ctx.get("static_row")
     if make:
         for c, f in todo:
-            core.append_row(path, dict(make(c, f), mode="static", role="static", run=ctx.get("run_name")))
+            core.append_row(path, dict(make(c, f), mode="static", role="static", run=ctx.get("run_name"), **extra))
     else:
-        static_rows(ctx, todo)
+        static_rows(ctx, todo, **extra)
     return len(todo)
 
 
-def static_rows(ctx, cells_with_forms):
+def static_rows(ctx, cells_with_forms, **extra):
     """One row for each cell that has no form: its result is the recorded error, never a missing row."""
     for cell, f in cells_with_forms:
         row = dict(
@@ -663,7 +666,10 @@ def static_rows(ctx, cells_with_forms):
             outcome=f.get("outcome", "not run"),
             error=f.get("error"),
             tried=f.get("tried"),
+            **{k: f[k] for k in ("not_run_after", "aa_copy") if k in f},
+            **extra,
         )
+        row_provenance.stamp(row)
         core.append_row(os.path.join(ctx["work"], "rows.jsonl"), row)
 
 

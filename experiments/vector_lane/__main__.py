@@ -925,6 +925,7 @@ def cmd_verdict(a):
     )  # a mixed pass reads its own rows and records; standalone, the ones that have no pass id
     qlog = [x for x in queue_run.read_log(os.path.join(a.out_dir, "queue.jsonl")) if x.get("mixed_pass") == pass_id]
     rows = [r for r in rows if r.get("mixed_pass") == pass_id]
+    not_run = {r["cell"]: r for r in rows if r.get("not_run_after")}  # their test without a client count failed
     row_provenance.refuse_mix([r for r in rows if r.get("role", "data") == "data"], "analyse")
     record_of = queue_run.record_index(
         qlog
@@ -1039,6 +1040,9 @@ def cmd_verdict(a):
             "max": max(recalls) if recalls else None,
             "runs_with_a_speed": sum(1 for r in runs if verdict.run_index(r) is not None),
         }
+        if cid in not_run and not rs:
+            fig.update(outcome=not_run[cid]["outcome"], censored=True, error=not_run[cid]["error"])
+            fig["not_run_after"] = not_run[cid]["not_run_after"]
         cells[cid] = fig
         mine = [second[x] for x in fig["runs_used"] if x in second]
         if mine:

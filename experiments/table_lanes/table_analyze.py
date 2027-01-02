@@ -167,7 +167,9 @@ def verdicts(rows, classes=None, rule=None):
                 par.setdefault(k, []).append(r)
         elif own_invalid(r):
             own.setdefault(k, []).append(r)
-    statics = {core.row_key(r): r for r in rows if r.get("mode") == "static"}
+    statics = {  # not a row that another mixed pass wrote
+        core.row_key(r): r for r in rows if r.get("mode") == "static" and r.get("mixed_pass") in (None, PASS_ID)
+    }
     extra_wrong = {}  # a filler is never data for a figure, but a wrong answer in one is still the database's
     for r in rows:
         if (
@@ -280,6 +282,8 @@ def verdicts(rows, classes=None, rule=None):
             fig["durability"] = durability
         if key in statics and not rs:
             fig["error"] = statics[key].get("error")
+            if statics[key].get("not_run_after"):  # not run: the same test failed without or with fewer clients
+                fig.update(not_run_after=statics[key]["not_run_after"], short=False)
         if failed:
             fig["failed_transactions"] = failed
         if flagged:
@@ -304,6 +308,18 @@ def verdicts(rows, classes=None, rule=None):
                 aa_clients.append(control)
             else:
                 aa = control
+    # a control that was not run says so, never disappears (the queue may have picked it in place of the schedule's)
+    for key, row in sorted(statics.items()):
+        if not key.endswith(core.AA_SUFFIX) or not row.get("not_run_after"):
+            continue
+        orig = key[: -len(core.AA_SUFFIX)]
+        if any(c and c["cell"] == orig for c in (aa, *aa_clients)):
+            continue
+        control = {"cell": orig, "copy": key, "n_a": 0, "n_b": 0, "verdict": "UNDECIDED", "reason": row["error"]}
+        if core.is_client_cell(key):
+            aa_clients.append(control)
+        else:
+            aa = control
     return {
         "cells": cells,
         "aa": aa,

@@ -304,10 +304,35 @@ def check_counted_runs(lane, cells):
             raise PayloadError(f"{lane}: {cid} needs three valid runs; counted {counted} of {valid} valid runs")
 
 
+NOT_RUN_REMARK = "not run: failed without a client count"
+FEWER_REMARK = "not run: failed with fewer clients"
+NOT_RUN_NOTE = (
+    "A test that ran over its time limit, ran out of memory, or answered wrong is not run again by that database with more "
+    "clients (without a client count, then 1, 2, and 4): those count as failed the same way."
+)
+
+
+def not_run_sentences(lane, slug, order, registered, found):
+    """One sentence for each database of the section `slug` that has tests it did not run, naming them."""
+    out = []
+    for name, label, _ in order:
+        tests = [
+            workload_label(lane, c["workload"])
+            for cid, c in registered.items()
+            if c["backend"] == name and slug_of(lane, c) == slug and found[cid].get("not_run_after")
+        ]
+        if tests:
+            out.append(f"{label}, not run: {'; '.join(dict.fromkeys(tests))}.")
+    return out
+
+
 def run_remarks(cell):
     """What a reader must know beside the figures of a cell that answered: transactions that never went through (TPC-C, counted over all its runs with
     their warm-up), and a kill that lost an older change than the class allows (lifecycle, #915)."""
     out = []
+    if cell.get("not_run_after"):
+        fewer = client_runner.counted(cell["not_run_after"].split("@")[0])
+        out.append(FEWER_REMARK if fewer else NOT_RUN_REMARK)
     if cell.get("failed_transactions"):
         out.append(f"{cell['failed_transactions']:,} transactions failed, warm-up included")
     if cell.get("window_flag"):
@@ -998,6 +1023,8 @@ def kit_tables(kit, verdict, source, *, one_client=False):
         lane_data["details"].append(
             table_of(table_id, title, cells[0][1]["scale"], source, main, [FLAG_COLUMN, CLIENT_COLUMN, *columns])
         )
+        if any(found[cid].get("not_run_after") for cid, _ in cells):
+            page_build.keep_under(lane_data["details"][-1], NOT_RUN_NOTE)
     out = {}
     for slug, data in per_slug.items():
         scale = next(c["scale"] for c in registered.values() if slug_of(lane, c) == slug)
@@ -1038,11 +1065,16 @@ def kit_tables(kit, verdict, source, *, one_client=False):
                 for cid, c in registered.items():
                     if c["backend"] != name or slug_of(lane, c) != slug or c["durability_class"] == "strict":
                         continue
-                    remarks = run_remarks(found[cid])
+                    remarks = [
+                        s for s in run_remarks(found[cid]) if s not in (NOT_RUN_REMARK, FEWER_REMARK)
+                    ]  # one note says it below
                     if remarks:
                         page_build.keep_under(
                             table, f"{label}, {workload_label(lane, c['workload'])}: {'; '.join(remarks)}."
                         )
+        skipped = not_run_sentences(lane, slug, order, registered, found)
+        for table in overview if skipped else []:  # a reader of the overview must tell them from tests that ran
+            page_build.keep_under(table, NOT_RUN_NOTE, *skipped)
         note = section_of(slug)[2]
         for table in [*overview, *size, *durability, *data["details"], *arcade] if note else []:
             page_build.keep_under(table, note)
@@ -1338,6 +1370,8 @@ def vector_tables(verdict, versions, source, *, scale="small", legacy=False):
         if clients:  # throughput with that many clients; the overview stays the one-client pass
             title = f"Vector: {dataset}, {clients} client{'' if clients == 1 else 's'}, timed window"
             details.append(table_of(f"vector-{dataset}-{clients}clients", title, dataset, source, main, main_columns))
+            if any(cell.get("not_run_after") for cell, _ in engines.values()):
+                page_build.keep_under(details[-1], NOT_RUN_NOTE)
             continue
         rows_of.append((dataset, ["p50_ms", "qps"], engines))
         rows_of.append((f"{dataset}, recall@10", ["recall10"], recalls))

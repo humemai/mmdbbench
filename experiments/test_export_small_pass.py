@@ -167,6 +167,8 @@ def lane_rows(name, cells):
 OVER_CAP_VECTOR = "pgvector/sift1m"  # its tests with clients are not run
 NOT_REACHED_VECTOR = "qdrant/cohere1m-tenant"  # one run of three under the recall floor: recall, and no speed
 NO_STORE_VECTOR = "arangodb/cohere1m"  # the build of its one store ran out of memory
+UNDER_WITH_CLIENTS = "qdrant/cohere1m.2clients"  # one run of three under the recall floor: no speed, latencies included
+SHORT_CHANGES = "humemdb/cohere1m"  # the changing test of one run left no row
 
 
 def vector_run(folder):
@@ -200,13 +202,16 @@ def vector_run(folder):
                 row.update(client_mode="threads", p95_ms=3.0, p99_ms=4.0, ops=5000)
                 if plain == NO_STORE_VECTOR:
                     row.update(outcome="out of memory", qps=None, p50_ms=None, recall10=None)
+                if cid == UNDER_WITH_CLIENTS and n == 0:
+                    row.update(outcome="not reached", recall10=0.9)
             else:
                 row.update(trp.stages(data=40.0 + n, index=80.0, finish=70.0))
                 if cid == OVER_CAP_VECTOR:
                     row.update(outcome="over cap")
                 if cid == NOT_REACHED_VECTOR and n == 0:
                     row.update(outcome="not reached", recall10=0.9)
-                if changes.wanted(vector_cli.datasets.SPECS[real.split("/")[1]], row):
+                spec = vector_cli.datasets.SPECS[real.split("/")[1]]
+                if changes.wanted(spec, row) and not (cid == SHORT_CHANGES and n == 0):
                     second.append(vc._second(exec_id=execid, job=f"q{i}"))
             rows.append(row)
             records.append(vq._rec(execid, f"q{i}", cid, start=float(len(records))))
@@ -324,6 +329,12 @@ def test_the_vector_tests_with_clients(export):
     assert row(payload, "vector-cohere1m-1clients", "ArangoDB server")["queries/s"]["text"] == "out of memory"
     tenant = row(payload, "vector-cohere1m-tenant", "Qdrant")
     assert tenant["queries/s"]["text"] == "not reached" and tenant["recall@10 lowest"]["median"] == 0.9
+    short = row(payload, "vector-cohere1m-tenant-4clients", "Qdrant")
+    assert short["queries/s"]["median"] == 500.0  # only its one-client test missed the floor
+    under = row(payload, "vector-cohere1m-2clients", "Qdrant")
+    assert {under[c]["text"] for c in ("queries/s", "p50 ms", rp.P95_COLUMN, rp.P99_COLUMN)} == {"not reached"}
+    assert row(payload, "vector-changes-cohere1m", "HumemDB embedded")["add p50 ms"] == {"text": "not recorded"}
+    assert "median" in row(payload, "vector-changes-cohere1m", "SQLite vec1")["add p50 ms"]
     assert {t["id"] for t in payload["tables"]} >= {"vector-changes-cohere1m"}
 
 

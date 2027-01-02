@@ -1254,8 +1254,9 @@ def vector_tables(verdict, versions, source, *, scale="small"):
                     stats = {k: v for k, v in figure_stats("vector", cid, cell).items() if k.startswith("recall")}
                 elif speed_word != word:
                     # Only the search metrics depend on recall. Preserve load time and its ranking.
-                    for column in [c for metric in ("p50_ms", "qps") for c in column_names(metric)] + [COLD_COLUMN]:
-                        if column != COLD_COLUMN or column in stats:
+                    speeds = [c for metric in ("p50_ms", "qps") for c in column_names(metric)]
+                    for column in [*speeds, P95_COLUMN, P99_COLUMN, COLD_COLUMN]:
+                        if column in speeds or column in stats:
                             stats[column] = {"text": speed_word}
                 e = entry(label, name, deployment, cid, versions, group, stats, row_label=row_label)
                 if cell.get("tail"):  # a timed client cell: no database is best by its latency
@@ -1370,7 +1371,10 @@ def _change_row(cid, change, cell_word, label, name, deployment, versions, row_l
     if change is not None:
         check_outcome("vector changes", cid, change["outcome"])
         word = None if change["outcome"] in FIGURES else change["outcome"]
-        if change.get("recall10") is not None:
+        # a run whose changing test left no row (it failed there) counts for the search and not here: under three runs, no figure
+        short = change["n"] < 3 and word in (None, "not reached")
+        word = "not recorded" if short else word
+        if change.get("recall10") is not None and not short:
             stats[RECALL_CHANGES] = {"median": change["recall10"], "n": change["n"]}
         if not word:
             for key in CHANGE_SPEEDS:

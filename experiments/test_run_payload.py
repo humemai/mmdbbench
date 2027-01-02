@@ -8,7 +8,6 @@ import contextlib
 import hashlib
 import io
 import json
-import re
 from pathlib import Path
 
 import bounded_class as bc
@@ -993,7 +992,7 @@ def test_the_changes_key_of_the_vector_verdict_is_optional_and_shown(built):
     verdict = json.loads((root / "vector/run/verdict.json").read_text())
     verdict["changes"] = {
         "qdrant/sift1m": vector_verdict.changes_figure([vc._second(f=1.0), vc._second(f=2.0), vc._second(f=4.0)]),
-        "pgvector/sift1m": vector_verdict.changes_figure([vc._second("not reached", recall=0.9)]),
+        "pgvector/sift1m": vector_verdict.changes_figure([vc._second("not reached", recall=0.9)] * 3),
     }
     (tables, _), missing = rp.vector_tables(verdict, {}, "v")
     assert not missing
@@ -1014,7 +1013,7 @@ def test_the_changes_key_of_the_vector_verdict_is_optional_and_shown(built):
 def test_a_99th_percentile_of_fewer_than_1000_operations_is_not_shown(built):
     root, _ = built
     verdict = json.loads((root / "vector/run/verdict.json").read_text())
-    verdict["changes"] = {"qdrant/sift1m": vector_verdict.changes_figure([vc._second(search_ops=999)])}
+    verdict["changes"] = {"qdrant/sift1m": vector_verdict.changes_figure([vc._second(search_ops=999)] * 3)}
     (tables, _), _ = rp.vector_tables(verdict, {}, "v")
     rows = {e["backend"]: e["metrics"] for t in tables if t["id"] == "vector-changes-sift1m" for e in t["entries"]}
     for column in ("search p99 ms", "min search p99 ms", "max search p99 ms"):

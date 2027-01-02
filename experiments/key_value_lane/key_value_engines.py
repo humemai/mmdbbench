@@ -1452,9 +1452,7 @@ class KVPostgres(KVMixin, tl.PostgresEngine):
             for _, k, v in data.iter_records(spec["recordcount"]):
                 cp.write_row((k, *v))
                 n += 1
-        memory_peak.stage("finish")
-        cx.execute("ANALYZE")
-        cx.execute("CHECKPOINT")
+        self.finish_load(cx)  # VACUUM (ANALYZE) and a checkpoint, as the table, document, and time-series loads
         s = PGSession(cx)
         memory_peak.stage("check")
         stored = int(cx.execute(f"SELECT count(*) FROM {data.TABLE}").fetchone()[0])

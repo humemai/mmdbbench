@@ -250,7 +250,7 @@ F15 allows a missing stamp only through `override_registry.STAMP_EXCEPTIONS`, on
 
 - **SNB indexes.** Every database with a secondary index builds the same set (`graph_snb.INDEXED`, `graph_snb_bi.BI_INDEXED`). LadybugDB indexes primary keys only. HumemDB also indexes `Person.creationDate` in BI, because it refuses to compare a date column without an index. `test_fair_settings_1360.py` checks the sets.
 - **Write conflicts.** Every key-value client sends a write again when the database says another client changed the record, ArangoDB's too.
-- **Loads.** SQLite and HumemDB load the key-value records in one transaction. Every PostgreSQL and TimescaleDB load ends with `VACUUM (ANALYZE)` and a checkpoint. LadybugDB's `COPY` runs with its default, the parallel CSV reader; that reader refuses a quoted field with a line break, which the SNB SF1 files do not have.
+- **Loads.** SQLite and HumemDB load the key-value records in one transaction. The PostgreSQL loads of the table, document, time-series, and key-value lanes, and TimescaleDB's, end with `VACUUM (ANALYZE)` and a checkpoint. LadybugDB's SNB `COPY` runs with its default, the parallel CSV reader, except on a file with a line break inside a field, which that reader refuses.
 - **Redis persistence.** The server starts with the class's `appendonly` and `appendfsync` in the key-value load and in a run, as in the time-series and lifecycle lanes.
 - **TPC-C.** Read-only transactions take no write lock in SQLite or HumemDB. PostgreSQL runs `REPEATABLE READ` (snapshot isolation), under which TPC-C is serializable.
 

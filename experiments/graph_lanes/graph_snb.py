@@ -668,6 +668,10 @@ class SnbArcade(_Cypher):
 # It indexes primary keys only (and text and vectors), so it builds none of `INDEXED` (https://docs.ladybugdb.com/cypher/data-definition/create-table/).
 
 
+def has_line_break(row):
+    return any(isinstance(v, str) and ("\n" in v or "\r" in v) for v in row)
+
+
 class SnbLadybug(_Cypher):
     PORT = "ladybug"
     TYPE = {"int": "INT64", "str": "STRING", "list": "STRING[]"}
@@ -686,13 +690,17 @@ class SnbLadybug(_Cypher):
             if os.path.exists(path + suffix):
                 os.remove(path + suffix)
         pairs = {t: [e for e in sd.EDGES if e[1] == t] for t in sd.TYPES}
+        serial = set()  # files with a line break inside a field, which the parallel CSV reader refuses
         with tempfile.TemporaryDirectory(dir=store) as tmp:
 
             def put(name, records):
                 with open(os.path.join(tmp, name + ".csv"), "w", newline="", encoding="utf-8") as fh:
                     w = csv.writer(fh, lineterminator="\n")
                     for r in records:  # a list is `[a,b]`
-                        w.writerow(f"[{','.join(v)}]" if isinstance(v, list) else v for v in r)
+                        row = [f"[{','.join(v)}]" if isinstance(v, list) else v for v in r]
+                        if has_line_break(row):
+                            serial.add(name)
+                        w.writerow(row)
 
             for label in sd.NODES:
                 put(label, self.file_rows(label, sd.rows(data_dir, label)))
@@ -711,12 +719,16 @@ class SnbLadybug(_Cypher):
                 )
                 self.cx.execute(f"CREATE REL TABLE {t}({ends}{prop})")
             options = "header=false, quote='\"', escape='\"', auto_detect=false"
+
+            def copy_options(name):
+                return options + (", parallel=false" if name in serial else "")
+
             for label in sd.NODES:
-                self.cx.execute(f"COPY {label} FROM '{tmp}/{label}.csv' ({options})")
+                self.cx.execute(f"COPY {label} FROM '{tmp}/{label}.csv' ({copy_options(label)})")
             for t, es in pairs.items():
                 for f, _, a, b, _ in es:
                     pair = f", from='{a}', to='{b}'" if len(es) > 1 else ""
-                    self.cx.execute(f"COPY {t} FROM '{tmp}/{f}.csv' ({options}{pair})")
+                    self.cx.execute(f"COPY {t} FROM '{tmp}/{f}.csv' ({copy_options(f)}{pair})")
             self.after_load()
             build_s = time.time() - t0
             memory_peak.stage("check")

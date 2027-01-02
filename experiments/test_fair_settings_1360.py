@@ -112,8 +112,14 @@ def test_kv_redis_starts_with_the_class_persistence(monkeypatch, tmp_path):
 
 
 def test_postgresql_and_timescale_loads_vacuum():
-    assert "self.finish_load(self.cx)" in inspect.getsource(ts.TsPostgres.load)
+    for load in (ts.TsPostgres.load, kv.KVPostgres.load):
+        assert "self.finish_load(" in inspect.getsource(load)
     assert ts.TsTimescale.load is ts.TsPostgres.load
+
+
+def test_ladybug_reads_serially_only_a_file_with_a_line_break():
+    assert snb.has_line_break([1, "a\nb"]) and snb.has_line_break(["a\rb"])
+    assert not snb.has_line_break([1, "a, b", None])
 
 
 def test_tpcc_read_only_transactions_and_isolation():

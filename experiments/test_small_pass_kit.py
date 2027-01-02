@@ -614,7 +614,11 @@ def test_the_persistent_environments_are_python_3_12_where_the_host_has_a_newer_
     script = shell_function("make_env") + '\nWORK_ROOT="$1"; make_env probe iniconfig==2.1.0'
     env = {**os.environ, "UV_PYTHON_PREFERENCE": "only-managed"}
     env.pop("UV_PYTHON", None)
-    python = subprocess.run(["bash", "-c", script, "sh", str(tmp_path)], env=env, capture_output=True, text=True, check=True).stdout.strip()
-    got = subprocess.run([python, "-I", "-c", "import sys; print(sys.version_info[:2])"], capture_output=True, text=True, check=True).stdout.strip()
+    python = subprocess.run(
+        ["bash", "-c", script, "sh", str(tmp_path)], env=env, capture_output=True, text=True, check=True
+    ).stdout.strip()
+    got = subprocess.run(
+        [python, "-I", "-c", "import sys; print(sys.version_info[:2])"], capture_output=True, text=True, check=True
+    ).stdout.strip()
     assert got == "(3, 12)"
     assert (tmp_path / "env-probe" / ".python-version").read_text().strip() == "3.12"

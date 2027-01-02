@@ -1032,7 +1032,8 @@ def connect():
     return humemdb.connect(listening[1], token=token)
 cx = connect(); out['threads_idle'] = threads(server.pid)
 cx.execute('create table t(i integer, g integer)')
-cx.executemany('insert into t values (?, ?)', [(i, i %% 7) for i in range(200000)])
+for at in range(0, 200000, 20000):  # one request has a size limit
+    cx.executemany('insert into t values (?, ?)', [(i, i % 7) for i in range(at, at + 20000)])
 def make():
     c = connect()
     return lambda: c.execute('select g, count(*), sum(i) from t group by g').fetchall()

@@ -80,7 +80,8 @@ def test_the_client_tests_of_a_failed_test_are_recorded_without_running(tmp_path
     mp.mixed_pass([lane], cfg, mixed, part="clients", pass_id="p", log=logs.append)  # a restart writes no second row
     rows = core.read_rows(os.path.join(work, "rows.jsonl"))
     static = [r for r in rows if r["mode"] == "static"]
-    assert len(static) == 9 and all(r["host"] and r["harness_commit"] for r in static)
+    copies = [r for r in static if r.get("aa_copy")]  # the A/A controls of the client counts are q00's
+    assert len(copies) == 3 and len(static) - len(copies) == 9 and all(r["host"] and r["harness_commit"] for r in static)
 
     monkeypatch.setattr(table_analyze, "PASS_ID", "p")
     verdicts = table_analyze.verdicts(rows, lane.schedule["classes"], lane.schedule)["cells"]
@@ -102,6 +103,33 @@ def test_a_wrong_answer_of_the_copy_wins_over_the_tests_own_outcome():
 
     got = mp.failed_without_clients(Lane(), ["a/q.4clients@-", "v/d.2clients"], "p")
     assert [outcome for outcome, _ in got.values()] == ["wrong", "wrong"]
+
+
+def test_a_wrong_answer_of_the_copy_still_wins_over_the_clients_above():
+    cells = [f"l|b/q.{n}clients@-" for n in (1, 2)] + ["l|b/q.1clients@-~aa"]
+    jobs = [{"job": f"j{r}{i}", "cell": c, "rep": r, "block": 1} for r in (1, 2, 3) for i, c in enumerate(cells)]
+    ends = {cells[0]: "over cap", cells[2]: "wrong"}
+
+    class Done:
+        def __init__(self, ticks):
+            self.ticks = ticks
+
+        def poll(self):
+            self.ticks -= 1
+            return 0 if self.ticks < 0 else None
+
+    def finish(job, proc, rec):
+        rec["figure"] = None
+        rec["settled"] = ends[job["cell"]]
+        if job["cell"] == cells[2]:
+            rec["twin"] = cells[0]
+
+    res = sq.run_queue(
+        sq.QueueConfig(3, 2, "0-5", 56 * 1024, 100), {"needed": dict.fromkeys(cells, 3), "jobs": jobs, "seed": 0},
+        dict.fromkeys(cells, 100.0), lambda job, cpus, need: Done(5 if job["cell"] == cells[2] else 0), finish,
+        sleep=lambda s: None, log=lambda *_: None, carry_up=True,
+    )  # fmt: skip
+    assert res["carried"][cells[1]][0] == "wrong"
 
 
 def test_a_vector_cell_that_was_not_run_shows_the_failure(tmp_path, capsys, monkeypatch):
@@ -157,3 +185,10 @@ def test_a_failure_with_fewer_clients_travels_up_in_a_permuted_queue():
     assert not res["short"]
     # a count starts only after the smaller ones are done
     assert max(i for i, c in enumerate(ran) if c == cells[3]) < ran.index(cells[4])
+
+
+def test_the_overview_names_what_a_database_did_not_run():
+    cells = {f"b/{n}": {"backend": "b", "workload": f"q01.{n}clients", "lane": "table_olap", "scale": "tpch_small"} for n in (2, 4)}
+    found = {c: {"not_run_after": "x"} for c in cells}
+    got = run_payload.not_run_sentences("table", "table-olap", [("b", "B", "server"), ("c", "C", "server")], cells, found)
+    assert len(got) == 1 and got[0].startswith("B, not run: ") and "2 clients" in got[0] and "4 clients" in got[0]

@@ -641,7 +641,7 @@ def write_static_rows(ctx, pairs=None, **extra):
         and r.get("run") == ctx.get("run_name")
         and all(r.get(k) == v for k, v in extra.items())
     }
-    todo = [(c, f) for c, f in pairs if core.cell_id(c) not in have]
+    todo = [(c, f) for c, f in pairs if core.row_key({**c, "aa_copy": f.get("aa_copy")}) not in have]
     make = ctx.get("static_row")
     if make:
         for c, f in todo:
@@ -666,7 +666,7 @@ def static_rows(ctx, cells_with_forms, **extra):
             outcome=f.get("outcome", "not run"),
             error=f.get("error"),
             tried=f.get("tried"),
-            **{k: f[k] for k in ("not_run_after",) if k in f},
+            **{k: f[k] for k in ("not_run_after", "aa_copy") if k in f},
             **extra,
         )
         row_provenance.stamp(row)

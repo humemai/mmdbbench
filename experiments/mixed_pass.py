@@ -234,10 +234,12 @@ class Lane:
 
     def record_not_run(self, cells, pass_id):
         """The rows of the cells {cell: (outcome, cell)} that the pass does not run because the same test failed there."""
-        pairs = [
-            (self.cbid[cid], {"outcome": outcome, "error": not_run_text(source, outcome), "not_run_after": source})
-            for cid, (outcome, source) in cells.items()
-        ]
+        pairs = []
+        for cid, (outcome, source) in cells.items():
+            form = {"outcome": outcome, "error": not_run_text(source, outcome), "not_run_after": source}
+            if sq.is_copy(cid):  # the row of an A/A copy says that its control was not run
+                form["aa_copy"] = True
+            pairs.append((self.cbid[cid], form))
         driver.write_static_rows(self.ctx, pairs, mixed_pass=pass_id)  # one read of the rows for all of them
 
     def hooks(self, cfg, pass_id, learned, log):
@@ -1135,7 +1137,7 @@ def mixed_pass(lanes, cfg, work, seed=None, log=print, pass_id=None, part=None):
             have_bad[key(ln.name, c)] = v
         if part == "clients":  # the part `one` has run: a database that failed a test there is not tried with clients
             skipped = failed_without_clients(ln, queued, pass_id)
-            ln.record_not_run({c: v for c, v in skipped.items() if not sq.is_copy(c)}, pass_id)
+            ln.record_not_run(skipped, pass_id)
             for c, (outcome, plain) in skipped.items():
                 settled[key(ln.name, c)] = outcome
                 log(f"queue: {key(ln.name, c)} is not run: {plain} ended as {outcome}")
@@ -1176,7 +1178,7 @@ def mixed_pass(lanes, cfg, work, seed=None, log=print, pass_id=None, part=None):
             {
                 split_key(c)[1]: (outcome, split_key(source)[1])
                 for c, (outcome, source) in res.get("carried", {}).items()
-                if split_key(c)[0] == ln.name and not sq.is_copy(c)
+                if split_key(c)[0] == ln.name
             },
             pass_id,
         )

@@ -689,16 +689,21 @@ def run_queue(
     below = {c: fewer_clients(c, needed) for c in needed} if carry_up else {}
 
     def carry():
-        for c, lower in below.items():
-            if c in settled or valid[c] >= needed[c]:
+        for c, lower in sorted(below.items(), key=lambda kv: len(kv[1])):  # the fewest clients first
+            # only once every smaller count and its copy are done: a wrong answer of either wins, as in the verdict
+            if c in settled or valid[c] >= needed[c] or blocked(c):
                 continue
-            # an A/A copy ends its cell only with a wrong answer, which has settled the cell itself by then
-            source = next((o for o in lower if o in settled and not is_copy(o)), None)
-            if source is not None:
-                source = carried.get(source, (None, source))[1]  # the cell that ran
-                settled[c] = settled[source]
-                carried[c] = (settled[source], source)
-                log(f"queue: {c} is not run: {source} ended as {settled[source]}")
+            ended = [o for o in lower if o in settled]
+            wrong = [o for o in ended if settled[o] == "wrong"]
+            # an A/A copy ends its cell only with a wrong answer
+            source = next((o for o in wrong or ended if wrong or not is_copy(o)), None)
+            if source is None:
+                continue
+            outcome = settled[source]
+            source = carried.get(source, (None, source))[1]  # the cell that ran
+            settled[c] = outcome
+            carried[c] = (outcome, source)
+            log(f"queue: {c} is not run: {source} ended as {outcome}")
 
     def blocked(c):
         """True while the test of `c` still has runs to do with fewer clients."""
@@ -741,7 +746,9 @@ def run_queue(
         total_valid = sum(min(valid[c], n) for c, n in needed.items())
         # a block counts as a stall only after every run of it has ended (#595): the jobs of a block leave `pending` when they start, so an empty `pending` says nothing about whether they finished
         last = 2 + state["blocks"]
-        block_open = any(j["block"] == last for j, _, _ in running.values()) or any(j["block"] == last and not blocked(j["cell"]) for j in pending)
+        block_open = any(j["block"] == last for j, _, _ in running.values()) or any(
+            j["block"] == last and not blocked(j["cell"]) for j in pending
+        )
         if block_open:
             return  # the newest block still has runs: evaluate it, then append, once it has ended (else completions that alternate could keep a block open forever and the stop never runs)
         if short_cells and state["valid_at_block"] is not None and state["evaluated"] != state["blocks"]:

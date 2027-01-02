@@ -308,16 +308,18 @@ def verdicts(rows, classes=None, rule=None):
                 aa_clients.append(control)
             else:
                 aa = control
-    # a control whose cell was not run says so: a control never disappears from the verdict
-    for pair in core.aa_pairs(sched):
-        row = statics.get(pair["cell"], {})
-        if row.get("not_run_after") and not any(c and c["cell"] == pair["cell"] for c in (aa, *aa_clients)):
-            control = {"cell": pair["cell"], "copy": pair["copy"], "n_a": 0, "n_b": 0, "verdict": "UNDECIDED"}
-            control["reason"] = row["error"]
-            if core.is_client_cell(pair["copy"]):
-                aa_clients.append(control)
-            else:
-                aa = control
+    # a control that was not run says so, never disappears (the queue may have picked it in place of the schedule's)
+    for key, row in sorted(statics.items()):
+        if not key.endswith(core.AA_SUFFIX) or not row.get("not_run_after"):
+            continue
+        orig = key[: -len(core.AA_SUFFIX)]
+        if any(c and c["cell"] == orig for c in (aa, *aa_clients)):
+            continue
+        control = {"cell": orig, "copy": key, "n_a": 0, "n_b": 0, "verdict": "UNDECIDED", "reason": row["error"]}
+        if core.is_client_cell(key):
+            aa_clients.append(control)
+        else:
+            aa = control
     return {
         "cells": cells,
         "aa": aa,

@@ -312,6 +312,20 @@ NOT_RUN_NOTE = (
 )
 
 
+def not_run_sentences(lane, slug, order, registered, found):
+    """One sentence for each database of the section `slug` that has tests it did not run, naming them."""
+    out = []
+    for name, label, _ in order:
+        tests = [
+            workload_label(lane, c["workload"])
+            for cid, c in registered.items()
+            if c["backend"] == name and slug_of(lane, c) == slug and found[cid].get("not_run_after")
+        ]
+        if tests:
+            out.append(f"{label}, not run: {'; '.join(dict.fromkeys(tests))}.")
+    return out
+
+
 def run_remarks(cell):
     """What a reader must know beside the figures of a cell that answered: transactions that never went through (TPC-C, counted over all its runs with
     their warm-up), and a kill that lost an older change than the class allows (lifecycle, #915)."""
@@ -1049,14 +1063,16 @@ def kit_tables(kit, verdict, source, *, one_client=False):
                 for cid, c in registered.items():
                     if c["backend"] != name or slug_of(lane, c) != slug or c["durability_class"] == "strict":
                         continue
-                    remarks = [s for s in run_remarks(found[cid]) if s not in (NOT_RUN_REMARK, FEWER_REMARK)]  # one note says it below
+                    remarks = [
+                        s for s in run_remarks(found[cid]) if s not in (NOT_RUN_REMARK, FEWER_REMARK)
+                    ]  # one note says it below
                     if remarks:
                         page_build.keep_under(
                             table, f"{label}, {workload_label(lane, c['workload'])}: {'; '.join(remarks)}."
                         )
-        if any(found[cid].get("not_run_after") for cid, c in registered.items() if slug_of(lane, c) == slug):
-            for table in overview:
-                page_build.keep_under(table, NOT_RUN_NOTE)
+        skipped = not_run_sentences(lane, slug, order, registered, found)
+        for table in overview if skipped else []:  # a reader of the overview must tell them from tests that ran
+            page_build.keep_under(table, NOT_RUN_NOTE, *skipped)
         note = section_of(slug)[2]
         for table in [*overview, *size, *durability, *data["details"], *arcade] if note else []:
             page_build.keep_under(table, note)

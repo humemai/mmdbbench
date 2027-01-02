@@ -597,9 +597,7 @@ class TsPostgres(TsBase, tl.PostgresEngine):
         self.cx = self._connect()
         self.create_schema(prep[0], with_indexes=False)
         info = self.ingest(prep)
-        memory_peak.stage("finish")
-        self.exec("ANALYZE")
-        self.exec("CHECKPOINT")
+        self.finish_load(self.cx)  # VACUUM (ANALYZE) and a checkpoint, as every PostgreSQL load of the table and document lanes
         build = time.time() - t0
         memory_peak.stage("check")
         counts = self.counts()

@@ -33,6 +33,8 @@ INDEXES = [
     ("ix_post_created", "post", "creationDate"),
     ("ix_comment_created", "comment", "creationDate"),
     ("ix_forum_created", "forum", "creationDate"),
+    ("ix_person_first_name", "person", "firstName"),
+    ("ix_knows_created", "knows", "creationDate"),
 ]
 INSTANTS = ("creationDate", "joinDate", "birthday")
 PRECOMPUTED = ("bi-19-create-graph", "bi-20-create-graph")

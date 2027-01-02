@@ -296,8 +296,8 @@ class Dialect:
 
 
 class HumemDB(Dialect):
-    # HumemDB's `transaction()` takes BEGIN IMMEDIATE, also for a transaction that only reads (humemai/humemdb#1016): the cell runs it as it is
-    isolation = "serializable (one writer; read-only transactions take the write lock too, humemai/humemdb#1016)"
+    def begin(self, eng, read_only):
+        eng.begin(read_only=read_only)  # a read-only block takes no write lock, as SQLite's deferred `BEGIN` above
 
 
 class DuckDB(Dialect):
@@ -306,12 +306,14 @@ class DuckDB(Dialect):
 
 
 class PostgreSQL(Dialect):
-    isolation = "serializable"  # Clause 3.4.1 asks for it between the four read-write and Order-Status transactions
+    # PostgreSQL's REPEATABLE READ is snapshot isolation, the level of the other multi-version databases here, and TPC-C is serializable under snapshot isolation
+    # (Fekete et al., TODS 2005), which meets Clause 3.4.1
+    isolation = "snapshot (REPEATABLE READ)"
     first_name_order = 'c_first COLLATE "C"'  # not the database's locale, which sorts mixed case differently
     money = exact_money
 
     def begin(self, eng, read_only):
-        eng.exec("BEGIN ISOLATION LEVEL SERIALIZABLE")
+        eng.exec("BEGIN ISOLATION LEVEL REPEATABLE READ")
 
 
 def document_engines():

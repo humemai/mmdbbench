@@ -71,6 +71,8 @@ INDEXES = [  # collection, fields; the primary index on _key and the edge index 
     ("message", ["forum"]),
     ("knows", ["_from", "_to"]),
     ("has_member", ["_from", "_to"]),
+    ("person", ["firstName"]),
+    ("knows", ["creationDate"]),
 ]
 
 

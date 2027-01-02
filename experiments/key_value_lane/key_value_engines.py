@@ -497,8 +497,8 @@ def wait_persistence_idle(r, wait_s=PERSISTENCE_WAIT_S, sleep=time.sleep, clock=
 class KVRedis(redis_server.RedisServer, tl.Engine):
     """Redis as the one key-value engine of the roster. The server is the pinned image (`KV_REDIS_IMAGE`, by digest), a child of the driver inside the test's one
     container (`redis_server`), one per run, started at `load` and at `open` and ended at close. Every `open` empties its server and loads the records again (untimed,
-    inside `open`), since a server cannot be cloned the way a store file is. The class is set explicitly with CONFIG SET and read back: `bounded` is `appendonly yes`
-    with `appendfsync everysec`, `strict` is `appendfsync always` (design 6.6; the default, `appendonly no` with RDB snapshots, is not timed)."""
+    inside `open`), since a server cannot be cloned the way a store file is. The class is set explicitly with flags at every start of the server, the load's too, and read
+    back: `bounded` is `appendonly yes` with `appendfsync everysec`, `strict` is `appendfsync always` (design 6.6; the default, `appendonly no` with RDB snapshots, is not timed)."""
 
     name = "redis"
     klass = "served"
@@ -533,7 +533,9 @@ class KVRedis(redis_server.RedisServer, tl.Engine):
         """Start the server on the new data directory `data`."""
         os.makedirs(data, exist_ok=True)
         self.url_ = f"redis://127.0.0.1:{redis_server.PORT}/0"
-        self._start(data, (), self._connect)
+        want = kd.expectation(self.name, self.durability)
+        flags = ("--appendonly", want["appendonly"], "--appendfsync", want["appendfsync"])
+        self._start(data, flags, self._connect)
 
     def class_flag(self):
         return kd.class_flag(self.name)
@@ -571,7 +573,7 @@ class KVRedis(redis_server.RedisServer, tl.Engine):
             "ingest_path": self.INGEST_PATH,
             "load_durability": {
                 "requested": self.durability,
-                "appendonly": "set to yes with the appendfsync of the class at `open`, read back in `settings`",
+                "appendonly": "yes with the appendfsync of the class from the start of the server, as at `open`",
             },
             "digest": dig["digest"],
             "digest_rows": dig["rows"],
@@ -600,9 +602,6 @@ class KVRedis(redis_server.RedisServer, tl.Engine):
             self._fill(
                 self.client, self.spec["recordcount"]
             )  # a server is not cloned: every run, reads included, starts from a freshly loaded server
-            want = kd.expectation(self.name, self.durability)
-            self.client.config_set("appendonly", want["appendonly"])
-            self.client.config_set("appendfsync", want["appendfsync"])
             self.persistence_wait_s = wait_persistence_idle(
                 self.client
             )  # untimed: the timed phase starts on an idle server (#879)
@@ -725,7 +724,7 @@ class KVHumemDB(KVMixin, tl.Engine):
     EXTRA_DEPS = [humemdb_pin.REQUIREMENT]
     FILE = "usertable.humemdb"
     TABLE_DDL = KVMixin.TABLE_DDL + " WITHOUT ROWID"
-    INGEST_PATH = "`executemany` in batches of 5,000, one transaction each (`import_file` not used), `durability` of the class set explicitly"
+    INGEST_PATH = "`executemany` in batches of 5,000 inside one transaction, as SQLite's load and HumemDB's own `import_file` do (not used), `durability` of the class set explicitly"
 
     def __init__(self, cpus="0-5", mem_gb=6, durability=kd.DEFAULT_CLASS):
         kd.init_engine(self, cpus, mem_gb, durability)
@@ -757,15 +756,15 @@ class KVHumemDB(KVMixin, tl.Engine):
         cx = self._load_connection(path)
         cx.execute(self.TABLE_DDL)
         sql = f"INSERT INTO {data.TABLE} VALUES ({', '.join('?' * (1 + data.FIELD_COUNT))})"
-
-        for _, k, v in data.iter_records(spec["recordcount"]):
-            batch.append((k, *v))
-            n += 1
-            if len(batch) >= BULK_BATCH:
-                cx.executemany(sql, batch)  # one transaction per call
-                batch = []
-        if batch:
-            cx.executemany(sql, batch)
+        with cx.transaction():
+            for _, k, v in data.iter_records(spec["recordcount"]):
+                batch.append((k, *v))
+                n += 1
+                if len(batch) >= BULK_BATCH:
+                    cx.executemany(sql, batch)
+                    batch = []
+            if batch:
+                cx.executemany(sql, batch)
         read_back = SYNC_NAMES[cx.execute("PRAGMA synchronous").fetchall()[0][0]]
         memory_peak.stage("finish")
         cx.execute("PRAGMA wal_checkpoint(TRUNCATE)")
@@ -938,13 +937,18 @@ def is_conflict(text):
     return "ConcurrentModificationException" in text or "Please retry the operation" in text
 
 
-def retry_conflict(fn, retries=client_runner.MAX_RETRIES):
+def is_arango_conflict(exc):
+    """ArangoDB's write-write conflict (error 1200), which also covers a lock wait that ends (graph_engine_arangodb.py)."""
+    return getattr(exc, "error_code", None) == 1200 or "timeout waiting to lock key" in str(exc)
+
+
+def retry_conflict(fn, retries=client_runner.MAX_RETRIES, conflicted=lambda e: is_conflict(str(e))):
     """Run `fn` again while the engine says that a concurrent change to the same record made it fail (the same rule as DuckDB's write-write conflict in `SQLSession`)."""
     for attempt in range(retries + 1):
         try:
             return fn()
         except Exception as e:
-            if not is_conflict(str(e)):
+            if not conflicted(e):
                 raise
             time.sleep(0.0005 * (attempt + 1))
     raise RuntimeError(f"a conflict with another client was not resolved by {retries} retries")
@@ -2187,11 +2191,14 @@ class ArangoSession:
         d = self.col.get(key)
         return None if d is None else self.fields_of(d)
 
+    def _write(self, fn):
+        retry_conflict(fn, conflicted=is_arango_conflict)  # the same retries as the other engines' clients
+
     def update(self, key, fields):
-        self.col.update({"_key": key, **dict(fields)}, silent=True)
+        self._write(lambda: self.col.update({"_key": key, **dict(fields)}, silent=True))
 
     def insert(self, key, fields):
-        self.col.insert({"_key": key, **{f: fields[f] for f in data.FIELDS}}, silent=True)
+        self._write(lambda: self.col.insert({"_key": key, **{f: fields[f] for f in data.FIELDS}}, silent=True))
 
     def scan(self, start, n):
         return [

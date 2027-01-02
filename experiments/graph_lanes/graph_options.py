@@ -36,7 +36,7 @@ OPTIONS = {
         "keep_current": "not applicable",
         "memory": "not applicable",
         "property_columns": "not applicable",
-        "source": 'read 2026-12-09: github.com/humemai/humemdb docs/mapping.md ("Tables as a graph": the mapping, the inferred mapping, `CREATE PROPERTY GRAPH`; no analytics structure) and docs/components.md; the SQL cells of this class run on tables like the SQLite reference',
+        "source": 'read 2027-01-02: github.com/humemai/humemdb docs/mapping.md ("Tables as a graph": the mapping, the inferred mapping; no analytics structure) and docs/components.md; the SQL cells of this class run on tables like the SQLite reference',
     },
     "arcadedb_embedded": {
         "option": "Graph Analytical View",

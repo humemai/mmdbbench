@@ -901,7 +901,7 @@ class BiHumemDB(Bi, humem.GraphHumemDB):
     and one per weighted graph of BI15, BI19, and BI20, which `CALL apoc.algo.dijkstra` searches."""
 
     PORT = "humemdb"
-    EXTRA_DEPS = [humemdb_pin.SNB_REQUIREMENT]  # #1301
+    EXTRA_DEPS = [humemdb_pin.REQUIREMENT]
     QUERY_FORM = "cypher"
     FILE = "graph_snb_bi.humemdb"
     BULK_PATH = "`executemany` INSERT into one table per node label and relationship file, over `CREATE NODE TABLE` and `CREATE REL TABLE`, the weighted graphs of BI19 and BI20 in Cypher, then `ANALYZE`"

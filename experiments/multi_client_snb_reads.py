@@ -19,7 +19,7 @@ import humemdb_pin  # noqa: E402
 import graph_snb_bi as bi  # noqa: E402
 import table_engines  # noqa: E402
 
-VERSIONS = {"humemdb": humemdb_pin.SNB_VERSION, "ladybugdb": "0.24.1"}  # Ladybug pin in build_images.sh
+VERSIONS = {"humemdb": humemdb_pin.VERSION, "ladybugdb": "0.24.1"}  # Ladybug pin in build_images.sh
 PROFILE = "micro"
 
 

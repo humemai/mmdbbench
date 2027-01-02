@@ -1,4 +1,4 @@
-// rewrite: HumemDB has no GDS projection: the official weights are stored as relationships of their own, built in the load; HumemDB 0.11.0 has no `sqrt`, so round(sqrt(n)) is the count of integers r >= 0 with r*r + r < n, and the weight max(40 - that, 1) is the official one
+// rewrite: HumemDB has no GDS projection: the official weights are stored as relationships of their own, built in the load; HumemDB has no `sqrt`, so round(sqrt(n)) is the count of integers r >= 0 with r*r + r < n, and the weight max(40 - that, 1) is the official one
 MATCH
   (personA:Person)-[:KNOWS]-(personB:Person),
   (personA)<-[:HAS_CREATOR]-(:Message)-[replyOf:REPLY_OF]-(:Message)-[:HAS_CREATOR]->(personB)

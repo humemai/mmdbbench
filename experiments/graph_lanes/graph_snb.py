@@ -788,7 +788,7 @@ def humem_tables(sql):
 
 class SnbHumemDB(_Cypher):
     PORT = "humemdb"
-    EXTRA_DEPS = [humemdb_pin.SNB_REQUIREMENT]  # CREATE PROPERTY GRAPH: #1301
+    EXTRA_DEPS = [humemdb_pin.REQUIREMENT]
     TYPE = {"int": "INTEGER", "str": "TEXT", "list": "JSON"}
     BULK_PATH = "`executemany` in one transaction into one SQLite table per node label and relationship file, with `CREATE NODE TABLE` and `CREATE REL TABLE`, the name indexes, and `ANALYZE`"
 

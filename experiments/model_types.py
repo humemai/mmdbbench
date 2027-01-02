@@ -76,7 +76,7 @@ FACTS = {
     ("humemdb", "document"): (False, "a `TEXT` column of JSON with expression indexes", _HUMEM + "document"),
     ("humemdb", "graph"): (
         True,
-        "`CREATE NODE TABLE` and `CREATE REL TABLE`, or `CREATE PROPERTY GRAPH` over SQL tables (the LDBC SNB suites)",
+        "`CREATE NODE TABLE` and `CREATE REL TABLE`",
         _HUMEM + "graph",
     ),
     ("humemdb", "vector"): (True, "`CREATE VECTOR INDEX` over a `BLOB` column", _HUMEM + "vector"),

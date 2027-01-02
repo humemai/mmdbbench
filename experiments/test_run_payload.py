@@ -70,11 +70,11 @@ def view_fields(cell):
     return {"gav_build_s": 4.0, "gav_memory_bytes": 2 * 1048576} if has else {}
 
 
-def kit_verdict(lane, special=None, *, sealed=False):
+def kit_verdict(lane, special=None):
     """The real verdict of every registered cell of a kit, three runs each. `special`: {cell id: outcome, or None for no row at all}."""
     special = special or {}
     rows, t = [], 0.0
-    for cid, c in rp.registered_cells(lane, sealed=sealed).items():  # `sealed`: the cells of run 26.12.1
+    for cid, c in rp.registered_cells(lane).items():
         outcome = special.get(cid, "answered")
         if outcome is None:
             continue
@@ -117,12 +117,12 @@ def kit_verdict(lane, special=None, *, sealed=False):
     return verdict
 
 
-def vector_files(folder, outcomes=None, *, scale="small", legacy=False):
+def vector_files(folder, outcomes=None, *, scale="small"):
     """rows.jsonl of every registered vector cell and the verdict.json the lane's `verdict` command prints from them."""
     from vector_lane import __main__ as cli
 
     outcomes = outcomes or {}
-    cells = rp.registered_vector_cells(scale, legacy)
+    cells = rp.registered_vector_cells(scale)
     sift = "sift1m" if scale == "small" else "sift10m"
     control = {"cell": f"sqlite_vec1/{sift}", "copy": f"sqlite_vec1/{sift}@aa"}
     rows, recs = [], []
@@ -158,19 +158,19 @@ def vector_files(folder, outcomes=None, *, scale="small", legacy=False):
     assert json.loads((folder / "verdict.json").read_text()) == json.loads(out.getvalue())
 
 
-def work_root(tmp_path, special=None, vector=None, *, legacy=False):
+def work_root(tmp_path, special=None, vector=None):
     root = tmp_path / "work"
     for lane, (folder, _, _) in rp.KITS.items():
         (root / folder / "work").mkdir(parents=True)
         (root / folder / "work" / "verdicts.json").write_text(
-            json.dumps(kit_verdict(lane, (special or {}).get(lane), sealed=legacy))
+            json.dumps(kit_verdict(lane, (special or {}).get(lane)))
         )
     check = text_search_cli.sample_check(
         {"ndcg_cut_10": 0.25, "recall_100": 0.5}, {"ndcg_cut_10": 0.21, "recall_100": 0.41}, SAMPLE_IDS, ["q1"] * 3452
     )
     check.update(backend="sqlite", config="aligned", dataset="nq")
     (root / "text/work/sample_check_sqlite.aligned.nq.json").write_text(json.dumps(check))
-    vector_files(root / "vector" / "run", vector, legacy=legacy)
+    vector_files(root / "vector" / "run", vector)
     return root
 
 
@@ -484,9 +484,9 @@ def test_overview_size_and_cost_then_collapsed_tables(built):
     assert rows["HumemDB embedded"]["peak memory MiB"]["median"] == 100.0
     assert rows["SQLite"]["peak memory MiB"] == {"text": "did not finish"}
     assert "q01" in table["conditions"][0] and "outside the timed pass" in table["conditions"][0]
-    # text search and time series take the load from the timed bulk-load cell
+    # text search and time series also time a bulk load as a test: the size table shows the loads, as in every lane
     _, rows = cells_of(payload, "time-series-size")
-    assert rows["HumemDB embedded"]["load s"]["median"] == 9.0
+    assert rows["HumemDB embedded"]["load s"]["median"] == 7.0
     _, rows = cells_of(payload, "vector-size")
     assert rows["Qdrant, sift1m"]["load s"]["median"] == 30.0
     assert rows["Qdrant, sift1m"]["disk MiB"] == {"median": 5.0, "min": 5.0, "max": 5.0, "n": 3, "best": True}
@@ -560,7 +560,7 @@ def test_the_memory_of_a_failed_load_is_never_best_and_a_failed_vector_cell_says
     cid = next(
         i
         for i, c in rp.registered_cells("time_series").items()
-        if (c["backend"], c["workload"], c["durability_class"]) == ("sqlite", rp.LOAD_CELL["time_series"][0], "bounded")
+        if (c["backend"], c["workload"], c["durability_class"]) == ("sqlite", rp.BULK_TEST["time_series"], "bounded")
     )
     verdict["cells"][cid] = {"outcome": "wrong", "n": 0}
     verdict["loads"]["sqlite"]["load_mem_owned_mib"] = 1.0
@@ -609,13 +609,13 @@ def test_a_size_table_marks_no_vector_cell_without_a_result(built):
 def test_the_disk_of_a_failed_load_is_printed_and_never_best(built):
     verdict = json.loads((built[0] / rp.KITS["time_series"][0] / "work/verdicts.json").read_text())
     cid = next(
-        c for c in verdict["cells"] if c.startswith("sqlite/") and f"/{rp.LOAD_CELL['time_series'][0]}@bounded" in c
+        c for c in verdict["cells"] if c.startswith("sqlite/") and f"/{rp.BULK_TEST['time_series']}@bounded" in c
     )
     verdict["cells"][cid]["outcome"] = "wrong"
     tables, _ = rp.kit_tables("time_series", verdict, "s")
     table = next(t for t in tables["time-series"][0] if t["id"] == "time-series-size")
     rows = {e["backend"]: e["metrics"] for e in table["entries"]}
-    assert rows["SQLite"]["load s"] == {"text": "wrong"}
+    assert rows["SQLite"]["load s"] == {"median": 7.0}  # the loads were fine: printed, and never best
     assert "median" in rows["SQLite"]["disk MiB"] and "best" not in rows["SQLite"]["disk MiB"]
     assert rows["HumemDB embedded"]["disk MiB"]["best"]
     assert rows["SQLite"]["peak memory MiB"]["best"]  # a figure of its query cell, which was answered
@@ -706,41 +706,6 @@ def test_every_suite_has_its_own_tables_in_the_section_of_its_lane(built):
     assert [disk[s]["metrics"]["disk MiB"]["median"] for s in disk] == [3, 40]
 
 
-def test_the_cells_are_the_ones_the_kit_runs():
-    """The engine lists of the kit's config.env, not of the roster: the two SNB suites leave one arm out."""
-    text = (HERE.parent / "research/studies/small-pass-20261227/config.env").read_text()
-    listed = dict(re.findall(r"^([A-Z]+_BACKENDS)=(\S+)", text, re.M))
-    of_kit = {
-        "table": "TL",
-        "document": "DL",
-        "graph": "GL",
-        "graph_lsqb": "GL",
-        "graph_snb": "SNB",
-        "graph_snb_bi": "SNB",
-        "key_value": "KV",
-        "lifecycle": "LL",
-        "text_search": "TX",
-        "time_series": "TS",
-        "cross_model": "CM",
-    }
-    assert set(of_kit) == set(rp.KITS)
-    for kit, prefix in of_kit.items():
-        ran = {c["backend"] for c in rp.registered_cells(kit, sealed=True).values()}
-        assert ran == set(listed[f"{prefix}_BACKENDS"].split(",")), kit
-        # the next run also expects the engines that joined the roster after the sealed kit
-        later = {c["backend"] for c in rp.registered_cells(kit).values()} - ran
-        expected = {"humemdb_server"} if "humemdb" in ran else set()
-        if kit in ("graph", "graph_lsqb", "graph_snb_bi"):  # every ArcadeDB build also without its view (#1346)
-            expected |= {
-                f"arcadedb_{v}_nogav" for v in ("embedded", "embedded_native", "server", "server_native")
-            } - ran
-        assert later == expected, kit
-    for legacy in (True, False):
-        arms = {c.split("/")[0] for c in rp.registered_vector_cells(legacy=legacy)}
-        assert ("humemdb_server" in arms) is not legacy
-    assert f"TPCC_WAREHOUSES={rp.TPCC_WAREHOUSES}\n" in text
-
-
 def test_failed_transactions_are_shown():
     verdict = kit_verdict("table")
     cid = next(
@@ -778,57 +743,13 @@ def test_large_vector_tables_use_large_labels_and_reject_mixed_inputs(tmp_path):
     assert not missing and any(t["id"] == "vector-cohere10m" for t in tables)
     rp.stored_as("vector", tables)
     assert {e["scale_label"] for t in tables for e in t["entries"]} == {"large"}
-    with pytest.raises(rp.PayloadError):
-        rp.vector_tables(verdict, {}, "v", legacy=True)
+    with pytest.raises(rp.PayloadError, match="unknown vector size"):
+        rp.vector_tables(verdict, {}, "v", scale="medium")
 
 
 @pytest.fixture
-def single_client_pass(tmp_path):
-    root = work_root(tmp_path, legacy=True)
-    vector_path = root / "vector/run/verdict.json"
-    vector = json.loads(vector_path.read_text())
-    vector["changes"] = {"qdrant/caselaw1536": vector_verdict.changes_figure([vc._second()])}
-    vector_path.write_text(json.dumps(vector))
-    run = dict(run_json(), run="26.12.1")
-    with pytest.raises(rp.PayloadError, match="unexpected multi-client result"):
-        rp.build_payload(root, run)
-    excluded = set()
-    for folder, _, _ in rp.KITS.values():
-        path = root / folder / "work" / "verdicts.json"
-        verdict = json.loads(path.read_text())
-        for cid in list(verdict["cells"]):
-            if any(
-                lane in cid for lane in ("/graph_", "/time_series", "/table_olap/", "/cross_model_read/")
-            ) and rp.client_runner.counted(cid.split("@")[0]):
-                del verdict["cells"][
-                    cid
-                ]  # 26.12.1 ran no graph, time-series, cross-model, or TPC-H cell with a client count (#1065)
-            elif rp.client_runner.split(cid.split("@")[0])[1] > 1:
-                excluded.add(cid)
-                verdict["cells"][cid] = {"outcome": "not run", "n_valid": 0, "short": True}
-        path.write_text(json.dumps(verdict))
-    return root, run, excluded
-
-
-def test_single_client_pass_omits_unscheduled_concurrency_without_hiding_results(
-    tmp_path, monkeypatch, single_client_pass
-):
-    root, run, excluded = single_client_pass
-    payload = rp.build_payload(root, run)
-    shown = {e["workload"] for t in payload["tables"] for e in t["entries"]}
-    assert excluded and not shown.intersection(excluded)
-    assert any(t["id"] == "vector-caselaw1536" for t in payload["tables"])
-    assert not any("vector-changes" in t["id"] for t in payload["tables"])
-    assert any(".1clients@" in cid for cid in shown if cid)
-    assert not any("4 clients" in t["title"] for t in payload["tables"])
-    folder = tmp_path / "runs" / run["run"]
-    folder.mkdir(parents=True)
-    (folder / "run.json").write_text(json.dumps(run))
-    (folder / "payload.json").write_text(json.dumps(payload))
-    monkeypatch.setattr(page_build, "RUNS", folder.parent)
-    page = json.dumps(page_build.build(run["run"]))
-    assert "One client per test" in page
-    assert "one client and with" not in page
+def a_pass(tmp_path):
+    return work_root(tmp_path), run_json()
 
 
 @pytest.mark.parametrize(
@@ -839,8 +760,8 @@ def test_single_client_pass_omits_unscheduled_concurrency_without_hiding_results
         ("vector/run/verdict.json", "qdrant/sift1m", 5),
     ],
 )
-def test_fixed_pass_refuses_a_figure_from_the_wrong_number_of_runs(single_client_pass, relative_path, cid, count):
-    root, run, _ = single_client_pass
+def test_a_figure_from_the_wrong_number_of_runs_is_refused(a_pass, relative_path, cid, count):
+    root, run = a_pass
     path = root / relative_path
     verdict = json.loads(path.read_text())
     cell = verdict["cells"][cid]
@@ -851,8 +772,8 @@ def test_fixed_pass_refuses_a_figure_from_the_wrong_number_of_runs(single_client
         rp.build_payload(root, run)
 
 
-def test_fixed_pass_keeps_recall_but_no_partial_speed(single_client_pass):
-    root, run, _ = single_client_pass
+def test_one_run_under_the_recall_floor_keeps_the_recall_and_no_speed(a_pass):
+    root, run = a_pass
     path = root / "vector/run/verdict.json"
     verdict = json.loads(path.read_text())
     cell = verdict["cells"]["arangodb/sift1m"]
@@ -875,8 +796,8 @@ def test_fixed_pass_keeps_recall_but_no_partial_speed(single_client_pass):
     )
 
 
-def test_unpublished_control_copy_cannot_change_the_ranked_cells(single_client_pass):
-    root, run, _ = single_client_pass
+def test_unpublished_control_copy_cannot_change_the_ranked_cells(a_pass):
+    root, run = a_pass
     path = root / "vector/run/verdict.json"
     verdict = json.loads(path.read_text())
     verdict["cells"]["sqlite_vec1/sift1m@aa"].update(n_valid=2, runs_used=["a", "b"])
@@ -885,7 +806,7 @@ def test_unpublished_control_copy_cannot_change_the_ranked_cells(single_client_p
     assert all(not e["workload"].endswith("@aa") for t in payload["tables"] for e in t["entries"])
 
 
-def test_fixed_pass_checks_visible_recall_and_preserves_failures():
+def test_a_visible_recall_needs_three_runs_and_a_failure_none():
     cell = {"outcome": "not reached", "runs_used": ["a", "b"], "n_valid": 2, "recall10": {"median": 0.8}}
     with pytest.raises(rp.PayloadError, match="vector: arm needs three valid runs"):
         rp.check_counted_runs("vector", {"arm": cell})
@@ -894,7 +815,7 @@ def test_fixed_pass_checks_visible_recall_and_preserves_failures():
 
 
 @pytest.mark.parametrize("runs, valid", [(["a", "b", "c"], 2), ("abc", 3), (None, 3), (["a", "b", "c"], None)])
-def test_fixed_pass_checks_both_counts(runs, valid):
+def test_both_counts_of_runs_are_checked(runs, valid):
     with pytest.raises(rp.PayloadError, match="table: arm needs three valid runs"):
         rp.check_counted_runs("table", {"arm": {"runs_used": runs, "n_valid": valid}})
 
@@ -1296,4 +1217,3 @@ def test_the_view_arms_are_in_the_graph_lsqb_and_bi_reads_only():
             c["backend"] in off and c["workload"].split(".")[0] in rp.graph_cells.writes.IDS for c in cells
         ), kit
     assert not off & {c["backend"] for c in rp.registered_cells("graph_snb").values()}
-    assert not any(c["backend"].endswith("_nogav") for c in rp.registered_cells("graph_snb_bi", sealed=True).values())

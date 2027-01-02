@@ -6,6 +6,8 @@ Changes to the protocol and corrected results, newest first. Engine versions are
 
 The release will hold the code, the setup of every database, the rules, and the results of run 26.12.1. The rules and the setup are public in this repository before the first timed run, and every row names the commit it was measured with.
 
+Results page of the next run, 2027-01-02 ([#254](https://github.com/humemai/mmdbbench/issues/254)): the page shows the tests with 1, 2, and 4 clients of every database (the vector tests also for all four ArcadeDB versions), and the load time of every database is the median of its loads, in text search and time series too. A figure needs three valid runs, and a vector test with one run under the recall floor shows no speed.
+
 Two cores for a test with a client count, 2027-01-01 ([#1065](https://github.com/humemai/mmdbbench/issues/1065)): such a test has the same two physical cores as a one-client test, shared by the database server and all clients, and four run at once, instead of three cores each for the server and the clients, one test at a time. Every lane queues one A/A copy for each client count. A database whose server still has a container of its own is refused until it has moved into one container ([#1112](https://github.com/humemai/mmdbbench/issues/1112)). See [Decisions](decisions.md#tests-with-a-client-count-two-cores-each-four-at-once-2027-01-01).
 
 Fewer numbers of our own, 2027-01-01: a conflicting write is sent again at most 200 times everywhere, the time series append ends after 60 s, and the graph tests have no phase budgets. See [decisions](decisions.md#numbers-for-the-comparison-with-1-2-and-4-clients-2027-01-01).

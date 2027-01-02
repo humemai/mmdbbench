@@ -170,9 +170,10 @@ def resource_figures(rows, speedless=None):
 
 
 def load_memory_figures(rows):
-    """{"load": over_runs of the peak of the whole load, stage: over_runs of its peak} of the counted runs: each run of a vector cell loads its own store.
-    None is a stage that ran and that no run could read."""
-    peaks = [{"load": r.get("load_mem_owned_mib"), **memory_peak.stage_peaks(r)} for r in rows]
+    """{"load": over_runs of the peak of the whole load, stage: over_runs of its peak} of the counted runs that loaded a store: a run on a copy of a built
+    store (`store_phase` measure) loaded none. None is a stage that ran and that no run could read."""
+    loaded = [r for r in rows if r.get("store_phase") != "measure"]
+    peaks = [{"load": r.get("load_mem_owned_mib"), **memory_peak.stage_peaks(r)} for r in loaded]
     names = dict.fromkeys(name for p in peaks for name in p)
     return {name: over_runs(p.get(name) for p in peaks) for name in names}
 

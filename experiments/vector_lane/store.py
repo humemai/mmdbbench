@@ -10,9 +10,11 @@ solo lane for nothing: the top-up of #265 ran 2 h 53 min on it. Here the two are
            and run calibration, warm-up, the timed pass and recall as a monolithic cell does. The copy is checked against the recorded SHA-256 of the stored
            bytes, and the number of vectors read back from the engine against the build's.
 
-The row of a measure run says `store_phase` = `measure`, the build time of the store it started from (`ingest_s`, `index_s`, `build_s`, as recorded by the build,
-never measured in this claim) apart from the timed figures, and both hashes. A cell whose engine has no copy (`Engine.COPY_KIND` None, for example a served
-engine) names why in `Engine.COPY_NOTE` and stays one claim: `--store-root` refuses to start it as a measure run.
+The row of a measure run says `store_phase` = `measure` and both hashes. The times and load memory of the build are under `store_build`, never under the names
+of a figure the run measured (`ingest_s`, `index_s`, `build_s`, `load_mem_owned_mib`, `load_stages`). A served engine's store is its server's data directory. An
+engine with no copy (`Engine.COPY_KIND` None) names why in `Engine.COPY_NOTE` and stays one claim: `--store-root` refuses to start it as a measure run.
+
+In the study only the tests with a client count search a copy; a test without one builds inside each of its runs (`__main__.store_args`).
 
 The other lane kits copy this pattern (their harness loads once into `store/` already; what they add is the two hashes and the build time on the row).
 """
@@ -107,7 +109,7 @@ def read_meta(sdir, *, arm=None):
         checks = meta.get("surrealdb_settle_index_checks")
         if type(checks) is not int or checks < 1:
             raise StoreError(f"{sdir}: missing SurrealDB readiness check, use a fresh --store-root and --workdir")
-    if (arm or meta.get("arm")) == "humemdb":
+    if (arm or meta.get("arm")) in ("humemdb", "humemdb_server"):
         import humemdb_pin
 
         # HumemDB.open records "humemdb <version> (bundled SQLite, its own vector index)".

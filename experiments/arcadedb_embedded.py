@@ -79,7 +79,7 @@ class ArcadeEngine(tl.Engine):
             self.cx = None
 
     def version(self):
-        return "arcadedb " + self.ai.dist_version()
+        return self.ai.dist_label()
 
     def settings(self):
         return {

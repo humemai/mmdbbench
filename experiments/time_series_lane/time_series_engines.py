@@ -1705,7 +1705,7 @@ class TsArcadeEmbedded(ArcadeTsSql, TsBase, tl.Engine):
             self.db = self.cx = None
 
     def version(self):
-        return f"arcadedb-jvm {self.ai.dist_version()}"
+        return self.ai.dist_label()
 
     def settings(self):
         row = self.db.query("sql", "SELECT settings FROM schema:database").first().to_dict()

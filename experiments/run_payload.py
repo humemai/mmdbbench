@@ -305,9 +305,10 @@ def check_counted_runs(lane, cells):
 
 
 NOT_RUN_REMARK = "not run: failed without a client count"
+FEWER_REMARK = "not run: failed with fewer clients"
 NOT_RUN_NOTE = (
-    "A database whose test without a client count ran over its time limit, ran out of memory, or answered wrong is not run "
-    "with 1, 2, or 4 clients: those tests count as failed the same way."
+    "A test that ran over its time limit, ran out of memory, or answered wrong is not run again by that database with more "
+    "clients (without a client count, then 1, 2, and 4): those count as failed the same way."
 )
 
 
@@ -316,7 +317,8 @@ def run_remarks(cell):
     their warm-up), and a kill that lost an older change than the class allows (lifecycle, #915)."""
     out = []
     if cell.get("not_run_after"):
-        out.append(NOT_RUN_REMARK)
+        fewer = client_runner.counted(cell["not_run_after"].split("@")[0])
+        out.append(FEWER_REMARK if fewer else NOT_RUN_REMARK)
     if cell.get("failed_transactions"):
         out.append(f"{cell['failed_transactions']:,} transactions failed, warm-up included")
     if cell.get("window_flag"):
@@ -1047,7 +1049,7 @@ def kit_tables(kit, verdict, source, *, one_client=False):
                 for cid, c in registered.items():
                     if c["backend"] != name or slug_of(lane, c) != slug or c["durability_class"] == "strict":
                         continue
-                    remarks = [s for s in run_remarks(found[cid]) if s != NOT_RUN_REMARK]  # one note says it below
+                    remarks = [s for s in run_remarks(found[cid]) if s not in (NOT_RUN_REMARK, FEWER_REMARK)]  # one note says it below
                     if remarks:
                         page_build.keep_under(
                             table, f"{label}, {workload_label(lane, c['workload'])}: {'; '.join(remarks)}."

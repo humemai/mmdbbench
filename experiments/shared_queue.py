@@ -204,6 +204,15 @@ def is_copy(cell):
     return bool(_CONTROL.search(cell))
 
 
+def fewer_clients(cell, cells):
+    """The cells of `cells` that are `cell`'s test with fewer clients, their A/A copies included, the fewest first; [] when `cell` names no client count."""
+
+    def count(c):
+        return int(_CLIENTS.search(c)[0][1 : -len("clients")])
+
+    return sorted((c for c in client_group(cell, cells) if count(c) < count(cell)), key=lambda c: (count(c), c))
+
+
 def share_max(values, exclude=()):
     """{cell: figure} with every client count of one test at the largest figure among them. A count left out of the pass (`exclude`, which takes its A/A
     copy with it) lends none."""
@@ -614,8 +623,10 @@ def run_queue(
     full_mb=None,
     settled=None,
     have_bad=None,
+    carry_up=False,
 ):
-    """Run the queue. `settled` {cell: outcome}: the cells a finished run already settled (a restart): none of their jobs starts (#878). `have_bad` {cell: [reasons]}: the runs of a restart that were invalid for the cell's own reason; they count toward `MAX_OWN_INVALID`, so a restart does not give a broken cell three more runs (#878). `full_mb` {cell: MiB} (default: `queue["full_mb"]`) is the full cap of a cell: a run that `finish` ends with a reason starting `MEMORY_END_PREFIX` raises that cell's entry in `peaks_mb` (the caller's dict, changed in place, so the hooks that read it see it too) to this figure, and the queue starts the cell's later runs with it. The rule of the queue (`needed_spread`, `spread_limit`): when a cell's first `needed` valid runs are in and their figures (`rec["figure"]`, set by `finish` for a valid run, greater than 0; `have_figures` {cell: [figures in run order]} for the runs of a restart) spread by more than the limit, the cell needs `needed_spread` valid runs; the added runs are top-up runs. A queue without the keys needs `needed` for every cell. `weights` {cell: n} (default 1): a cell with n memory-limited consumers is charged n times its need against the budget (`charge_mb`). `start(job, cpus, need_mb) -> proc` starts a run placed on `cpus`, the shared placement (`job["worker"]` is its slot; proc has `.poll()`, None while running, and `.kill()`);
+    """Run the queue. With `carry_up` (the timed pass), a client cell starts only when its test has ended at every smaller client count, and a smaller count that
+    is settled (`SETTLING_OUTCOMES`, the database's own failure) settles it too, without a run (`carried` in the result). `settled` {cell: outcome}: the cells a finished run already settled (a restart): none of their jobs starts (#878). `have_bad` {cell: [reasons]}: the runs of a restart that were invalid for the cell's own reason; they count toward `MAX_OWN_INVALID`, so a restart does not give a broken cell three more runs (#878). `full_mb` {cell: MiB} (default: `queue["full_mb"]`) is the full cap of a cell: a run that `finish` ends with a reason starting `MEMORY_END_PREFIX` raises that cell's entry in `peaks_mb` (the caller's dict, changed in place, so the hooks that read it see it too) to this figure, and the queue starts the cell's later runs with it. The rule of the queue (`needed_spread`, `spread_limit`): when a cell's first `needed` valid runs are in and their figures (`rec["figure"]`, set by `finish` for a valid run, greater than 0; `have_figures` {cell: [figures in run order]} for the runs of a restart) spread by more than the limit, the cell needs `needed_spread` valid runs; the added runs are top-up runs. A queue without the keys needs `needed` for every cell. `weights` {cell: n} (default 1): a cell with n memory-limited consumers is charged n times its need against the budget (`charge_mb`). `start(job, cpus, need_mb) -> proc` starts a run placed on `cpus`, the shared placement (`job["worker"]` is its slot; proc has `.poll()`, None while running, and `.kill()`);
     `finish(job, proc, rec) -> reason or None` reads the run's row after it ended, where rec holds t0, t1, worker, cpus, need_mb, overlaps,
     busy_fraction and `window(a, b)`, which gives (overlaps, busy_fraction) within a window such as the timed section of the run. `finish` returns the
     final reason (None = valid); how busy the workers were is recorded, never a reason. `throttle_read() -> ms or None` (e.g. `sysfs_throttle_ms`) is the
@@ -623,7 +634,8 @@ def run_queue(
     its wall time (`rec["throttle_reason"]`, set at completion, before `finish` runs, so a driver can persist the final decision) that `finish` found valid becomes invalid with a reason starting `throttled`. None (the default) records nothing and voids nothing. `throttle_voids=False` (a calibration block, which only measures memory peaks) records `throttle_ms` and `rec["throttle_share"]` but leaves `rec["throttle_reason"]` None, so the run is never invalid for heat.
     Returns {"records", "valid", "short", "dropped", "broken", "stopped", "topups"}: the log of every run, the valid runs per cell, the cells below
     `needed`, the runs never started, {cell: [reasons]} of the cells broken by `MAX_OWN_INVALID` runs invalid for their own reason, {cell: reason} of
-    the cells the pass gave up on (`MAX_STALL` blocks without progress), and the jobs of the top-up blocks (see the top)."""
+    the cells the pass gave up on (`MAX_STALL` blocks without progress), the jobs of the top-up blocks (see the top), and {cell: (outcome, cell it is from)}
+    of the cells that `carry_up` settled."""
     needed = dict(queue["needed"])  # a cell's target: raised to `needed_spread` by the spread rule
     spread_to, spread_limit = queue.get("needed_spread"), queue.get("spread_limit", SPREAD_LIMIT)
     figures = {c: list((have_figures or {}).get(c, [])) for c in needed}
@@ -673,6 +685,25 @@ def run_queue(
                     f"queue: {c} spread {spread_of(figures[c][:n]):.1%} over its first {n} valid runs, it needs {spread_to}"
                 )
 
+    carried = {}  # cell -> (outcome, the cell with fewer clients that ended so)
+    below = {c: fewer_clients(c, needed) for c in needed} if carry_up else {}
+
+    def carry():
+        for c, lower in below.items():
+            if c in settled or valid[c] >= needed[c]:
+                continue
+            # an A/A copy ends its cell only with a wrong answer, which has settled the cell itself by then
+            source = next((o for o in lower if o in settled and not is_copy(o)), None)
+            if source is not None:
+                source = carried.get(source, (None, source))[1]  # the cell that ran
+                settled[c] = settled[source]
+                carried[c] = (settled[source], source)
+                log(f"queue: {c} is not run: {source} ended as {settled[source]}")
+
+    def blocked(c):
+        """True while the test of `c` still has runs to do with fewer clients."""
+        return any(active(o) and valid[o] < needed[o] for o in below.get(c, ()))
+
     for c in needed:
         check_spread(c)
     if have:  # a restart: a cell that already has its runs starts nothing more, not even a spare job (#878)
@@ -701,7 +732,8 @@ def run_queue(
     def topup():
         """Append one block: one run per short cell. Returns nothing; the jobs go to `pending`."""
         run_cells = [j["cell"] for j, _, _ in running.values()]
-        short_cells = sorted(c for c in needed if active(c) and valid[c] + run_cells.count(c) < needed[c])
+        waiting = run_cells + [j["cell"] for j in pending]  # only cells that wait for fewer clients are pending here
+        short_cells = sorted(c for c in needed if active(c) and valid[c] + waiting.count(c) < needed[c])
         inflight_open = sorted({c for c in run_cells if active(c) and valid[c] < needed[c]})
         protected = set(short_cells) | set(inflight_open)
         if not protected:
@@ -709,7 +741,7 @@ def run_queue(
         total_valid = sum(min(valid[c], n) for c, n in needed.items())
         # a block counts as a stall only after every run of it has ended (#595): the jobs of a block leave `pending` when they start, so an empty `pending` says nothing about whether they finished
         last = 2 + state["blocks"]
-        block_open = any(j["block"] == last for j, _, _ in running.values()) or any(j["block"] == last for j in pending)
+        block_open = any(j["block"] == last for j, _, _ in running.values()) or any(j["block"] == last and not blocked(j["cell"]) for j in pending)
         if block_open:
             return  # the newest block still has runs: evaluate it, then append, once it has ended (else completions that alternate could keep a block open forever and the stop never runs)
         if short_cells and state["valid_at_block"] is not None and state["evaluated"] != state["blocks"]:
@@ -763,7 +795,7 @@ def run_queue(
         for w in free_w:
             pick = None
             for j in pending:
-                if j["cell"] in running_cells:
+                if j["cell"] in running_cells or blocked(j["cell"]):
                     continue
                 if charge_mb(cfg, peaks_mb[j["cell"]], weights.get(j["cell"], 1)) + used() > cfg.budget_mb:
                     continue
@@ -796,6 +828,7 @@ def run_queue(
     finished = []
     previous_handler = install_stop_handler()
     try:
+        carry()  # what a restart found settled
         while True:
             if STOP["requested"]:
                 raise SystemExit(128 + signal.SIGTERM)  # the host job is being stopped: no new run
@@ -868,8 +901,9 @@ def run_queue(
                     f"queue {rec['job']} {rec['cell']} rep {rec['rep']} worker {rec['worker']}: {'valid' if rec['valid'] else 'INVALID ' + reason}"
                 )
             finished = []
+            carry()
             prune()
-            if not complete() and not pending:
+            if not complete() and all(blocked(j["cell"]) for j in pending):
                 topup()
             if not complete():
                 admit()
@@ -898,6 +932,7 @@ def run_queue(
         "broken": broken,
         "stopped": stopped,
         "settled": settled,
+        "carried": carried,
         "topups": topups,
         "needed": needed,
     }

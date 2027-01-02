@@ -233,10 +233,12 @@ class Lane:
         return queued
 
     def record_not_run(self, cells, pass_id):
-        """The rows of the cells {cell: (outcome, test without a client count)} that the pass does not run because that test failed."""
-        for cid, (outcome, plain) in cells.items():
-            form = {"outcome": outcome, "error": not_run_text(plain, outcome)}
-            driver.write_static_rows(self.ctx, [(self.cbid[cid], form)], mixed_pass=pass_id, not_run_after=plain)
+        """The rows of the cells {cell: (outcome, cell)} that the pass does not run because the same test failed there."""
+        pairs = [
+            (self.cbid[cid], {"outcome": outcome, "error": not_run_text(source, outcome), "not_run_after": source})
+            for cid, (outcome, source) in cells.items()
+        ]
+        driver.write_static_rows(self.ctx, pairs, mixed_pass=pass_id)  # one read of the rows for all of them
 
     def hooks(self, cfg, pass_id, learned, log):
         """The `start` and `finish` of `shared_queue.run_queue` for this lane's runs (their job `cell` is the lane's own cell id)."""
@@ -272,8 +274,9 @@ class Lane:
         return driver.have_figures(self.ctx, set(cells), mixed_pass=pass_id)
 
 
-def not_run_text(plain, outcome):
-    return f"not run: the same test without a client count ({plain}) ended as `{outcome}`"
+def not_run_text(source, outcome):
+    how = "with fewer clients" if sq.without_clients(source) else "without a client count"
+    return f"not run: the same test {how} ({source}) ended as `{outcome}`"
 
 
 def failed_without_clients(lane, cells, pass_id):
@@ -477,16 +480,16 @@ class VectorLane:
         }, {c: EXCLUDED_WHY for c in out}
 
     def record_not_run(self, cells, pass_id):
-        """The rows of the cells {cell: (outcome, test without a client count)} that the pass does not run because that test failed."""
+        """The rows of the cells {cell: (outcome, cell)} that the pass does not run because the same test failed there."""
         have = {
             r.get("cell")
             for r in self.vm.read_rows(self.rows_path)
             if r.get("mode") == "static" and r.get("mixed_pass") == pass_id
         }
-        for cid, (outcome, plain) in cells.items():
+        for cid, (outcome, source) in cells.items():
             if cid not in have:
                 row = {"cell": cid, "mode": "static", "role": "static", "mixed_pass": pass_id, "outcome": outcome}
-                row.update(not_run_after=plain, error=not_run_text(plain, outcome))
+                row.update(not_run_after=source, error=not_run_text(source, outcome))
                 core.append_row(self.rows_path, row_provenance.stamp(row))
 
     def hooks(self, cfg, pass_id, learned, log):
@@ -1165,7 +1168,18 @@ def mixed_pass(lanes, cfg, work, seed=None, log=print, pass_id=None, part=None):
         have_figures=have_figures,
         settled=settled,
         throttle_read=sq.sysfs_throttle_ms,
+        carry_up=True,  # a test that failed with fewer clients is not run with more
     )
+    for ln in lanes:
+        ln.setup()
+        ln.record_not_run(
+            {
+                split_key(c)[1]: (outcome, split_key(source)[1])
+                for c, (outcome, source) in res.get("carried", {}).items()
+                if split_key(c)[0] == ln.name and not sq.is_copy(c)
+            },
+            pass_id,
+        )
     log(
         f"queue done: {sum(res['valid'].values())} valid runs, cells short {res['short']}, broken {sorted(res.get('broken', {}))}, "
         f"stopped {sorted(res.get('stopped', {}))}, never started {len(res['dropped'])}, top-up runs {len(res.get('topups', []))}"

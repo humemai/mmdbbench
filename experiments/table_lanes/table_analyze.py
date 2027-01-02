@@ -282,7 +282,7 @@ def verdicts(rows, classes=None, rule=None):
             fig["durability"] = durability
         if key in statics and not rs:
             fig["error"] = statics[key].get("error")
-            if statics[key].get("not_run_after"):  # not run: its test without a client count failed
+            if statics[key].get("not_run_after"):  # not run: the same test failed without or with fewer clients
                 fig.update(not_run_after=statics[key]["not_run_after"], short=False)
         if failed:
             fig["failed_transactions"] = failed
@@ -305,6 +305,16 @@ def verdicts(rows, classes=None, rule=None):
                 copy=key,
             )
             if core.is_client_cell(key):
+                aa_clients.append(control)
+            else:
+                aa = control
+    # a control whose cell was not run says so: a control never disappears from the verdict
+    for pair in core.aa_pairs(sched):
+        row = statics.get(pair["cell"], {})
+        if row.get("not_run_after") and not any(c and c["cell"] == pair["cell"] for c in (aa, *aa_clients)):
+            control = {"cell": pair["cell"], "copy": pair["copy"], "n_a": 0, "n_b": 0, "verdict": "UNDECIDED"}
+            control["reason"] = row["error"]
+            if core.is_client_cell(pair["copy"]):
                 aa_clients.append(control)
             else:
                 aa = control

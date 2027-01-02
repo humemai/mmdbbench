@@ -91,6 +91,8 @@ def test_the_client_tests_of_a_failed_test_are_recorded_without_running(tmp_path
             assert cell["not_run_after"] == f"duckdb/table_olap/tpch_small/{q}@-"
             assert run_payload.runs_stat(cell) == {"text": "0, " + run_payload.NOT_RUN_REMARK}
     assert verdicts["duckdb/table_olap/tpch_small/q03.4clients@-"]["outcome"] == "answered"
+    controls = table_analyze.verdicts(rows, lane.schedule["classes"], lane.schedule)
+    assert len(controls["aa_clients"]) == len(lane.schedule["aa_clients"]) == 3  # none disappears
 
 
 def test_a_wrong_answer_of_the_copy_wins_over_the_tests_own_outcome():
@@ -116,3 +118,42 @@ def test_a_vector_cell_that_was_not_run_shows_the_failure(tmp_path, capsys, monk
     out = json.loads(capsys.readouterr().out)["cells"][cell]
     assert out["outcome"] == "out of memory" and out["not_run_after"] == "sqlite_vec1/other" and out["censored"]
     assert v.have_settled([cell], "p") == {} and v.have([cell], "p") == {}
+
+
+def test_a_failure_with_fewer_clients_travels_up_in_a_permuted_queue():
+    cells = [f"l|b/q.{n}clients@-" for n in (1, 2, 4)] + [f"l|b/w.{n}clients@-" for n in (1, 2, 4)]
+    cells.append("l|b/q.4clients@-~aa")
+    jobs = [{"job": f"j{r}{i}", "cell": c, "rep": r, "block": 1} for r in (1, 2, 3) for i, c in enumerate(cells[::-1])]
+    queue = {"needed": dict.fromkeys(cells, 3), "jobs": jobs, "seed": 0}
+    started, clock = [], [0.0]
+
+    class Done:
+        def poll(self):
+            return 0
+
+    def start(job, cpus, need):
+        started.append((job["cell"], job["rep"]))
+        return Done()
+
+    def finish(job, proc, rec):
+        rec["figure"] = 1.0
+        if job["cell"] == cells[1] and job["rep"] == 2:  # the 2-client test fails on its second run
+            rec["settled"] = "out of memory"
+        # a run that ended at a booked limit below the full one is due again and carries nothing
+        if job["cell"] == cells[3] and job["rep"] == 1 and rec["need_mb"] < 900:
+            return f"{sq.MEMORY_END_PREFIX}: killed"
+
+    peaks = dict.fromkeys(cells, 100.0)
+    res = sq.run_queue(
+        sq.QueueConfig(3, 2, "0-5", 56 * 1024, 100), queue, peaks, start, finish,
+        clock=lambda: clock[0], sleep=lambda s: clock.__setitem__(0, clock[0] + s), log=lambda *_: None,
+        full_mb=dict.fromkeys(cells, 900), carry_up=True,
+    )  # fmt: skip
+    ran = [c for c, _ in started]
+    assert ran.count(cells[0]) == 3 and ran.count(cells[1]) == 2
+    assert cells[2] not in ran and cells[6] not in ran  # neither the 4-client test nor its copy
+    assert res["carried"] == {cells[2]: ("out of memory", cells[1]), cells[6]: ("out of memory", cells[1])}
+    assert [ran.count(c) for c in cells[3:6]] == [4, 3, 3]  # the run due again at the full limit, and no skip
+    assert not res["short"]
+    # a count starts only after the smaller ones are done
+    assert max(i for i, c in enumerate(ran) if c == cells[3]) < ran.index(cells[4])

@@ -666,6 +666,7 @@ def static_rows(ctx, cells_with_forms, **extra):
             outcome=f.get("outcome", "not run"),
             error=f.get("error"),
             tried=f.get("tried"),
+            **{k: f[k] for k in ("not_run_after",) if k in f},
             **extra,
         )
         row_provenance.stamp(row)

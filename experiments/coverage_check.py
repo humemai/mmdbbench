@@ -19,7 +19,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 PAGE = HERE.parent / "docs" / "coverage.md"
-KIT = HERE.parent / "research" / "studies" / "small-pass-20261227" / "config.env"
+KIT = HERE.parent / "research" / "studies" / "small-pass-20270102" / "config.env"
 PARTS = {  # part of the benchmark -> the lane name of the kit
     "table OLTP": "table",
     "table OLAP": "table",
@@ -123,7 +123,7 @@ def page(rows):
         "",
         "Each column describes a part of the benchmark. A yes means the harness implements the workload. A dash means it does not apply. The [coverage list](https://github.com/humemai/mmdbbench/blob/main/experiments/coverage.tsv) names the source file behind each yes.",
         "",
-        "**Run 26.12.1 uses one client per test in every column.** The harness also supports concurrent clients for some workloads. They are excluded from this run. [#1065](https://github.com/humemai/mmdbbench/issues/1065) tracks a separate comparison across data models.",
+        "**Run 26.12.1 times tests with 1, 2, and 4 clients beside the tests without a client count.** Which workloads have a client count is in [the multi-client design](multi-client.md).",
         "",
         "| | " + " | ".join(PARTS) + " |",
         "|---|" + "---|" * len(PARTS),

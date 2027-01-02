@@ -194,6 +194,16 @@ def client_group(cell, cells):
     return [c for c in cells if _CLIENTS.search(c) and test(c) == test(cell)]
 
 
+def without_clients(cell):
+    """The test without a client count of the client cell `cell`, or of its A/A copy; None when `cell` names no client count. Not every test has one."""
+    return _CLIENTS.sub("", _CONTROL.sub("", cell)) if _CLIENTS.search(cell) else None
+
+
+def is_copy(cell):
+    """True for the id of an A/A copy."""
+    return bool(_CONTROL.search(cell))
+
+
 def share_max(values, exclude=()):
     """{cell: figure} with every client count of one test at the largest figure among them. A count left out of the pass (`exclude`, which takes its A/A
     copy with it) lends none."""

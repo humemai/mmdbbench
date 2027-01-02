@@ -1,0 +1,109 @@
+"""A database whose test without a client count failed is not run with 1, 2, or 4 clients (#1351). Stub children on a virtual clock."""
+
+import json
+import os
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+for _d in (HERE, os.path.join(HERE, "table_lanes")):
+    if _d not in sys.path:
+        sys.path.insert(0, _d)
+
+import client_runner  # noqa: E402
+import mixed_pass as mp  # noqa: E402
+import run_payload  # noqa: E402
+import shared_queue as sq  # noqa: E402
+import table_analyze  # noqa: E402
+import table_core as core  # noqa: E402
+import table_driver as driver  # noqa: E402
+from test_table_lanes import _FakeClock, _fake_children  # noqa: E402
+
+
+def test_the_id_of_the_test_without_a_client_count():
+    assert sq.without_clients("a/table_olap/s/q01.4clients@-") == "a/table_olap/s/q01@-"
+    assert sq.without_clients("a/table_olap/s/q01.4clients@-~aa") == "a/table_olap/s/q01@-"
+    assert sq.without_clients("humemdb/sift1m.2clients@aa") == "humemdb/sift1m"
+    assert sq.without_clients("a/table_olap/s/q01@-") is None
+
+
+def test_the_client_tests_of_a_failed_test_are_recorded_without_running(tmp_path, monkeypatch):
+    # what the test without a client count does; its client tests answer
+    plain = {"q00": "wrong", "q01": "over cap", "q02": "out of memory", "q03": "answered", "q04": "error"}
+
+    def mk(w):
+        return {"backend": "duckdb", "lane": "table_olap", "scale": "tpch_small", "workload": w, "query": w,
+                "durability_class": "-"}  # fmt: skip
+
+    cells = [mk(w) for q in plain for w in (q, *(client_runner.with_clients(q, n) for n in (1, 2, 4)))]
+    stats = [
+        {"id": core.cell_id(c), "rss": 200.0, "io_rate": float(i), "cores": 1.0, "heat": 1.0, "wall": 0.5}
+        for i, c in enumerate(cells)
+    ]
+    work = tmp_path / "table"
+    (work / "store" / "duckdb").mkdir(parents=True)
+    ctx = {"work": str(work), "data_root": str(tmp_path), "mem_gb": 1, "solo_cpus": "0-11", "claim_cpus": "0-11",
+           "nice": None, "run_name": "t", "queue": {}, "no_cgroup": True}  # fmt: skip
+    lane = mp.Lane("table", ctx, core.build_schedule(stats), cells)
+
+    clock = _FakeClock()
+    _fake_children(monkeypatch, clock, {c["query"]: 0.4 for c in cells})
+    stub = driver.subprocess.Popen
+    started = []
+
+    def child(cmd, stdout=None, **k):
+        cell = json.loads(cmd[cmd.index("--cell-json") + 1])
+        started.append(cell["workload"])
+        outcome = plain.get(cell["workload"], "answered")
+
+        class Out:
+            def write(self, text):
+                row = json.loads(text[4:])
+                row.update(outcome=outcome)
+                stdout.write("ROW " + json.dumps(row) + "\n")
+
+            def flush(self):
+                stdout.flush()
+
+        return stub(cmd, stdout=Out(), **k)
+
+    monkeypatch.setattr(driver.subprocess, "Popen", child)
+    cfg = sq.QueueConfig(3, 2, "0-5", 56 * 1024, 100)
+    mixed = str(tmp_path / "mixed")
+    logs = []
+    mp.mixed_pass([lane], cfg, mixed, part="one", pass_id="p", log=logs.append)
+    assert not [w for w in started if "clients" in w]
+    started.clear()
+    res = mp.mixed_pass([lane], cfg, mixed, part="clients", pass_id="p", log=logs.append)
+    assert not res["short"]
+    ran = {client_runner.split(w)[0] for w in started}
+    assert ran == {"q03", "q04"}  # an errored run is not the database's recorded failure, so its client tests run
+    mp.mixed_pass([lane], cfg, mixed, part="clients", pass_id="p", log=logs.append)  # a restart writes no second row
+    rows = core.read_rows(os.path.join(work, "rows.jsonl"))
+    static = [r for r in rows if r["mode"] == "static"]
+    assert len(static) == 9
+
+    monkeypatch.setattr(table_analyze, "PASS_ID", "p")
+    verdicts = table_analyze.verdicts(rows, lane.schedule["classes"], lane.schedule)["cells"]
+    for q, outcome in list(plain.items())[:3]:
+        for n in (1, 2, 4):
+            cell = verdicts[f"duckdb/table_olap/tpch_small/{q}.{n}clients@-"]
+            assert cell["outcome"] == outcome and not cell["short"] and cell["n_valid"] == 0
+            assert cell["not_run_after"] == f"duckdb/table_olap/tpch_small/{q}@-"
+            assert run_payload.runs_stat(cell) == {"text": "0, " + run_payload.NOT_RUN_REMARK}
+    assert verdicts["duckdb/table_olap/tpch_small/q03.4clients@-"]["outcome"] == "answered"
+
+
+def test_a_vector_cell_that_was_not_run_shows_the_failure(tmp_path, capsys, monkeypatch):
+    from test_mixed_pass import make_vector_lane
+
+    v = make_vector_lane(tmp_path)
+    os.makedirs(tmp_path / "vout", exist_ok=True)
+    v.mixed_work, v.pass_id = str(tmp_path), "p"
+    cell = "sqlite_vec1/sift1m"
+    for _ in range(2):  # a restart writes no second row
+        v.record_not_run({cell: ("out of memory", "sqlite_vec1/other")}, "p")
+    assert len(v.vm.read_rows(v.rows_path)) == 1
+    v.analyze()
+    out = json.loads(capsys.readouterr().out)["cells"][cell]
+    assert out["outcome"] == "out of memory" and out["not_run_after"] == "sqlite_vec1/other" and out["censored"]
+    assert v.have_settled([cell], "p") == {} and v.have([cell], "p") == {}

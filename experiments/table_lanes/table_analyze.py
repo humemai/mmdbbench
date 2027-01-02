@@ -167,7 +167,9 @@ def verdicts(rows, classes=None, rule=None):
                 par.setdefault(k, []).append(r)
         elif own_invalid(r):
             own.setdefault(k, []).append(r)
-    statics = {core.row_key(r): r for r in rows if r.get("mode") == "static"}
+    statics = {  # not a row that another mixed pass wrote
+        core.row_key(r): r for r in rows if r.get("mode") == "static" and r.get("mixed_pass") in (None, PASS_ID)
+    }
     extra_wrong = {}  # a filler is never data for a figure, but a wrong answer in one is still the database's
     for r in rows:
         if (
@@ -280,6 +282,8 @@ def verdicts(rows, classes=None, rule=None):
             fig["durability"] = durability
         if key in statics and not rs:
             fig["error"] = statics[key].get("error")
+            if statics[key].get("not_run_after"):  # not run: its test without a client count failed
+                fig.update(not_run_after=statics[key]["not_run_after"], short=False)
         if failed:
             fig["failed_transactions"] = failed
         if flagged:

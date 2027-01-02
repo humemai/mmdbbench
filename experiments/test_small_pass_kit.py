@@ -193,7 +193,12 @@ def test_the_data_labels_load_every_engine_of_every_lane_once():
             groups.setdefault(lane, []).append(group.lstrip("-"))
     assert set(groups) == set(c["LANES"].split()) - {"vector"}
     lists = {"table": "TL_BACKENDS", "document": "DL_BACKENDS", "text": "TX_BACKENDS", "cross_model": "CM_BACKENDS"}
-    lists |= {"graph": "GL_BACKENDS", "graph_lsqb": "GL_BACKENDS", "graph_snb": "SNB_BACKENDS", "graph_snb_bi": "GL_BACKENDS"}
+    lists |= {
+        "graph": "GL_BACKENDS",
+        "graph_lsqb": "GL_BACKENDS",
+        "graph_snb": "SNB_BACKENDS",
+        "graph_snb_bi": "GL_BACKENDS",
+    }
     for lane, var in lists.items():
         got = []
         for g in groups[lane]:
@@ -316,7 +321,9 @@ def test_the_dry_run_counts_both_parts_of_the_queue(tmp_path, capsys):
     needed = dict.fromkeys([one, *many], 3)
     (work / "schedule.json").write_text(json.dumps({"peaks_mb": dict.fromkeys(needed, 2048), "needed": needed}))
     out = tmp_path / "cells.tsv"
-    assert dr.main([HERE, str(out), f"document={work}"]) == 0  # no old rows: the tests without a client count have no hours
+    assert (
+        dr.main([HERE, str(out), f"document={work}"]) == 0
+    )  # no old rows: the tests without a client count have no hours
     lines = [x.split("\t") for x in out.read_text().splitlines()[1:]]
     assert {x[1]: (x[8], x[5], x[6]) for x in lines} == {
         one: ("one", "", "all"),
@@ -580,5 +587,9 @@ def test_one_engine_that_fails_does_not_keep_the_others_from_loading(tmp_path):
     p = subprocess.run(
         ["bash", "-c", script], env={"PATH": os.environ["PATH"], "R": str(tmp_path)}, capture_output=True, text=True
     )
-    assert p.returncode == 1 and [x for x in p.stdout.splitlines() if x.startswith("load ")] == ["load a", "load b", "load c"]
+    assert p.returncode == 1 and [x for x in p.stdout.splitlines() if x.startswith("load ")] == [
+        "load a",
+        "load b",
+        "load c",
+    ]
     assert (tmp_path / "failed.tsv").read_text().split("\t")[:2] == ["document", "b"]

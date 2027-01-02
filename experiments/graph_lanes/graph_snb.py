@@ -19,6 +19,7 @@ These are workloads derived from LDBC SNB, not an LDBC Benchmark, and no figure 
 import contextlib
 import csv
 import itertools
+import functools
 import json
 import os
 import random
@@ -768,6 +769,7 @@ def humem_schema(node_columns, prop_type, extra=()):
     return out + list(extra)
 
 
+@functools.lru_cache(maxsize=1024)  # the texts are fixed, and a timed read asks for one on every call
 def humem_labels(text):
     """No node has two labels: `Message` is `Post` or `Comment`, and a new one is the label it is. `Organisation` is named by the side that uses it."""
     text = re.sub(r":(Post|Comment):Message\b", r":\1", text)
@@ -781,6 +783,7 @@ def humem_why(text):
         return "no node has two labels, so `Message` is written `Post|Comment` and `Organisation` as the label its side uses"
 
 
+@functools.lru_cache(maxsize=1024)  # the texts are fixed, and a timed read asks for one on every call
 def humem_tables(sql):
     """SQL written against LDBC's file names, over the tables of `CREATE REL TABLE`."""
     return re.sub(r"\b(" + "|".join(HUMEM_TABLE) + r")\b", lambda m: HUMEM_TABLE[m[1]], sql)

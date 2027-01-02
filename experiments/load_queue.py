@@ -199,7 +199,12 @@ def run(units, command, cfg, full, out, seeds=None, log=print, **queue_kw):
         if info is None:  # the lane skips it: no vector index, or a database that cannot start here
             end(cell, "nothing to load", rec)
             return None
-        state[cell]["loads"].append({k: info.get(k) for k in (*core.LOAD_FIGURES, "load_stages", "load_mem_peak_mib", "load_server_mem_peak_mib")})
+        state[cell]["loads"].append(
+            {
+                k: info.get(k)
+                for k in (*core.LOAD_FIGURES, "load_stages", "load_mem_peak_mib", "load_server_mem_peak_mib")
+            }
+        )
         save(cell)
         if cell not in raised and peak_of(info):
             peaks[cell] = booked(peak_of(info), full)

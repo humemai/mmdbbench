@@ -2,7 +2,7 @@
 
 Each column describes a part of the benchmark. A yes means the harness implements the workload. A dash means it does not apply. The [coverage list](https://github.com/humemai/mmdbbench/blob/main/experiments/coverage.tsv) names the source file behind each yes.
 
-**Run 26.12.1 times tests with 1, 2, and 4 clients beside the tests without a client count.** Which workloads have a client count is in [the multi-client design](multi-client.md).
+**The kit `small-pass-20270102` of run 26.12.1 times tests with 1, 2, and 4 clients beside the tests without a client count.** Which workloads have a client count is in [the multi-client design](multi-client.md).
 
 | | table OLTP | table OLAP | document OLTP | document OLAP | graph OLTP | graph OLAP | vector | text search | time series | key-value | cross-model | lifecycle |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|

@@ -517,14 +517,18 @@ graph_inputs() {
 # the vector lane's data root (VEC_DATA): links to the published files under MMDB_DATA, checked against the pins, and the exact cosine answers of the three Cohere
 # tests (cosine_answers.py scans every row; an answer file of the host under MMDB_DATA/own-answers is linked instead, and every run checks and records its SHA-256)
 vector_data() {
-    [ -e "$MMDB_DATA/manifest.json" ] || { echo "no vector data $MMDB_DATA"; return 4; }
+    [ -d "$MMDB_DATA" ] || { echo "no vector data $MMDB_DATA"; return 4; }
     MMDB_DATA="$(cd "$MMDB_DATA" && pwd)" || return 4 # the links below resolve from their own folders
     local w="$MMDB_DATA/wiki-cohere-768" d
     printf '%s  %s\n' "$SIFT1M_SHA256" "$MMDB_DATA/sift1m/sift-128-euclidean.hdf5" "$COHERE_BASE_SHA256" "$w/wikipedia_base_prefix1M.bin" \
         "$COHERE_QUERY_SHA256" "$w/wikipedia_query.bin" | sha256sum --quiet -c - || { echo "the SIFT1M or Cohere files are missing or differ from datasets/manifest.json"; return 4; }
     mkdir -p "$VEC_DATA/own-answers" || return 1
-    # written once: it holds the pins of the answer files from the first `vector-prep` on
-    [ -e "$VEC_DATA/manifest.json" ] || cp "$MMDB_DATA/manifest.json" "$VEC_DATA/manifest.json" || return 1
+    # written once: it holds the pins of the answer files from the first `vector-prep` on. A folder filled by datasets/fetch-small.sh has no manifest.json: an empty one
+    # is started then, and the inputs checked above are entered below
+    if [ ! -e "$VEC_DATA/manifest.json" ]; then
+        if [ -e "$MMDB_DATA/manifest.json" ]; then cp "$MMDB_DATA/manifest.json" "$VEC_DATA/manifest.json" || return 1
+        else echo '{"entries": []}' > "$VEC_DATA/manifest.json" || return 1; fi
+    fi
     for d in sift1m wiki-cohere-768; do ln -sfn "$MMDB_DATA/$d" "$VEC_DATA/$d" || return 1; done
     for d in cohere1m cohere1m-tenant cohere1m-filtered; do
         [ ! -e "$VEC_DATA/own-answers/$d.npz" ] || continue
@@ -537,10 +541,9 @@ root = sys.argv[1]
 path = os.path.join(root, "manifest.json")
 man = json.load(open(path))
 pinned = {e["file"]: e for e in man["entries"]}
-for name in sys.argv[2:]:
-    rel = f"own-answers/{name}.npz"
-    data = open(os.path.join(root, rel), "rb").read()
-    got = {"file": rel, "bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()}
+for rel in sys.argv[2:]:
+    with open(os.path.join(root, rel), "rb") as fh:
+        got = {"file": rel, "bytes": os.fstat(fh.fileno()).st_size, "sha256": hashlib.file_digest(fh, "sha256").hexdigest()}
     if rel in pinned and (pinned[rel]["bytes"], pinned[rel]["sha256"]) != (got["bytes"], got["sha256"]):
         sys.exit(f"{rel} differs from its pin in {path}")
     pinned[rel] = got
@@ -548,7 +551,8 @@ for name in sys.argv[2:]:
 man["entries"] = list(pinned.values())
 with open(path + ".new", "w") as fh:
     json.dump(man, fh, indent=1)
-os.replace(path + ".new", path)' "$VEC_DATA" cohere1m cohere1m-tenant cohere1m-filtered
+os.replace(path + ".new", path)' "$VEC_DATA" sift1m/sift-128-euclidean.hdf5 wiki-cohere-768/wikipedia_base_prefix1M.bin wiki-cohere-768/wikipedia_query.bin \
+        own-answers/cohere1m.npz own-answers/cohere1m-tenant.npz own-answers/cohere1m-filtered.npz
 }
 # the TPC-C data, made by the pinned generator in the table work folder and compared with the checksums of datasets/manifest.json
 tpcc_inputs() {

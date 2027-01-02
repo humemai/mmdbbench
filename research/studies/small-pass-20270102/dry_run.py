@@ -4,7 +4,8 @@
 
 Reads what the lanes' own `plan` wrote (WORK/schedule.json: the cells, the runs each needs, the cap) and peaks.json (learned or reused peaks), never the stores. Per cell:
   part     `one` (no client count) or `clients` (the cell names 1, 2, or 4 clients): the two parts of the queue, run one after the other
-  memory   ceil(1.2 x learned peak) in MiB, never above the cap, when the cell has a peak; else the cap (it is calibrated first)
+  memory   ceil(1.2 x learned peak) in MiB, never above the cap, when the cell has a peak; else the cap (it is calibrated first). Every client count of one test
+           takes the largest figure among them, as the queue books it
   wall     part `clients`: 70 s, the registered 10 s warm-up and 60 s window (basis `floor`: start, store copy, cache drop, and a served database's load are not in it;
            a write test can end before its window). Part `one`: the median `wall_s` of the valid rows of the same cell in the stopped run's rows (--old), basis
            `cell`; else the median of its lane, basis `lane`; else of every lane, basis `all`; without --old it is unknown
@@ -46,6 +47,7 @@ def main(argv):
             i += 1
     for d in (exp, os.path.join(exp, "table_lanes")):
         sys.path.insert(0, d)
+    import shared_queue as sq
     import table_core as core
 
     walls = {}
@@ -76,9 +78,14 @@ def main(argv):
         pk = os.path.join(work, "peaks.json")
         peaks = json.load(open(pk)) if os.path.exists(pk) else {}
         cap = sch["peaks_mb"]
+        need = {}
+        for c in sch["needed"]:
+            orig = c.removesuffix("~aa")
+            need[c] = min(cap[c], math.ceil(1.2 * peaks[orig])) if orig in peaks else cap[c]
+        need = sq.share_max(need)  # as the queue books it: every client count of one test at the largest among them
         for c, n in sorted(sch["needed"].items()):
-            orig = c[:-3] if c.endswith("~aa") else c
-            mem = min(cap[c], math.ceil(1.2 * peaks[orig])) if orig in peaks else cap[c]
+            orig = c.removesuffix("~aa")
+            mem = need[c]
             if orig not in peaks:
                 nopeak.add((lane, c))
             w, basis = wall_of(lane, orig)
@@ -87,9 +94,15 @@ def main(argv):
         vs = json.load(open(vector))
         pk = os.path.join(os.path.dirname(vector), "run", "peaks.json")
         peaks = json.load(open(pk)) if os.path.exists(pk) else {}
-        for c in sorted(vs["cells"] + [vs["control"]["copy"]]):
+        cells = sorted(vs["cells"] + [vs["control"]["copy"]])
+        need = {}
+        for c in cells:
             orig = c.removesuffix("@aa")
-            mem = min(VECTOR_CAP_MIB, math.ceil(1.2 * peaks[orig])) if orig in peaks else VECTOR_CAP_MIB
+            need[c] = min(VECTOR_CAP_MIB, math.ceil(1.2 * peaks[orig])) if orig in peaks else VECTOR_CAP_MIB
+        need = sq.share_max(need)
+        for c in cells:
+            orig = c.removesuffix("@aa")
+            mem = need[c]
             if orig not in peaks:
                 nopeak.add(("vector", c))
             w, basis = wall_of("vector", c)
